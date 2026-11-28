@@ -201,6 +201,44 @@ def _after_fork_in_child() -> None:
         pass
 
     try:
+        pkg_mod: Any = sys.modules.get("pubrun.capture.packages")
+        if pkg_mod is not None:
+            pkg_mod._CACHE_LOCK = threading.Lock()
+    except Exception:
+        pass
+
+    try:
+        boot_mod: Any = sys.modules.get("pubrun._bootstrap")
+        if boot_mod is not None:
+            boot_mod._lock = threading.Lock()
+    except Exception:
+        pass
+
+    try:
+        init_mod: Any = sys.modules.get("pubrun")
+        if init_mod is not None:
+            init_mod._version_lock = threading.Lock()
+            init_mod._commit_lock = threading.Lock()
+            init_mod._core_export_lock = threading.RLock()
+    except Exception:
+        pass
+
+    try:
+        writer_mod: Any = sys.modules.get("pubrun.writer")
+        if writer_mod is not None:
+            writer_mod._durability_warn_lock = threading.Lock()
+    except Exception:
+        pass
+
+    try:
+        fio_mod: Any = sys.modules.get("pubrun.capture.file_io")
+        if fio_mod is not None:
+            fio_mod._warn_lock = threading.Lock()
+            fio_mod._fallback_data_files_lock = threading.Lock()
+    except Exception:
+        pass
+
+    try:
         spy_cls = globals().get("SubprocessSpy")
         if spy_cls is None:
             subproc_mod: Any = sys.modules.get("pubrun.capture.subprocesses")
@@ -727,15 +765,22 @@ class Run:
             except Exception:
                 pass
 
-            # Redact argv before writing to lock file (P2-S2)
-            _lock_argv = sys.argv[1:] if len(sys.argv) > 1 else []
-            _sys_argv = list(sys.argv) if sys.argv else []
+            # Redact argv before writing to lock file (P2-S2). Fail closed:
+            # if redaction raises with user config, retry with default rules;
+            # if redaction still fails, omit argv rather than writing raw secrets.
+            _raw_lock_argv = sys.argv[1:] if len(sys.argv) > 1 else []
+            _raw_sys_argv = list(sys.argv) if sys.argv else []
             try:
                 from pubrun.capture.redaction import redact_argv
-                _lock_argv = redact_argv(_lock_argv, self.config)
-                _sys_argv = redact_argv(_sys_argv, self.config)
+                try:
+                    _lock_argv = redact_argv(_raw_lock_argv, self.config)
+                    _sys_argv = redact_argv(_raw_sys_argv, self.config)
+                except Exception:
+                    _lock_argv = redact_argv(_raw_lock_argv, None)
+                    _sys_argv = redact_argv(_raw_sys_argv, None)
             except Exception:
-                pass  # Best-effort redaction
+                _lock_argv = []
+                _sys_argv = []
 
             try:
                 cwd_str = str(Path.cwd())

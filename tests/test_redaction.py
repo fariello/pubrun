@@ -1,5 +1,6 @@
 """Tests for the redaction engine (T1)."""
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -207,3 +208,78 @@ class TestValueHeuristics:
         vals = _env_by_name({"NOTE": text})
         assert vals["NOTE"]["value"] == text
         assert redact_argv(["s.py", text]) == ["s.py", text]
+
+    @pytest.mark.parametrize("bad_redaction", [True, False, "invalid", 123, ["a"]])
+    def test_non_dict_redaction_section_still_redacts_safely(self, bad_redaction):
+        cfg = {"redaction": bad_redaction}
+        out_argv = redact_argv(["s.py", "--token", "supersecret"], cfg)
+        assert out_argv == ["s.py", "--token", "[REDACTED]"]
+        out_env = redact_env_vars({"API_KEY": "secret123"}, cfg)
+        assert out_env[0]["value"] == {"representation": "redacted"}
+
+    def test_lock_file_argv_redaction_fails_closed(self, tmp_path, monkeypatch):
+        from pubrun.tracker import Run
+        import pubrun.capture.redaction as red_mod
+
+        run_dir = tmp_path / "run_lock_test"
+        run_dir.mkdir()
+        monkeypatch.setattr(sys, "argv", ["train.py", "--password", "TopSecret99"])
+
+        # 1. Malformed scalar [redaction] config still redacts lock argv via fallback.
+        r1 = Run.__new__(Run)
+        r1.run_dir = run_dir
+        r1.run_id = "abcd1234"
+        r1.pid = 12345
+        r1.started_at_utc = 1700000000.0
+        r1.script_name = "train.py"
+        r1.git_data = {}
+        r1.config = {"redaction": True}
+        r1._write_lock_file()
+        lock1 = json.loads((run_dir / Run.LOCK_FILENAME).read_text(encoding="utf-8"))
+        assert "TopSecret99" not in json.dumps(lock1)
+        assert "[REDACTED]" in lock1["argv"]
+
+        # 2. If redact_argv raises unconditionally, _write_lock_file fails closed ([]).
+        def _boom(*args, **kwargs):
+            raise RuntimeError("redaction unavailable")
+
+        monkeypatch.setattr(red_mod, "redact_argv", _boom)
+        r1._write_lock_file()
+        lock2 = json.loads((run_dir / Run.LOCK_FILENAME).read_text(encoding="utf-8"))
+        assert "TopSecret99" not in json.dumps(lock2)
+        assert lock2["argv"] == []
+        assert lock2["sys_argv"] == []
+
+    def test_after_fork_in_child_resets_module_level_locks(self):
+        import pubrun
+        import pubrun._bootstrap as boot_mod
+        import pubrun.capture.file_io as fio_mod
+        import pubrun.capture.packages as pkg_mod
+        import pubrun.writer as writer_mod
+        from pubrun.tracker import _after_fork_in_child
+
+        old_locks = (
+            pkg_mod._CACHE_LOCK,
+            boot_mod._lock,
+            pubrun._version_lock,
+            pubrun._commit_lock,
+            pubrun._core_export_lock,
+            writer_mod._durability_warn_lock,
+            fio_mod._warn_lock,
+            fio_mod._fallback_data_files_lock,
+        )
+        _after_fork_in_child()
+        new_locks = (
+            pkg_mod._CACHE_LOCK,
+            boot_mod._lock,
+            pubrun._version_lock,
+            pubrun._commit_lock,
+            pubrun._core_export_lock,
+            writer_mod._durability_warn_lock,
+            fio_mod._warn_lock,
+            fio_mod._fallback_data_files_lock,
+        )
+        for old, new in zip(old_locks, new_locks):
+            assert new is not old
+            assert new.acquire(blocking=False)
+            new.release()

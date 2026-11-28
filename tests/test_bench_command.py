@@ -1549,3 +1549,218 @@ class TestBenchErgonomicsAndValidation2ge0ea:
         assert res.returncode == 0
         assert "HPC scheduler options:" in res.stdout
         assert "GitHub contribution options:" in res.stdout
+
+    @pytest.mark.skipif(
+        sys.platform == "win32" or shutil.which("bash") is None,
+        reason="POSIX bash required for HPC shell submit scripts",
+    )
+    def test_submit_bench_exclude_all_blank_sinfo_and_heredoc_exec(self, tmp_path):
+        from pubrun._bench import get_submit_script_path
+
+        stub_bin = tmp_path / "bin"
+        stub_bin.mkdir()
+        sbatch_cap = tmp_path / "sbatch.json"
+        sbatch_helper = tmp_path / "stub_sbatch.py"
+        sbatch_helper.write_text(
+            "import json, sys\n"
+            f"with open({str(sbatch_cap)!r}, 'w', encoding='utf-8') as f:\n"
+            "    json.dump({'argv': sys.argv[1:]}, f)\n"
+            "print('999111')\n",
+            encoding="utf-8",
+        )
+        sbatch_stub = stub_bin / "sbatch"
+        sbatch_stub.write_text(f"#!/bin/sh\nexec {PYTHON!r} {str(sbatch_helper)!r} \"$@\"\n", encoding="utf-8")
+        sbatch_stub.chmod(0o755)
+
+        sinfo_stub = stub_bin / "sinfo"
+        sinfo_stub.write_text("#!/bin/sh\nprintf 'gpu01\\ngpu02\\n'\n", encoding="utf-8")
+        sinfo_stub.chmod(0o755)
+
+        work_dir = tmp_path / "work"
+        work_dir.mkdir()
+        base_env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
+        base_env["PATH"] = f"{stub_bin}{os.pathsep}{base_env.get('PATH', '')}"
+
+        # 1. PUBRUN_EXCLUDE matches all idle nodes -> submits cleanly without --nodelist.
+        env_all = dict(base_env, PUBRUN_EXCLUDE="^gpu")
+        p_all = subprocess.run(
+            ["bash", str(get_submit_script_path("submit_bench.sh")), "--quick"],
+            cwd=str(work_dir),
+            env=env_all,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert p_all.returncode == 0, p_all.stderr
+        rec_all = json.loads(sbatch_cap.read_text(encoding="utf-8"))
+        assert not any(a.startswith("--nodelist=") for a in rec_all["argv"])
+
+        # 2. PUBRUN_EXCLUDE matches one idle node -> pins to remaining node gpu02.
+        env_part = dict(base_env, PUBRUN_EXCLUDE="^gpu01$")
+        p_part = subprocess.run(
+            ["bash", str(get_submit_script_path("submit_bench.sh")), "--quick"],
+            cwd=str(work_dir),
+            env=env_part,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert p_part.returncode == 0, p_part.stderr
+        rec_part = json.loads(sbatch_cap.read_text(encoding="utf-8"))
+        assert "--nodelist=gpu02" in rec_part["argv"]
+
+        # 3. Empty/blank sinfo output -> submits without pinning.
+        sinfo_stub.write_text("#!/bin/sh\nprintf '\\n\\n'\n", encoding="utf-8")
+        p_empty = subprocess.run(
+            ["bash", str(get_submit_script_path("submit_bench.sh")), "--quick"],
+            cwd=str(work_dir),
+            env=base_env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert p_empty.returncode == 0, p_empty.stderr
+        rec_empty = json.loads(sbatch_cap.read_text(encoding="utf-8"))
+        assert not any(a.startswith("--nodelist=") for a in rec_empty["argv"])
+
+        # 4. Execute PBS/LSF/SGE generated heredoc bodies under bash with stub PUBRUN_PY.
+        qsub_cap = tmp_path / "qsub_heredoc.txt"
+        bsub_cap = tmp_path / "bsub_heredoc.txt"
+        for tool_name, cap_file in (("qsub", qsub_cap), ("bsub", bsub_cap)):
+            helper = tmp_path / f"cap_{tool_name}.py"
+            helper.write_text(
+                "import sys\n"
+                f"with open({str(cap_file)!r}, 'w', encoding='utf-8') as f:\n"
+                "    f.write(sys.stdin.read())\n"
+                "print('12345')\n",
+                encoding="utf-8",
+            )
+            st = stub_bin / tool_name
+            st.write_text(f"#!/bin/sh\nexec {PYTHON!r} {str(helper)!r} \"$@\"\n", encoding="utf-8")
+            st.chmod(0o755)
+
+        py_log = tmp_path / "heredoc_py.jsonl"
+        py_helper = tmp_path / "heredoc_py_helper.py"
+        py_helper.write_text(
+            "import json, sys\n"
+            f"with open({str(py_log)!r}, 'a', encoding='utf-8') as f:\n"
+            "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "if len(sys.argv) >= 3 and sys.argv[1] == '-c' and 'hashlib' in sys.argv[2]:\n"
+            "    print('cafebabe')\n",
+            encoding="utf-8",
+        )
+        stub_py = stub_bin / "stub_py"
+        stub_py.write_text(f"#!/bin/sh\nexec {PYTHON!r} {str(py_helper)!r} \"$@\"\n", encoding="utf-8")
+        stub_py.chmod(0o755)
+
+        for script_name, cap_file in (
+            ("submit_bench_pbs.sh", qsub_cap),
+            ("submit_bench_lsf.sh", bsub_cap),
+            ("submit_bench_sge.sh", qsub_cap),
+        ):
+            if py_log.exists():
+                py_log.unlink()
+            env_h = dict(base_env, PUBRUN_PY=str(stub_py))
+            p_sub = subprocess.run(
+                ["bash", str(get_submit_script_path(script_name)), "--quick"],
+                cwd=str(work_dir),
+                env=env_h,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert p_sub.returncode == 0, f"{script_name}: {p_sub.stderr}"
+            heredoc_script = tmp_path / f"exec_{script_name}"
+            heredoc_script.write_text(cap_file.read_text(encoding="utf-8"), encoding="utf-8")
+            p_exec = subprocess.run(
+                ["bash", str(heredoc_script)],
+                cwd=str(work_dir),
+                env=env_h,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert p_exec.returncode == 0, f"{script_name} heredoc failed: {p_exec.stderr}"
+            calls = [json.loads(line) for line in py_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+            assert any(c[:2] == ["-m", "pubrun._bench.harness"] for c in calls), calls
+
+        # 5. Checkout wrapper shim (if present in source checkout) forwards cleanly.
+        checkout_shim = _REPO / "benchmarks" / "submit_bench.sh"
+        if checkout_shim.is_file():
+            p_shim = subprocess.run(
+                ["bash", str(checkout_shim), "--quick"],
+                cwd=str(work_dir),
+                env=base_env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert p_shim.returncode == 0, p_shim.stderr
+
+    def test_gist_create_double_dash_rollback_on_interrupt_and_inline_oserror(self, tmp_path, monkeypatch):
+        import pubrun.__main__ as cli_mod
+
+        red_file = tmp_path / "-leading-dash.redacted.json"
+        red_file.write_text("{}", encoding="utf-8")
+
+        # 1. _create_result_gist places "--" immediately before path.
+        gh_calls = []
+
+        def _fake_run_gh(args, **kwargs):
+            gh_calls.append(list(args))
+            if args[:2] == ["gist", "create"]:
+                return "https://gist.github.com/user/0123456789abcdef\n"
+            if args[:1] == ["api"]:
+                return json.dumps({
+                    "files": {
+                        "f.json": {
+                            "raw_url": "https://gist.githubusercontent.com/user/0123456789abcdef/raw/f.json"
+                        }
+                    }
+                })
+            return ""
+
+        monkeypatch.setattr(cli_mod, "_run_gh", _fake_run_gh)
+        gid, rurl = cli_mod._create_result_gist(red_file)
+        assert gid == "0123456789abcdef"
+        assert rurl.endswith(".json")
+        create_argv = gh_calls[0]
+        assert create_argv[-2:] == ["--", str(red_file)]
+
+        # 2. KeyboardInterrupt during issue creation rolls back the created gist.
+        deleted = []
+        monkeypatch.setattr(cli_mod, "_share_check", lambda p: (True, []))
+        monkeypatch.setattr(cli_mod, "_probe_gh", lambda: cli_mod.GhReadiness(True, True))
+        monkeypatch.setattr(cli_mod, "_create_result_gist", lambda p: ("deadbeef1234", "https://gist.githubusercontent.com/u/1/raw/a.json"))
+        monkeypatch.setattr(cli_mod, "_build_gist_issue_body", lambda p, u: "body")
+        monkeypatch.setattr(cli_mod, "_delete_gist_best_effort", lambda g: deleted.append(g) or True)
+
+        def _interrupt(*args, **kwargs):
+            raise KeyboardInterrupt()
+
+        monkeypatch.setattr(cli_mod, "_create_benchmark_issue", _interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            cli_mod._submit_benchmark_result(red_file, "fariello/pubrun")
+        assert deleted == ["deadbeef1234"]
+
+        # 3. OSError during inline body read returns web-fallback cleanly.
+        monkeypatch.setattr(
+            cli_mod,
+            "_create_result_gist",
+            lambda p: (_ for _ in ()).throw(cli_mod._GhError("gist down")),
+        )
+        monkeypatch.setattr(
+            cli_mod,
+            "_build_inline_issue_body",
+            lambda p: (_ for _ in ()).throw(FileNotFoundError("vanished")),
+        )
+        res = cli_mod._submit_benchmark_result(red_file, "fariello/pubrun")
+        assert res.submitted is False
+        assert res.method == "web-fallback"
+        assert "inline read failed" in res.detail

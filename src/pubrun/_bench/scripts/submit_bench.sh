@@ -49,7 +49,11 @@ if [ -n "$EXCLUDE" ] && [ "${#IDLE_NODES[@]}" -gt 0 ]; then
     for n in "${IDLE_NODES[@]}"; do
         [[ "$n" =~ $EXCLUDE ]] || FILTERED+=("$n")
     done
-    IDLE_NODES=("${FILTERED[@]}")
+    if [ "${#FILTERED[@]}" -gt 0 ]; then
+        IDLE_NODES=("${FILTERED[@]}")
+    else
+        IDLE_NODES=()
+    fi
 fi
 
 # Args after the script name are forwarded to the harness.

@@ -1645,3 +1645,41 @@ class TestTerminalRenderingAndLayout:
         assert clean_run_id_col == 6
         last_row = next(ln for ln in clean_lines if many_runs[999].run_id in ln)
         assert last_row[:clean_run_id_col] == "1000  "
+
+    def test_finalized_manifest_preserved_when_stale_lock_lingers(self, tmp_path):
+        from pubrun.status import RunInfo, STATUS_COMPLETED, close_out_crashed_run
+        from pubrun.tracker import Run
+
+        runs_dir = tmp_path / "runs"
+        d = _write_manifest(runs_dir, "pubrun-fin", "fin12345", 1000.0, outcome="completed", exit_code=0)
+        manifest_path = d / "manifest.json"
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+        m["timing"]["elapsed_seconds"] = 42.5
+        m["timing"]["duration_clock"] = "monotonic"
+        m["timing"]["elapsed_basis"] = "workload_seconds"
+        manifest_path.write_text(json.dumps(m), encoding="utf-8")
+
+        # Simulate a dead-PID lock left behind after atomic manifest finalization.
+        import platform
+        lock_data = {
+            "pid": 99999999,
+            "started_at_utc": 1000.0,
+            "hostname": platform.node(),
+            "run_id": "fin12345",
+            "script": "train.py",
+        }
+        lock_path = d / Run.LOCK_FILENAME
+        lock_path.write_text(json.dumps(lock_data), encoding="utf-8")
+
+        # RunInfo classifies the finalized manifest truthfully instead of CRASHED.
+        info = RunInfo(d)
+        assert info.status == STATUS_COMPLETED
+        assert info.elapsed == 42.5
+
+        # close_out_crashed_run removes only the stale lock and preserves manifest.json.
+        close_out_crashed_run(d, lock_data)
+        assert not lock_path.exists()
+        after = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert after["status"]["outcome"] == "completed"
+        assert after["timing"]["elapsed_seconds"] == 42.5
+        assert after["timing"]["elapsed_basis"] == "workload_seconds"

@@ -23,6 +23,14 @@ def _compile_secret_pattern(pattern_str: str) -> re.Pattern:
     return re.compile(pattern_str)
 
 
+def _redaction_section(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return the [redaction] config table as a dict, ignoring malformed non-dict values."""
+    if not isinstance(config, dict):
+        return {}
+    section = config.get("redaction")
+    return section if isinstance(section, dict) else {}
+
+
 def _get_secret_pattern(config: Optional[Dict[str, Any]] = None) -> re.Pattern:
     """Returns the compiled secret-detection regex from config, or the default.
 
@@ -30,12 +38,9 @@ def _get_secret_pattern(config: Optional[Dict[str, Any]] = None) -> re.Pattern:
     repeated lookups while preventing unbounded cache growth. Invalid or
     non-string patterns fall back to the default pattern and are never cached.
     """
-    if config:
-        pattern_str = config.get("redaction", {}).get(
-            "sensitive_keys_regex", DEFAULT_SECRET_REGEX
-        )
-    else:
-        pattern_str = DEFAULT_SECRET_REGEX
+    pattern_str = _redaction_section(config).get(
+        "sensitive_keys_regex", DEFAULT_SECRET_REGEX
+    )
     if not isinstance(pattern_str, str):
         logger.warning(
             "pubrun: invalid [redaction].sensitive_keys_regex (%s); using the default pattern",
@@ -56,9 +61,8 @@ def _get_secret_pattern(config: Optional[Dict[str, Any]] = None) -> re.Pattern:
 
 def _get_representation(config: Optional[Dict[str, Any]] = None) -> str:
     """Returns the redaction representation mode from config ('redacted' or 'hashed')."""
-    if config:
-        return config.get("redaction", {}).get("representation", "redacted")
-    return "redacted"
+    rep = _redaction_section(config).get("representation", "redacted")
+    return rep if isinstance(rep, str) else "redacted"
 
 
 def redact_value(value: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -290,13 +294,12 @@ def redact_env_vars(env: Dict[str, str], config: Optional[Dict[str, Any]] = None
     Takes an environment dictionary and returns a schema-compliant list,
     safely redacting any keys that match the configured secret patterns.
     """
-    if config:
-        enabled = config.get("redaction", {}).get("env_enabled", True)
-        if not enabled:
-            return [
-                {"name": k, "value": {"representation": "plain", "value": v}, "source": "process"}
-                for k, v in env.items()
-            ]
+    enabled = _redaction_section(config).get("env_enabled", True)
+    if not enabled:
+        return [
+            {"name": k, "value": {"representation": "plain", "value": v}, "source": "process"}
+            for k, v in env.items()
+        ]
 
     result = []
     for k, v in env.items():
@@ -320,10 +323,9 @@ def redact_argv(argv: list, config: Optional[Dict[str, Any]] = None) -> list:
     """
     Returns a copy of argv with sensitive argument values redacted.
     """
-    if config:
-        enabled = config.get("redaction", {}).get("argv_enabled", True)
-        if not enabled:
-            return [str(arg) for arg in argv]
+    enabled = _redaction_section(config).get("argv_enabled", True)
+    if not enabled:
+        return [str(arg) for arg in argv]
 
     pattern = _get_secret_pattern(config)
     result = []

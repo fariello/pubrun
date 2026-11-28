@@ -331,7 +331,27 @@ class RunInfo:
         if has_lock:
             self._load_from_lock(lock_path)
             if has_manifest:
-                self._enrich_from_manifest(manifest_path)
+                # If the lock PID is dead on this host but manifest.json already
+                # carries a finalized terminal outcome (e.g., process exited after
+                # atomic manifest write before lock unlink), trust the manifest.
+                loaded_terminal = False
+                if self.status == STATUS_CRASHED:
+                    try:
+                        with open(manifest_path, "r", encoding="utf-8") as f:
+                            mdata = json.load(f)
+                        if isinstance(mdata, dict):
+                            m_outcome = (
+                                mdata.get("status", {}).get("outcome")
+                                if isinstance(mdata.get("status"), dict)
+                                else None
+                            )
+                            if m_outcome in ("completed", "failed", "interrupted", "ghost"):
+                                self._load_from_manifest(manifest_path)
+                                loaded_terminal = True
+                    except Exception:
+                        pass
+                if not loaded_terminal:
+                    self._enrich_from_manifest(manifest_path)
         elif has_manifest:
             self._load_from_manifest(manifest_path)
         else:
@@ -794,15 +814,21 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
         except Exception:
             pass
 
-    # If the lock vanished and the manifest already carries a finalized terminal
-    # outcome, the run completed between scan and closeout -- do not overwrite it.
-    if not lock_path.exists() and manifest:
+    # If manifest.json already carries a finalized terminal outcome, never
+    # overwrite it with "crashed" even if a stale .pubrun.lock lingered after
+    # atomic manifest finalization. Remove only the stale lock if present.
+    if manifest:
         existing_outcome = (
             manifest.get("status", {}).get("outcome")
             if isinstance(manifest.get("status"), dict)
             else None
         )
         if existing_outcome in ("completed", "failed", "interrupted", "ghost"):
+            if lock_path.exists():
+                try:
+                    lock_path.unlink()
+                except OSError:
+                    pass
             return
 
     if not manifest:

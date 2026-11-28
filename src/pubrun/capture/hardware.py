@@ -64,11 +64,16 @@ def _parse_vram_bytes(text: str) -> Optional[int]:
     return int(round(val * mult))
 
 
-def _get_windows_memory_bytes_native() -> Optional[int]:
-    """Query total physical RAM on Windows via ctypes GlobalMemoryStatusEx."""
-    if sys.platform != "win32":
-        return None
-    try:
+_WIN_MEMORYSTATUSEX: Any = None
+_WIN_KERNEL32: Any = None
+_WIN_DISPLAY_DEVICEW: Any = None
+_WIN_USER32: Any = None
+
+
+def _get_win_memorystatusex_cls() -> Any:
+    """Lazily construct and cache the Windows MEMORYSTATUSEX ctypes Structure."""
+    global _WIN_MEMORYSTATUSEX
+    if _WIN_MEMORYSTATUSEX is None:
         import ctypes
         import ctypes.wintypes
 
@@ -85,16 +90,54 @@ def _get_windows_memory_bytes_native() -> Optional[int]:
                 ("ullAvailExtendedVirtual", ctypes.c_uint64),
             ]
 
+        _WIN_MEMORYSTATUSEX = _MEMORYSTATUSEX
+    return _WIN_MEMORYSTATUSEX
+
+
+def _get_win_display_devicew_cls() -> Any:
+    """Lazily construct and cache the Windows DISPLAY_DEVICEW ctypes Structure."""
+    global _WIN_DISPLAY_DEVICEW
+    if _WIN_DISPLAY_DEVICEW is None:
+        import ctypes
+        import ctypes.wintypes
+
+        class _DISPLAY_DEVICEW(ctypes.Structure):
+            _fields_ = [
+                ("cb", ctypes.wintypes.DWORD),
+                ("DeviceName", ctypes.c_wchar * 32),
+                ("DeviceString", ctypes.c_wchar * 128),
+                ("StateFlags", ctypes.wintypes.DWORD),
+                ("DeviceID", ctypes.c_wchar * 128),
+                ("DeviceKey", ctypes.c_wchar * 128),
+            ]
+
+        _WIN_DISPLAY_DEVICEW = _DISPLAY_DEVICEW
+    return _WIN_DISPLAY_DEVICEW
+
+
+def _get_windows_memory_bytes_native() -> Optional[int]:
+    """Query total physical RAM on Windows via ctypes GlobalMemoryStatusEx."""
+    global _WIN_KERNEL32
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        mem_cls = _get_win_memorystatusex_cls()
         windll_obj = getattr(ctypes, "windll", None)
         kernel32 = getattr(windll_obj, "kernel32", None)
         if kernel32 is None:
             return None
         win_dll_cls = getattr(ctypes, "WinDLL", None)
         if win_dll_cls is not None and isinstance(kernel32, win_dll_cls):
-            kernel32 = win_dll_cls("kernel32", use_last_error=True)
-            kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(_MEMORYSTATUSEX)]
-            kernel32.GlobalMemoryStatusEx.restype = ctypes.wintypes.BOOL
-        status = _MEMORYSTATUSEX()
+            if _WIN_KERNEL32 is None:
+                k32 = win_dll_cls("kernel32", use_last_error=True)
+                k32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(mem_cls)]
+                k32.GlobalMemoryStatusEx.restype = ctypes.wintypes.BOOL
+                _WIN_KERNEL32 = k32
+            kernel32 = _WIN_KERNEL32
+        status = mem_cls()
         status.dwLength = ctypes.sizeof(status)
         if kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             total = int(status.ullTotalPhys)
@@ -206,21 +249,13 @@ def _get_windows_gpus_native() -> List[Dict[str, Any]]:
         return gpus
 
     # 2. Fallback: user32.EnumDisplayDevicesW (skipping mirroring drivers).
+    global _WIN_USER32
     try:
         import ctypes
         import ctypes.wintypes
 
         DISPLAY_DEVICE_MIRRORING_DRIVER = 0x00000008
-
-        class _DISPLAY_DEVICEW(ctypes.Structure):
-            _fields_ = [
-                ("cb", ctypes.wintypes.DWORD),
-                ("DeviceName", ctypes.c_wchar * 32),
-                ("DeviceString", ctypes.c_wchar * 128),
-                ("StateFlags", ctypes.wintypes.DWORD),
-                ("DeviceID", ctypes.c_wchar * 128),
-                ("DeviceKey", ctypes.c_wchar * 128),
-            ]
+        dd_cls = _get_win_display_devicew_cls()
 
         windll_obj = getattr(ctypes, "windll", None)
         user32 = getattr(windll_obj, "user32", None)
@@ -228,18 +263,21 @@ def _get_windows_gpus_native() -> List[Dict[str, Any]]:
             return []
         win_dll_cls = getattr(ctypes, "WinDLL", None)
         if win_dll_cls is not None and isinstance(user32, win_dll_cls):
-            user32 = win_dll_cls("user32", use_last_error=True)
-            user32.EnumDisplayDevicesW.argtypes = [
-                ctypes.c_wchar_p,
-                ctypes.wintypes.DWORD,
-                ctypes.POINTER(_DISPLAY_DEVICEW),
-                ctypes.wintypes.DWORD,
-            ]
-            user32.EnumDisplayDevicesW.restype = ctypes.wintypes.BOOL
+            if _WIN_USER32 is None:
+                u32 = win_dll_cls("user32", use_last_error=True)
+                u32.EnumDisplayDevicesW.argtypes = [
+                    ctypes.c_wchar_p,
+                    ctypes.wintypes.DWORD,
+                    ctypes.POINTER(dd_cls),
+                    ctypes.wintypes.DWORD,
+                ]
+                u32.EnumDisplayDevicesW.restype = ctypes.wintypes.BOOL
+                _WIN_USER32 = u32
+            user32 = _WIN_USER32
 
         seen: set = set()
         for dev_idx in range(256):
-            dd = _DISPLAY_DEVICEW()
+            dd = dd_cls()
             dd.cb = ctypes.sizeof(dd)
             if not user32.EnumDisplayDevicesW(None, dev_idx, ctypes.byref(dd), 0):
                 break

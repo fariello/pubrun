@@ -2031,8 +2031,8 @@ def _create_result_gist(path):
     """Create an UNLISTED gist of the redacted file (omit --public). Return (gist_id, raw_url).
     Validates the raw URL host/shape; raises _GhError on any problem."""
     from urllib.parse import urlparse
-    page_url = _run_gh(["gist", "create", str(path),
-                        "--desc", "pubrun redacted benchmark result"])
+    page_url = _run_gh(["gist", "create", "--desc", "pubrun redacted benchmark result",
+                        "--", str(path)])
     # `gh gist create` prints the gist page URL (https://gist.github.com/<user>/<hexid>).
     lines = (page_url or "").strip().splitlines()
     try:
@@ -2095,7 +2095,8 @@ def _submit_benchmark_result(path, repo: str) -> SubmissionResult:
         return SubmissionResult(False, "web-fallback", detail=readiness.detail)
 
     title = _bench_issue_title()
-    # (a) gist route, with immediate orphan rollback if issue creation fails.
+    # (a) gist route, with immediate orphan rollback if issue creation fails
+    # or is interrupted (including KeyboardInterrupt).
     gist_id = None
     try:
         gist_id, raw_url = _create_result_gist(path)
@@ -2107,9 +2108,20 @@ def _submit_benchmark_result(path, repo: str) -> SubmissionResult:
             # The issue was not confirmed created; roll back the gist we just made.
             _delete_gist_best_effort(gist_id)
         gist_detail = str(e)
+    except BaseException:
+        if gist_id:
+            _delete_gist_best_effort(gist_id)
+        raise
 
     # (b) inline route, only if the complete body fits.
-    body = _build_inline_issue_body(path)
+    try:
+        body = _build_inline_issue_body(path)
+    except OSError as e:
+        return SubmissionResult(
+            False,
+            "web-fallback",
+            detail=f"gist failed ({gist_detail}); inline read failed ({type(e).__name__})",
+        )
     if not _inline_body_fits(body):
         return SubmissionResult(False, "web-fallback",
                                 detail=f"gist failed ({gist_detail}); inline body too large")

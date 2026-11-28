@@ -4,6 +4,7 @@ import asyncio
 import json
 import shutil
 import subprocess
+import sys
 import time
 import types
 import zipfile
@@ -2256,3 +2257,66 @@ class TestConfigPanelHardening:
                 assert [r.run_id for r in sidebar.all_runs] == ["pina0001"]
 
         asyncio.run(_drive_explicit_pinning())
+
+
+class TestTuiSecurityAndMarkupHardening:
+    """Regression tests for LogViewer symlink rejection and details markup escaping."""
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlinks without elevated privileges")
+    def test_log_viewer_rejects_symlinks_and_outside_paths(self, tmp_path, monkeypatch):
+        from pubrun.tui.widgets.viewer import LogViewer
+
+        outside = tmp_path / "secret.log"
+        outside.write_text("TOP_SECRET_DATA\n", encoding="utf-8")
+
+        runs_dir = tmp_path / "runs"
+        rd = _write_run(runs_dir, "sym00001", script="a.py")
+        (rd / "stdout.log").write_text("normal log line\n", encoding="utf-8")
+        (rd / "escape.log").symlink_to(outside)
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-logs")
+            viewer = app.query_one("#logs-view", LogViewer)
+            names = [f.name for f in viewer.log_files]
+            assert "stdout.log" in names
+            assert "escape.log" not in names
+
+            # Direct load_log_file on symlink or outside path must refuse.
+            viewer.load_log_file(str(rd / "escape.log"))
+            await pilot.pause()
+            rendered_sym = "\n".join(str(line.text) for line in viewer.query_one("#log-content-area", RichLog).lines)
+            assert "TOP_SECRET_DATA" not in rendered_sym
+            assert "Refusing" in rendered_sym
+
+            viewer.load_log_file(str(outside))
+            await pilot.pause()
+            rendered_out = "\n".join(str(line.text) for line in viewer.query_one("#log-content-area", RichLog).lines)
+            assert "TOP_SECRET_DATA" not in rendered_out
+            assert "Refusing" in rendered_out
+
+        _run_app(runs_dir, _body, monkeypatch)
+
+    def test_details_pane_escapes_markup_in_run_id_exit_code_and_dirty(self, tmp_path, monkeypatch):
+        runs_dir = tmp_path / "runs"
+        rd = _write_run(runs_dir, "mk000001", script="a.py")
+        mpath = rd / "manifest.json"
+        m = json.loads(mpath.read_text(encoding="utf-8"))
+        m["run"]["run_id"] = "[red]bad[/red]"
+        m["status"]["exit_code"] = "[bold]99[/bold]"
+        m["git"] = {"commit": "abc", "branch": "main", "dirty": "[blink]yes[/blink]"}
+        mpath.write_text(json.dumps(m), encoding="utf-8")
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            details = app.query_one("#details-view", RunDetailsView)
+            assert details.run_info is not None
+            details.run_info.run_id = "[red]bad[/red]"
+            details.run_info.exit_code = "[bold]99[/bold]"  # type: ignore[assignment]
+            details.update_general_pane()
+            await pilot.pause()
+            rendered = str(details.query_one("#lbl-general-info").render())
+            assert "[red]bad[/red]" in rendered
+            assert "[bold]99[/bold]" in rendered
+            assert "[blink]yes[/blink]" in rendered
+
+        _run_app(runs_dir, _body, monkeypatch)

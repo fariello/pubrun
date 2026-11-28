@@ -107,10 +107,19 @@ class LogViewer(Vertical):
             return
 
         # Scan for log files (.log, .jsonl, .txt) and sort deterministically.
+        # Reject symlinks and any target resolving outside run_dir.
         try:
+            resolved_run_dir = run_dir.resolve()
             for entry in run_dir.iterdir():
-                if entry.is_file() and entry.suffix in (".log", ".jsonl", ".txt"):
-                    self.log_files.append(entry)
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                if entry.suffix not in (".log", ".jsonl", ".txt"):
+                    continue
+                try:
+                    entry.resolve().relative_to(resolved_run_dir)
+                except (OSError, ValueError):
+                    continue
+                self.log_files.append(entry)
         except OSError:
             pass
 
@@ -143,6 +152,15 @@ class LogViewer(Vertical):
 
         try:
             p = Path(file_path_str)
+            if p.is_symlink():
+                log_content.write("Refusing to read symlinked log file.")
+                return
+            if self.run_dir is not None:
+                try:
+                    p.resolve().relative_to(self.run_dir.resolve())
+                except (OSError, ValueError):
+                    log_content.write("Refusing to read log file outside the run directory.")
+                    return
             if p.exists():
                 content, truncated, file_size = _read_bounded_tail(p)
                 if truncated:

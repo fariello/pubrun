@@ -315,7 +315,7 @@ class RunDetailsView(Vertical):
         manifest = self._active_manifest()
         lines: List[str] = []
         lines.append("[bold #cba6f7]=== RUN IDENTITY ===[/bold #cba6f7]")
-        lines.append(f"  [bold]Run ID:[/]        {r.run_id or '-'}")
+        lines.append(f"  [bold]Run ID:[/]        {_escape_markup(str(r.run_id)) if r.run_id else '-'}")
         lines.append(f"  [bold]Script:[/]        {_escape_markup(str(r.script)) if r.script else '-'}")
         lines.append(f"  [bold]Arguments:[/]     {_escape_markup(str(r.args)) if r.args else '-'}")
         lines.append(f"  [bold]Status:[/]        {r.status.upper()}")
@@ -365,7 +365,10 @@ class RunDetailsView(Vertical):
                 f"  [bold]Background hardware (overlaps workload):[/] "
                 f"{_format_duration_detail(r.background_hardware_seconds)}"
             )
-        lines.append(f"  [bold]Exit Code:[/]     {r.exit_code if r.exit_code is not None else '-'}")
+        lines.append(
+            f"  [bold]Exit Code:[/]     "
+            f"{_escape_markup(str(r.exit_code)) if r.exit_code is not None else '-'}"
+        )
         lines.append("")
 
         # Live or Peak resources
@@ -394,7 +397,7 @@ class RunDetailsView(Vertical):
             dirty_str = "not checked" if dirty_val is None else str(dirty_val)
             lines.append(f"  [bold]Commit Hash:[/]   {_escape_markup(str(git.get('commit') or '-'))}")
             lines.append(f"  [bold]Branch:[/]        {_escape_markup(str(git.get('branch') or '-'))}")
-            lines.append(f"  [bold]Repo Dirty:[/]     {dirty_str}")
+            lines.append(f"  [bold]Repo Dirty:[/]     {_escape_markup(dirty_str)}")
             lines.append(f"  [bold]Remote URL:[/]     {_escape_markup(_format_remote_url(git.get('remote_url')))}")
         elif r.lock_data:
             lines.append(f"  [bold]Commit Hash:[/]   {_escape_markup(str(r.git_commit or '-'))}")
