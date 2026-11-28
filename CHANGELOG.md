@@ -8,6 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Wheel-packaged `pubrun bench` runtime (`src/pubrun/_bench/`).** The stdlib-only benchmark harness, scenarios, micro-workloads, structural share-safety validator, and HPC scheduler submit scripts (`Slurm`, `PBS`, `LSF`, `SGE`) now ship inside the wheel so `pubrun bench` works directly from a `pip install pubrun` installation in any working directory with no source checkout or extra dependencies. Default output resolves to `PUBRUN_RESULTS_DIR`, `benchmarks/results/` inside a source checkout, or `./pubrun-bench-results/` outside one.
+- **`PUBRUN_OUTPUT_DIR` environment variable and `--dir` parity across CLI commands.** `PUBRUN_OUTPUT_DIR` overrides `[core].output_dir` (expanding `$VAR` and `~`), and `--dir PATH` is now supported consistently across `status`, `show`, `diff`, `methods`, `inspect`, `rerun`, `res`/`cpu`/`mem`, `combined`, `clean`, and `ui`.
+- **Structured `pubrun status --json` and `FORCE_COLOR` support.** `pubrun status --json` emits strict RFC 8259 JSON for both run listings and single-run inspection, and `FORCE_COLOR` enables ANSI styling on non-TTY streams unless `NO_COLOR` or `--no-color` is set.
+- **Keyword arguments on `pubrun.diff()` and `[capture.file_io].max_tracked_files`.** `pubrun.diff()` now accepts keyword-only `depth` and `show_same`, and `[capture.file_io].max_tracked_files` (default `5000`, `0` disables recording) bounds per-run file provenance memory with O(1) index lookups and a streaming-hash fast path.
+- **TUI Project Config tab, `?` keybind help modal, and `--no-browser` flag.** Renamed the TUI settings tab to `Project Config` with atomic config saves, regex validation, and `$VAR` preservation; added `?` keybind help modal; added `--no-browser` on `pubrun report-bug` / `pubrun feedback` with automatic headless/SSH browser suppression.
+- **Schema fields and strict JSON serialization.** Added optional `md5_skipped` on `invocation.inputs[]`, `output_dir` and per-entry `capture_state` on `filesystem`, and `[capture.inputs].max_md5_bytes` (default `104857600`) in `default.toml`; enforced strict RFC 8259 JSON (`allow_nan=False`, sanitizing non-finite floats) across CLI `--json` outputs and benchmark harness JSON writes.
+
+### Changed
+- **Cold-start import deferral and `find_spec` auto-start suppression.** Deferred heavy capture imports during startup, decoupled `pubrun.report.methods` from eager `capture.packages` loading via a PEP 503 helper, and suppressed auto-start during `importlib.util.find_spec` module probing (preventing `coverage.py` and test-runner import-lock deadlocks).
+- **Fail-closed run filters, remote-lock cleanup safety, and `diff` argument validation.** Invalid run filters now fail closed rather than silently matching all runs; `pubrun clean` skips runs locked by remote hostnames unless `--force-remote-locks` is explicitly passed; `pubrun diff` exits with status `2` when more than two positional run selectors are supplied; `pubrun methods` respects `[methods].format` when `--format` is omitted.
+- **Packaging and test-suite hygiene.** Included `.zenodo.json` in the source distribution, guarded checkout-only tests so `pytest tests/` runs cleanly from an unpacked sdist, removed stale root `release-notes-v1.2.0.md`, aligned `tox.ini` `[testenv:extra]` with CI `extra-suites`, and added concurrency groups to GitHub Actions workflows plus a weekly `dependency-audit` schedule.
+
+### Fixed
+- **Security and privacy hardening.** Lock-file `sys.argv` redaction in `Run._write_lock_file` now fails closed on redaction errors, `[redaction]` helpers safely handle malformed non-dict config sections, TUI `LogViewer` rejects symlinks and paths outside `run_dir`, TUI `RunDetailsView` escapes Rich markup in run IDs/exit codes/git dirty flags, and `gh gist create` passes `--` before the path with `BaseException` gist rollback and `OSError` handling on inline fallback.
+- **Crash closeout and fork safety.** `close_out_crashed_run` and `RunInfo._classify` now preserve finalized terminal manifests (`completed`/`failed`/`interrupted`/`ghost`) when a stale dead-PID `.pubrun.lock` lingers on disk, sanitize invalid PIDs and populate fallback `started_at_utc`, and `_after_fork_in_child` resets remaining module-level locks across `packages`, `_bootstrap`, `__init__`, `writer`, and `file_io`.
+- **Cross-platform and HPC shell compatibility.** Fixed Bash 3.2/4.2 compatibility (`mapfile` replacement, empty `PUBRUN_EXCLUDE` array guard in `submit_bench.sh`, and PBS/LSF/SGE heredoc stdin forwarding), Windows `ctypes` structure/DLL caching and native memory/GPU capture, POSIX `popen` signal exit decoding, `git.py` `SubprocessSpy` bypass without importing `subprocesses` under `nopatch`, and Windows Textual modal-mount test stability.
+
+### Documentation
+- Synchronized `docs/functional_spec.md`, `docs/architecture.md`, `docs/cli.md`, `docs/configuration.md`, `docs/manifest.md`, `docs/hpc.md`, `docs/api.md`, `docs/design/file-io-provenance-evaluation.md`, `README.md`, `CONTRIBUTING.md`, `CITATION.cff`, `benchmarks/README.md`, and `examples/` with the current runtime surface, fixed five broken markdown anchors, removed Unicode em dashes from user-facing strings and docs, and switched examples `00` and `03` to public `pubrun.get_current_run()`.
+
 ## [1.4.0] - 2026-11-26
 
 ### Added

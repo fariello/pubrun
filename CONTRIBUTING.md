@@ -73,7 +73,9 @@ python3 scripts/sanitize_paths.py --check --all  # audit the whole tree
 If a flagged value is legitimate (for example a documentation example path), add it
 to the `whitelist` in `.sanitize-local.toml` (copy `.sanitize-local.toml.example` to
 start). Generic placeholder paths used in tests are already allowed in the tracked
-`.sanitize-allow.toml`. The same check runs in CI.
+`.sanitize-allow.toml`. The same check runs in CI. The optional `check-local-leaks`
+hook uses the maintainer's `aw` CLI when installed and skips cleanly if `aw` is not
+present on your PATH.
 
 ## Reporting issues
 
@@ -93,7 +95,7 @@ Please do not include secrets, credentials, private file paths, unpublished data
 
 Benchmark results help verify pubrun's overhead claims across real hardware, filesystems, and schedulers.
 
-1. From a source checkout, run `pubrun bench` (or `pubrun bench --quick`). By default it writes only a redacted, share-safe file (`*.redacted.json`); add `--unredacted` if you also want the identifying copy for your own analysis. It runs a share-safety check on the redacted file.
+1. From any working directory with `pubrun` installed (wheel or source checkout), run `pubrun bench` (or `pubrun bench --quick`). By default it writes only a redacted, share-safe file (`*.redacted.json`); add `--unredacted` if you also want the identifying copy for your own analysis. It runs a share-safety check on the redacted file.
 2. On an interactive terminal, pubrun then offers to publish the redacted result to GitHub (press Enter to accept). This uses the GitHub CLI (`gh`): it creates an unlisted Gist of the redacted file and opens an issue linking it, or embeds the JSON inline when small. Install and authenticate `gh` first (`gh auth login`) for the one-command path; pubrun tells you if it is missing.
 3. No `gh`, or prefer the browser? Use `pubrun bench --prepare-submission` to copy only the redacted file into a clean `pubrun-share/` folder, then attach that `*.redacted.json` file to the benchmark Issue Form (the command prints the link) and check the privacy box.
 4. On an HPC login node, pubrun offers to submit the job to Slurm and, if you accept, waits for it to finish and then contributes from the login node. If the wait is interrupted, finish later with `pubrun bench --submit-file <path>`.
@@ -145,4 +147,4 @@ Contributors are expected to adhere to the [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Maintainer review
 
-The maintainer will review issues and pull requests as availability permits. Acceptance of a contribution depends on correctness, maintainability, fit with project scope (including maintaining the zero-dependency, lightweight footprint), tests, documentation, and compatibility with existing behavior.
+The maintainer will review issues and pull requests as availability permits. Acceptance of a contribution depends on correctness, maintainability, fit with project scope (including maintaining the zero-dependency footprint on Python 3.11+ and lightweight runtime), tests, documentation, and compatibility with existing behavior.

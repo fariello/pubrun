@@ -106,8 +106,8 @@ def _live_fs_health_findings(fs_data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 WARN, f"fs_hung_{label}",
                 f"a capacity probe of {where} ({mp}, {ft}) did not return within the check "
                 f"(still pending after {live.get('waited_s', '?')}s).",
-                "This mount appears wedged/very slow. Any script doing I/O here — not just "
-                "pubrun — is likely to stall; use node-local storage or a healthy mount."))
+                "This mount appears wedged/very slow. Any script doing I/O here (not just "
+                "pubrun) is likely to stall; use node-local storage or a healthy mount."))
         elif status == "complete" and live.get("slow"):
             findings.append(_finding(
                 WARN, f"fs_slow_{label}",

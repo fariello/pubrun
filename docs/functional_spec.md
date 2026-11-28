@@ -379,7 +379,7 @@ Supported locations, applied in precedence order (lowest to highest):
 | 2 | User home config | `$XDG_CONFIG_HOME/pubrun/config.toml`, else `~/.config/pubrun/config.toml` (`%APPDATA%/pubrun/config.toml` on Windows when `APPDATA` is set) |
 | 3 | Local deep config | `./.config/pubrun/config.toml` |
 | 4 | Local root config | `./.pubrun.toml` |
-| 5 | Environment variables | `PUBRUN_PROFILE` (deprecated, inert), `PUBRUN_META_REF` |
+| 5 | Environment variables | `PUBRUN_OUTPUT_DIR`, `PUBRUN_META_REF`, `PUBRUN_PROFILE` (deprecated, inert) |
 | 6 (highest) | API overrides | `pubrun.start(output_dir="./runs", console={"capture_mode": "standard"})` |
 
 When both `.pubrun.toml` and `.config/pubrun/config.toml` exist in the same directory, `.pubrun.toml` takes precedence (it is applied last).
@@ -396,11 +396,14 @@ An empty or whitespace-only `XDG_CONFIG_HOME` or `APPDATA` is treated as unset. 
 | `PUBRUN_IMPORT_MODE` | Selects the import mode: `auto`, `noauto`, `nopatch`, `noconsole`, `minimal`, or `full`. Overrides `PUBRUN_AUTO_START` and config files (`[imports].mode`, `[core].auto_start`). `PUBRUN_RUN_MODE_OVERRIDE` and explicit submodule imports such as `import pubrun.noauto` take precedence over it (Section 3.4). Matching ignores case and surrounding whitespace; any other value is ignored. `pubrun run --mode` sets it alongside `PUBRUN_RUN_MODE_OVERRIDE` in the child process (Section 11.13). Consumed in the boot sequence (not in `resolve_config()`). |
 | `PUBRUN_PROFILE` | Deprecated and inert. Sets `[core].profile` in `resolve_config()` between local config and API overrides, records a `profile_deprecated` notice in `config.notices` when set to any value other than `"default"`, and never controls capture depth. |
 | `PUBRUN_AUTO_START` | Overrides `[core].auto_start`. `"1"`, `"true"`, `"yes"`, and `"on"` select `auto` mode; `"0"`, `"false"`, `"no"`, and `"off"` select `noauto` mode (Section 3.3). Used only when `PUBRUN_IMPORT_MODE` is unset or invalid. Consumed in the boot sequence (not in `resolve_config`). |
+| `PUBRUN_OUTPUT_DIR` | Sets `[core].output_dir` in `resolve_config()` between local config and API overrides. Whitespace is stripped (blank is treated as unset), and `$VAR` / `~` paths are expanded. Overridden by explicit `pubrun.start(output_dir=...)` or CLI `--dir`. |
 | `PUBRUN_META_REF` | Sets `[core].meta_ref`. Consumed in `resolve_config()` between local config and API overrides. |
 | `PUBRUN_IMPORT_CONFLICT` | Overrides `[imports].on_conflict`: `ignore`, `warn`, or `error`. Matching ignores case and surrounding whitespace; any other value is ignored. Applies when two imports request different modes. Consumed in the boot sequence (not in `resolve_config`). |
 | `XDG_CONFIG_HOME` | Base directory of the user home config (Section 10.2) when not on Windows, or on Windows when `APPDATA` is unset. Empty or whitespace-only means unset, and the base directory is then `~/.config`. Read by both the boot sequence and `resolve_config()`. |
 | `APPDATA` | Windows only. Base directory of the user home config when set. Empty or whitespace-only means unset. Read by both the boot sequence and `resolve_config()`. |
 | `NO_COLOR` | Disables ANSI color output in CLI, report, diff, and status renderers when set to a non-empty value. Read by CLI and report modules (not `resolve_config()`). |
+| `FORCE_COLOR` | Forces ANSI color output even when stdout is not a TTY (overridden by `NO_COLOR` or `--no-color`). Read by CLI and report modules (not `resolve_config()`). |
+| `PUBRUN_RESULTS_DIR` | Overrides the default writable results directory for `pubrun bench` and packaged HPC submit scripts (takes precedence over `benchmarks/results/` in a checkout and `./pubrun-bench-results/` outside one). |
 | `PUBRUN_DEBUG` | Enables `[DEBUG]` diagnostic output in CLI and report output helpers when set to a non-empty value (`src/pubrun/report/output.py::debug_enabled`). Not read by `resolve_config()`. |
 
 ### 10.4 Configuration Contents
@@ -477,13 +480,14 @@ pubrun meta [--out PATH] [--basic|--standard|--deep]
 Compiles execution metrics into a human-readable diagnostic summary, extracts specific run sections, or displays resolved configuration.
 
 ```
-pubrun show [RUN_DIR] [logs|env|packages] [--basic|--standard|--deep] [--utc] [FILTERS]
+pubrun show [RUN_DIR] [logs|env|packages] [--dir PATH] [--basic|--standard|--deep] [--utc] [FILTERS]
+pubrun show [logs|env|packages] [RUN_DIR] [--dir PATH] [--utc]
 pubrun show config [--all]
 pubrun show default config
-pubrun show run config [RUN_ID] [--all]
+pubrun show run config [RUN_ID] [--dir PATH] [--all]
 ```
 
-- Accepts an optional single `RUN_DIR` (or recency index, ID prefix, or path) and an optional section (`logs`, `env`, or `packages`); a bare section name without `RUN_DIR` applies to the selected run.
+- Accepts an optional single `RUN_DIR` (or recency index, ID prefix, or path) and an optional section (`logs`, `env`, or `packages`), in either `<RUN_DIR> <section>` or `<section> [RUN_DIR]` order; a bare section name without `RUN_DIR` applies to the selected run. `--dir PATH` overrides the run directory to scan.
 - Supports filter-based multi-run display when `RUN_DIR` is omitted: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`. With no `RUN_DIR`, filters, or `-n`, defaults to the single most recent run.
 - `--utc` formats displayed timestamps in UTC instead of local time.
 - Config subforms display the current resolved config (`show config`), shipped defaults (`show default config`), or a recorded run's resolved config (`show run config [RUN_ID]`); `--all` annotates every key with its source layer instead of only overridden keys.
@@ -495,12 +499,12 @@ pubrun show run config [RUN_ID] [--all]
 Compiles execution provenance into a publication-ready "Computational Methods" paragraph.
 
 ```
-pubrun methods [RUN_DIR] [--format markdown|latex] [--all] [FILTERS]
+pubrun methods [RUN_DIR] [--dir PATH] [--format markdown|latex] [--all] [FILTERS]
 ```
 
 - Hydrates the manifest with any linked parent `meta.json` before generating output.
-- If `RUN_DIR` is omitted, auto-detects the most recent matching run.
-- CLI `--format` defaults to `markdown`. The `[methods].format` configuration key controls only the auto-generated `methods.md` or `methods.tex` file written at run finalization (`src/pubrun/writer.py::ArtifactWriter.write_artifacts`).
+- If `RUN_DIR` is omitted, auto-detects the most recent matching run (`--dir PATH` overrides the runs directory).
+- When `--format` is omitted, `pubrun methods` reads `[methods].format` from resolved configuration (defaulting to `markdown`), matching the auto-generated `methods.md` or `methods.tex` file written at run finalization (`src/pubrun/writer.py::ArtifactWriter.write_artifacts`).
 - `--all` aggregates all matching runs into one representative paragraph with a variance note where runs differ (cannot be combined with a positional `RUN_DIR`).
 - Supports the shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`.
 
@@ -509,10 +513,10 @@ pubrun methods [RUN_DIR] [--format markdown|latex] [--all] [FILTERS]
 Extracts the shell command needed to re-execute a recorded run, with optional read-only offline preflight checks.
 
 ```
-pubrun rerun [RUN_DIR] [--preflight] [--strict] [--fail-on warn|mismatch|unknown] [--json] [FILTERS]
+pubrun rerun [RUN_DIR] [--dir PATH] [--preflight] [--strict] [--fail-on warn|mismatch|unknown] [--json] [FILTERS]
 ```
 
-- Reads `invocation.rerun_command` from the manifest (or reconstructs it from `.pubrun.lock` when a run has no manifest yet) and prints it to stdout.
+- Reads `invocation.rerun_command` from the manifest (or reconstructs it from `.pubrun.lock` when a run has no manifest yet) and prints it to stdout. `--dir PATH` overrides the runs directory.
 - `--preflight` hydrates any linked parent `meta_ref` and runs a read-only offline comparison against the current environment without executing the command. In human mode, preflight diagnostics go to stderr so stdout stays clean for piping (`pubrun rerun --preflight | bash`).
 - `--strict`, `--fail-on {warn,mismatch,unknown}`, and `--json` all require `--preflight`. `--strict` (default threshold `warn`) or `--fail-on` exits 1 and suppresses stdout when the threshold triggers.
 - Supports shared run-filter options (`-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`; does not accept `-n`/`--limit`).
@@ -522,10 +526,10 @@ pubrun rerun [RUN_DIR] [--preflight] [--strict] [--fail-on warn|mismatch|unknown
 Generates a structural comparison between two execution traces.
 
 ```
-pubrun diff [RUN_DIR_A] [RUN_DIR_B] [OPTIONS]
+pubrun diff [RUN_DIR_A] [RUN_DIR_B] [--dir PATH] [OPTIONS]
 ```
 
-- Accepts 0, 1, or 2+ positional run directories (extra arguments beyond two are ignored): 0 compares the last two matching runs, and 1 compares that run against the most recent other matching run.
+- Accepts 0, 1, or 2 positional run directories: 0 compares the last two matching runs, 1 compares that run against the most recent other matching run, and passing more than two positional run directories exits with status 2. `--dir PATH` overrides the runs directory.
 - Hydrates both manifests before comparing.
 
 Options:
@@ -553,13 +557,14 @@ pubrun cite [--style apa|mla|chicago|bibtex]
 Lists all runs with their current status or inspects a specific run in detail.
 
 ```
-pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [FILTERS]
+pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [FILTERS]
 ```
 
 - Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file PID liveness checks and signal analysis.
 - Shows script name with command-line arguments when terminal width permits.
 - Verbose mode (`-v`) includes PID, hostname, RSS, CPU, events, and signals.
 - `--utc` displays timestamps in UTC instead of local time.
+- `--json` emits strict JSON (`{"total_runs", "matched_runs", "runs"}` for listings, or `{"run": {...}}` for a single run).
 - Inspect mode (`pubrun status <id>`) shows full detail for a single run.
 - Supports shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`.
 
@@ -568,12 +573,12 @@ pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [FILTERS]
 Interactively delete old run directories.
 
 ```
-pubrun clean [--dir PATH] [-y|--yes] [--dry-run] [FILTERS]
+pubrun clean [--dir PATH] [-y|--yes] [--dry-run] [--force-remote-locks] [FILTERS]
 ```
 
 - Lists candidates with age and size before prompting for confirmation.
 - Interactive mode: requires explicit selection by number, range (e.g. `1-3,5`), or `all`. Shows a confirmation table of selected runs before final `y/N` prompt. Nothing is deleted without explicit confirmation.
-- Running processes are never deleted regardless of filters.
+- Running processes (and runs holding a lock from a different remote hostname unless `--force-remote-locks` is explicitly passed) are never deleted regardless of filters.
 - Supports shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`.
 - `--older-than` accepts days (`7d`), hours (`24h`), minutes (`30m`), seconds (`90s`), or bare numbers (days). Invalid, empty, non-finite, or negative values are rejected with an error and no runs are deleted.
 - `--status` accepts comma-separated values (e.g. `completed,failed`). Default: all non-running.
@@ -624,7 +629,7 @@ pubrun init [DEST]
 Evaluates a completed run's manifest (with parent `meta_ref` hydration) across structured reproducibility categories and runs optional offline preflight checks.
 
 ```
-pubrun inspect [RUN_DIR] [-v|--show-suggestions] [--preflight] [--json] [--strict] [--fail-on warn|mismatch|unknown] [FILTERS]
+pubrun inspect [RUN_DIR] [--dir PATH] [-v|--show-suggestions] [--preflight] [--json] [--strict] [--fail-on warn|mismatch|unknown] [FILTERS]
 ```
 
 - Read-only and offline: evaluates recorded network filesystems, capture completeness, parent-snapshot checks, and optional `--preflight` comparisons against the current host.
@@ -662,9 +667,9 @@ pubrun bench [--quick|--full|--rigorous] [--no-baseline] [--iterations N] [--pas
 Renders resource utilization summaries and ASCII charts over a run's lifecycle (hydrating any linked parent `meta_ref`).
 
 ```
-pubrun res [RUN_DIR] [--average] [-l|--last WINDOW] [-w|--width COLS] [FILTERS]
-pubrun cpu [RUN_DIR] [--average] [-l|--last WINDOW] [-w|--width COLS] [FILTERS]
-pubrun mem [RUN_DIR] [--average] [-l|--last WINDOW] [-w|--width COLS] [FILTERS]
+pubrun res [RUN_DIR] [--dir PATH] [--utc] [--average] [-l|--last WINDOW] [-w|--width COLS] [FILTERS]
+pubrun cpu [RUN_DIR] [--dir PATH] [--utc] [--average] [-l|--last WINDOW] [-w|--width COLS] [FILTERS]
+pubrun mem [RUN_DIR] [--dir PATH] [--utc] [--average] [-l|--last WINDOW] [-w|--width COLS] [FILTERS]
 ```
 
 - `res` (alias `resources`) renders both memory and CPU charts plus recorded `system_memory`, `load_average`, `system_iowait_pct` (node-wide, indicative only), and per-process `io_counters`.
@@ -685,14 +690,14 @@ pubrun ui [--dir PATH]
 
 ### 11.21 Issue Reporting and Feedback (`report-bug`, `feedback`)
 
-Two distinct primary subcommands for reporting issues or sending feedback.
+Issue-reporting subcommand (`report-bug`) with `feedback` as a hidden alias sharing the same handler.
 
 ```
-pubrun report-bug
-pubrun feedback
+pubrun report-bug [--no-browser]
+pubrun feedback [--no-browser]
 ```
 
-- Prints copy-ready environment diagnostics (`pubrun` version, Python version, platform, machine, processor, and system time) and opens the GitHub issue tracker URL (`https://github.com/fariello/pubrun/issues/new`) in the default browser (or prints the URL if no browser can be launched).
+- Prints copy-ready environment diagnostics (`pubrun` version, Python version, platform, machine, processor, and system time) and, on an interactive local graphical session unless `--no-browser` is passed, opens the GitHub issue tracker URL (`https://github.com/fariello/pubrun/issues/new`) in the default browser (or prints the URL on headless/non-TTY/SSH sessions).
 
 ### 11.22 Global CLI Options and Aliases
 
@@ -760,7 +765,7 @@ Replay is **advisory, not guaranteed**. Environment differences between the orig
 | `paused()` | Context manager | Suspends *recording* (console tee + subprocess spy) on the calling thread for the block: output still prints, subprocesses still run, but are not recorded. Thread-local, ref-counted/nestable, resumes on exception. Does not pause `annotate()`/`phase()` or resource sampling. |
 | `tracked_run(**overrides)` | Context manager | Wraps `start()`/`stop()`. Exit outcome (`_classify_exit_outcome`, `_stop_for_exit`): `KeyboardInterrupt` sets `"interrupted"`, `SystemExit(0)` or `SystemExit(None)` sets `"completed"`, and other exceptions or non-zero `SystemExit` set `"failed"`; `SystemExit` also records its exit code on signal capture. |
 | `audit_run(func=None, **overrides)` | Decorator | Wraps a function in `start()`/`stop()` and preserves return value. Applies the same exit-outcome rules as `tracked_run()` (`KeyboardInterrupt` -> `"interrupted"`, `SystemExit(0)` or `SystemExit(None)` -> `"completed"`, other exceptions or non-zero `SystemExit` -> `"failed"`, recording `SystemExit` exit code on signal capture), then re-raises. |
-| `diff(run_dir_a, run_dir_b, ignores=None)` | Returns `dict` | Compares two run directories after hydrating both manifests (`src/pubrun/core.py::diff`). `ignores` is optional and defaults to `[diff].ignore_standard` (or legacy `[diff].ignore` when `ignore_standard` is absent). Returns `{"added": ..., "removed": ..., "modified": ..., "same": ...}`. |
+| `diff(run_dir_a, run_dir_b, ignores=None, *, depth="standard", show_same=False)` | Returns `dict` | Compares two run directories after hydrating both manifests (`src/pubrun/core.py::diff`). `depth` (`"basic"`, `"standard"`, or `"deep"`) selects the default `[diff].ignore_*` list when `ignores` is `None`; `show_same=True` includes unchanged keys. Returns `{"added": ..., "removed": ..., "modified": ..., "same": ...}`. |
 | `report(name, data)` | Returns `None` | Writes a JSON (`dict`/`list`) or text report into the run directory and emits an annotation. Subject to `[events].on_inactive_annotate` when no run is active. |
 | `artifact(filename, content)` | Returns `None` | Writes a text or bytes file into the run directory (run-internal output) and emits an annotation. Subject to `[events].on_inactive_annotate` when no run is active. |
 | `print(*args, **kwargs)` | Returns `None` | Calls the builtin `print()` and appends the text to `stdout.log`, skipping direct append when `file=` is not `sys.stdout`, inside `pubrun.paused()`, or when the run's active console tee on `sys.stdout` already records stdout (`src/pubrun/core.py::_should_log_pubrun_print`). |
@@ -993,10 +998,10 @@ A valid implementation must satisfy all of the following:
 
 1. `import pubrun` works cleanly.
 2. `from pubrun import start` works cleanly.
-3. Plain import is lightweight and safe (boot failure does not crash).
+3. Plain import is lightweight and safe (boot failure does not crash, and `importlib.util.find_spec` module discovery suppresses auto-start so probing never starts a run or deadlocks under the import lock).
 4. Configuration is discovered from home and local locations.
 5. `pubrun --create-config` creates a fully commented default config.
-6. `pubrun --show-config` displays the default config.
+6. `pubrun --show-config` displays the default config (deprecated hidden compatibility flag; prefer `pubrun show default config`).
 7. `pubrun --info` displays system capabilities.
 8. `pubrun --run-tests` executes the self-test suite.
 9. One-line explicit usage (`pubrun.start()` / `pubrun.stop()`) works.
@@ -1007,7 +1012,7 @@ A valid implementation must satisfy all of the following:
 14. Sensitive values are redacted by default.
 15. Environment variable `PUBRUN_META_REF` sets `core.meta_ref`.
 16. Environment variable `PUBRUN_AUTO_START` overrides auto-start.
-17. Environment variable `PUBRUN_PROFILE` overrides `core.profile`.
+17. Environment variable `PUBRUN_PROFILE` sets `core.profile` (deprecated and inert; retained for 1.x compatibility with a `profile_deprecated` config notice).
 18. Phase and annotation events bypass event throttling.
 
 ---

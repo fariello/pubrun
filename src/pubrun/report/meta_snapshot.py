@@ -120,9 +120,9 @@ def generate_meta_snapshot(output_path: str, depth: str) -> None:
         line = f"{label}: {summary} ({dt*1000:.0f} ms)"
         if state == "suppressed":
             # Deliberately off at this depth: informational, not a problem.
-            _out.info(f"{line} — capture_state={state}", stream=sys.stdout)
+            _out.info(f"{line} - capture_state={state}", stream=sys.stdout)
         elif state and state != "complete":
-            _out.warn(f"{line} — capture_state={state}", stream=sys.stdout)
+            _out.warn(f"{line} - capture_state={state}", stream=sys.stdout)
         else:
             _out.ok(line, stream=sys.stdout)
         return data

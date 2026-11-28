@@ -4,26 +4,25 @@ Known issues and deferred improvements for future releases.
 
 ---
 
-## Release-time actions (MUST do when publishing the next PyPI release)
+## Release-time actions (maintainer checklist)
 
-### Yank prior releases from PyPI after 1.4.0 is live
+### Confirm prior PyPI releases (`0.1.1`-`1.3.0`) are yanked and Zenodo DOI refreshed
 
 pubrun <= 1.3.0 was published to PyPI under **BSD-3-Clause** before the project relicensed to
 **Apache-2.0** (`v1.3.1` was tagged locally only and never published to PyPI), and earlier
 releases (`v1.0.0`-`v1.3.0`) also carried erroneous placeholder citation metadata introduced by
-automated tooling. When the clean Apache-2.0 **1.4.0** release is published to PyPI, **yank every
-prior PyPI release (`0.1.1`-`1.3.0`)** so new installs resolve to `1.4.0` while existing pinned
-installs keep working.
+automated tooling. The clean Apache-2.0 **1.4.0** release is now live on PyPI (`latest == 1.4.0`).
+Confirm that every prior PyPI release (`0.1.1`-`1.3.0`) has been **yanked** so new installs
+resolve to `1.4.0` (or newer) while existing pinned installs keep working.
 
-Steps (maintainer / operator, gated inside `release-review` Section 9):
-1. Publish the clean Apache-2.0 `1.4.0` release to PyPI first (never leave the package with
-   zero installable versions).
-2. Yank `0.1.1`-`1.3.0` on PyPI (Manage -> each release -> Options -> **Yank**; do NOT
-   delete).
-3. Confirm `pip install pubrun` resolves to `1.4.0` and yanked versions show the yanked
-   banner on PyPI.
-4. Confirm the `v1.4.0` GitHub Release triggers Zenodo to refresh concept DOI
-   `10.5281/zenodo.20801582` (currently pointing at `v1.2.0`) to the clean `1.4.0` archive.
+Verification steps (maintainer / operator):
+1. Confirm `1.4.0` (or the next published Apache-2.0 release) is live on PyPI.
+2. Confirm `0.1.1`-`1.3.0` are yanked on PyPI (Manage -> each release -> Options -> **Yank**;
+   do NOT delete).
+3. Confirm `pip install pubrun` resolves to the latest Apache-2.0 release and yanked versions
+   show the yanked banner on PyPI.
+4. Confirm the GitHub Release triggered Zenodo to refresh concept DOI
+   `10.5281/zenodo.20801582` to the clean Apache-2.0 archive.
 
 ---
 

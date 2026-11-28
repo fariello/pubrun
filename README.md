@@ -193,10 +193,10 @@ pubrun methods --format markdown
 >
 > Key dependencies tracked include torch (v2.0.1), numpy (v1.24.3).
 >
-> To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `a1b2c3d4`. Environment and execution provenance were captured with pubrun v1.3.1 [1].
+> To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `a1b2c3d4`. Environment and execution provenance were captured with pubrun v1.4.0 [1].
 >
 > **References:**
-> [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun
+> [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://doi.org/10.5281/zenodo.20801582 (https://github.com/fariello/pubrun)
 
 > [!NOTE]
 > **Windows support**: `pubrun` works on Windows, but some capture engines have reduced functionality. Process `uid`/`gid` fields are not available, and `os.system` interception uses shell-string parsing rather than structured argument lists. Process-tree memory is not measured (only the main process is sampled). System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they come from `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`.
@@ -218,10 +218,10 @@ pubrun init
 ```
 
 ### `pubrun report-bug` / `pubrun feedback`
-Open the GitHub issue tracker and print environment diagnostics for copy-pasting. `report-bug` files a bug report or feature request; `feedback` sends general feedback.
+Open the GitHub issue tracker (on interactive graphical sessions; pass `--no-browser` to print the URL only) and print environment diagnostics for copy-pasting. `feedback` is a hidden alias of `report-bug` using the same flow.
 ```bash
-pubrun report-bug
-pubrun feedback
+pubrun report-bug [--no-browser]
+pubrun feedback [--no-browser]
 ```
 
 ### `pubrun cite`
@@ -302,9 +302,10 @@ pubrun methods [RUN_DIR] --format markdown|latex
 ```
 
 ### `pubrun show`
-A diagnostic viewer that surfaces execution timing, hardware, dependencies, and codebase drift. Pass an optional section (`logs`, `env`, or `packages`) for one run, or use the standard run filters (`-n`, `-f`, `-s`) to inspect several runs. (The name `report` remains as a backward-compatible alias.)
+A diagnostic viewer that surfaces execution timing, hardware, dependencies, and codebase drift. Pass an optional section (`logs`, `env`, or `packages`) before or after the run selector (`pubrun show 1 env` or `pubrun show env 1`), or use the standard run filters (`-n`, `-f`, `-s`) to inspect several runs. (The name `report` remains as a backward-compatible alias.)
 ```bash
 pubrun show ./runs/pubrun-A env --deep  # single run, optional section
+pubrun show env 1                       # section-first form for most recent run
 pubrun show -n 2 --deep                 # two most recent runs
 pubrun show -f train.py                 # runs matching script/arg filter
 ```

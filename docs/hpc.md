@@ -6,7 +6,7 @@
 
 ## Where pubrun fits (alongside MLflow, Weights and Biases, and DVC)
 
-pubrun is a lightweight, zero-dependency, zero-infrastructure provenance and reproducibility **component**, not a platform. It complements experiment-tracking and data-versioning tools rather than replacing them:
+pubrun is a lightweight, zero-dependency (Python 3.11+), zero-infrastructure provenance and reproducibility **component**, not a platform. It complements experiment-tracking and data-versioning tools rather than replacing them:
 
 - **MLflow / Weights and Biases** are experiment-tracking services (metrics, params, model registries, dashboards, usually a server or account). pubrun does not track metrics or host a dashboard; it captures the *execution provenance* of a run (code, dependencies, hardware, environment, inputs, logs) into a local schema-validated manifest. Use them together: track your metrics in MLflow or W&B, and let pubrun record exactly what produced each run.
 - **DVC** versions data and pipeline stages. pubrun does not version data; it records what a run actually used and did. They are complementary: DVC pins the inputs, pubrun captures the run.
@@ -62,7 +62,7 @@ the host the run executed on, because any live re-checks would reflect the wrong
 ### Preflight on a cluster
 
 `pubrun inspect --preflight` compares the recorded run with the machine you are on now,
-read-only and offline (see [CLI: inspect](cli.md#inspect--post-hoc-run-diagnosis)). Run it on
+read-only and offline (see [CLI: inspect](cli.md#inspect-post-hoc-run-diagnosis)). Run it on
 the node type where you plan to rerun, for example inside an interactive allocation on a
 compute node, rather than on the login node:
 

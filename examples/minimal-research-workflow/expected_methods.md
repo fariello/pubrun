@@ -12,7 +12,7 @@ Standard library dependencies were utilized.
 To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `<8-char-sha>` (origin: <remote-url>). Environment and execution provenance were captured with pubrun v<version> [1].
 
 **References:**
-[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun
+[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://doi.org/10.5281/zenodo.20801582 (https://github.com/fariello/pubrun)
 ```
 
 Notes on template variations:

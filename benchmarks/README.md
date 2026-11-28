@@ -410,12 +410,12 @@ Advanced / manual:
   every raw timing while fitting the shared file under GitHub's issue-body cap:
   - **Static scenario descriptors are defined once**, in a top-level `scenario_defs` map
     (`{name: {group, mode, workload, config}}`). Passes reference scenarios by name and no
-    longer repeat these descriptors. (There is **no** top-level `scenarios` key anymore — the
-    old schema/1 last-pass alias was removed; readers use `scenario_defs` + per-pass timings.)
-  - **Raw timings are grouped per pass**: each `pass_results[i]` carries only what *varies* —
+    longer repeat these descriptors. (There is **no** top-level `scenarios` key anymore; the
+    old schema/1 last-pass alias was removed, and readers use `scenario_defs` + per-pass timings.)
+  - **Raw timings are grouped per pass**: each `pass_results[i]` carries only what *varies*:
     `pass`, `pass_env`, a `timings` map (`{name: [raw wall times in run order]}`), a
     `failures` map (`{name: int}`), and (if any) a `skipped` map (`{name: reason}`). Timings
-    are stored rounded to **6 decimal places** (microsecond-ish; ample for wall-clock) — the
+    are stored rounded to **6 decimal places** (microsecond-ish; ample for wall-clock), the
     one lossy step, and a deliberate one: it is the decisive size lever and far finer than any
     real signal. Every raw sample is retained, so you can still compute any statistic, inspect
     distribution shape, and **pool correctly across submissions** (you cannot average medians).
@@ -426,32 +426,32 @@ Advanced / manual:
     no per-scenario descriptors, no stored stats).
   - Two timestamps are recorded: `generated_utc` (canonical) and `generated_local` (local ISO
     time **with** its UTC offset). The filename timestamp stays UTC.
-  - `machine.python` gains non-identifying `environment_kind` (venv/conda/system/…),
-    `in_venv`, and `sys_path_len` — these **survive share-redaction**, so a result
+  - `machine.python` gains non-identifying `environment_kind` (venv/conda/system/...),
+    `in_venv`, and `sys_path_len`; these **survive share-redaction**, so a result
     stays interpretable after PII masking.
-  - `machine.filesystem` — the filesystem type of `$TMPDIR`, the results dir, the
+  - `machine.filesystem`: the filesystem type of `$TMPDIR`, the results dir, the
     `pubrun` install, the **Python install prefix**, `/dev/shm`, and the I/O-baseline
     target (flags **network filesystems** like NFS/Lustre that silently inflate I/O).
     On `pubrun bench` (a diagnostic context) each entry also gets a `live` sub-dict
     with capacity/inode/read-only data and a **hung/slow** status from a background
     `statvfs` probe.
-  - `machine.slurm` — Slurm allocation context (`job_id`, `cpus_per_task`,
-    `partition`, `node`, …) when running under Slurm.
-  - `pass_results[i].pass_env` — the dynamic host state (available RAM, load
+  - `machine.slurm`: Slurm allocation context (`job_id`, `cpus_per_task`,
+    `partition`, `node`, ...) when running under Slurm.
+  - `pass_results[i].pass_env`: the dynamic host state (available RAM, load
     average, node iowait) captured at the **start of each pass**, so a node that
     got loaded between passes is visible rather than silently confounding results.
   Older `pubrun-benchmark/2`/`3`/`4` files remain readable by `aggregate.py`/`plot.py`
-  (version-gated: `/4` and earlier use their stored stats; `/5` recomputes from timings —
+  (version-gated: `/4` and earlier use their stored stats; `/5` recomputes from timings, and
   the aggregate output is identical either way).
 - **Overhead** is the median of a scenario minus its group baseline:
   - `startup` scenarios compare against `baseline-noop` (a bare `python noop.py`).
   - `feature` scenarios compare against `feature-baseline`; note `feature-none`
-    (pubrun active with everything off) captures pubrun's fixed startup cost —
+    (pubrun active with everything off) captures pubrun's fixed startup cost, so
     the *marginal* cost of a single feature is its delta above `feature-none`.
   - `hotpath` scenarios pair with their `*-baseline` (for example, `pubrun.open()`
     and `pubrun.register_input()` vs `builtins.open()`; `pubrun` never patches `open()`).
   - `io_baseline` scenarios are **ground-truth reference floors** (not overhead pairs):
-    `io-baseline-devnull` (write-only sink — isolates the open()/write path from any
+    `io-baseline-devnull` (write-only sink; isolates the open()/write path from any
     storage), `io-baseline-devshm` (RAM-backed tmpfs, Linux; skipped where `/dev/shm` is
     unavailable), and `io-baseline-tmpdir` (the default temp filesystem). Comparing these
     tells you how much of a run's I/O time is storage vs. the write path itself, and lets

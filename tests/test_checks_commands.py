@@ -447,7 +447,7 @@ class TestSelfCheckCLI:
         assert res.returncode == 0
         # one line per check with a canonical prefix
         assert "[ OK  ]" in res.stdout or "[WARN ]" in res.stdout
-        assert "checks in" in res.stdout and "s —" in res.stdout  # "N checks in 0.01s — ..."
+        assert "checks in" in res.stdout and "s -" in res.stdout  # "N checks in 0.01s - ..."
 
     def test_quiet_is_one_liner(self):
         res = run_pubrun("self-check", "--quiet", env={"NO_COLOR": "1"})

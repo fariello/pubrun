@@ -165,7 +165,7 @@ class RunResourcesView(Vertical):
             if not events.exists():
                 body.update(
                     "No resource samples recorded for this run "
-                    "(no events.jsonl — the run was very short or resource capture was off)."
+                    "(no events.jsonl; the run was very short or resource capture was off)."
                 )
             else:
                 body.update(format_resource_digest(series or {"timestamps": []}))

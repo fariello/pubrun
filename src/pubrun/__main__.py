@@ -1481,7 +1481,7 @@ def _run_self_check(show_suggestions: bool, as_json: bool, strict: bool, quiet: 
             detail = c.get("detail") or ""
             line = f"  {marker} {c.get('label', c.get('name', ''))}"
             if detail and c.get("status") != "ok":
-                line += f" — {detail}"
+                line += f" - {detail}"
             print(line)
             if show_suggestions and c.get("status") != "ok":
                 # Pull the suggestion from the matching finding, if any.
@@ -1491,7 +1491,7 @@ def _run_self_check(show_suggestions: bool, as_json: bool, strict: bool, quiet: 
                         break
         warns = sum(1 for c in checks if c.get("status") == "warn")
         summary = "all clear" if warns == 0 else f"{warns} concern(s)"
-        print(f"\npubrun self-check: {len(checks)} checks in {elapsed:.2f}s — {summary}.")
+        print(f"\npubrun self-check: {len(checks)} checks in {elapsed:.2f}s - {summary}.")
         if warns and not show_suggestions:
             print("Run with --show-suggestions for how to address each concern.")
 
@@ -3210,7 +3210,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         prog=prog_name,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            f"{prog_name}: Zero-dependency execution telemetry and publication engine.\n\n"
+            f"{prog_name}: Lightweight, zero-dependency (Python 3.11+) execution telemetry and publication engine.\n\n"
             "Command groups:\n"
             "  Setup & run:    init, run, meta, self-check\n"
             "  Inspect runs:   status, show, diff, inspect, rerun, combined\n"
@@ -3341,7 +3341,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     # ---------------- Bench Subparser ----------------
     bench_parser = subparsers.add_parser(
         "bench",
-        help="Run the pubrun overhead benchmark suite (auto-detects Slurm on HPC).",
+        help="Run the pubrun overhead benchmark suite (wheel or checkout; auto-detects HPC schedulers).",
         description="Run the pubrun overhead benchmark suite directly from a wheel "
                     "installation or a source checkout. Runs locally by default; on a "
                     "high-performance computing (HPC) login node with a supported "
@@ -3648,12 +3648,12 @@ def main(argv: Optional[List[str]] = None) -> None:
         "show",
         help="Analyze and display diagnostic telemetry from a specific run.",
         description="Analyze and display diagnostic telemetry from a specific run.",
-        epilog=f"Examples:\n  {prog_name} show\n  {prog_name} show 1\n  {prog_name} show runs/pubrun-XYZ env\n  {prog_name} show env\n  {prog_name} show config\n  {prog_name} show run config 1\n  {prog_name} show default config",
+        epilog=f"Examples:\n  {prog_name} show\n  {prog_name} show 1\n  {prog_name} show runs/pubrun-XYZ env\n  {prog_name} show env 1\n  {prog_name} show env\n  {prog_name} show config\n  {prog_name} show run config 1\n  {prog_name} show default config",
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    show_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help="Run selector (recency index #1/#2 as 1/2, run ID/prefix, or directory path; defaults to latest). Also the keyword 'config' (current resolved config), or 'run'/'default' in the `show <run|default> config` forms.")
-    show_parser.add_argument("section", type=str, nargs="?", help="Optional section to view ('logs', 'env', 'packages'), or 'config' in the `show run config` / `show default config` forms.")
-    show_parser.add_argument("config_extra", type=str, nargs="?", metavar="RUN", help="Optional run selector for `pubrun show run config <RUN>` (recency index #1/#2 as 1/2, run ID/prefix, or directory path). Defaults to the most recent run.")
+    show_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help="Run selector (recency index #1/#2 as 1/2, run ID/prefix, or directory path; defaults to latest), a section keyword ('logs', 'env', 'packages', optionally followed by a run selector), 'config' (current resolved config), or 'run'/'default' in `show <run|default> config`.")
+    show_parser.add_argument("section", type=str, nargs="?", help="Optional section ('logs', 'env', 'packages'), a run selector when the first argument is a section keyword, or 'config' in `show run config` / `show default config`.")
+    show_parser.add_argument("config_extra", type=str, nargs="?", metavar="CONFIG_RUN", help="Optional run selector for `pubrun show run config <CONFIG_RUN>` (recency index #1/#2 as 1/2, run ID/prefix, or directory path). Defaults to the most recent run.")
     show_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
 
     depth_group_show = show_parser.add_mutually_exclusive_group()
@@ -4031,7 +4031,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             app.run()
         except ImportError:
             print(
-                "pubrun is by default zero-dependency based and does not install the TUI dashboard.\n"
+                "pubrun is by default zero-dependency (Python 3.11+) and does not install the TUI dashboard.\n"
                 "Run `pip install textual rich` (or `pip install \"pubrun[tui]\"`) to run the UI.",
                 file=sys.stderr
             )

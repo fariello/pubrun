@@ -26,7 +26,7 @@ The import mode chosen at `import pubrun` time (`[imports].mode` or `[core].auto
 > annotates any key that a higher-precedence layer overrode (e.g. a local `.pubrun.toml` value that
 > shadowed a built-in default), so you can see not just the effective value but *why*. Use
 > `pubrun show run config [<id>]` for the exact config a past run used, or `pubrun show default config`
-> for the built-in defaults. See the [CLI reference](cli.md#show-config--inspect-resolved-configuration).
+> for the built-in defaults. See the [CLI reference](cli.md#show-config-inspect-resolved-configuration).
 
 ### Generating a Configuration File
 
@@ -372,6 +372,8 @@ long); override any of them in your `.pubrun.toml`.
 | `PUBRUN_IMPORT_CONFLICT` | Override `[imports].on_conflict`. Set to `"ignore"`, `"warn"`, or `"error"`. |
 | `PUBRUN_DEBUG` | Any non-empty value shows `[DEBUG]` CLI diagnostic lines. |
 | `NO_COLOR` | Any non-empty value disables ANSI color output across CLI commands. Passing `--no-color` sets this variable internally. |
+| `FORCE_COLOR` | Any non-empty value forces ANSI color output even when stdout is not a TTY (overridden by `NO_COLOR` or `--no-color`). |
+| `PUBRUN_RESULTS_DIR` | Override the default output directory for `pubrun bench` and packaged HPC benchmark scripts (takes precedence over `benchmarks/results/` inside a checkout and `./pubrun-bench-results/` outside one). |
 
 ---
 

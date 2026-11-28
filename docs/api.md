@@ -550,7 +550,7 @@ does not modify `manifest` or any file. `warnings` is a list of human-readable s
 ### `pubrun.report.checks.assess_run(manifest, *, manifest_path=None, hydration_report=None, current_hostname=None, preflight=False, cwd=None, check_hashes=True, ...) → dict`
 
 Returns the ten-key assessment documented for
-[`pubrun inspect --json`](cli.md#inspect--post-hoc-run-diagnosis): seven evidence categories,
+[`pubrun inspect --json`](cli.md#inspect-post-hoc-run-diagnosis): seven evidence categories,
 findings with evidence statuses, prioritized next actions, the parent snapshot report, and the
 non-guarantee `disclaimer`. Pass the `hydration_report` from `hydrate_manifest_with_report` so
 inherited sections are classified as `inherited`. Pass `current_hostname` to enable the
@@ -572,7 +572,7 @@ both return the same findings for the same inputs.
 ### `pubrun.report.checks.should_fail_strict(assessment, *, fail_on="warn") → bool`
 
 Applies the `--strict` / `--fail-on` thresholds (`"warn"`, `"mismatch"`, or `"unknown"`, as
-described in [CLI: inspect](cli.md#inspect--post-hoc-run-diagnosis)) to an assessment. Any
+described in [CLI: inspect](cli.md#inspect-post-hoc-run-diagnosis)) to an assessment. Any
 other `fail_on` value raises `ValueError`.
 
 > A clean assessment is not a guarantee: recorded provenance and an absence of findings support

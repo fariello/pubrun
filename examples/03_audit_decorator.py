@@ -6,20 +6,19 @@ Verifies that the decorator tracks both successful and failing functions.
 import os
 import json
 import pubrun.noauto as pubrun
-from pubrun.tracker import get_current_run
 
 
 @pubrun.audit_run()
 def success_task() -> str:
     """Return the run directory path."""
-    tracker = get_current_run()
+    tracker = pubrun.get_current_run()
     return getattr(tracker, "run_dir", getattr(tracker, "_run_dir", None))
 
 
 @pubrun.audit_run()
 def failing_task() -> None:
     """Raise an exception to test failure recording."""
-    tracker = get_current_run()
+    tracker = pubrun.get_current_run()
     global global_fail_dir
     global_fail_dir = getattr(tracker, "run_dir", getattr(tracker, "_run_dir", None))
     raise ValueError("Intentional test crash.")

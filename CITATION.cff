@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata below."
 title: "pubrun"
 abstract: >-
-  A lightweight, zero-dependency Python library for capturing execution
+  A lightweight, zero-dependency (Python 3.11+) Python library for capturing execution
   provenance and reproducibility metadata.
 type: software
 authors:

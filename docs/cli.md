@@ -105,7 +105,7 @@ After init, add `import pubrun` to your script to begin tracking.
 
 Prints system-configuration diagnostics for easy copy-paste and, on an interactive local
 graphical session, opens the GitHub issue tracker in your default browser. `feedback` is a
-hidden alias of `report-bug` with the same behavior. On non-TTY streams, headless Linux sessions
+hidden alias of `report-bug` that runs the same handler. On non-TTY streams, headless Linux sessions
 without `DISPLAY`/`WAYLAND_DISPLAY`, or SSH sessions without display forwarding, opening a
 browser is skipped automatically and the GitHub issue URL is printed instead.
 
@@ -466,7 +466,7 @@ pubrun combined [RUN_ID ...] [--dir PATH] [--output FILE] [-y|--yes] [--force] [
 
 | Flag | Description |
 |---|---|
-| `--dir PATH` | Override the output directory to scan (default: configured `output_dir` or `./runs`) |
+| `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`) |
 | `--output FILE` | Write combined logs to this file instead of stdout |
 | `-y`, `--yes` | Skip confirmation prompt for files > 250 MB |
 | `--force` | Force execution for files > 500 MB |
@@ -596,6 +596,7 @@ Renders a human-readable diagnostic summary of one or more runs, including timin
 
 ```bash
 pubrun show [RUN_DIR] [logs|env|packages] [--dir PATH] [--basic|--standard|--deep] [--utc] [run filters] [-n N]
+pubrun show [logs|env|packages] [RUN_DIR] [--dir PATH] [--utc]
 pubrun show config [--all] | show run config [<id>] [--dir PATH] [--all] | show default config
 ```
 
@@ -689,7 +690,7 @@ pubrun never runs the recorded command itself. It only prints it.
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). |
 | `--preflight` | Before printing the command, run the same read-only, offline preflight comparison as `pubrun inspect --preflight`. Diagnostics go to stderr. |
 | `--strict` | Requires `--preflight`. If the strict threshold triggers, exit `1` and print nothing to stdout. The threshold is `warn` unless `--fail-on` is given. |
-| `--fail-on {warn,mismatch,unknown}` | Requires `--preflight`. Set the strict threshold; implies `--strict`. Thresholds are the same as for [`inspect`](#inspect--post-hoc-run-diagnosis). |
+| `--fail-on {warn,mismatch,unknown}` | Requires `--preflight`. Set the strict threshold; implies `--strict`. Thresholds are the same as for [`inspect`](#inspect-post-hoc-run-diagnosis). |
 | `--json` | Requires `--preflight`. Print one JSON object to stdout instead of the bare command. |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | See [Standard run filters](#standard-run-filters) (select which run to read when `RUN_DIR` is omitted; `-n`/`--limit` is not accepted). |
 
@@ -840,7 +841,7 @@ pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [-f QUERY] [
 |---|---|
 | `pubrun status` | Compact table listing all runs (leading `#` recency index, ID, script, commit, started, status, exit code, elapsed) |
 | `pubrun status -v` | Verbose listing with PID, hostname, RSS, CPU, events, signals, and directory |
-| `pubrun status <run-id>` | Detailed inspection of a single run (supports prefix matching) |
+| `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
 
 **Options:**
 
@@ -888,7 +889,7 @@ For running processes, the inspect view also shows live RSS memory and CPU usage
 
 ### `ui`: Interactive Dashboard
 
-Launches the terminal user interface (TUI) dashboard to browse, inspect, and manage run records interactively. Tabs are `Run Details`, `Console Logs`, `Resources` (CPU/memory usage), `Semantic Diff`, `Actions & Citations`, and `TUI Settings`.
+Launches the terminal user interface (TUI) dashboard to browse, inspect, and manage run records interactively. Tabs are `Run Details`, `Console Logs`, `Resources` (CPU/memory usage), `Semantic Diff`, `Actions & Citations`, and `Project Config`.
 
 Requires the optional TUI extra: `pip install "pubrun[tui]"` (requires Python `>=3.8.1`, while core `pubrun` requires Python `>=3.8`).
 
@@ -902,7 +903,7 @@ pubrun ui [--dir PATH]
 
 | Flag | Description |
 |---|---|
-| `--dir PATH` | Override the directory containing the runs (default: configured `output_dir` or `./runs`) |
+| `--dir PATH` | Override the directory containing the runs (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`) |
 
 **Resources view:** selecting a run populates a **Resources** tab showing peak/avg/min for
 CPU and memory (main process, and the process tree when captured) plus a compact sparkline of

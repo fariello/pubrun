@@ -4,7 +4,7 @@
 >
 > - Recommendation 1 shipped as `resources.io_counters` (Linux `/proc/self/io`, implemented in `src/pubrun/capture/system_metrics.py::get_proc_io`).
 > - Recommendation 2 shipped as `pubrun.open()` with `ProvenanceFileProxy` (now in `src/pubrun/capture/file_io.py`) and `pubrun.register_file()`, `pubrun.register_input()`, and `pubrun.register_output()`. The `[capture.file_io].level` progression is `none < name < stat < realpath < hash`, with default `stat`.
-> - The "Proposed config knob" section below is superseded: its `level = "none"` default, level order, and `mode` and `exclude` keys were not shipped. The shipped keys under `[capture.file_io]` are `level`, `max_hash_bytes`, `max_total_hash_bytes`, `max_total_hash_seconds`, and `hash_algorithm`.
+> - The "Proposed config knob" section below is superseded: its `level = "none"` default, level order, and `mode` and `exclude` keys were not shipped. The shipped keys under `[capture.file_io]` are `level`, `max_tracked_files`, `max_hash_bytes`, `max_total_hash_bytes`, `max_total_hash_seconds`, and `hash_algorithm`.
 > - The proxy correctness gaps listed in Mechanism A were addressed: `ProvenanceFileProxy` now intercepts `read1`, `readinto`, `readinto1`, and `seek`, and text-mode hashes are computed from the on-disk bytes.
 > - Recommendation 3 (`sys.addaudithook`) is not implemented, and the Recommendation 4 rejection stands.
 > - The `core.py` line references in this record describe the code as of 2026-07-06.
