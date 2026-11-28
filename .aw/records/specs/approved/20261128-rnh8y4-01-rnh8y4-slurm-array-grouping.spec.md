@@ -88,6 +88,10 @@ Add a Python standard-library-only module `src/pubrun/capture/scheduler.py` expo
   - `partition`: `SLURM_JOB_PARTITION` (string, if present)
   - `capture_state`: `{"status": "complete"}`
 - Return `None` when no supported scheduler environment variables are set, so non-HPC manifests omit the `scheduler` section completely and remain structurally identical to existing manifests.
+- **Universal user-supplied run grouping (`run.group_id`):**
+  - Support optional `run.group_id` (`string | null`) resolved by precedence: explicit `pubrun.start(group="...")` / API `core.group` > `PUBRUN_GROUP` environment variable > `[core].group` config key (trimmed; blank treated as unset).
+  - Emit `"group_id"` inside `manifest["run"]` and `.pubrun.lock` only when non-empty (omitted when unset so non-grouped manifests remain identical), and preserve `lock_data["group_id"]` in `close_out_crashed_run()`.
+  - Grouping in `pubrun status` collapses runs sharing `("group", r.group_id)` alongside `(r.scheduler_kind, r.array_job_id)` (with explicit `group_id` taking precedence when set), and `--job <ID>` matches `r.array_job_id == ID or r.job_id == ID or r.group_id == ID`.
 - **Tracker wiring and bootstrap ordering (`src/pubrun/tracker.py`):**
   - Initialize `self.scheduler_data: Optional[Dict[str, Any]] = None` in `Run.__init__` alongside the other capture-section attributes so Ghost Mode and partial runs never fail with `AttributeError`.
   - Register `get_scheduler_info` in `_LAZY_DEPS` to preserve lazy loading and monkeypatch seams.
@@ -109,6 +113,7 @@ Add an optional `"scheduler"` top-level property to `schemas/manifest.schema.jso
   - `partition`: string or null (optional)
   - `capture_state`: `{"$ref": "#/$defs/capture_state"}`
 - Existing manifests without `"scheduler"` remain 100% valid, and both full manifests and partial crash-closeout manifests with `"scheduler"` validate cleanly.
+- Add optional `"group_id": {"type": ["string", "null"]}` under `$defs.run.properties` (omitted when unset so existing manifests remain unchanged).
 
 ### R-03: Scheduler extraction and legacy fallback in `RunInfo`
 In `src/pubrun/status.py::RunInfo`:

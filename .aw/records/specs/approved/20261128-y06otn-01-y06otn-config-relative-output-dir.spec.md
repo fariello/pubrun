@@ -92,9 +92,10 @@ flowchart TD
 - `src/pubrun/config.py::load_local_config(start_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]` must preserve its exact signature and return type (`Optional[Dict[str, Any]]`), delegating directory discovery to `find_local_config_dir(start_dir)`.
 - `resolve_config()` and `resolve_config_with_provenance()` must continue to respect test monkeypatches of `pubrun.config.load_local_config` (when `load_local_config` is monkeypatched and returns a dict without a real filesystem anchor `D`, fall back to `Path.cwd()` as the anchor).
 
-### R-04: Config-relative `[core].output_dir` anchoring
+### R-04: Config-relative `[core].output_dir` anchoring and `${VAR:-default}` expansion
 When resolving `[core].output_dir` in `src/pubrun/config.py::resolve_config` and `resolve_config_with_provenance`:
-- First expand environment variables (`$VAR`, `${VAR}`) and home (`~`) via `os.path.expanduser(os.path.expandvars(raw))`.
+- First expand shell-style `${VAR:-default}` fallback expressions (using `os.environ[VAR]` when set and non-empty, else `default`), then expand standard environment variables (`$VAR`, `${VAR}`) and home (`~`) via `os.path.expanduser(os.path.expandvars(...))`.
+- If an unexpanded `$VAR` or `${VAR}` token remains after expansion (for example `$RDL_SCRATCH` is unset without a `:-default`), log a clear warning on the `pubrun` logger (never raising into host code).
 - If the winning layer for `core.output_dir` is `"local"` and the expanded string is non-empty (after stripping whitespace; an empty `""` stays `""` so default `./runs` CWD behavior applies) and relative (`not Path(expanded).is_absolute()` and not `os.path.isabs(expanded)`), resolve it against the matched project directory `D` (`os.path.normpath(os.path.join(str(D), expanded))`). When the key came from `D / ".config" / "pubrun" / "config.toml"`, the anchor is the project root `D`, not `D / ".config" / "pubrun"`.
 - If the winning layer for `core.output_dir` is `"user"`, `"env"` (`PUBRUN_OUTPUT_DIR`), `"api"` (`pubrun.start(output_dir=...)`), or `"built-in"` (`""`), a relative path must remain relative to `Path.cwd()` (preserving user-global `output_dir = "./runs"` semantics).
 
