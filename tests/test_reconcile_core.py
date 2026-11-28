@@ -259,7 +259,9 @@ class TestReconciliationSchemaAndBuilder:
             {"status": "running"},
             {"confidence": "certain"},
             {"adapter": "BadAdapter!"},
+            {"adapter": "local\n"},
             {"reason": "Bad-Reason"},
+            {"reason": "failed\n"},
         ):
             obs_kwargs: Dict[str, Any] = {
                 "adapter": "local",
@@ -420,6 +422,26 @@ class TestSidecarWriteOnceAndSymlinks:
         with pytest.raises(FileExistsError):
             write_reconciliation(run_dir, rec)
         assert path.read_bytes() == original
+
+    def test_write_exclusive_fallback_cleans_up_partial_file_on_write_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        run_dir = tmp_path / "run-fallback-fail"
+        run_dir.mkdir()
+
+        def _failing_link(src: str, dst: str) -> None:
+            raise OSError(errno.EPERM, "hardlinks unsupported")
+
+        def _failing_write(fd: int, data: Any) -> int:
+            raise OSError(errno.ENOSPC, "no space left on device")
+
+        monkeypatch.setattr(os, "link", _failing_link)
+        monkeypatch.setattr(os, "write", _failing_write)
+        rec = self._sample_record(run_dir)
+        with pytest.raises(OSError):
+            write_reconciliation(run_dir, rec)
+        assert not (run_dir / RECONCILIATION_FILENAME).exists()
+        assert list(run_dir.iterdir()) == []
 
     def test_load_reconciliation_rejects_invalid_payloads_safely(
         self, tmp_path: Path
@@ -752,6 +774,16 @@ class TestReconciliationEngineAndRegistry:
 
         bad_handle = _StubAdapter("bad_handle", 1, can_handle_fn=_boom_handle)
         bad_batch = _StubAdapter("bad_batch", 5, batch_fn=_boom_batch)
+        bad_obs = _StubAdapter(
+            "bad_obs",
+            10,
+            batch_fn=lambda cands: AdapterBatchResult(
+                observations={
+                    None: "not-an-observation",  # type: ignore[dict-item]
+                    cands[0].run_dir: {"not": "an observation"},  # type: ignore[dict-item]
+                }
+            ),
+        )
         good = _StubAdapter(
             "good_fallback",
             20,
@@ -772,14 +804,17 @@ class TestReconciliationEngineAndRegistry:
         reg = AdapterRegistry()
         reg.register(bad_handle)
         reg.register(bad_batch)
+        reg.register(bad_obs)
         reg.register(good)
 
         summary = reconcile_runs([run_dir], registry=reg, now_utc=1732800300.0)
         assert summary.reconciled == 1
         assert summary.errors == 0
-        assert summary.adapters_used == ("bad_batch", "good_fallback")
+        assert summary.adapters_used == ("bad_batch", "bad_obs", "good_fallback")
         assert any("can_handle boom" in w for w in summary.warnings)
         assert any("reconcile_batch boom" in w for w in summary.warnings)
+        assert any("non-path observation key" in w for w in summary.warnings)
+        assert any("non-observation value" in w for w in summary.warnings)
         assert load_reconciliation(run_dir)["adapter"] == "good_fallback"  # type: ignore[index]
 
     def test_candidate_from_run_dir_extracts_lock_manifest_and_legacy_slurm(
@@ -854,6 +889,8 @@ class TestReconciliationEngineAndRegistry:
 
         with pytest.raises(ValueError):
             reg.register(_StubAdapter("INVALID_NAME", 10))
+        with pytest.raises(ValueError):
+            reg.register(_StubAdapter("local\n", 10))
         with pytest.raises(ValueError):
             reg.register(_StubAdapter("valid", True))  # type: ignore[arg-type]
 
@@ -1080,6 +1117,13 @@ class TestHostPathImportIsolation:
         self, tmp_path: Path
     ) -> None:
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
+        src_dir = str(Path(__file__).resolve().parents[1] / "src")
+        existing_pythonpath = clean_env.get("PYTHONPATH", "")
+        clean_env["PYTHONPATH"] = (
+            f"{src_dir}{os.pathsep}{existing_pythonpath}"
+            if existing_pythonpath
+            else src_dir
+        )
         code = (
             "import sys\n"
             "import pubrun\n"

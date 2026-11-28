@@ -509,14 +509,24 @@ def reconcile_runs(
             )
             continue
 
-        norm_obs: Dict[str, ReconciliationObservation] = {
-            _norm_nonresolving(Path(k)): v for k, v in observations.items()
-        }
+        norm_obs: Dict[str, ReconciliationObservation] = {}
+        for raw_key, raw_val in observations.items():
+            if not isinstance(raw_key, (Path, str)):
+                warnings.append(
+                    f"Adapter {adapter.name!r} returned non-path observation key {raw_key!r}."
+                )
+                continue
+            if not isinstance(raw_val, ReconciliationObservation):
+                warnings.append(
+                    f"Adapter {adapter.name!r} returned non-observation value for {raw_key!r}."
+                )
+                continue
+            norm_obs[_norm_nonresolving(Path(raw_key))] = raw_val
 
         resolved_keys: Set[str] = set()
         for key, cand in handled_pairs:
             obs = _lookup_observation(observations, cand.run_dir, norm_obs)
-            if obs is None:
+            if not isinstance(obs, ReconciliationObservation):
                 continue
 
             for obs_warn in getattr(obs, "warnings", ()) or ():

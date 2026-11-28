@@ -276,6 +276,7 @@ def _write_exclusive_fallback(dest_path: Path, payload_bytes: bytes) -> None:
             ) from exc
         raise
 
+    write_succeeded = False
     try:
         view = memoryview(payload_bytes)
         written = 0
@@ -287,8 +288,14 @@ def _write_exclusive_fallback(dest_path: Path, payload_bytes: bytes) -> None:
                 )
             written += chunk
         os.fsync(fd)
+        write_succeeded = True
     finally:
         os.close(fd)
+        if not write_succeeded:
+            try:
+                dest_path.unlink()
+            except OSError:
+                pass
 
 
 def write_reconciliation(run_dir: Path, record: Dict[str, Any]) -> Path:

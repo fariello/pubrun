@@ -23,8 +23,8 @@ TERMINAL_RECONCILIATION_STATUSES: Tuple[str, ...] = (
 CONFIDENCE_LEVELS: Tuple[str, ...] = ("high", "medium", "low")
 ADAPTER_ENTRY_POINT_GROUP = "pubrun.reconcile_adapters"
 
-_ADAPTER_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
-_REASON_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+_ADAPTER_NAME_RE = re.compile(r"\A[a-z][a-z0-9_-]{0,63}\Z")
+_REASON_TOKEN_RE = re.compile(r"\A[a-z][a-z0-9_]{0,63}\Z")
 
 
 @dataclass(frozen=True)
