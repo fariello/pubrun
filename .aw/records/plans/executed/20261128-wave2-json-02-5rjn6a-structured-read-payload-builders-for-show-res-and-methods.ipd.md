@@ -6,7 +6,7 @@
 - Scope: Add pure, unit-testable structured payload and JSON Lines (JSONL) record builders to `src/pubrun/report/diagnostics.py` (`build_show_payload`, `iter_show_section_jsonl`, `build_resources_payload`, `iter_resources_jsonl`) and `src/pubrun/report/methods.py` (`build_methods_payload`) that preserve existing human text output unchanged and return warnings separately for Standard Error (`stderr`) routing; add comprehensive unit tests in `tests/test_structured_read_builders.py`.
 - Scope-Paths: src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, tests/test_structured_read_builders.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Add structured JSON and JSONL payload builders to pubrun.report.diagnostics and pubrun.report.methods with unit tests
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 5rjn6a
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 5rjn6a verified (set wave2-json, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan 02 for Set wave2-json from backlog item w5gpy9.
