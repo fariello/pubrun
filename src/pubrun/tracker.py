@@ -711,6 +711,9 @@ class Run:
         self.group_id: Optional[str] = (
             raw_group.strip() if isinstance(raw_group, str) and raw_group.strip() else None
         )
+        self.parent_run_id: Optional[str] = (
+            os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip() or None
+        )
         self.filesystem_data: Dict[str, Any] = {}
         self.console_data: Dict[str, Any] = {}
         self.resources_data: Optional[Dict[str, Any]] = None
@@ -1058,6 +1061,9 @@ class Run:
                     lock_data["scheduler"] = sched_subset
             if isinstance(getattr(self, "group_id", None), str) and self.group_id:
                 lock_data["group_id"] = self.group_id
+            raw_parent_run_id = getattr(self, "parent_run_id", None)
+            if isinstance(raw_parent_run_id, str) and raw_parent_run_id:
+                lock_data["parent_run_id"] = raw_parent_run_id
             linux_identity = _read_linux_lock_identity()
             if linux_identity:
                 lock_data.update(linux_identity)
@@ -2479,6 +2485,9 @@ class Run:
                 raw_group_id = cfg_group.strip()
         if isinstance(raw_group_id, str) and raw_group_id:
             run_section["group_id"] = raw_group_id
+        raw_parent_run_id = getattr(self, "parent_run_id", None)
+        if isinstance(raw_parent_run_id, str) and raw_parent_run_id:
+            run_section["parent_run_id"] = raw_parent_run_id
 
         manifest_out: Dict[str, Any] = {
             "schema_version": "1.0",

@@ -612,6 +612,7 @@
                         "interactive",
                         "notebook",
                         "packaged_binary",
+                        "exec",
                         "unknown",
                         null
                     ]
@@ -767,6 +768,172 @@
                         }
                     },
                     "default": []
+                },
+                "executable": {
+                    "$ref": "#/$defs/executable_identity"
+                },
+                "capture_state": {
+                    "$ref": "#/$defs/capture_state"
+                }
+            }
+        },
+        "executable_identity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "capture_state"
+            ],
+            "properties": {
+                "invoked": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Redacted argv[0] token as passed to pubrun exec."
+                },
+                "path": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Resolved executable path from PATH lookup or filesystem path."
+                },
+                "real_path": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Symlink-resolved canonical executable path."
+                },
+                "basename": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Executable filename."
+                },
+                "size_bytes": {
+                    "type": [
+                        "integer",
+                        "null"
+                    ],
+                    "minimum": 0
+                },
+                "mtime": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "ctime": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "sha256": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Lowercase hexadecimal SHA-256 digest when computed."
+                },
+                "sha256_skipped": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Reason executable hashing was skipped."
+                },
+                "format": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "elf",
+                        "mach-o",
+                        "pe",
+                        "script",
+                        "unknown",
+                        null
+                    ]
+                },
+                "shebang": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Redacted first-line #! interpreter directive for scripts."
+                },
+                "version": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Bounded first line from an allowlisted read-only version probe."
+                },
+                "container": {
+                    "anyOf": [
+                        {
+                            "type": "null"
+                        },
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "runtime": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "subcommand": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "image": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "image_path": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "image_size_bytes": {
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ],
+                                    "minimum": 0
+                                },
+                                "image_mtime": {
+                                    "type": [
+                                        "number",
+                                        "null"
+                                    ]
+                                },
+                                "image_sha256": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "image_sha256_skipped": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                }
+                            }
+                        }
+                    ]
                 },
                 "capture_state": {
                     "$ref": "#/$defs/capture_state"

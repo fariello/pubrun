@@ -53,7 +53,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Manifest schema extension for executable identity
 
-- [ ] E-01 Extend `schemas/manifest.schema.json` to support `pubrun exec` manifests without breaking any existing manifest:
+- [x] E-01 Extend `schemas/manifest.schema.json` to support `pubrun exec` manifests without breaking any existing manifest:
   - Add `"exec"` to `$defs.invocation.properties.entrypoint_type.enum` alongside `"script"`, `"module"`, `"interactive"`, `"notebook"`, `"packaged_binary"`, `"unknown"`, and `null`.
   - Add `$defs.executable_identity` (`type: "object"`, `additionalProperties: false`, `required: ["capture_state"]`) with properties:
     - `invoked`: `["string", "null"]` (redacted `argv[0]` token as passed to `pubrun exec`).
@@ -82,11 +82,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Verify `schemas/manifest.schema.json` remains valid Draft 2020-12 JavaScript Object Notation (JSON) Schema.
   - Depends on: none
   - Expected outcome: `schemas/manifest.schema.json` validates existing manifests and `exec` manifests carrying `invocation.executable`, `run.parent_run_id`, and suppressed `python`/`packages` sections.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Target-PID process and tree resource monitoring
 
-- [ ] E-02 Parameterize `src/pubrun/capture/system_metrics.py` and `src/pubrun/capture/resources.py` to support monitoring a target `root_pid` and its descendant process tree:
+- [x] E-02 Parameterize `src/pubrun/capture/system_metrics.py` and `src/pubrun/capture/resources.py` to support monitoring a target `root_pid` and its descendant process tree:
   - In `src/pubrun/capture/system_metrics.py::get_proc_io`: add optional keyword parameter `pid: Optional[int] = None`; when `pid is not None`, reject `bool`, non-`int`, or `pid <= 0` by returning `None`, and when `path == "/proc/self/io"`, read `f"/proc/{pid}/io"` (logging the resolved path on debug failure), preserving exact default behavior for callers passing no `pid` or an explicit `path`.
   - In `src/pubrun/capture/resources.py`:
     - Add optional `pid: Optional[int] = None` (defaulting to `os.getpid()`) to `_get_rss_linux`, `_get_tree_rss_linux`, `_get_tree_cpu_jiffies_linux`, `_get_rss_darwin`, `_get_tree_rss_darwin`, and `_get_rss_windows`. When a non-`None` `pid` is provided, validate `isinstance(pid, int) and not isinstance(pid, bool) and pid > 0` (and `pid <= 0xFFFFFFFF` on Windows), degrading cleanly (`-1` for RSS/jiffies helpers, `0` for tree RSS, `0.0` for CPU%) without spawning subprocesses or calling `OpenProcess`.
@@ -101,11 +101,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Preserve 100% backward compatibility for all existing callers and test monkeypatches when `root_pid` is omitted.
   - Depends on: none
   - Expected outcome: `ResourceWatcher(..., root_pid=child.pid, scope="tree")` accurately measures a child executable and its descendants' RSS, tree RSS, CPU%, tree CPU%, and `/proc/<child_pid>/io` without including the Python wrapper's own memory footprint, `record_rusage_floor` captures short-lived child peak RSS even after `stop()`, and all existing zero-arg monkeypatch tests stay green.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: `PUBRUN_PARENT_RUN_ID` double-tracking guard and `parent_run_id` linkage
 
-- [ ] E-03 Implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `parent_run_id` linkage in `src/pubrun/tracker.py`:
+- [x] E-03 Implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `parent_run_id` linkage in `src/pubrun/tracker.py`:
   - In `src/pubrun/core.py`:
     - Add `_has_parent_run_guard() -> bool` that returns `True` when `os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip()` is non-empty and `os.environ.get("PUBRUN_ALLOW_NESTED", "").strip().lower()` is not in `{"1", "true", "yes", "on"}`.
     - In `_execute_boot_sequence`, inside `if _should_auto and not get_current_run():` before calling `start()`, check `_has_parent_run_guard()`. When `True`, skip auto-start (covering `import pubrun`, `pubrun.auto`, `pubrun.full`, `pubrun.nopatch`, and `pubrun.noconsole`) and log a single `INFO` message via `logging.getLogger("pubrun")` naming the parent run ID (formatted safely with `%r` or sanitized of control characters to avoid log injection) and noting that explicit `pubrun.start()` or `PUBRUN_ALLOW_NESTED=1` opts into a linked child run.
@@ -116,25 +116,25 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - In `Run._write_lock_file`, read `getattr(self, "parent_run_id", None)` defensively and include `"parent_run_id"` when non-empty.
   - Depends on: none
   - Expected outcome: Child Python scripts importing `pubrun` under `PUBRUN_PARENT_RUN_ID=<id>` do not double-track by auto-starting a duplicate run, while explicit `pubrun.start()` or `PUBRUN_ALLOW_NESTED=1` creates a linked child run with `manifest["run"]["parent_run_id"] == <id>` and `"parent_run_id"` present in `.pubrun.lock`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Schema and foundation unit tests
 
-- [ ] E-04 Extend `tests/test_manifest_schema.py` to test the new `exec` manifest contract:
+- [x] E-04 Extend `tests/test_manifest_schema.py` to test the new `exec` manifest contract:
   - Validate manifests with `invocation.entrypoint_type == "exec"`, populated `invocation.executable` (native Executable and Linkable Format (ELF)/Mach-O/Portable Executable (PE) binary, script with shebang, and container invocation with `.sif`/image metadata), `run.parent_run_id`, suppressed `python` and `packages` sections, `resources` with tree metrics, and `data_files` inputs/outputs against `schemas/manifest.schema.json`.
   - Assert that unknown keys (`additionalProperties: false`) and invalid field values (such as negative `size_bytes` or `image_size_bytes`) inside `invocation.executable` or `invocation.executable.container` fail `jsonschema.validate`.
   - Depends on: E-01
   - Expected outcome: All existing and new schema tests in `tests/test_manifest_schema.py` pass.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Create `tests/test_exec_foundation.py` testing observable behavior of target-PID `ResourceWatcher`, `get_proc_io(pid=...)`, and the `PUBRUN_PARENT_RUN_ID` double-tracking guard:
+- [x] E-05 Create `tests/test_exec_foundation.py` testing observable behavior of target-PID `ResourceWatcher`, `get_proc_io(pid=...)`, and the `PUBRUN_PARENT_RUN_ID` double-tracking guard:
   - Test `ResourceWatcher` with `root_pid=child.pid` and `scope="tree"` against a real spawned subprocess (and a parent subprocess that spawns a worker child allocating memory), verifying `peak_rss_bytes > 0`, `peak_tree_rss_bytes >= peak_rss_bytes`, `resources` manifest dict schema validity, and clean handling when the target process exits mid-poll.
   - Test `ResourceWatcher.record_rusage_floor(max_rss_bytes=...)` (both before and after `stop()`) raises `peak_rss_bytes` and `peak_tree_rss_bytes` when polling missed a fast child, prevents `capture_state.status == "failed"` even if earlier polls returned `-1`, ignores invalid/non-positive/`bool` inputs, and does not lower an already higher observed peak.
   - Test `system_metrics.get_proc_io(pid=...)`: verify real `get_proc_io(pid=os.getpid())` on Linux, invalid `pid` (`0`, `-1`, `True`) returns `None`, and an explicit `path` argument (using a temporary synthetic file) takes precedence over `pid` on cross-platform runs.
   - Test `PUBRUN_PARENT_RUN_ID` guard in fresh Python subprocesses (explicitly controlling `PUBRUN_PARENT_RUN_ID` and `PUBRUN_ALLOW_NESTED` in the child `env` dict for ambient isolation) across all auto-start import modes (`pubrun`, `pubrun.auto`, `pubrun.full`, `pubrun.nopatch`, `pubrun.noconsole`): verify zero run directories are created when `PUBRUN_PARENT_RUN_ID` is set; verify `PUBRUN_ALLOW_NESTED=1` allows auto-start and records `manifest["run"]["parent_run_id"]`; and verify explicit `pubrun.start()` under `PUBRUN_PARENT_RUN_ID` records `"parent_run_id"` in `.pubrun.lock` while active and in `manifest["run"]["parent_run_id"]` on stop.
   - Depends on: E-02, E-03
   - Expected outcome: All tests in `tests/test_exec_foundation.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -191,30 +191,122 @@ None. All manifest fields (`run.parent_run_id`, `timing.cpu_time_seconds`, `reso
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_manifest_schema.py -v` confirming Draft 2020-12 schema validity, existing manifest conformance, and acceptance of `entrypoint_type="exec"` + `invocation.executable` (including `container` sub-property types) + `run.parent_run_id` with exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_manifest_schema.py -v
+    collected 78 items
+    tests/test_manifest_schema.py::test_schema_is_valid_draft PASSED         [  3%]
+    tests/test_manifest_schema.py::test_full_manifest_conforms_to_schema PASSED [  5%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[native-elf] PASSED [ 83%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[native-mach-o-skipped-hash] PASSED [ 84%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[native-pe] PASSED [ 85%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[script-with-shebang] PASSED [ 87%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[container-apptainer-sif] PASSED [ 88%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[container-docker-image] PASSED [ 89%]
+    ============================= 78 passed in 24.93s ==============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_resources.py tests/test_platform_capture_seams.py tests/test_exec_foundation.py -v` and `python3 -m pytest tests/test_capture.py tests/test_env_capture.py tests/test_runtime_safety.py -k "tree_cpu or TreeCpu or rss" -v` plus Command 2 (three-platform `mypy`: `linux`, `win32`, `darwin`) exiting `0`, demonstrating `ResourceWatcher(..., root_pid=...)` (`src/pubrun/capture/resources.py::ResourceWatcher` wired in `E-02`) captures target child and tree RSS/CPU and `record_rusage_floor` cleanly while keeping all existing zero-argument monkeypatch and Win32 `_WIN_RSS_API` tests green.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_resources.py tests/test_platform_capture_seams.py tests/test_exec_foundation.py -v
+    collected 54 items
+    tests/test_platform_capture_seams.py::TestResourcesSystemMetricsAndPlatformRss::test_get_rss_windows_ctypes_and_wmic_fallback PASSED [ 50%]
+    tests/test_exec_foundation.py::TestResourceWatcherTargetPid::test_target_pid_tree_monitors_real_subprocess_and_validates_schema PASSED [ 55%]
+    tests/test_exec_foundation.py::TestResourceWatcherTargetPid::test_target_pid_tree_includes_descendant_worker_memory PASSED [ 57%]
+    tests/test_exec_foundation.py::TestResourceWatcherTargetPid::test_target_pid_handles_child_exit_mid_poll_without_losing_peaks PASSED [ 59%]
+    tests/test_exec_foundation.py::TestRecordRusageFloor::test_rusage_floor_before_and_after_stop_and_capture_state_invariant PASSED [ 74%]
+    tests/test_exec_foundation.py::TestGetProcIoPid::test_get_proc_io_real_linux_invalid_pid_and_explicit_path_precedence PASSED [ 77%]
+    ============================== 54 passed in 6.13s ==============================
+    exit 0
 
-- [ ] V-03 validates E-03
+    $ python3 -m pytest tests/test_capture.py tests/test_env_capture.py tests/test_runtime_safety.py -k "tree_cpu or TreeCpu or rss" -v
+    collected 99 items / 96 deselected / 3 selected
+    tests/test_capture.py::TestResourceWatcherMonotonicSampling::test_poll_tree_cpu_unaffected_by_backward_wall_clock_jump_linux PASSED [ 33%]
+    tests/test_env_capture.py::TestTreeCpuCapture::test_tree_cpu_computed_from_time_deltas PASSED [ 66%]
+    tests/test_env_capture.py::TestTreeCpuCapture::test_tree_cpu_can_exceed_100_and_is_not_clamped PASSED [100%]
+    ======================= 3 passed, 96 deselected in 1.12s =======================
+    exit 0
+
+    $ python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun
+    Success: no issues found in 79 source files
+    Success: no issues found in 79 source files
+    Success: no issues found in 79 source files
+    exit 0
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_foundation.py tests/test_import_modes.py -v` exiting `0`, demonstrating `src/pubrun/core.py::_execute_boot_sequence` (`E-03`) suppresses auto-start under `PUBRUN_PARENT_RUN_ID` across all auto-start import modes and `src/pubrun/tracker.py::Run` records `parent_run_id` in `.pubrun.lock` and `manifest["run"]["parent_run_id"]` on nested or explicit runs.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_foundation.py tests/test_import_modes.py -v
+    collected 141 items
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_parent_run_id_suppresses_auto_start_across_all_auto_modes[pubrun] PASSED [  9%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_parent_run_id_suppresses_auto_start_across_all_auto_modes[pubrun.auto] PASSED [ 10%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_parent_run_id_suppresses_auto_start_across_all_auto_modes[pubrun.full] PASSED [ 11%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_parent_run_id_suppresses_auto_start_across_all_auto_modes[pubrun.nopatch] PASSED [ 12%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_parent_run_id_suppresses_auto_start_across_all_auto_modes[pubrun.noconsole] PASSED [ 12%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_parent_run_id_info_log_sanitizes_control_characters PASSED [ 13%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_allow_nested_permits_auto_start_and_records_parent_run_id[1] PASSED [ 14%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_allow_nested_permits_auto_start_and_records_parent_run_id[true] PASSED [ 14%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_allow_nested_permits_auto_start_and_records_parent_run_id[yes] PASSED [ 15%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_allow_nested_permits_auto_start_and_records_parent_run_id[on] PASSED [ 16%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_explicit_start_tracked_run_and_audit_run_record_parent_run_id PASSED [ 17%]
+    tests/test_exec_foundation.py::TestParentRunIdGuardAndLinkage::test_ghost_mode_preserves_parent_run_id_without_mutating_environ PASSED [ 17%]
+    ============================= 141 passed in 26.93s =============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_manifest_schema.py -v` showing all new `exec` manifest schema acceptance, invalid-value rejection, and `additionalProperties` rejection cases passing with exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_manifest_schema.py -v
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[native-elf] PASSED [ 83%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[native-mach-o-skipped-hash] PASSED [ 84%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[native-pe] PASSED [ 85%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[script-with-shebang] PASSED [ 87%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[container-apptainer-sif] PASSED [ 88%]
+    tests/test_manifest_schema.py::test_exec_manifest_contract_conforms_to_schema[container-docker-image] PASSED [ 89%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[unknown-executable-key] PASSED [ 91%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[unknown-container-key] PASSED [ 92%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[negative-size-bytes] PASSED [ 93%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[negative-container-image-size-bytes] PASSED [ 94%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[invalid-format-enum] PASSED [ 96%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[missing-executable-capture-state] PASSED [ 97%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[non-object-container] PASSED [ 98%]
+    tests/test_manifest_schema.py::test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values[non-integer-image-size-bytes] PASSED [100%]
+    ============================= 78 passed in 24.93s ==============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted runner output of Commands 1, 2, and 3 from `## Required tests / validation` showing `tests/test_exec_foundation.py`, existing resource/capture/platform-seam/runtime-safety/import/subpackage regression suites, three-platform `mypy`, and `scripts/sanitize_paths.py --check --all` all exiting `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_manifest_schema.py tests/test_exec_foundation.py tests/test_resources.py tests/test_capture.py tests/test_env_capture.py tests/test_platform_capture_seams.py tests/test_runtime_safety.py tests/test_import_modes.py tests/test_report_subpackage_integrity.py -v
+    collected 361 items
+    ======================== 361 passed in 73.94s (0:01:13) ========================
+    exit 0
+
+    $ python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun
+    Success: no issues found in 79 source files
+    Success: no issues found in 79 source files
+    Success: no issues found in 79 source files
+    exit 0
+
+    $ python3 scripts/sanitize_paths.py --check --all
+    (no findings; exit 0)
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

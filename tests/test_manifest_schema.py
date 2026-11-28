@@ -1149,3 +1149,222 @@ def test_scheduler_and_group_id_conform_to_schema(tmp_path, monkeypatch):
     bad_neg["scheduler"]["array_task_count"] = -1
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(bad_neg, schema)
+
+
+def _make_exec_manifest_base():
+    """Return a minimal schema-valid exec manifest fixture derived from sample_manifest.json."""
+    fixture = _SCHEMA_PATH.parent.parent / "tests" / "fixtures" / "sample_manifest.json"
+    manifest = json.loads(fixture.read_text(encoding="utf-8"))
+    manifest["run"]["parent_run_id"] = "parent01"
+    manifest["invocation"] = {
+        "argv": ["/usr/bin/mytool", "--threads", "4"],
+        "command_line": "/usr/bin/mytool --threads 4",
+        "rerun_command": "cd /tmp && /usr/bin/mytool --threads 4",
+        "entrypoint_type": "exec",
+        "working_directory": {"path": "/tmp", "real_path": "/tmp"},
+        "script": {},
+        "inputs": [],
+        "executable": {
+            "invoked": "mytool",
+            "path": "/usr/bin/mytool",
+            "real_path": "/usr/bin/mytool",
+            "basename": "mytool",
+            "size_bytes": 65536,
+            "mtime": 1715280000.5,
+            "ctime": 1715280000.0,
+            "sha256": "a" * 64,
+            "sha256_skipped": None,
+            "format": "elf",
+            "shebang": None,
+            "version": "mytool 1.2.3",
+            "container": None,
+            "capture_state": {"status": "complete"},
+        },
+        "capture_state": {"status": "complete"},
+    }
+    manifest["python"] = {
+        "capture_state": {"status": "suppressed", "detail": "non-Python exec wrapper"},
+    }
+    manifest["packages"] = {
+        "capture_state": {"status": "suppressed", "detail": "non-Python exec wrapper"},
+    }
+    manifest["resources"] = {
+        "scope": "tree",
+        "peak_rss_bytes": 4_194_304,
+        "end_rss_bytes": 2_097_152,
+        "peak_cpu_percent": 45.2,
+        "peak_tree_rss_bytes": 12_582_912,
+        "end_tree_rss_bytes": 6_291_456,
+        "peak_tree_cpu_percent": 140.5,
+        "capture_state": {"status": "complete"},
+    }
+    manifest["data_files"] = {
+        "inputs": [
+            {
+                "path": "/tmp/in.parquet",
+                "size_bytes": 1024,
+                "sha256": "b" * 64,
+                "registration_source": "register_input",
+            }
+        ],
+        "outputs": [
+            {
+                "path": "/tmp/out.csv",
+                "size_bytes": 512,
+                "sha256": "c" * 64,
+                "registration_source": "register_output",
+            }
+        ],
+        "mixed": [],
+    }
+    return manifest
+
+
+@pytest.mark.parametrize(
+    "executable_override",
+    [
+        pytest.param(
+            {"format": "elf", "shebang": None, "container": None},
+            id="native-elf",
+        ),
+        pytest.param(
+            {
+                "invoked": "/opt/homebrew/bin/duckdb",
+                "path": "/opt/homebrew/bin/duckdb",
+                "real_path": "/opt/homebrew/Cellar/duckdb/1.0/bin/duckdb",
+                "basename": "duckdb",
+                "format": "mach-o",
+                "sha256": None,
+                "sha256_skipped": "file exceeds 67108864 bytes",
+                "container": None,
+            },
+            id="native-mach-o-skipped-hash",
+        ),
+        pytest.param(
+            {
+                "invoked": "tool.exe",
+                "path": "C:\\tools\\tool.exe",
+                "real_path": "C:\\tools\\tool.exe",
+                "basename": "tool.exe",
+                "format": "pe",
+                "container": None,
+            },
+            id="native-pe",
+        ),
+        pytest.param(
+            {
+                "invoked": "./run_pipeline.sh",
+                "path": "/work/run_pipeline.sh",
+                "real_path": "/work/run_pipeline.sh",
+                "basename": "run_pipeline.sh",
+                "size_bytes": 420,
+                "format": "script",
+                "shebang": "#!/usr/bin/env bash",
+                "version": None,
+                "container": None,
+            },
+            id="script-with-shebang",
+        ),
+        pytest.param(
+            {
+                "invoked": "apptainer",
+                "path": "/usr/bin/apptainer",
+                "real_path": "/usr/bin/apptainer",
+                "basename": "apptainer",
+                "format": "elf",
+                "version": "apptainer version 1.3.0",
+                "container": {
+                    "runtime": "apptainer",
+                    "subcommand": "exec",
+                    "image": "analysis.sif",
+                    "image_path": "/work/images/analysis.sif",
+                    "image_size_bytes": 524_288_000,
+                    "image_mtime": 1715270000.0,
+                    "image_sha256": None,
+                    "image_sha256_skipped": "file exceeds 67108864 bytes",
+                },
+            },
+            id="container-apptainer-sif",
+        ),
+        pytest.param(
+            {
+                "invoked": "docker",
+                "path": "/usr/bin/docker",
+                "real_path": "/usr/bin/docker",
+                "basename": "docker",
+                "format": "elf",
+                "container": {
+                    "runtime": "docker",
+                    "subcommand": "run",
+                    "image": "ghcr.io/org/tool:1.4",
+                    "image_path": None,
+                    "image_size_bytes": None,
+                    "image_mtime": None,
+                    "image_sha256": None,
+                    "image_sha256_skipped": None,
+                },
+            },
+            id="container-docker-image",
+        ),
+    ],
+)
+def test_exec_manifest_contract_conforms_to_schema(executable_override):
+    """Exec manifests with executable identity, parent_run_id, suppressed python/packages,
+    tree resources, and data_files validate against schemas/manifest.schema.json."""
+    schema = _schema()
+    manifest = _make_exec_manifest_base()
+    manifest["invocation"]["executable"].update(executable_override)
+    jsonschema.validate(manifest, schema)
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__("unexpected_exec_key", 1),
+            id="unknown-executable-key",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__(
+                "container", {"runtime": "docker", "bogus_container_key": True}
+            ),
+            id="unknown-container-key",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__("size_bytes", -1),
+            id="negative-size-bytes",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__(
+                "container", {"runtime": "apptainer", "image_size_bytes": -10}
+            ),
+            id="negative-container-image-size-bytes",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__("format", "wasm"),
+            id="invalid-format-enum",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].pop("capture_state"),
+            id="missing-executable-capture-state",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__("container", "docker://alpine"),
+            id="non-object-container",
+        ),
+        pytest.param(
+            lambda m: m["invocation"]["executable"].__setitem__(
+                "container", {"runtime": "apptainer", "image_size_bytes": "big"}
+            ),
+            id="non-integer-image-size-bytes",
+        ),
+    ],
+)
+def test_exec_manifest_schema_rejects_unknown_keys_and_invalid_values(mutator):
+    """Negative conformance checks: unknown keys, missing capture_state, and invalid
+    values inside invocation.executable or invocation.executable.container must fail."""
+    schema = _schema()
+    manifest = _make_exec_manifest_base()
+    mutator(manifest)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(manifest, schema)
