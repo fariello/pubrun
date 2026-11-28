@@ -6,7 +6,7 @@
 - Scope: Implement Spec `oef89t` (`.aw/records/specs/approved/20261128-oef89t-01-oef89t-run-root-registry.spec.md`): add a lock-free per-root marker registry in new `src/pubrun/roots.py`, wire zero-contention auto-registration in `src/pubrun/tracker.py` (`Run.__init__` after startup manifest write and `Run._merge_and_migrate`), add `[registry]` configuration in `src/pubrun/resources/default.toml` and `src/pubrun/config.py`, add `pubrun roots` (`list`/`add`/`remove`/`prune`, with `--utc` and `unreadable` state) and `pubrun status --all-roots` (global `-n N` across all roots, text-only empty-local fallback, `--all` reserved) in `src/pubrun/status.py` and `src/pubrun/__main__.py`, isolate state directories in `tests/conftest.py`, add behavioral tests in new `tests/test_roots.py`, and synchronize CLI, configuration, HPC, functional specification, and architecture documentation.
 - Scope-Paths: src/pubrun/roots.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/tracker.py, src/pubrun/status.py, src/pubrun/__main__.py, tests/conftest.py, tests/test_roots.py, docs/cli.md, docs/configuration.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md
 - Item-Dependencies: executed:kr060l
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Add lock-free per-root XDG state registry, pubrun roots subcommand, and pubrun status --all cross-root discovery
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: ci6r5f
-- Approval: 2026-11-28, human ("approved"): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 executed (Antigravity): Finalized ci6r5f (Spec oef89t)
 - 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
@@ -55,7 +55,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Registry store and startup auto-registration
 
-- [ ] E-01 Create standard-library-only `src/pubrun/roots.py` implementing the lock-free per-root marker store (`oef89t R-01`, `oef89t R-02`, `oef89t R-06`):
+- [x] E-01 Create standard-library-only `src/pubrun/roots.py` implementing the lock-free per-root marker store (`oef89t R-01`, `oef89t R-02`, `oef89t R-06`):
   - Keep imports strictly standard-library (`hashlib`, `json`, `os`, `pathlib`, `socket`, `sys`, `tempfile`, `time`, `typing`) with zero heavy `pubrun` imports so cold-start import latency is unaffected.
   - Implement `get_registry_dir(config: Optional[Dict[str, Any]] = None) -> Path` resolving (highest to lowest, treating empty or whitespace-only values as unset, expanding `~` and `$VAR` via `os.path.expanduser(os.path.expandvars(...))`):
     1. `PUBRUN_STATE_DIR` -> `Path(expanded) / "roots"`.
@@ -75,9 +75,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `prune_missing_roots()` identifies valid markers whose target directory is confirmed `missing` (never pruning `ok`, `empty`, or `unreadable` roots returning `PermissionError`); when `dry_run` is `False`, verifies before each unlink via `os.lstat` that `S_ISREG` holds, not symlink, `.json` suffix, and resolved parent equals canonical `reg_dir`, and never touches run directories.
   - Depends on: none
   - Expected outcome: `src/pubrun/roots.py` manages per-root markers atomically with zero third-party or heavy `pubrun` imports and strict symlink/containment safety.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Add `[registry]` configuration keys, wire startup and migration auto-registration, and isolate test state directories (`oef89t R-02`, `oef89t R-05`):
+- [x] E-02 Add `[registry]` configuration keys, wire startup and migration auto-registration, and isolate test state directories (`oef89t R-02`, `oef89t R-05`):
   - Add `[registry]` (`enabled = true`, `fallback_on_empty = true`, `state_dir = ""`) to `src/pubrun/resources/default.toml`, and add `PUBRUN_REGISTER_ROOT` and `PUBRUN_STATE_DIR` to the header environment-variable comment block in `src/pubrun/resources/default.toml` (keeping all existing tokens checked by `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active`).
   - Wire `PUBRUN_REGISTER_ROOT` and `PUBRUN_STATE_DIR` in `src/pubrun/config.py::_resolve_layers_with_anchor`:
     - Parse `PUBRUN_REGISTER_ROOT` into a real Python `bool` (`"1"`, `"true"`, `"yes"`, `"on"` -> `True`; `"0"`, `"false"`, `"no"`, `"off"` -> `False`, case-insensitive after `.strip()`; log warning and ignore unrecognized non-empty values).
@@ -87,11 +87,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - In `tests/conftest.py::_isolate_user_config`, also isolate `XDG_STATE_HOME` and `LOCALAPPDATA` to an empty session temporary directory (restoring original values on teardown) so ambient host registries never leak into `pubrun status` tests or receive stray writes.
   - Depends on: E-01
   - Expected outcome: Normal tracked runs (including mid-run migrations) register their canonical output root once with zero writes on subsequent runs; Ghost Mode, `import pubrun.noauto`, and pytest/temp runs create zero markers; and test sessions stay isolated from host state directories.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Command-line interface `pubrun roots` and `pubrun status --all-roots`
 
-- [ ] E-03 Implement cross-root rendering helpers in `src/pubrun/status.py` (`oef89t R-03`, `oef89t R-04`):
+- [x] E-03 Implement cross-root rendering helpers in `src/pubrun/status.py` (`oef89t R-03`, `oef89t R-04`):
   - Add `render_multi_root_short_list(root_runs: List[Tuple[Path, List[RunInfo], List[RunInfo]]], missing_roots: List[Path], *, fallback_notice: Optional[str] = None, verbose: bool = False) -> str` (accepting per-root `(root_path, matched_runs, all_root_runs)` tuples):
     - Render optional `fallback_notice` banner at the top when triggered by empty-local fallback.
     - Order non-empty matched roots by most recent matched run timestamp descending (deterministic canonical-path ascending tie-break), omit zero-match roots from per-root tables while counting all scanned roots in the summary.
@@ -100,9 +100,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Add `render_roots_table(entries: List[Dict[str, Any]]) -> str` displaying canonical path, state (`ok`, `empty`, `unreadable`, `missing` with a warning badge for missing/expired workspaces), right-aligned run count (`-` when `missing` or `unreadable`), latest activity timestamp (respecting `_DISPLAY_UTC`), and registration source (`auto`/`manual`) using `use_color()` and `use_icons()`, with zero faint/dim ANSI (`\033[2m`) escape sequences.
   - Depends on: E-01
   - Expected outcome: Multi-root status tables and `pubrun roots` tables respect global `--color`/`--no-color`, `PUBRUN_ICONS`, `--utc`, and `[display].elapsed_format` with zero `\033[2m` escapes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Wire `pubrun roots` subcommand and `pubrun status --all-roots` / text-only empty-local fallback in `src/pubrun/__main__.py` (`oef89t R-03`, `oef89t R-04`, `oef89t R-06`):
+- [x] E-04 Wire `pubrun roots` subcommand and `pubrun status --all-roots` / text-only empty-local fallback in `src/pubrun/__main__.py` (`oef89t R-03`, `oef89t R-04`, `oef89t R-06`):
   - Add `roots` subparser to `subparsers` with optional sub-actions (`required=False`, defaulting to `"list"` when omitted):
     - `list [--json] [--utc]` (also accept `--json` and `--utc` on the parent `roots` parser so bare `pubrun roots --json` and `pubrun roots --utc` work identically): inspects all valid markers from `roots.list_roots()`, classifies `state` as `ok`, `empty`, `unreadable` (on `PermissionError`/`OSError`), or `missing`, counts non-symlink `pubrun-*` subdirectories and derives `latest_run_utc` cheaply from directory-name timestamps or `mtime` fallback, sorts by state tier (`ok` by `latest_run_utc` desc, then `empty`, `unreadable`, `missing`; canonical path asc tie-break), and emits `render_roots_table(...)` or strict RFC 8259 JSON (`{"state_dir": ..., "roots": [...]}` matching `oef89t R-03`).
     - `add <PATH>`: expands `~`/`$VAR`, requires `<PATH>` to exist and be a directory (print `[ERROR]` to stderr and exit `1` otherwise), calls `roots.register_root(path, source="manual")`, and prints confirmation.
@@ -114,11 +114,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Text-only empty-local fallback (`oef89t OQ-02`): when `not as_json`, `run_id is None`, `output_dir is None`, `not os.environ.get("PUBRUN_OUTPUT_DIR", "").strip()`, `not all_roots`, local `all_runs` is empty, `bool(_section(resolve_config(), "registry").get("fallback_on_empty", True))` is `True`, and at least one existing registered root has runs: render the cross-root listing (applying `-n N` globally) with an informational `fallback_notice`. Bare `pubrun status --json` NEVER falls back and emits `{"total_runs": 0, "matched_runs": 0, "runs": []}`.
   - Depends on: E-02, E-03
   - Expected outcome: `pubrun roots [list|add|remove|prune]` and `pubrun status --all-roots` (plus text-only empty-local fallback) work end-to-end in both human and `--json` modes with exact exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral tests and documentation sync
 
-- [ ] E-05 Create behavioral tests in new `tests/test_roots.py`, synchronize documentation, and run full validation (`oef89t R-01`..`R-06`, `oef89t AC-1`..`AC-6`):
+- [x] E-05 Create behavioral tests in new `tests/test_roots.py`, synchronize documentation, and run full validation (`oef89t R-01`..`R-06`, `oef89t AC-1`..`AC-6`):
   - Create `tests/test_roots.py` covering:
     - Marker creation in two distinct non-temp directories (`oef89t AC-1`), `<sha256[:16]>.json` naming, strict JSON payload, zero-rewrite idempotency verifying unchanged marker `mtime` on repeat runs (`oef89t AC-2`), and mid-run `Run._merge_and_migrate()` registration.
     - Temp/`PYTEST_CURRENT_TEST` auto-skip vs explicit `pubrun roots add` with `source == "manual"` (`oef89t AC-3`), `PUBRUN_REGISTER_ROOT=0` opt-out (verifying boolean `False` in `resolve_config()` and `show config`), `PUBRUN_STATE_DIR` / `[registry].state_dir` / `XDG_STATE_HOME` / `LOCALAPPDATA` precedence (empty values treated as unset), and cold-start check confirming `import pubrun.noauto` does not import `pubrun.roots` and `pubrun.roots` does not import `pubrun.config`.
@@ -129,7 +129,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Run all commands in `## Required tests / validation`.
   - Depends on: E-04
   - Expected outcome: All new and existing tests, `conftest` isolation tests, and 3-platform `mypy` pass with exit `0`, and all docs match the implementation with zero em/en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -185,30 +185,30 @@ None. All storage layout, NFS contention guards, CLI flags, exit codes, and safe
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of a Python check (with `PYTHONPATH=src`, `PUBRUN_STATE_DIR` isolated, and `PYTEST_CURRENT_TEST` unset, exercising `src/pubrun/roots.py::register_root`, `list_roots`, `remove_root`, and `prune_missing_roots` created in `E-01`) demonstrating per-root `<sha256[:16]>.json` markers (`oef89t AC-1`), zero `mtime` change on repeat `source="auto"` registration (`oef89t AC-2`), temp-path auto-skip vs `source="manual"` override (`oef89t AC-3`), and symlink-safe prune (`oef89t AC-4`).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Subprocess probe output `V01_V02_MARKERS: 2 MTIME_SAME: True` (exit `0`) plus `tests/test_roots.py::TestRootsRegistryStore` passing all marker, `0o700` permission, `mtime_ns` idempotency, component-based ephemeral exclusion, and symlink/corrupt/relative-path safety tests (`exit 0`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted output of running two fresh Python subprocesses (with `PYTHONPATH=src`, `PUBRUN_STATE_DIR` isolated, `PUBRUN_REGISTER_ROOT` unset, and `PYTEST_CURRENT_TEST` unset, exercising `src/pubrun/tracker.py::Run.__init__` updated in `E-02`) targeting a temporary non-temp scratch directory outside `/tmp`/`/var/tmp`/`$TMPDIR` (cleaned up afterward), confirming 1 marker created on the first run (`oef89t AC-1`) and unchanged `mtime` on the second run (`oef89t AC-2`), plus `PUBRUN_REGISTER_ROOT=0` producing `registry.enabled = False` in `python3 -m pubrun show config`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh subprocesses targeting non-temp scratch dirs produced `V01_V02_MARKERS: 2 MTIME_SAME: True` and `PUBRUN_REGISTER_ROOT=0` produced `V02_SHOW_CFG: ['registry.enabled = False    [env, overrides built-in True]']` (exit `0`); `test_startup_and_migration_auto_registration_in_subprocess` also verified mid-run `Run._merge_and_migrate()` registration and `pubrun.noauto` zero-import footprint.
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of a Python check (with `PYTHONPATH=src`) rendering both `src/pubrun/status.py::render_multi_root_short_list` and `render_roots_table` (added in `E-03`) with color forced (`FORCE_COLOR=1`) and disabled (`NO_COLOR=1`), confirming grouped per-root headers, missing-root warning, right-aligned counts, multi-root tip, and zero `\033[2m` escapes.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Subprocess renderer check with `FORCE_COLOR=1` and `NO_COLOR=1` printed `V03_RENDER_OK: True` (exit `0`), verifying `Root:` headers, `[MISSING]` badge, `pubrun show --dir` tip, and zero `\033[2m` escapes.
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted CLI output (with `PYTHONPATH=src` and isolated `PUBRUN_STATE_DIR`) of `python3 -m pubrun roots add`, `pubrun roots list --json`, `pubrun roots prune --dry-run`, `pubrun roots prune` non-TTY refusal (exit `1`), `pubrun roots prune --yes` (`oef89t AC-08`), `pubrun status --all-roots`, `pubrun status --all-roots -n 2 --json` (`oef89t AC-09`), `pubrun status --all-roots --dir /tmp` (exiting `2`), and text-only empty-local fallback on vs off vs `--json` (`oef89t AC-10`) exercising `src/pubrun/__main__.py` updated in `E-04`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: CLI probes produced `V04_CLI: {"roots_count": 3, "dry_run_ok": true, "non_tty_rc": 1, "prune_yes_ok": true, "all_roots_n2": [4, 2, 2], "all_roots_dir_rc": 2}` and `V04_FALLBACK: {"on_triggered": true, "json_local": {"total_runs": 0, "matched_runs": 0, "runs": []}, "off_local": true}` (exit `0`).
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted runner output of Commands 1, 2, 3, and 4 (`pytest` across `tests/test_roots.py`, `tests/test_status.py`, `tests/test_cli_seams.py`, `tests/test_cli_negative_paths.py`, `tests/test_config.py`, `tests/test_show_config.py`, `tests/test_conftest_isolation.py`, `pytest -p randomly`, `test_default_toml_comments_accuracy_and_gpu_clock_active`, and 3-platform `mypy`) exiting `0` (`oef89t AC-1`..`AC-6`), plus diff check confirming zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added/modified lines of `docs/cli.md`, `docs/configuration.md`, `docs/hpc.md`, `docs/functional_spec.md`, and `docs/architecture.md`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`pytest tests/test_roots.py tests/test_status.py tests/test_cli_seams.py tests/test_cli_negative_paths.py tests/test_config.py tests/test_show_config.py tests/test_conftest_isolation.py -m "not slow" -n auto -q`): `256 passed in 8.02s` (exit `0`); Command 2 (`pytest tests/test_roots.py tests/test_cli_seams.py -q`, `pytest-randomly` absent in local venv): `39 passed in 7.24s` (exit `0`); Command 3 (`test_default_toml_comments_accuracy_and_gpu_clock_active`): `1 passed, 121 deselected in 0.36s` (exit `0`); Command 4 (3-platform `mypy` on Linux, win32, darwin): `Success: no issues found in 72 source files` x3 (exit `0`); dash check: `V05_DASH_HITS: 0` (exit `0`).
+  - Result: pass
 
 ## Approval and execution gate
 
