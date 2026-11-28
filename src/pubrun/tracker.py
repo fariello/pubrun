@@ -347,6 +347,189 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
+def _is_safe_cgroup_rel_path(raw_path: str) -> bool:
+    """Validate a raw cgroup path from ``/proc/self/cgroup`` before joining."""
+    if not isinstance(raw_path, str):
+        return False
+    if "\x00" in raw_path or "\\" in raw_path:
+        return False
+    return ".." not in raw_path.split("/")
+
+
+def _resolve_confined_cgroup_dir(root: Path, raw_path: str) -> Optional[Path]:
+    """Resolve ``raw_path`` inside ``root`` and verify confinement (Python 3.8+)."""
+    if not _is_safe_cgroup_rel_path(raw_path):
+        return None
+    rel = raw_path.lstrip("/")
+    try:
+        resolved_root = root.resolve()
+        resolved_target = (resolved_root / rel).resolve() if rel else resolved_root
+        if os.path.commonpath([str(resolved_root), str(resolved_target)]) != str(resolved_root):
+            return None
+        if not resolved_target.is_dir():
+            return None
+        return resolved_target
+    except (OSError, ValueError):
+        return None
+
+
+def _find_cgroup_mount_from_mountinfo(proc_root: Path, cgroup_version: int) -> Optional[Path]:
+    """Locate a cgroup v2 or v1 memory mount point from ``<proc_root>/self/mountinfo``."""
+    mountinfo_path = proc_root / "self" / "mountinfo"
+    try:
+        if mountinfo_path.is_symlink() or not mountinfo_path.is_file():
+            return None
+        text = mountinfo_path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return None
+
+    for line in text.splitlines():
+        if " - " not in line:
+            continue
+        pre, post = line.split(" - ", 1)
+        pre_fields = pre.split()
+        post_fields = post.split()
+        if len(pre_fields) < 5 or len(post_fields) < 3:
+            continue
+        mount_point = pre_fields[4].replace("\\040", " ")
+        fs_type = post_fields[0]
+        super_opts = post_fields[2].split(",")
+        if cgroup_version == 2 and fs_type == "cgroup2":
+            return Path(mount_point)
+        if cgroup_version == 1 and fs_type == "cgroup" and "memory" in super_opts:
+            return Path(mount_point)
+    return None
+
+
+def _parse_cgroup_counter_file(counter_path: Path, keys: Tuple[str, ...]) -> Optional[Dict[str, int]]:
+    """Read non-negative integer counters by exact key match from a regular cgroup file."""
+    try:
+        if counter_path.is_symlink() or not counter_path.is_file():
+            return None
+        text = counter_path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return None
+
+    parsed: Dict[str, int] = {}
+    key_set = set(keys)
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        key, raw_val = parts[0], parts[1]
+        if key in key_set:
+            try:
+                val = int(raw_val)
+                if val >= 0:
+                    parsed[key] = val
+            except ValueError:
+                pass
+    return parsed
+
+
+def _read_linux_lock_identity(
+    proc_root: Path = Path("/proc"),
+    cgroup_v2_root: Path = Path("/sys/fs/cgroup"),
+    cgroup_v1_memory_root: Path = Path("/sys/fs/cgroup/memory"),
+    *,
+    platform_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Capture Linux ``boot_id`` and cgroup OOM baseline counters with zero subprocesses.
+
+    Returns ``{}`` on non-Linux platforms and never raises on unavailable or
+    restricted ``/proc`` or ``/sys/fs/cgroup`` paths. Recorded in ``.pubrun.lock``
+    only (never written to ``manifest.json``).
+    """
+    if (platform_name or sys.platform) != "linux":
+        return {}
+
+    identity: Dict[str, Any] = {}
+
+    try:
+        boot_id_path = proc_root / "sys" / "kernel" / "random" / "boot_id"
+        if not boot_id_path.is_symlink() and boot_id_path.is_file():
+            boot_id = boot_id_path.read_text(encoding="utf-8", errors="replace").strip()
+            if boot_id:
+                identity["boot_id"] = boot_id
+    except Exception:
+        pass
+
+    v2_raw_path: Optional[str] = None
+    v1_mem_raw_path: Optional[str] = None
+    try:
+        cgroup_file = proc_root / "self" / "cgroup"
+        if not cgroup_file.is_symlink() and cgroup_file.is_file():
+            for raw_line in cgroup_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                parts = raw_line.split(":", 2)
+                if len(parts) != 3:
+                    continue
+                hier_id, controllers, cg_path = parts
+                if hier_id == "0" and controllers == "":
+                    if _is_safe_cgroup_rel_path(cg_path):
+                        v2_raw_path = cg_path
+                elif "memory" in controllers.split(","):
+                    if _is_safe_cgroup_rel_path(cg_path):
+                        v1_mem_raw_path = cg_path
+    except Exception:
+        pass
+
+    v2_found_counters = False
+    if v2_raw_path is not None:
+        for attempt_idx in (0, 1):
+            if attempt_idx == 0:
+                candidate_root = cgroup_v2_root
+            else:
+                mount_root = _find_cgroup_mount_from_mountinfo(proc_root, 2)
+                if mount_root is None or mount_root == cgroup_v2_root:
+                    break
+                candidate_root = mount_root
+            cg_dir = _resolve_confined_cgroup_dir(candidate_root, v2_raw_path)
+            if cg_dir is None:
+                continue
+            counters = _parse_cgroup_counter_file(
+                cg_dir / "memory.events", ("oom_kill", "oom_group_kill")
+            )
+            if counters is not None:
+                identity["cgroup_version"] = 2
+                identity["cgroup_path"] = v2_raw_path
+                if "oom_kill" in counters:
+                    identity["cgroup_oom_kill_start"] = counters["oom_kill"]
+                if "oom_group_kill" in counters:
+                    identity["cgroup_oom_group_kill_start"] = counters["oom_group_kill"]
+                v2_found_counters = True
+                break
+
+    v1_found_counters = False
+    if not v2_found_counters and v1_mem_raw_path is not None:
+        for attempt_idx in (0, 1):
+            if attempt_idx == 0:
+                candidate_root = cgroup_v1_memory_root
+            else:
+                mount_root = _find_cgroup_mount_from_mountinfo(proc_root, 1)
+                if mount_root is None or mount_root == cgroup_v1_memory_root:
+                    break
+                candidate_root = mount_root
+            cg_dir = _resolve_confined_cgroup_dir(candidate_root, v1_mem_raw_path)
+            if cg_dir is None:
+                continue
+            counters = _parse_cgroup_counter_file(
+                cg_dir / "memory.oom_control", ("oom_kill",)
+            )
+            if counters is not None:
+                identity["cgroup_version"] = 1
+                identity["cgroup_path"] = v1_mem_raw_path
+                if "oom_kill" in counters:
+                    identity["cgroup_oom_kill_start"] = counters["oom_kill"]
+                v1_found_counters = True
+                break
+
+    if not v2_found_counters and not v1_found_counters and v2_raw_path is not None:
+        identity["cgroup_version"] = 2
+        identity["cgroup_path"] = v2_raw_path
+
+    return identity
+
+
 # Top-level ``start()`` keyword shortcuts that belong under ``[core]``; mirrors
 # the flattening in ``pubrun.config._resolve_layers``.
 _CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group"})
@@ -858,21 +1041,26 @@ class Run:
                 "import_mode": _import_mode,
                 "import_selected_by": _import_selected_by,
             }
-            if isinstance(self.invocation_data, dict):
-                if isinstance(self.invocation_data.get("module_name"), str):
-                    lock_data["module_name"] = self.invocation_data["module_name"]
-                if isinstance(self.invocation_data.get("inline_code"), str):
-                    lock_data["inline_code"] = self.invocation_data["inline_code"]
-            if isinstance(self.scheduler_data, dict):
+            invocation_data = getattr(self, "invocation_data", None)
+            if isinstance(invocation_data, dict):
+                if isinstance(invocation_data.get("module_name"), str):
+                    lock_data["module_name"] = invocation_data["module_name"]
+                if isinstance(invocation_data.get("inline_code"), str):
+                    lock_data["inline_code"] = invocation_data["inline_code"]
+            scheduler_data = getattr(self, "scheduler_data", None)
+            if isinstance(scheduler_data, dict):
                 sched_subset: Dict[str, Any] = {}
                 for skey in ("kind", "job_id", "array_job_id", "array_task_id", "job_name"):
-                    sval = self.scheduler_data.get(skey)
+                    sval = scheduler_data.get(skey)
                     if isinstance(sval, str) and sval:
                         sched_subset[skey] = sval
                 if sched_subset:
                     lock_data["scheduler"] = sched_subset
             if isinstance(getattr(self, "group_id", None), str) and self.group_id:
                 lock_data["group_id"] = self.group_id
+            linux_identity = _read_linux_lock_identity()
+            if linux_identity:
+                lock_data.update(linux_identity)
             lock_path = self.run_dir / self.LOCK_FILENAME
             from pubrun.writer import _atomic_json_write
             _atomic_json_write(lock_path, lock_data, durability="atomic")
@@ -1672,8 +1860,10 @@ class Run:
         # 6. Orphaned profilers (BUG2-04 and yappi single-stop teardown contract)
         profilers = getattr(self, "_active_profilers", None)
         if profilers:
+            _profilers_lock: Optional[Any] = None
             try:
-                from pubrun.core import _profilers_lock
+                from pubrun.core import _profilers_lock as _core_profilers_lock
+                _profilers_lock = _core_profilers_lock
             except Exception:
                 _profilers_lock = None
             if _profilers_lock is not None:

@@ -22,7 +22,11 @@ import pytest
 _REPORT_SUBMODULES = ["output", "checks", "diagnostics", "methods", "utils", "reproducibility"]
 
 # Report-time engines that tracked scripts must never pay for at import time.
-_REPORT_ONLY_MODULES = ["pubrun.report.checks", "pubrun.report.reproducibility"]
+_REPORT_ONLY_MODULES = [
+    "pubrun.report.checks",
+    "pubrun.report.reproducibility",
+    "pubrun.reconcile",
+]
 
 _MODES = ["auto", "noauto", "full", "nopatch", "noconsole", "minimal"]
 

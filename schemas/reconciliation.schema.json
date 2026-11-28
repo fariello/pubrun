@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/fariello/pubrun/main/schemas/reconciliation.schema.json",
+  "title": "pubrun Reconciliation Sidecar",
+  "description": "Schema for an immutable, write-once pubrun out-of-band reconciliation sidecar (reconciliation.json). Never mutates manifest.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "record_type",
+    "run_id",
+    "reconciled_at_utc",
+    "adapter",
+    "status",
+    "reason",
+    "confidence",
+    "final",
+    "detail",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema version for this reconciliation sidecar."
+    },
+    "record_type": {
+      "type": "string",
+      "const": "pubrun-reconciliation",
+      "description": "Fixed record type identifier for pubrun reconciliation sidecars."
+    },
+    "run_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Identifier of the reconciled run, or null when unavailable from lock and manifest metadata."
+    },
+    "reconciled_at_utc": {
+      "$ref": "#/$defs/utc_datetime",
+      "description": "UTC timestamp when reconciliation produced this record, stored as a finite POSIX epoch float."
+    },
+    "adapter": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+      "description": "Registered reconciliation adapter name that produced this terminal verdict."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "failed",
+        "interrupted",
+        "crashed"
+      ],
+      "description": "Terminal run status determined out of band."
+    },
+    "reason": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+      "description": "Machine-readable terminal reason token. Canonical built-in reasons: completed, oom_killed, timeout, cancelled, preempted, node_fail, host_rebooted, failed, process_missing."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "description": "Confidence level assigned by the adapter to this terminal classification."
+    },
+    "final": {
+      "type": "boolean",
+      "const": true,
+      "description": "Always true; only terminal reconciliation outcomes are persisted to reconciliation.json."
+    },
+    "detail": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Single-line, ANSI-stripped, redacted human-readable explanation capped at 500 characters."
+    },
+    "exit_code": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Observed process or scheduler exit code when known, otherwise null."
+    },
+    "signal": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Positive POSIX signal number when termination by signal is known, otherwise null."
+    },
+    "signal_name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Signal name (such as SIGKILL) when termination by signal is known, otherwise null."
+    },
+    "started_at_utc": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/utc_datetime"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Run start time as a finite POSIX epoch float, or null when unavailable."
+    },
+    "ended_at_utc": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/utc_datetime"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Observed terminal end time as a finite POSIX epoch float, or null when not reliably known."
+    },
+    "elapsed_seconds": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Observed non-negative elapsed duration in seconds, or null when unavailable."
+    },
+    "evidence": {
+      "type": "object",
+      "description": "Adapter-specific structured evidence supporting the terminal classification."
+    }
+  },
+  "$defs": {
+    "utc_datetime": {
+      "type": "number",
+      "description": "Finite POSIX epoch float (time.time()). Never an ISO 8601 string."
+    }
+  }
+}
