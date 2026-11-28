@@ -145,6 +145,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - Structured payload builders for `show`, `res`, and `methods` live in child `5rjn6a` (Order 02) so Orders 01 and 02 have disjoint `Scope-Paths`.
   - Carrier: 5rjn6a
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-wave2-json-02-5rjn6a-structured-read-payload-builders-for-show-res-and-methods.ipd.md
 - CLI subcommand wiring and exit-code enforcement live in child `27ret4` (Order 03).
   - Carrier: 27ret4
 - User-facing documentation updates and whole-Set verification live in child `faez0s` (Order 04).
