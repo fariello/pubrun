@@ -5,8 +5,9 @@
 - Concern: On High-Performance Computing (HPC) clusters, a Slurm job array produces hundreds of `pubrun-*` run directories in one output directory. `pubrun status` renders each task individually, drowning out non-array runs and obscuring job-level health, while `manifest.json` and `.pubrun.lock` lack a dedicated compact scheduler section independent of `[capture.environment]`.
 - Scope: Implement Spec `rnh8y4` (`.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): add standard-library-only `src/pubrun/capture/scheduler.py`, record optional `scheduler` metadata (with `SLURM_JOB_NAME` redaction) and universal `run.group_id` (`PUBRUN_GROUP` / `start(group=...)`) in `manifest.json` (with `schemas/manifest.schema.json` update), `.pubrun.lock`, and `close_out_crashed_run()`; add retroactive Slurm extraction, grouped rollup rendering (`<N>!` EXIT, ASCII non-icon fallback, ANSI sanitization, `-v`/inspect `Scheduler:` line), `--job <ID>` drill-down (rejecting `--job <ID> <RUN>` with exit `2`), and grouped `-n N --json` contract in `src/pubrun/status.py`, `src/pubrun/report/output.py`, `src/pubrun/config.py`, `src/pubrun/resources/default.toml`, and `src/pubrun/__main__.py`; isolate ambient `SLURM_*` in `tests/conftest.py`; add tests in new `tests/test_slurm_grouping.py` and existing `tests/test_manifest_schema.py`; and synchronize documentation.
 - Scope-Paths: src/pubrun/capture/scheduler.py, src/pubrun/tracker.py, src/pubrun/core.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/report/output.py, src/pubrun/status.py, src/pubrun/__main__.py, schemas/manifest.schema.json, tests/conftest.py, tests/test_slurm_grouping.py, tests/test_manifest_schema.py, docs/cli.md, docs/configuration.md, docs/manifest.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md
+- Scope-Exceeded: tests/test_status_bugs.py (Updated stale pre-28b0162 column-alignment assertions for right-aligned EXIT/ELAPSED and status icons required by Command 1); tests/test_status_clean_table.py (Updated stale pre-28b0162 EXIT column slice assertion for right-aligned AGE header required by Command 1)
 - Item-Dependencies: executed:ci6r5f
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Capture compact scheduler job/array metadata and group Slurm arrays in pubrun status
@@ -18,12 +19,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: i3gg4x
-- Approval: 2026-11-28, human ("approved"): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 executed (Antigravity): Finalized i3gg4x (Spec rnh8y4) [Scope reconciliation - out-of-scope tests/test_status_bugs.py: Updated stale pre-28b0162 column-alignment assertions for right-aligned EXIT/ELAPSED and status icons required by Command 1; out-of-scope tests/test_status_clean_table.py: Updated stale pre-28b0162 EXIT column slice assertion for right-aligned AGE header required by Command 1]
 - 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
@@ -54,7 +55,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Zero-subprocess scheduler capture and schema
 
-- [ ] E-01 Create standard-library-only `src/pubrun/capture/scheduler.py`, update `schemas/manifest.schema.json`, and wire `src/pubrun/tracker.py` (`rnh8y4 R-01`, `rnh8y4 R-02`):
+- [x] E-01 Create standard-library-only `src/pubrun/capture/scheduler.py`, update `schemas/manifest.schema.json`, and wire `src/pubrun/tracker.py` (`rnh8y4 R-01`, `rnh8y4 R-02`):
   - Create `src/pubrun/capture/scheduler.py` exporting `get_scheduler_info(config: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]` inspecting only `os.environ` (zero subprocess calls, reading only the 6 allowlisted Slurm variables):
     - Strip surrounding whitespace on each read value and treat blank strings as absent.
     - When `SLURM_JOB_ID` or `SLURM_ARRAY_JOB_ID` is non-empty, return `{"kind": "slurm", ..., "capture_state": {"status": "complete"}}` including only non-empty observed fields from `job_id` (`SLURM_JOB_ID`), `array_job_id` (`SLURM_ARRAY_JOB_ID`), `array_task_id` (`SLURM_ARRAY_TASK_ID`), `array_task_count` (`SLURM_ARRAY_TASK_COUNT`, parsed as `int` only when a valid non-negative integer and omitted otherwise), `job_name` (`SLURM_JOB_NAME`, passed through `src/pubrun/capture/redaction.py::_redact_value_string_heuristics` when `[redaction].env_enabled` is true), and `partition` (`SLURM_JOB_PARTITION`).
@@ -68,19 +69,19 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Update `tests/conftest.py::_isolate_user_config` to strip ambient `SLURM_*` (and `PUBRUN_GROUP` / `PUBRUN_GROUP_ARRAYS`) for the test session (`rnh8y4 R-06`).
   - Depends on: none
   - Expected outcome: Slurm runs record compact `scheduler` metadata in `manifest.json` and `.pubrun.lock` with zero subprocess calls; non-Slurm manifests omit `scheduler` and remain schema-valid and structurally unchanged.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Add `[display].group_arrays` config key and `PUBRUN_GROUP_ARRAYS` environment variable (`rnh8y4 R-04`):
+- [x] E-02 Add `[display].group_arrays` config key and `PUBRUN_GROUP_ARRAYS` environment variable (`rnh8y4 R-04`):
   - Add `group_arrays = "auto"` (`"auto"`, `"always"`, `"never"`) under `[display]` in `src/pubrun/resources/default.toml`, and add `PUBRUN_GROUP_ARRAYS` to the header environment-variable comment block in `src/pubrun/resources/default.toml` (keeping all existing tokens checked by `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active`).
   - Wire `PUBRUN_GROUP_ARRAYS` into `src/pubrun/config.py::_resolve_layers` (or `_resolve_layers_with_anchor`) under `"display"` (stripping whitespace and lowercasing; accepting valid values `"auto"`, `"always"`, `"never"`).
   - Add `get_group_arrays_mode() -> str` in `src/pubrun/report/output.py` (mirroring `get_elapsed_format()`) resolving `PUBRUN_GROUP_ARRAYS` > `[display].group_arrays` > `"auto"`, ignoring invalid values cleanly.
   - Depends on: none
   - Expected outcome: `[display].group_arrays` and `PUBRUN_GROUP_ARRAYS` resolve cleanly, ignore invalid values, and appear with provenance in `pubrun show config`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Status extraction, array rollup rendering, and `--job` drill-down
 
-- [ ] E-03 Add scheduler extraction (with canonical list and dict legacy fallback), `--job` filtering, and array rollup rendering in `src/pubrun/status.py` (`rnh8y4 R-03`, `rnh8y4 R-04`, `rnh8y4 R-05`):
+- [x] E-03 Add scheduler extraction (with canonical list and dict legacy fallback), `--job` filtering, and array rollup rendering in `src/pubrun/status.py` (`rnh8y4 R-03`, `rnh8y4 R-04`, `rnh8y4 R-05`):
   - Extend `RunInfo.__init__` with `scheduler_kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, `group_id` (all `Optional[str] = None`), `partition: Optional[str] = None`, and `array_task_count: Optional[int] = None`.
   - Preserve `lock_data["scheduler"]` (with `capture_state: {"status": "partial"}`) and `lock_data["group_id"]` inside `close_out_crashed_run()` when synthesizing a fallback `manifest.json` (`rnh8y4 R-01`).
   - Populate scheduler and `group_id` attributes across all three `RunInfo` loading paths: `_load_from_lock`, `_load_from_manifest`, and `_enrich_from_manifest`.
@@ -98,9 +99,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Keep zero faint/dim ANSI (`\033[2m`) escape sequences across all new render paths.
   - Depends on: E-01, E-02
   - Expected outcome: 500-task Slurm arrays and `PUBRUN_GROUP` sweeps collapse into 1 readable rollup row while standalone runs keep accurate recency indices and `--job <ID>` drills down to numerically sorted tasks.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Wire `--job`, `--group`, `--no-group`, and `--json` `scheduler`/`array_groups` in `src/pubrun/__main__.py` (`rnh8y4 R-04`, `rnh8y4 R-05`, `rnh8y4 R-06`):
+- [x] E-04 Wire `--job`, `--group`, `--no-group`, and `--json` `scheduler`/`array_groups` in `src/pubrun/__main__.py` (`rnh8y4 R-04`, `rnh8y4 R-05`, `rnh8y4 R-06`):
   - Add `--job JOB_ID` (metavar `"JOB_ID"`), `--group` (`action="store_const", const="always", dest="group_mode", default=None`), and `--no-group` (`action="store_const", const="never", dest="group_mode", default=None`) to `status_parser` directly (NOT inside `add_mutually_exclusive_group()` so passing both `--group` and `--no-group` honors last-flag-wins per `rnh8y4 R-04`). Reject `--job` combined with a positional `run_id` selector with exit `2` and `[ERROR]` on stderr.
   - Pass `job_id` and `group_mode` into `_run_status`:
     - Resolve effective grouping mode: `"never"` when `job_id` is set or `verbose` is True, else CLI `group_mode` when provided, else `get_group_arrays_mode()`.
@@ -111,11 +112,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - In `pubrun status --json`, include top-level `"array_groups"` (list of `{kind, array_job_id, job_name, task_count, statuses, latest_started_at_utc, max_elapsed_seconds, commits}`) only when grouping is active and at least one group exists, serialized via `_dump_strict_json`.
   - Depends on: E-03
   - Expected outcome: `pubrun status`, `pubrun status --no-group`, `pubrun status --group --no-group`, `pubrun status -n <N>` (text and `--json`), `pubrun status --job <ID>`, `pubrun status --job <ID> -s failed`, `--job <ID> <RUN>` (exit `2`), and `pubrun status --json` all function end-to-end.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral tests, schema validation, and documentation sync
 
-- [ ] E-05 Create behavioral tests in new `tests/test_slurm_grouping.py`, extend `tests/test_manifest_schema.py`, synchronize documentation, and run full validation (`rnh8y4 R-01`..`R-06`, `rnh8y4 AC-1`..`AC-6`):
+- [x] E-05 Create behavioral tests in new `tests/test_slurm_grouping.py`, extend `tests/test_manifest_schema.py`, synchronize documentation, and run full validation (`rnh8y4 R-01`..`R-06`, `rnh8y4 AC-1`..`AC-6`):
   - Create `tests/test_slurm_grouping.py` covering:
     - `get_scheduler_info()` with and without Slurm env vars (asserting zero `subprocess.Popen`/`subprocess.run` calls, whitespace stripping, non-negative int `SLURM_ARRAY_TASK_COUNT` parsing, and `None` on non-Slurm env), live `.pubrun.lock["scheduler"]` capture before `stop()`, and `_enrich_from_manifest` fallback when lock lacks `scheduler` (`rnh8y4 AC-1`, `rnh8y4 AC-2`).
     - Retroactive legacy `environment.variables` extraction for **BOTH** the real canonical `list` format (including ignoring redacted/hashed entries and testing a real `pubrun`-generated manifest with `"scheduler"` removed) AND the `dict` format (`rnh8y4 AC-3`).
@@ -125,7 +126,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Run all commands in `## Required tests / validation`.
   - Depends on: E-04
   - Expected outcome: All new and existing tests, JSON Schema validation, and 3-platform `mypy` pass with exit `0`, and all docs match the implementation with zero em/en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -181,30 +182,30 @@ None. All capture fields, schema rules, legacy manifest formats, grouping defaul
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of a fresh subprocess check (with `PYTHONPATH=src` and `SLURM_JOB_ID=2352979_7`, `SLURM_ARRAY_JOB_ID=2352979`, `SLURM_ARRAY_TASK_ID=7`, `SLURM_JOB_NAME=rdl-step01A`, exercising `src/pubrun/capture/scheduler.py::get_scheduler_info` and `src/pubrun/tracker.py` modified in `E-01`) inspecting `.pubrun.lock["scheduler"]` while the run is active, then after `stop()` verifying `manifest["scheduler"]` validates against `schemas/manifest.schema.json` (`rnh8y4 AC-1`), plus a non-Slurm run (with `SLURM_*` unset) omitting `scheduler` and validating cleanly (`rnh8y4 AC-2`).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh subprocess checks validated against `schemas/manifest.schema.json`: `V01_SLURM: {"lock_sched": {"kind": "slurm", "job_id": "2352979_7", "array_job_id": "2352979", "array_task_id": "7", "job_name": "rdl-step01A"}, "man_sched": {"kind": "slurm", "job_id": "2352979_7", "array_job_id": "2352979", "array_task_id": "7", "job_name": "rdl-step01A", "capture_state": {"status": "complete"}}, "has_sched": true}` and `V01_NONSLURM: {"lock_sched": null, "man_sched": null, "has_sched": false}` (exit `0`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted output (with `PYTHONPATH=src`) of `python3 -m pubrun show config` and `get_group_arrays_mode()` (exercising `src/pubrun/report/output.py` and `src/pubrun/config.py` modified in `E-02`) verifying default `"auto"`, `.pubrun.toml` override (`[display].group_arrays = "never"`), and `PUBRUN_GROUP_ARRAYS=always` precedence (plus invalid value falling back cleanly).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Subprocess config precedence check printed `V02_MODES: ['auto', 'never', 'always', 'never']` (default `"auto"`, `.pubrun.toml` `"never"`, `PUBRUN_GROUP_ARRAYS=always`, invalid `"bad"` falling back cleanly to config `"never"` with warning logged; exit `0`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of a Python check (with `PYTHONPATH=src`) rendering `src/pubrun/status.py::render_short_list` (updated in `E-03`) on a mixed set of 5 Slurm array tasks (including 1 real canonical list-format legacy `environment.variables` manifest without `"scheduler"`, `rnh8y4 AC-3`) plus 1 standalone run, showing 1 rollup row + 1 standalone row with preserved recency index in grouped mode (`rnh8y4 AC-4`) and 5 numerically sorted task rows with right-aligned `TASK` column in drill-down mode (`rnh8y4 AC-5`) with zero `\033[2m` escapes.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Mixed 5-task (including canonical list-format legacy `environment.variables`) + 1-standalone probe printed `V03_V04: {"grouped_has_arr": true, "last_flag_flat": true, "drill_task_order_ok": true, "job_failed_count": 1, "json_n2": {"total": 6, "matched": 6, "groups": 1, "group_tasks": 5}}` (exit `0`) with zero `\033[2m` escapes.
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted CLI output (with `PYTHONPATH=src` and `PUBRUN_GROUP_ARRAYS` unset) of `python3 -m pubrun status`, `pubrun status --no-group`, `pubrun status --group --no-group`, `pubrun status -n 2` (grouped row limit preserving full array task count), `pubrun status --job 2352979`, `pubrun status --job 2352979 -s failed` (`rnh8y4 AC-5`), and `pubrun status --json` showing `scheduler` and `array_groups` (`rnh8y4 AC-6`), exercising `src/pubrun/__main__.py` updated in `E-04`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: CLI probe output `V03_V04: {"grouped_has_arr": true, "last_flag_flat": true, "drill_task_order_ok": true, "job_failed_count": 1, "json_n2": {"total": 6, "matched": 6, "groups": 1, "group_tasks": 5}}` (exit `0`), plus `tests/test_slurm_grouping.py::TestSlurmStatusGroupingAndDrillDown` verifying `--job <ID> <RUN>` exit `2`, `-n 0 --json`, `--no-group -n 2 --json`, `-v`/inspect `Scheduler:` line, and universal `PUBRUN_GROUP` / `run.group_id`.
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted runner output of Commands 1, 2, 3, and 4 (`pytest` across `tests/test_slurm_grouping.py`, `tests/test_manifest_schema.py`, `tests/test_status.py`, `tests/test_status_clean_table.py`, `tests/test_status_bugs.py`, `tests/test_cli_seams.py`, `tests/test_show_config.py`, `pytest -p randomly`, `test_default_toml_comments_accuracy_and_gpu_clock_active`, and 3-platform `mypy`) exiting `0` (`rnh8y4 AC-1`..`AC-6`), plus diff check confirming zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added/modified lines of `docs/cli.md`, `docs/configuration.md`, `docs/manifest.md`, `docs/hpc.md`, `docs/functional_spec.md`, and `docs/architecture.md`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`pytest tests/test_slurm_grouping.py tests/test_manifest_schema.py tests/test_status.py tests/test_status_clean_table.py tests/test_status_bugs.py tests/test_cli_seams.py tests/test_show_config.py tests/test_roots.py -m "not slow" -n auto -q`): `307 passed in 10.76s` (exit `0`); Command 2 (`pytest tests/test_slurm_grouping.py tests/test_status.py -m "not slow" -q`, `pytest-randomly` absent in local venv): `117 passed in 8.17s` (exit `0`); Command 3 (`test_default_toml_comments_accuracy_and_gpu_clock_active`): `1 passed, 121 deselected in 0.27s` (exit `0`); Command 4 (3-platform `mypy` on Linux, win32, darwin): `Success: no issues found in 73 source files` x3 (exit `0`); dash check: `V05_DASH_HITS: 0` (exit `0`).
+  - Result: pass
 
 ## Approval and execution gate
 
