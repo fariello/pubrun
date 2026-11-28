@@ -1,0 +1,15 @@
+- Id: 3uoyb4
+- Status: open
+- Set: 3uoyb4
+- Work-Kind: bug
+- Priority: high
+- Summary: Run._write_lock_file raises AttributeError when invocation_data or scheduler_data is unset, failing test_lock_file_argv_redaction_fails_closed
+- Short-Description: Run._write_lock_file raises AttributeError when invocation_data or scheduler_data is unset, failing test_lock_file_argv_redaction_fails_closed
+- Blocks-Release: next
+
+> Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+## Workflow history
+- 2026-11-28 created (aw backlog): Run._write_lock_file raises AttributeError when invocation_data or scheduler_data is unset, failing test_lock_file_argv_redaction_fails_closed
+
+src/pubrun/tracker.py::Run._write_lock_file accesses self.invocation_data and self.scheduler_data directly instead of using getattr(self, ..., None). On a minimal Run instance created with Run.__new__(Run) (as in tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed), _write_lock_file raises AttributeError which is swallowed by its outer try/except, preventing .pubrun.lock from being written and causing the test to fail with FileNotFoundError. Fix by reading getattr(self, 'invocation_data', None) and getattr(self, 'scheduler_data', None) defensively in Run._write_lock_file.
