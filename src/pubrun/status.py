@@ -93,31 +93,104 @@ def _as_float(value: Any) -> Optional[float]:
     return None
 
 
+_GENERIC_PARENT_DIRS = frozenset({
+    "", ".", "..", "/", "\\", "src", "lib", "bin", "scripts",
+    "site-packages", "dist-packages",
+})
+
+
+def _parent_dir_for_dunder_main(path_value: Any) -> Optional[str]:
+    """Return a meaningful package/directory name for a ``.../<pkg>/__main__.py`` path."""
+    if not isinstance(path_value, str) or not path_value:
+        return None
+    normalized = path_value.replace("\\", "/").rstrip("/")
+    parts = [p for p in normalized.split("/") if p]
+    if len(parts) < 2:
+        return None
+    if parts[-1] not in ("__main__.py", "__main__.pyw"):
+        return None
+    parent = parts[-2]
+    if parent in _GENERIC_PARENT_DIRS:
+        return None
+    return parent
+
+
+def _extract_module_from_rerun(rerun_command: Any) -> Optional[str]:
+    """Extract ``<mod>`` from a module ``rerun_command`` (e.g. ``... python3 -m <mod> ...``)."""
+    if not isinstance(rerun_command, str) or " -m " not in rerun_command:
+        return None
+    # Strip any leading `cd ... && ` or `cd ...\n` prefix before scanning argv tokens.
+    cmd = rerun_command
+    if "&&" in cmd:
+        cmd = cmd.split("&&", 1)[1]
+    elif "\n" in cmd:
+        cmd = cmd.split("\n", 1)[1]
+    try:
+        import shlex
+        tokens = shlex.split(cmd)
+    except ValueError:
+        tokens = cmd.split()
+    for idx, tok in enumerate(tokens[:-1]):
+        if tok == "-m":
+            candidate = tokens[idx + 1]
+            if candidate and not candidate.startswith("-"):
+                return candidate
+    return None
+
+
 def _display_script_name(
     script_data: Dict[str, Any],
     argv: Any,
     entrypoint_type: Optional[str] = None,
     module_name: Optional[str] = None,
+    rerun_command: Optional[str] = None,
 ) -> Optional[str]:
     """Derive a readable script/entrypoint label for status tables and summaries."""
-    basename = script_data.get("basename")
-    if isinstance(basename, str) and basename:
-        return basename
-    if entrypoint_type == "module" and isinstance(module_name, str) and module_name:
-        return f"-m {module_name}"
+    script_path = (
+        script_data.get("path")
+        or script_data.get("real_path")
+        or (argv[0] if isinstance(argv, list) and argv and isinstance(argv[0], str) else None)
+    )
+    if entrypoint_type == "module":
+        if isinstance(module_name, str) and module_name:
+            return f"-m {module_name}"
+        inferred_mod = _extract_module_from_rerun(rerun_command)
+        if inferred_mod:
+            return f"-m {inferred_mod}"
+        if (
+            isinstance(argv, list)
+            and len(argv) > 1
+            and argv[0] == "-m"
+            and isinstance(argv[1], str)
+            and argv[1]
+        ):
+            return f"-m {argv[1]}"
+        parent = _parent_dir_for_dunder_main(script_path)
+        if parent:
+            return f"-m {parent}"
     if entrypoint_type == "notebook":
         return "<notebook>"
+    basename = script_data.get("basename")
+    if isinstance(basename, str) and basename:
+        if basename in ("__main__.py", "__main__.pyw"):
+            parent = _parent_dir_for_dunder_main(script_path)
+            if parent:
+                return f"{parent}/{basename}"
+        return basename
     if isinstance(argv, list) and argv:
         argv0 = argv[0]
         if isinstance(argv0, str):
             if argv0 == "-c":
-                return "<py -c>"
+                return "<python -c>"
             if argv0 == "-":
                 return "<stdin>"
             if argv0 == "":
                 return "<interactive>"
             if argv0 == "-m" and len(argv) > 1 and isinstance(argv[1], str) and argv[1]:
                 return f"-m {argv[1]}"
+            parent = _parent_dir_for_dunder_main(argv0)
+            if parent:
+                return f"{parent}/{Path(argv0).name}"
             stem = Path(argv0).stem
             return stem if stem else Path(argv0).name
     if entrypoint_type == "interactive":
@@ -125,19 +198,28 @@ def _display_script_name(
     return None
 
 
-def _display_lock_script(raw_script: Any, sys_argv: Any) -> Optional[str]:
+def _display_lock_script(
+    raw_script: Any,
+    sys_argv: Any,
+    module_name: Optional[str] = None,
+) -> Optional[str]:
     """Derive a readable script label from .pubrun.lock fields."""
+    if isinstance(module_name, str) and module_name:
+        return f"-m {module_name}"
     if isinstance(sys_argv, list) and sys_argv and isinstance(sys_argv[0], str):
         argv0 = sys_argv[0]
         if argv0 == "-c":
-            return "<py -c>"
+            return "<python -c>"
         if argv0 == "-":
             return "<stdin>"
         if argv0 == "":
             return "<interactive>"
+        parent = _parent_dir_for_dunder_main(argv0)
+        if parent:
+            return f"{parent}/{Path(argv0).name}"
     if isinstance(raw_script, str) and raw_script:
         if raw_script in ("-c", "inline"):
-            return "<py -c>"
+            return "<python -c>"
         if raw_script in ("-", "stdin"):
             return "<stdin>"
         if raw_script == "interactive":
@@ -468,21 +550,38 @@ class RunInfo:
             script_data = _section(invocation, "script")
             argv = invocation.get("argv")
             entrypoint_type = invocation.get("entrypoint_type")
-            module_name = invocation.get("module")
+            module_name = invocation.get("module_name") or invocation.get("module")
+            rerun_command = invocation.get("rerun_command")
             self.script = _display_script_name(
                 script_data,
                 argv,
                 entrypoint_type=entrypoint_type if isinstance(entrypoint_type, str) else None,
                 module_name=module_name if isinstance(module_name, str) else None,
+                rerun_command=rerun_command if isinstance(rerun_command, str) else None,
             )
 
-            # Command-line arguments (everything after the script name). Coerce
-            # every element to str so a non-string entry cannot crash the join.
+            # Command-line arguments (and redacted inline code preview for `python -c`).
+            # Coerce every element to str so a non-string entry cannot crash the join.
+            cli_args: Optional[str] = None
             if isinstance(argv, list) and len(argv) > 1:
                 if argv[0] == "-m" and len(argv) > 2:
-                    self.args = " ".join(str(a) for a in argv[2:])
+                    cli_args = " ".join(str(a) for a in argv[2:])
                 elif argv[0] != "-m":
-                    self.args = " ".join(str(a) for a in argv[1:])
+                    cli_args = " ".join(str(a) for a in argv[1:])
+            inline_code = invocation.get("inline_code")
+            if isinstance(inline_code, str) and inline_code.strip():
+                snippet = " ".join(inline_code.split())
+                self.args = f"{snippet} -- {cli_args}" if cli_args else snippet
+            elif cli_args:
+                self.args = cli_args
+
+            # Raw script name for live PID liveness verification (never the synthetic display label).
+            raw_script_for_liveness: Optional[str] = None
+            raw_basename = script_data.get("basename")
+            if isinstance(raw_basename, str) and raw_basename:
+                raw_script_for_liveness = raw_basename
+            elif isinstance(argv, list) and argv and isinstance(argv[0], str) and argv[0]:
+                raw_script_for_liveness = argv[0]
 
             # Signals/exit
             signals = _section(data, "signals")
@@ -524,7 +623,7 @@ class RunInfo:
                     and is_same_process(
                         self.pid,
                         self.started_at_utc,
-                        expected_script=self.script,
+                        expected_script=raw_script_for_liveness,
                     )
                 ):
                     self.status = STATUS_RUNNING
@@ -561,17 +660,27 @@ class RunInfo:
             self.pid = _as_int(data.get("pid"))
             self.started_at_utc = _as_float(data.get("started_at_utc"))
             raw_lock_script = data.get("script")
-            self.script = _display_lock_script(raw_lock_script, data.get("sys_argv"))
+            lock_mod = data.get("module_name")
+            self.script = _display_lock_script(
+                raw_lock_script,
+                data.get("sys_argv"),
+                module_name=lock_mod if isinstance(lock_mod, str) else None,
+            )
             self.run_id = data.get("run_id")
             self.hostname = data.get("hostname")
             self.git_commit = data.get("git_commit")
             self.cwd = data.get("cwd")
 
-            # Command-line arguments from lock file. Coerce every element to str
-            # so a non-string entry (foreign/edited lock) cannot crash the join.
+            # Command-line arguments (and redacted inline code preview) from lock file.
+            # Coerce every element to str so a non-string entry cannot crash the join.
             argv = data.get("argv", [])
-            if isinstance(argv, list) and argv:
-                self.args = " ".join(str(a) for a in argv)
+            cli_args = " ".join(str(a) for a in argv) if isinstance(argv, list) and argv else None
+            inline_code = data.get("inline_code")
+            if isinstance(inline_code, str) and inline_code.strip():
+                snippet = " ".join(inline_code.split())
+                self.args = f"{snippet} -- {cli_args}" if cli_args else snippet
+            elif cli_args:
+                self.args = cli_args
 
             # Determine if the process is still alive
             current_host = get_hostname()
@@ -1541,7 +1650,11 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
         script_plain = _truncate(script_with_args, script_max - 2)
         script_pad = " " * max(0, script_max - len(script_plain))
         if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
-            script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+            if script_plain.startswith(script_name):
+                rest = script_plain[len(script_name):]
+                script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
+            else:
+                script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
         else:
             script_cell = f"{script_plain}{script_pad}"
 
@@ -2140,7 +2253,11 @@ def clean_runs(
         script_plain = _truncate(script_with_args, script_max - 2)
         script_pad = " " * max(0, script_max - len(script_plain))
         if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
-            script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+            if script_plain.startswith(script_name):
+                rest = script_plain[len(script_name):]
+                script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
+            else:
+                script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
         else:
             script_cell = f"{script_plain}{script_pad}"
         status_visible = _status_plain(r.status, icons=show_icons)

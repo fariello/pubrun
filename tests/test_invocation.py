@@ -260,6 +260,7 @@ class TestModuleNotebookAndInputHardening:
         argv([str(mod_file), "--epochs", "5"])
         res = get_invocation()
         assert res["entrypoint_type"] == "module"
+        assert res["module_name"] == "mypkg.mod"
         assert res["script"]["basename"] == "mod.py"
         assert res["rerun_command"] == (
             f"cd {shlex.quote(str(Path.cwd()))} && /usr/bin/python3 -m mypkg.mod --epochs 5"
@@ -273,6 +274,7 @@ class TestModuleNotebookAndInputHardening:
         argv([str(pkg_main), "--lr", "0.01"])
         res_pkg = get_invocation()
         assert res_pkg["entrypoint_type"] == "module"
+        assert res_pkg["module_name"] == "mypkg"
         assert res_pkg["script"]["basename"] == "__main__.py"
         assert res_pkg["rerun_command"] == (
             f"cd {shlex.quote(str(Path.cwd()))} && /usr/bin/python3 -m mypkg --lr 0.01"
@@ -298,6 +300,44 @@ class TestModuleNotebookAndInputHardening:
             res = get_invocation()
             assert res["entrypoint_type"] == "interactive"
             assert res["rerun_command"] is None
+
+    def test_dash_c_inline_code_capture_truncation_and_redaction(self, argv, monkeypatch):
+        argv(["-c", "arg1"])
+        monkeypatch.setattr(
+            sys,
+            "orig_argv",
+            ["python3", "-u", "-W", "ignore", "-c", "import pubrun\nprint('hello')  ", "arg1"],
+            raising=False,
+        )
+        res = get_invocation()
+        assert res["entrypoint_type"] == "interactive"
+        assert res["inline_code"] == "import pubrun print('hello')"
+        assert res["rerun_command"] is None
+
+        # Combined short flag -uc
+        monkeypatch.setattr(
+            sys, "orig_argv", ["python3", "-uc", "x = 1 + 2"], raising=False
+        )
+        assert get_invocation()["inline_code"] == "x = 1 + 2"
+
+        # Bounded length (<= 200 chars)
+        long_code = "x = '" + ("a" * 300) + "'"
+        monkeypatch.setattr(
+            sys, "orig_argv", ["python3", "-c", long_code], raising=False
+        )
+        bounded = get_invocation()["inline_code"]
+        assert len(bounded) == 200
+        assert bounded.endswith("...")
+
+        # Sensitive keywords fail closed to [REDACTED] when argv redaction is enabled
+        monkeypatch.setattr(
+            sys, "orig_argv", ["python3", "-c", "api_key = 'super-secret-123'"], raising=False
+        )
+        assert get_invocation()["inline_code"] == "[REDACTED]"
+        assert "super-secret-123" not in repr(get_invocation())
+        # Respects argv_enabled=False when user explicitly disables argv redaction
+        res_unredacted = get_invocation({"redaction": {"argv_enabled": False}})
+        assert res_unredacted["inline_code"] == "api_key = 'super-secret-123'"
 
     def test_jupyter_zmq_kernel_detected_and_omits_kernel_files(
         self, tmp_path, argv, monkeypatch

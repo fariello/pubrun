@@ -440,7 +440,40 @@ class Run:
         elif argv0 == "-":
             raw_script = "stdin"
         elif argv0:
-            raw_script = Path(argv0).stem
+            p0 = Path(argv0)
+            if p0.name in ("__main__.py", "__main__.pyw"):
+                mod_slug: Optional[str] = None
+                try:
+                    main_mod = sys.modules.get("__main__")
+                    main_spec = getattr(main_mod, "__spec__", None)
+                    spec_name = getattr(main_spec, "name", None) if main_spec is not None else None
+                    spec_origin = getattr(main_spec, "origin", None) if main_spec is not None else None
+                    if (
+                        isinstance(spec_name, str)
+                        and spec_name
+                        and spec_name != "__main__"
+                        and isinstance(spec_origin, str)
+                        and spec_origin
+                        and os.path.normcase(os.path.normpath(argv0))
+                        == os.path.normcase(os.path.normpath(spec_origin))
+                    ):
+                        mod_slug = (
+                            spec_name[: -len(".__main__")]
+                            if spec_name.endswith(".__main__")
+                            else spec_name
+                        )
+                except Exception:
+                    mod_slug = None
+                if mod_slug:
+                    raw_script = mod_slug
+                else:
+                    parent_name = p0.parent.name
+                    if parent_name and parent_name not in (".", "..", "src", "lib", "bin", "site-packages"):
+                        raw_script = parent_name
+                    else:
+                        raw_script = p0.stem
+            else:
+                raw_script = p0.stem
         else:
             raw_script = "interactive"
         import re
@@ -795,7 +828,7 @@ class Run:
             except OSError:
                 cwd_str = ""
 
-            lock_data = {
+            lock_data: Dict[str, Any] = {
                 "pid": self.pid,
                 "started_at_utc": self.started_at_utc,
                 "script": getattr(self, "_lock_script_name", self.script_name),
@@ -808,6 +841,11 @@ class Run:
                 "import_mode": _import_mode,
                 "import_selected_by": _import_selected_by,
             }
+            if isinstance(self.invocation_data, dict):
+                if isinstance(self.invocation_data.get("module_name"), str):
+                    lock_data["module_name"] = self.invocation_data["module_name"]
+                if isinstance(self.invocation_data.get("inline_code"), str):
+                    lock_data["inline_code"] = self.invocation_data["inline_code"]
             lock_path = self.run_dir / self.LOCK_FILENAME
             from pubrun.writer import _atomic_json_write
             _atomic_json_write(lock_path, lock_data, durability="atomic")

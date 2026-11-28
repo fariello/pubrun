@@ -98,8 +98,10 @@ What was run and how.
 |---|---|---|
 | `argv` | list[string] | `sys.argv` at invocation time. Sensitive values may be redacted. |
 | `command_line` | string | Joined `argv` string. |
-| `rerun_command` | string \| null | Shell command to reproduce the run using the quoted Python executable (`sys.executable`, or `python` when empty), including `-m <module>` for module runs (for example `cd /path && /path/to/python script.py`). `null` for `-c`, interactive, and notebook runs. |
+| `rerun_command` | string \| null | Shell command to reproduce the run using the quoted Python executable (`sys.executable`, or `python` when empty), including `-m <module>` for module runs (for example `cd /path && /path/to/python script.py`). `null` for `-c`, `-` (stdin), interactive, and notebook runs. |
 | `entrypoint_type` | string | `"script"`, `"module"`, `"interactive"`, `"notebook"`, or `"unknown"`. |
+| `module_name` | string \| null | Optional. Resolved Python module or package name when executed via `python -m <module>` (for example `"pytest"` or `"mypkg.train"`). |
+| `inline_code` | string \| null | Optional. Whitespace-collapsed, bounded (up to 200 characters), and redacted preview of inline code passed via `python -c` (replaced with `"[REDACTED]"` if it matches `[redaction].sensitive_keys_regex` when `argv_enabled = true`). |
 | `script` | object | Script file metadata (see below). |
 | `working_directory` | object | `{"path": "/abs/path", "real_path": "/resolved/path"}`. |
 | `inputs` | list[object] | Detected input files from `sys.argv`, including unredacted `--flag=path` values (path, size, mtime, optional `md5`, or `md5_skipped` when `[capture.inputs].compute_md5` skips a file exceeding `max_md5_bytes`). Redacted arguments and Jupyter kernel launcher/connection files are not recorded. |

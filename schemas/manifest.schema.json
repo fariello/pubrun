@@ -607,6 +607,20 @@
                         null
                     ]
                 },
+                "module_name": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Resolved Python module or package name when executed via python -m <module>."
+                },
+                "inline_code": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Whitespace-collapsed, bounded, and redacted preview of inline code passed via python -c."
+                },
                 "script": {
                     "type": "object",
                     "additionalProperties": false,

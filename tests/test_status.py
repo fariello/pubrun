@@ -329,7 +329,7 @@ pubrun.stop()
             assert ready == "READY", f"Expected READY from child, got {ready!r}"
             od = str(tmp_path / "runs")
             runs = scan_runs(od)
-            assert [(r.script, r.status) for r in runs] == [("__main__", STATUS_RUNNING)]
+            assert [(r.script, r.status) for r in runs] == [("-m livepkg", STATUS_RUNNING)]
             run_dir = runs[0].run_dir
             assert clean_runs(output_dir=od, yes=True) == 0
             assert run_dir.exists()
@@ -1684,25 +1684,37 @@ class TestTerminalRenderingAndLayout:
         assert after["timing"]["elapsed_seconds"] == 42.5
         assert after["timing"]["elapsed_basis"] == "workload_seconds"
 
-    def test_readable_script_labels_for_inline_stdin_interactive_notebook_and_module(self, tmp_path):
-        from pubrun.status import RunInfo, _display_lock_script
+    def test_readable_script_labels_for_inline_stdin_interactive_notebook_and_module(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.status import RunInfo, _display_lock_script, render_short_list
+
+        monkeypatch.setattr("pubrun.status._get_terminal_width", lambda: 120)
 
         runs_dir = tmp_path / "runs"
 
-        d_c = _write_manifest(runs_dir, "pubrun-c", "cccc1111", 1000.0, argv=["-c"])
+        # 1. python -c with inline_code and CLI args
+        d_c = _write_manifest(runs_dir, "pubrun-c", "cccc1111", 1000.0, argv=["-c", "--epochs", "5"])
         m_c = json.loads((d_c / "manifest.json").read_text(encoding="utf-8"))
         m_c["invocation"]["script"] = {}
         m_c["invocation"]["entrypoint_type"] = "interactive"
+        m_c["invocation"]["inline_code"] = "import pubrun; train()"
         (d_c / "manifest.json").write_text(json.dumps(m_c), encoding="utf-8")
-        assert RunInfo(d_c).script == "<py -c>"
+        info_c = RunInfo(d_c)
+        assert info_c.script == "<python -c>"
+        assert info_c.args == "import pubrun; train() -- --epochs 5"
 
-        d_stdin = _write_manifest(runs_dir, "pubrun-stdin", "dddd1111", 1001.0, argv=["-"])
+        # 2. python - (stdin) with CLI args
+        d_stdin = _write_manifest(runs_dir, "pubrun-stdin", "dddd1111", 1001.0, argv=["-", "--lr", "0.01"])
         m_stdin = json.loads((d_stdin / "manifest.json").read_text(encoding="utf-8"))
         m_stdin["invocation"]["script"] = {}
         m_stdin["invocation"]["entrypoint_type"] = "interactive"
         (d_stdin / "manifest.json").write_text(json.dumps(m_stdin), encoding="utf-8")
-        assert RunInfo(d_stdin).script == "<stdin>"
+        info_stdin = RunInfo(d_stdin)
+        assert info_stdin.script == "<stdin>"
+        assert info_stdin.args == "--lr 0.01"
 
+        # 3. REPL / empty argv
         d_repl = _write_manifest(runs_dir, "pubrun-repl", "eeee1111", 1002.0, argv=[""])
         m_repl = json.loads((d_repl / "manifest.json").read_text(encoding="utf-8"))
         m_repl["invocation"]["script"] = {}
@@ -1710,6 +1722,7 @@ class TestTerminalRenderingAndLayout:
         (d_repl / "manifest.json").write_text(json.dumps(m_repl), encoding="utf-8")
         assert RunInfo(d_repl).script == "<interactive>"
 
+        # 4. Notebook
         d_nb = _write_manifest(runs_dir, "pubrun-nb", "ffff1111", 1003.0, argv=[])
         m_nb = json.loads((d_nb / "manifest.json").read_text(encoding="utf-8"))
         m_nb["invocation"]["script"] = {}
@@ -1717,17 +1730,86 @@ class TestTerminalRenderingAndLayout:
         (d_nb / "manifest.json").write_text(json.dumps(m_nb), encoding="utf-8")
         assert RunInfo(d_nb).script == "<notebook>"
 
-        d_mod = _write_manifest(runs_dir, "pubrun-mod", "99991111", 1004.0, argv=["-m", "mypkg.cli"])
+        # 5. python -m <pkg.cli> with explicit module_name overrides __main__.py basename
+        d_mod = _write_manifest(runs_dir, "pubrun-mod", "99991111", 1004.0, argv=["/venv/site-packages/mypkg/__main__.py", "-q"])
         m_mod = json.loads((d_mod / "manifest.json").read_text(encoding="utf-8"))
-        m_mod["invocation"]["script"] = {}
+        m_mod["invocation"]["script"] = {
+            "path": "/venv/site-packages/mypkg/__main__.py",
+            "basename": "__main__.py",
+        }
         m_mod["invocation"]["entrypoint_type"] = "module"
         m_mod["invocation"]["module_name"] = "mypkg.cli"
         (d_mod / "manifest.json").write_text(json.dumps(m_mod), encoding="utf-8")
-        assert RunInfo(d_mod).script == "-m mypkg.cli"
+        info_mod = RunInfo(d_mod)
+        assert info_mod.script == "-m mypkg.cli"
+        assert info_mod.args == "-q"
 
-        assert _display_lock_script("inline", ["-c"]) == "<py -c>"
+        # 6. Retroactive existing module manifest (no module_name, has rerun_command with -m)
+        d_retro = _write_manifest(
+            runs_dir, "pubrun-retro", "88881111", 1005.0,
+            argv=["/venv/lib/python3.14/site-packages/mytool/__main__.py", "run", "--fast"],
+        )
+        m_retro = json.loads((d_retro / "manifest.json").read_text(encoding="utf-8"))
+        m_retro["invocation"]["script"] = {
+            "path": "/venv/lib/python3.14/site-packages/mytool/__main__.py",
+            "basename": "__main__.py",
+        }
+        m_retro["invocation"]["entrypoint_type"] = "module"
+        m_retro["invocation"]["rerun_command"] = "cd /work && /venv/bin/python3 -m mytool run --fast"
+        (d_retro / "manifest.json").write_text(json.dumps(m_retro), encoding="utf-8")
+        assert RunInfo(d_retro).script == "-m mytool"
+
+        # 7. Direct script execution of pkg/__main__.py (not -m) shows parent/__main__.py
+        d_direct = _write_manifest(
+            runs_dir, "pubrun-direct", "77771111", 1006.0,
+            argv=["/work/my_app/__main__.py", "--check"],
+        )
+        m_direct = json.loads((d_direct / "manifest.json").read_text(encoding="utf-8"))
+        m_direct["invocation"]["script"] = {
+            "path": "/work/my_app/__main__.py",
+            "basename": "__main__.py",
+        }
+        m_direct["invocation"]["entrypoint_type"] = "script"
+        (d_direct / "manifest.json").write_text(json.dumps(m_direct), encoding="utf-8")
+        assert RunInfo(d_direct).script == "my_app/__main__.py"
+
+        # 8. Lock-file display helpers
+        assert _display_lock_script("inline", ["-c"]) == "<python -c>"
         assert _display_lock_script("stdin", ["-"]) == "<stdin>"
         assert _display_lock_script("interactive", [""]) == "<interactive>"
+        assert _display_lock_script("mypkg", ["/venv/mypkg/__main__.py"], module_name="mypkg") == "-m mypkg"
+        assert _display_lock_script("__main__", ["/work/my_app/__main__.py"]) == "my_app/__main__.py"
+
+        # 9. Rendered table includes inline_code preview and stdin args
+        table = render_short_list([info_c, info_stdin])
+        assert "<python -c> import pubrun" in table
+        assert "<stdin> --lr 0.01" in table
+
+    def test_subprocess_python_dash_c_records_inline_code_and_renders(self, tmp_path, monkeypatch):
+        from pubrun.status import render_short_list, scan_runs
+
+        monkeypatch.setattr("pubrun.status._get_terminal_width", lambda: 120)
+
+        code = "import pubrun; print('inline-ok')"
+        proc = subprocess.run(
+            [sys.executable, "-c", code, "--tag", "demo"],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, proc.stderr
+        runs = scan_runs(str(tmp_path / "runs"))
+        assert len(runs) == 1
+        r = runs[0]
+        assert r.run_dir.name.startswith("pubrun-inline-")
+        assert r.script == "<python -c>"
+        manifest = json.loads((r.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["invocation"]["rerun_command"] is None
+        assert manifest["invocation"]["inline_code"] == code
+        assert r.args == f"{code} -- --tag demo"
+        rendered = render_short_list(runs)
+        assert "<python -c> import pubrun" in rendered
 
     def test_numeric_columns_right_aligned_and_status_icons(self, tmp_path, monkeypatch, capsys):
         from pubrun.status import (

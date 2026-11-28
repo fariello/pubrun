@@ -7,9 +7,88 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 _DEFAULT_MAX_INPUT_MD5_BYTES = 100 * 1024 * 1024  # 100 MiB
+_INLINE_CODE_MAX_CHARS = 200
+_PYTHON_OPTS_WITH_ARG = frozenset({"-W", "-X", "-m", "--check-hash-based-pycs"})
+_PYTHON_NOARG_SHORT_FLAGS = frozenset("bBdEiIOqsSuv")
 
 _JUPYTER_CONN_FLAGS = ("-f", "--f", "--ConnectionFile", "--IPKernelApp.connection_file")
 _JUPYTER_CONN_PREFIXES = tuple(flag + "=" for flag in _JUPYTER_CONN_FLAGS)
+
+
+def _get_orig_argv() -> List[str]:
+    """Return the original interpreter argv (sys.orig_argv on 3.10+, /proc fallback on Linux)."""
+    orig = getattr(sys, "orig_argv", None)
+    if isinstance(orig, list) and orig:
+        return [str(tok) for tok in orig]
+    if sys.platform == "linux":
+        try:
+            raw = Path("/proc/self/cmdline").read_bytes()
+            if raw:
+                parts = raw.decode("utf-8", errors="replace").split("\x00")
+                if parts and parts[-1] == "":
+                    parts.pop()
+                return parts
+        except OSError:
+            pass
+    return []
+
+
+def _extract_inline_code(config: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Extract a bounded, whitespace-collapsed, redacted preview of ``python -c <code>``."""
+    orig = _get_orig_argv()
+    if len(orig) < 2:
+        return None
+    raw_code: Optional[str] = None
+    i = 1
+    while i < len(orig):
+        tok = orig[i]
+        if tok == "-c":
+            if i + 1 < len(orig):
+                raw_code = orig[i + 1]
+            break
+        if tok.startswith("-c") and len(tok) > 2:
+            raw_code = tok[2:]
+            break
+        if tok in _PYTHON_OPTS_WITH_ARG:
+            i += 2
+            continue
+        if tok.startswith("--"):
+            i += 1
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            # Handle combined short flags ending in -c (e.g. -uc "code" or -uc"code")
+            c_idx = tok.find("c", 1)
+            if c_idx != -1 and all(ch in _PYTHON_NOARG_SHORT_FLAGS for ch in tok[1:c_idx]):
+                if c_idx + 1 < len(tok):
+                    raw_code = tok[c_idx + 1:]
+                elif i + 1 < len(orig):
+                    raw_code = orig[i + 1]
+                break
+            i += 1
+            continue
+        break
+
+    if not raw_code:
+        return None
+
+    snippet = " ".join(raw_code.split())
+    if not snippet:
+        return None
+
+    # Fail closed on secret detection when argv redaction is enabled (default).
+    red_cfg = config.get("redaction", {}) if isinstance(config, dict) else {}
+    argv_redact_enabled = red_cfg.get("argv_enabled", True) if isinstance(red_cfg, dict) else True
+    if argv_redact_enabled:
+        try:
+            from pubrun.capture.redaction import is_secret_key
+            if is_secret_key(snippet, config):
+                return "[REDACTED]"
+        except Exception:
+            return "[REDACTED]"
+
+    if len(snippet) > _INLINE_CODE_MAX_CHARS:
+        return snippet[: _INLINE_CODE_MAX_CHARS - 3] + "..."
+    return snippet
 
 
 def _is_jupyter_kernel() -> bool:
@@ -298,7 +377,11 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             else:
                 redacted_rerun = f"cd {quoted_cwd} && {quoted_exe} {redacted_cmdline}"
 
-        return {
+        inline_code: Optional[str] = (
+            _extract_inline_code(config) if main_file == "-c" else None
+        )
+
+        result: Dict[str, Any] = {
             "argv": redacted_argv,
             "command_line": redacted_cmdline,
             "rerun_command": redacted_rerun,
@@ -306,8 +389,13 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             "script": script_data,
             "working_directory": wd_data,
             "inputs": inputs_data,
-            "capture_state": {"status": "complete"}
+            "capture_state": {"status": "complete"},
         }
+        if module_name:
+            result["module_name"] = module_name
+        if inline_code:
+            result["inline_code"] = inline_code
+        return result
     except Exception as e:
         from pubrun.capture.redaction import format_safe_error_detail, redact_argv
         try:

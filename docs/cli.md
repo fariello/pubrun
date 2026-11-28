@@ -843,7 +843,7 @@ pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [-f QUERY] [
 
 | Usage | Description |
 |---|---|
-| `pubrun status` | Compact table listing all runs (right-aligned `#` recency index, ID, script or `<py -c>`/`<stdin>`/`<interactive>` label, commit, started, icon + status, right-aligned exit code and elapsed) |
+| `pubrun status` | Compact table listing all runs (right-aligned `#` recency index, ID, script / `-m <module>` / `<pkg>/__main__.py` / `<python -c>` / `<stdin>` / `<interactive>` with args or inline code preview, commit, started, icon + status, right-aligned exit code and elapsed) |
 | `pubrun status -v` | Verbose listing with PID, hostname, RSS, CPU, events, signals, and directory |
 | `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
 

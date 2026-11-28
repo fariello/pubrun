@@ -110,6 +110,18 @@ def test_full_manifest_conforms_to_schema(tmp_path):
     manifest = _make_manifest(tmp_path)
     jsonschema.validate(manifest, _schema())
 
+    # Optional invocation.module_name and invocation.inline_code also conform.
+    m_mod = copy.deepcopy(manifest)
+    m_mod["invocation"]["entrypoint_type"] = "module"
+    m_mod["invocation"]["module_name"] = "mypkg.train"
+    jsonschema.validate(m_mod, _schema())
+
+    m_inline = copy.deepcopy(manifest)
+    m_inline["invocation"]["entrypoint_type"] = "interactive"
+    m_inline["invocation"]["rerun_command"] = None
+    m_inline["invocation"]["inline_code"] = "import pubrun; print(1)"
+    jsonschema.validate(m_inline, _schema())
+
 
 @pytest.mark.parametrize(
     "kwargs",
