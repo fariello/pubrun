@@ -93,7 +93,7 @@ def get_git(config: Dict[str, Any]) -> Dict[str, Any]:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    env={**os.environ, "LC_ALL": "C"},
+                    env={**os.environ, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0"},
                 )
             stdout_str = res.stdout if isinstance(res.stdout, str) else ""
             stderr_str = res.stderr if isinstance(res.stderr, str) else ""

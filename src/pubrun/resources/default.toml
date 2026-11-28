@@ -11,7 +11,7 @@
 #   2. Environment variables:
 #      PUBRUN_IMPORT_MODE, PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR,
 #      PUBRUN_META_REF, PUBRUN_DEBUG, NO_COLOR, FORCE_COLOR, PUBRUN_COLOR,
-#      PUBRUN_ICONS, PUBRUN_RESULTS_DIR
+#      PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT, PUBRUN_RESULTS_DIR
 #   3. Local project overrides (./.pubrun.toml over ./.config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
@@ -477,6 +477,14 @@ color = "auto"
 # in status and clean tables when the output stream supports UTF-8.
 # Values: "auto" (default), "always", "never"
 icons = "auto"
+
+# Elapsed duration format in `pubrun status` tables.
+# Values:
+#   "hms"     - Fixed HH:MM:SS (e.g. 00:00:03, 03:44:59, 1d 03:44:59) (default).
+#   "units"   - Fixed unit suffix (e.g. 00h00m03s, 03h44m59s, 1d 03h44m59s).
+#   "compact" - Compact human units (e.g. 0s, 3s, 4m 12s, 3h 44m 59s).
+# Overridden by PUBRUN_ELAPSED_FORMAT.
+elapsed_format = "hms"
 
 [methods]
 # -----------------------------------------------------------------------------

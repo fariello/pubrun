@@ -21,7 +21,7 @@ from pubrun.capture.liveness import (
     is_same_process,
 )
 from pubrun.config import _section, resolve_config
-from pubrun.report.output import use_color, use_icons
+from pubrun.report.output import get_elapsed_format, use_color, use_icons
 from pubrun.tracker import Run
 
 
@@ -1345,8 +1345,13 @@ def find_run(
 # Formatting / rendering
 # --------------------------------------------------------------------------
 
-def _format_elapsed(seconds: Optional[float]) -> str:
-    """Format elapsed seconds as a human-friendly string in HH:MM:SS (or Xd HH:MM:SS if >= 24h) format."""
+def _format_elapsed(seconds: Optional[float], fmt: str = "hms") -> str:
+    """Format elapsed seconds according to ``fmt`` ('hms', 'units', or 'compact').
+
+    - ``"hms"``: ``00:00:03``, ``03:44:59``, ``1d 03:44:59`` (default)
+    - ``"units"``: ``00h00m03s``, ``03h44m59s``, ``1d 03h44m59s``
+    - ``"compact"``: ``0s``, ``3s``, ``4m 12s``, ``3h 44m 59s``, ``1d 3h 44m 59s``
+    """
     if seconds is None:
         return "unknown"
 
@@ -1357,14 +1362,77 @@ def _format_elapsed(seconds: Optional[float]) -> str:
     m = (total_seconds // 60) % 60
     h = total_seconds // 3600
 
-    if h >= 24:
-        days = h // 24
-        hours = h % 24
-        formatted = f"{days}d {hours:02d}:{m:02d}:{s:02d}"
+    if fmt == "units":
+        if h >= 24:
+            days = h // 24
+            hours = h % 24
+            formatted = f"{days}d {hours:02d}h{m:02d}m{s:02d}s"
+        else:
+            formatted = f"{h:02d}h{m:02d}m{s:02d}s"
+    elif fmt == "compact":
+        if h >= 24:
+            days = h // 24
+            hours = h % 24
+            formatted = f"{days}d {hours}h {m}m {s}s"
+        elif h > 0:
+            formatted = f"{h}h {m}m {s}s"
+        elif m > 0:
+            formatted = f"{m}m {s}s"
+        else:
+            formatted = f"{s}s"
     else:
-        formatted = f"{h:02d}:{m:02d}:{s:02d}"
+        if h >= 24:
+            days = h // 24
+            hours = h % 24
+            formatted = f"{days}d {hours:02d}:{m:02d}:{s:02d}"
+        else:
+            formatted = f"{h:02d}:{m:02d}:{s:02d}"
 
     return f"-{formatted}" if is_negative else formatted
+
+
+def _style_elapsed(text: str, width: int, enabled: bool) -> str:
+    """Right-align and two-tone style an elapsed string (numbers cyan, units plain, zero DIM)."""
+    pad = " " * max(0, width - len(text))
+    if not enabled:
+        return f"{pad}{text}"
+    if text == "unknown":
+        return f"{pad}\033[90m{text}\033[0m"
+
+    # Find the first non-zero digit so leading zero groups (e.g. "00:00:" or "00h00m")
+    # stay muted gray while active digits stand out in cyan and unit letters stay regular.
+    first_nz = -1
+    for idx, ch in enumerate(text):
+        if ch in "123456789":
+            first_nz = idx
+            break
+
+    out: List[str] = [pad]
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isdigit():
+            j = i
+            while j < n and text[j].isdigit():
+                j += 1
+            digits = text[i:j]
+            if first_nz == -1 or j <= first_nz:
+                out.append(f"\033[90m{digits}\033[0m")
+            else:
+                out.append(f"\033[36m{digits}\033[0m")
+            i = j
+        elif ch == ":":
+            if first_nz == -1 or i < first_nz:
+                out.append("\033[90m:\033[0m")
+            else:
+                out.append(":")
+            i += 1
+        else:
+            # Unit letters (d, h, m, s), spaces, and '-' stay regular foreground
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 def _format_duration_detail(seconds: Optional[float]) -> str:
@@ -1606,7 +1674,8 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
     idx_width = num_w + 2
     show_commit = term_width >= 76
     status_w = 14 if show_icons else 12
-    elapsed_vals = [_format_elapsed(r.elapsed) for r in runs]
+    elapsed_fmt = get_elapsed_format()
+    elapsed_vals = [_format_elapsed(r.elapsed, fmt=elapsed_fmt) for r in runs]
     elapsed_w = max(8, max(len(e) for e in elapsed_vals))
 
     # Calculate script column width: at least 8, flexible based on terminal.
@@ -1673,7 +1742,7 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
 
         exit_str = str(r.exit_code) if r.exit_code is not None else "-"
         exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
-        elapsed_cell = _style(f"{elapsed:>{elapsed_w}}", "\033[36m", use_ansi)
+        elapsed_cell = _style_elapsed(elapsed, elapsed_w, use_ansi)
 
         line = (
             f"{idx_cell}"
@@ -1729,6 +1798,7 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
 
     use_ansi = use_color(sys.stdout)
     show_icons = use_icons(sys.stdout)
+    elapsed_fmt = get_elapsed_format()
 
     def _lbl(name: str) -> str:
         return _style(name, "\033[1m", use_ansi)
@@ -1742,7 +1812,8 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
         status = _status_marker(r.status, color=use_ansi, icons=show_icons)
         exit_str = str(r.exit_code) if r.exit_code is not None else "-"
         exit_code = _style_exit_code(exit_str, r.exit_code, len(exit_str), use_ansi)
-        elapsed = _style(_format_elapsed(r.elapsed), "\033[36m", use_ansi)
+        elapsed_raw = _format_elapsed(r.elapsed, fmt=elapsed_fmt)
+        elapsed = _style_elapsed(elapsed_raw, len(elapsed_raw), use_ansi)
         pid = str(r.pid) if r.pid else "-"
         hostname = r.hostname or "-"
         rss = _format_bytes(r.rss_bytes) if r.status == STATUS_RUNNING else "-"

@@ -288,6 +288,7 @@ def _resolve_checkout_commit(repo_root: _Any, timeout: float = 1.0) -> _Optional
         import subprocess as _sp
 
         clean_env = {k: v for k, v in _os.environ.items() if k not in _GIT_ENV_STRIP}
+        clean_env["GIT_OPTIONAL_LOCKS"] = "0"
         git_exe = _shutil.which("git", path=clean_env.get("PATH"))
         if not git_exe:
             return None

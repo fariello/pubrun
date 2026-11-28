@@ -31,8 +31,10 @@ Color follows this precedence (highest to lowest): CLI `--no-color` / `--color` 
 `status` and `clean` tables (`▶` running, `✓` completed, `✗` failed, `✖` crashed, `■` interrupted,
 `⚠` broken pipe, `○` ghost) follow `PUBRUN_ICONS` / `[display].icons` (`auto`/`always`/`never`),
 rendering automatically on UTF-8 terminals (or when color is forced) and falling back to plain
-ASCII when piped. If you parse pubrun output in a script, match on the status or level word (for
-example `WARN` or `completed`), not the icon or bracketing.
+ASCII when piped. Elapsed durations in `pubrun status` follow `PUBRUN_ELAPSED_FORMAT` /
+`[display].elapsed_format` (`hms` default `00:00:03`, `units` `00h00m03s`, or `compact` `3s`). If
+you parse pubrun output in a script, match on the status or level word (for example `WARN` or
+`completed`), not the icon or bracketing.
 
 ### Selecting a run
 

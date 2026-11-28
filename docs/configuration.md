@@ -323,6 +323,7 @@ Controls CLI color and status-icon rendering across commands.
 |---|---|---|---|
 | `color` | string | `"auto"` | ANSI color policy: `"auto"` (colorize when attached to a TTY), `"always"` (emit ANSI color even when piped), or `"never"` (disable ANSI color). Precedence (highest to lowest): CLI `--no-color` / `--color` (last flag wins) > `NO_COLOR` > `FORCE_COLOR` > `PUBRUN_COLOR` > `[display].color` > TTY detection. |
 | `icons` | string | `"auto"` | Status-icon policy for `status` and `clean` tables (`▶` running, `✓` completed, `✗` failed, `✖` crashed, `■` interrupted, `⚠` broken pipe, `○` ghost): `"auto"` (show icons on UTF-8 TTYs or when color is forced; plain ASCII when piped), `"always"` (always show icons), or `"never"` (plain text only). Overridden by `PUBRUN_ICONS`. |
+| `elapsed_format` | string | `"hms"` | Elapsed duration format in `pubrun status` tables: `"hms"` (default: `00:00:03`, `03:44:59`, `1d 03:44:59`), `"units"` (`00h00m03s`, `03h44m59s`, `1d 03h44m59s`), or `"compact"` (`0s`, `3s`, `4m 12s`, `3h 44m 59s`). On TTYs, active digits are highlighted in cyan while leading zero groups stay muted gray and unit letters (`d`/`h`/`m`/`s`) stay regular foreground. Overridden by `PUBRUN_ELAPSED_FORMAT`. |
 
 ### `[logging]`
 
@@ -384,6 +385,7 @@ long); override any of them in your `.pubrun.toml`.
 | `FORCE_COLOR` | Any non-empty value (other than `"0"`) forces ANSI color output even when stdout is not a TTY (overridden by `--no-color` or `NO_COLOR`). |
 | `PUBRUN_COLOR` | Override `[display].color` (`"auto"`, `"always"`, or `"never"`). Overridden by CLI `--color`/`--no-color`, `NO_COLOR`, and `FORCE_COLOR`. |
 | `PUBRUN_ICONS` | Override `[display].icons` (`"auto"`, `"always"`, or `"never"`) for status icons in `status` and `clean` tables. |
+| `PUBRUN_ELAPSED_FORMAT` | Override `[display].elapsed_format` (`"hms"`, `"units"`, or `"compact"`) for elapsed durations in `pubrun status`. |
 | `PUBRUN_RESULTS_DIR` | Override the default output directory for `pubrun bench` and packaged HPC benchmark scripts (takes precedence over `benchmarks/results/` inside a checkout and `./pubrun-bench-results/` outside one). |
 
 ---

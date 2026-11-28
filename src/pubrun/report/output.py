@@ -181,6 +181,35 @@ def use_icons(stream: Optional[TextIO] = None) -> bool:
     return _stream_supports_unicode("\u25b6\u2713\u2717\u2716\u25a0\u26a0\u25cb", target)
 
 
+_VALID_ELAPSED_FORMATS = frozenset({"hms", "units", "compact"})
+
+
+def get_elapsed_format() -> str:
+    """Return configured elapsed-duration format: 'hms', 'units', or 'compact'.
+
+    Precedence:
+    1. ``PUBRUN_ELAPSED_FORMAT`` environment variable
+    2. Config file ``[display].elapsed_format``
+    3. Default ``"hms"``
+    """
+    env_val = os.environ.get("PUBRUN_ELAPSED_FORMAT", "").strip().lower()
+    if env_val in _VALID_ELAPSED_FORMATS:
+        return env_val
+    try:
+        from pubrun.config import resolve_config
+        cfg = resolve_config()
+        display = cfg.get("display")
+        if isinstance(display, dict):
+            raw = display.get("elapsed_format")
+            if isinstance(raw, str):
+                norm = raw.strip().lower()
+                if norm in _VALID_ELAPSED_FORMATS:
+                    return norm
+    except Exception:
+        pass
+    return "hms"
+
+
 def _use_color(stream: TextIO) -> bool:
     return use_color(stream)
 

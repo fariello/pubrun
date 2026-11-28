@@ -3237,6 +3237,7 @@ def _preflight_source(
         clean_env = {
             k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP_KEYS
         }
+        clean_env["GIT_OPTIONAL_LOCKS"] = "0"
 
         def _run_readonly_git(
             target: Path, git_args: List[str]

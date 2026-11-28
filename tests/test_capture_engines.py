@@ -502,6 +502,7 @@ class TestGit:
             assert kw.get("encoding") == "utf-8"
             assert kw.get("errors") == "replace"
             assert (kw.get("env") or {}).get("LC_ALL") == "C"
+            assert (kw.get("env") or {}).get("GIT_OPTIONAL_LOCKS") == "0"
 
         # Verify fast-exit outside a repo uses LC_ALL=C even when caller env has a non-English locale.
         calls = []

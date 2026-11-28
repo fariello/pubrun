@@ -195,6 +195,10 @@ def _resolve_layers(overrides: Optional[Dict[str, Any]] = None):
     if env_icons:
         layers.append(("env", {"display": {"icons": env_icons}}))
 
+    env_elapsed_fmt = os.environ.get("PUBRUN_ELAPSED_FORMAT", "").strip().lower()
+    if env_elapsed_fmt:
+        layers.append(("env", {"display": {"elapsed_format": env_elapsed_fmt}}))
+
     if overrides:
         # Convenience flattening: allow start(profile="deep", output_dir="./x")
         # as shorthand for start(core={"profile": "deep", "output_dir": "./x"}).

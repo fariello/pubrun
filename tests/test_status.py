@@ -1892,3 +1892,57 @@ class TestTerminalRenderingAndLayout:
         c_exit_end = c_hdr.index("EXIT") + len("EXIT")
         assert c_row1[c_exit_end - 4:c_exit_end] == "   0"
         assert c_row12[c_exit_end - 4:c_exit_end] == " 137"
+
+    def test_configurable_elapsed_formats_and_two_tone_styling(self, tmp_path, monkeypatch):
+        import re
+        from pubrun.report.output import get_elapsed_format
+        from pubrun.status import _format_elapsed, _style_elapsed, render_short_list, scan_runs
+
+        # Unit formatting across all three modes
+        assert _format_elapsed(0, "hms") == "00:00:00"
+        assert _format_elapsed(13499, "hms") == "03:44:59"
+        assert _format_elapsed(99899, "hms") == "1d 03:44:59"
+
+        assert _format_elapsed(0, "units") == "00h00m00s"
+        assert _format_elapsed(13499, "units") == "03h44m59s"
+        assert _format_elapsed(99899, "units") == "1d 03h44m59s"
+
+        assert _format_elapsed(0, "compact") == "0s"
+        assert _format_elapsed(3, "compact") == "3s"
+        assert _format_elapsed(252, "compact") == "4m 12s"
+        assert _format_elapsed(13499, "compact") == "3h 44m 59s"
+        assert _format_elapsed(99899, "compact") == "1d 3h 44m 59s"
+
+        # Two-tone ANSI styling: numbers cyan, leading zeros muted gray, units plain, zero DIM
+        styled_units = _style_elapsed("03h44m59s", 9, enabled=True)
+        assert "\033[2m" not in styled_units
+        assert "\033[36m03\033[0mh\033[36m44\033[0mm\033[36m59\033[0ms" == styled_units
+        assert re.sub(r"\033\[[0-9;]*m", "", styled_units) == "03h44m59s"
+
+        styled_lead = _style_elapsed("00:00:03", 8, enabled=True)
+        assert "\033[90m00\033[0m" in styled_lead
+        assert "\033[36m03\033[0m" in styled_lead
+        assert "\033[2m" not in styled_lead
+
+        # Config and env precedence
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("PUBRUN_ELAPSED_FORMAT", raising=False)
+        monkeypatch.setenv("NO_COLOR", "1")
+        monkeypatch.setattr("pubrun.status._get_terminal_width", lambda: 120)
+        assert get_elapsed_format() == "hms"
+
+        (tmp_path / ".pubrun.toml").write_text('[display]\nelapsed_format = "units"\n', encoding="utf-8")
+        assert get_elapsed_format() == "units"
+
+        runs_dir = tmp_path / "runs"
+        d = _write_manifest(runs_dir, "pubrun-e1", "eeee1234", 1000.0)
+        m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        m["timing"]["elapsed_seconds"] = 13499.0
+        (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+        runs = scan_runs(str(runs_dir))
+
+        assert "03h44m59s" in render_short_list(runs)
+
+        monkeypatch.setenv("PUBRUN_ELAPSED_FORMAT", "compact")
+        assert get_elapsed_format() == "compact"
+        assert "3h 44m 59s" in render_short_list(runs)
