@@ -42,3 +42,24 @@
 | D-3 | How should `pubrun status --job <ID> <RUN>` behave when a positional `RUN` selector is also supplied? | Reject with exit `2` and an `[ERROR]` message to stderr | Silently ignore `--job` and enter single-run inspect mode | Prevents silent flag drop in `src/pubrun/__main__.py:2565` (`_run_status`); consistent with `pubrun`'s exit-2 flag conflict convention (`__main__.py:3826`). | yes |
 | D-4 | How should `pubrun status -v` (`--verbose`) and `pubrun status <RUN>` behave for Slurm array runs? | Render flat per-run verbose blocks / inspect view with a `Scheduler:` detail line rather than collapsing into single-line rollup rows | Collapse `-v` into single-line rollup rows | `render_verbose_list` (`src/pubrun/status.py:1786-1846`) exists to display per-run detail blocks (PID, RSS, CPU, Directory) that cannot fit in a rollup row. | yes |
 | D-5 | What should the `#` column show for rollup rows (`arr` vs `·`)? | Use plain ASCII `arr` unconditionally (widening `#` column to >= 3 chars) | Use Unicode `·` (U+00B7) or vary by `use_icons()` | Plain ASCII `arr` works across UTF-8, ASCII, cp1252, screen readers, and piped stdout without encoding fallbacks (`docs/cli.md:26-37`). | yes |
+
+## Round 2
+
+### Step 0-1
+
+- Checked: structural preflight (`aw specs check .aw/records/specs/reviewed/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md` exited `0`, 1 spec conformed), maintainer follow-up request on `OQ-01` / `SR-004` asking for a pros/cons and UX analysis of Option 1 vs Option 2 plus an updated recommendation and strength, `CHANGELOG.md:9-32`, `git log v1.4.0..HEAD -- src/pubrun/__main__.py` (commit `9d79ed4`), `src/pubrun/__main__.py:2541-2635` (`_run_status`), `docs/cli.md:65-85,836-892`, and `tests/test_cli.py:2260-2299`.
+- Verified:
+  - `pubrun status --json` is in `## [Unreleased]` (`CHANGELOG.md:14`, introduced in commit `9d79ed4` after `v1.4.0`), so no released version has shipped a public `status --json` contract yet. Round 1's primary basis for recommending Option 1 (avoiding a breaking change to pre-existing published `--json` scripts) does not apply before release.
+  - Under Option 1 (run-level `-n N` before grouping in `--json`), `pubrun status -n 5 --json` on a 500-task Slurm array plus 3 older standalone runs slices off 495 tasks before grouping, emitting a silently wrong `array_groups[0].task_count == 5` (hiding failures and older runs), drops `array_groups` altogether at `-n 1` under `"auto"`, makes `--json` alter query semantics rather than output format, and leaves users with no flag to request the top `N` grouped items in JSON.
+  - Under Option 2 (grouped-item `-n N` in `--json`), text and JSON share one selection pipeline with exact parity and untruncated `array_groups` rollups, while `--no-group -n N --json`, `pubrun status 1 --json`, and `--job <ID> -n N --json` provide explicit bounded-run escape hatches; the remaining trade-off is larger `runs` payloads (`matched_runs > N`) when large arrays are among the top `N` items.
+  - Maintainer has not yet given a final decision on `OQ-01`; `SR-004` stays `OPEN` and `OQ-01` stays `- Status: open` (`- Blocking: yes`), with updated recommendation Option 2 (strength `strong`, up from `medium` on Option 1) recorded in `.aw/state/lane-submissions/run-20261128T160048Z-3452804/02-rnh8y4/attempt-2/outcomes/02-rnh8y4.json`.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| SR-004 | HIGH | UNDER-SCOPE | Spec Rubric B, D, E, F / `askme` | `.aw/records/specs/reviewed/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md:142,168,203-211` (`R-04`, `R-06`, `OQ-01`), `src/pubrun/__main__.py:2601-2635` (`_run_status`), `CHANGELOG.md:14`, `docs/cli.md:77,859,890` | Spec `rnh8y4` still awaits the maintainer's final choice on whether `pubrun status -n N --json` with array grouping active applies `-n N` as a run-level cap on `payload["runs"]` (Option 1) or a grouped-item cap on top-level `array_groups` plus standalone runs returning all constituent tasks in `payload["runs"]` (Option 2). Maintainer requested a pros/cons and UX comparison and an updated recommendation/strength before deciding. | C:Low; U:Medium-High; S:Low; F:Medium-High; Overall:Medium-High | OPEN | Updated `OQ-01` in spec `rnh8y4` and escalated the full pros/cons + UX analysis in `.aw/state/lane-submissions/run-20261128T160048Z-3452804/02-rnh8y4/attempt-2/outcomes/02-rnh8y4.json`, updating the recommendation from Option 1 (`medium`) to Option 2 (`strong`) after confirming `status --json` is `[Unreleased]` (`CHANGELOG.md:14`) and identifying Option 1's silent `array_groups` truncation and text/JSON divergence. |
+
+### Decisions
+
+- (none)
