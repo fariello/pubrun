@@ -21,10 +21,18 @@ from pubrun.capture.signals import finalization_lock
 logger = logging.getLogger("pubrun")
 
 # Progressive file-I/O provenance detail levels (see [capture.file_io].level).
-FILE_IO_LEVELS: Tuple[str, ...] = ("none", "name", "stat", "realpath", "hash")
+FILE_IO_LEVELS: Tuple[str, ...] = (
+    "none",
+    "name",
+    "stat",
+    "realpath",
+    "sample_hash",
+    "hash",
+)
 
 HASH_STATUSES: Tuple[str, ...] = (
     "completed",
+    "sampled",
     "disabled",
     "over_budget",
     "unavailable",
@@ -38,6 +46,7 @@ EVIDENCE_SOURCES: Tuple[str, ...] = ("observed", "asserted", "none")
 
 EVIDENCE_STRENGTHS: Tuple[str, ...] = (
     "verified_content",
+    "sampled_content",
     "asserted_content",
     "metadata_only",
     "path_only",
@@ -56,12 +65,25 @@ OBSERVATION_TIMES: Tuple[str, ...] = (
 
 SUPPORTED_HASH_ALGORITHMS: Tuple[str, ...] = ("sha256", "sha512", "sha1", "md5")
 DEFAULT_HASH_ALGORITHM: str = "sha256"
+SAMPLE_HASH_ALGORITHM: str = "sampled_3x1mib_v1"
+SAMPLE_WINDOW_BYTES: int = 1024 * 1024
+SAMPLE_THRESHOLD_BYTES: int = 3 * SAMPLE_WINDOW_BYTES
+ON_OVER_BUDGET_MODES: Tuple[str, ...] = ("skip", "sample_hash")
+DEFAULT_ON_OVER_BUDGET: str = "skip"
+DEFAULT_DIRECTORY_FINGERPRINT: bool = True
+DEFAULT_DIR_MAX_ENTRIES: int = 10000
+DEFAULT_DIR_MAX_DEPTH: int = 16
+DEFAULT_DIR_MAX_CONTENT_FILES: int = 64
+DEFAULT_DIR_MAX_HASH_BYTES: int = 64 * 1024 * 1024
+DEFAULT_DIR_MAX_SECONDS: float = 5.0
 DEFAULT_CHUNK_SIZE: int = 65536
 DEFAULT_MAX_TRACKED_FILES: int = 5000
 _MAX_WARNED_INVALID_ALGORITHMS: int = 256
+_MAX_WARNED_INVALID_ON_OVER_BUDGET: int = 256
 
 _warn_lock = threading.Lock()
 _warned_invalid_algorithms: Set[str] = set()
+_warned_invalid_on_over_budget: Set[str] = set()
 _fallback_data_files_lock = threading.Lock()
 
 
@@ -106,6 +128,36 @@ def validate_hash_algorithm(value: Any) -> str:
             ", ".join(SUPPORTED_HASH_ALGORITHMS),
         )
     return DEFAULT_HASH_ALGORITHM
+
+
+def validate_on_over_budget(value: Any) -> str:
+    """Validate ``[capture.file_io].on_over_budget``.
+
+    Returns a normalized mode from ``ON_OVER_BUDGET_MODES``. Invalid values
+    log one warning per distinct value and fall back to ``"skip"``.
+    """
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ON_OVER_BUDGET_MODES:
+            return normalized
+    key = repr(value)
+    should_warn = False
+    with _warn_lock:
+        if (
+            key not in _warned_invalid_on_over_budget
+            and len(_warned_invalid_on_over_budget) < _MAX_WARNED_INVALID_ON_OVER_BUDGET
+        ):
+            _warned_invalid_on_over_budget.add(key)
+            should_warn = True
+    if should_warn:
+        logger.warning(
+            "pubrun: unsupported [capture.file_io].on_over_budget %s; "
+            "falling back to '%s' (supported: %s)",
+            key,
+            DEFAULT_ON_OVER_BUDGET,
+            ", ".join(ON_OVER_BUDGET_MODES),
+        )
+    return DEFAULT_ON_OVER_BUDGET
 
 
 def validate_non_negative_int(value: Any, default: int = 0) -> int:
@@ -172,6 +224,10 @@ def resolve_file_io_config(run_instance: Any) -> Dict[str, Any]:
 
     raw_level = raw.get("level", "stat")
     level = raw_level if isinstance(raw_level, str) and raw_level in FILE_IO_LEVELS else "stat"
+    raw_dir_fp = raw.get("directory_fingerprint", DEFAULT_DIRECTORY_FINGERPRINT)
+    directory_fingerprint = (
+        raw_dir_fp if isinstance(raw_dir_fp, bool) else DEFAULT_DIRECTORY_FINGERPRINT
+    )
     return {
         "level": level,
         "max_tracked_files": validate_non_negative_int(
@@ -187,6 +243,30 @@ def resolve_file_io_config(run_instance: Any) -> Dict[str, Any]:
         ),
         "hash_algorithm": validate_hash_algorithm(
             raw.get("hash_algorithm", DEFAULT_HASH_ALGORITHM)
+        ),
+        "on_over_budget": validate_on_over_budget(
+            raw.get("on_over_budget", DEFAULT_ON_OVER_BUDGET)
+        ),
+        "directory_fingerprint": directory_fingerprint,
+        "dir_max_entries": validate_non_negative_int(
+            raw.get("dir_max_entries", DEFAULT_DIR_MAX_ENTRIES),
+            DEFAULT_DIR_MAX_ENTRIES,
+        ),
+        "dir_max_depth": validate_non_negative_int(
+            raw.get("dir_max_depth", DEFAULT_DIR_MAX_DEPTH),
+            DEFAULT_DIR_MAX_DEPTH,
+        ),
+        "dir_max_content_files": validate_non_negative_int(
+            raw.get("dir_max_content_files", DEFAULT_DIR_MAX_CONTENT_FILES),
+            DEFAULT_DIR_MAX_CONTENT_FILES,
+        ),
+        "dir_max_hash_bytes": validate_non_negative_int(
+            raw.get("dir_max_hash_bytes", DEFAULT_DIR_MAX_HASH_BYTES),
+            DEFAULT_DIR_MAX_HASH_BYTES,
+        ),
+        "dir_max_seconds": validate_non_negative_float(
+            raw.get("dir_max_seconds", DEFAULT_DIR_MAX_SECONDS),
+            DEFAULT_DIR_MAX_SECONDS,
         ),
     }
 
@@ -311,6 +391,7 @@ class FileIoBudgetTracker:
         max_total_hash_bytes: int = 0,
         max_total_hash_seconds: float = 0.0,
         hash_algorithm: str = DEFAULT_HASH_ALGORITHM,
+        on_over_budget: str = DEFAULT_ON_OVER_BUDGET,
     ) -> None:
         self._lock = threading.Lock()
         self.max_hash_bytes: int = validate_non_negative_int(max_hash_bytes, 0)
@@ -319,6 +400,7 @@ class FileIoBudgetTracker:
             max_total_hash_seconds, 0.0
         )
         self.hash_algorithm: str = validate_hash_algorithm(hash_algorithm)
+        self.on_over_budget: str = validate_on_over_budget(on_over_budget)
         self._has_caps: bool = (
             self.max_hash_bytes > 0
             or self.max_total_hash_bytes > 0
@@ -328,6 +410,8 @@ class FileIoBudgetTracker:
         self.total_bytes_hashed: int = 0
         self.total_hash_seconds: float = 0.0
         self.files_hashed: int = 0
+        self.files_sampled: int = 0
+        self.directories_fingerprinted: int = 0
         self.files_skipped_over_budget: int = 0
         self.files_changed: int = 0
         self.files_failed: int = 0
@@ -359,6 +443,37 @@ class FileIoBudgetTracker:
                 ):
                     return (
                         f"hashing {size_bytes} bytes would exceed "
+                        f"max_total_hash_bytes ({self.max_total_hash_bytes}; "
+                        f"already hashed {self.total_bytes_hashed})"
+                    )
+            if (
+                self.max_total_hash_seconds > 0.0
+                and self.total_hash_seconds >= self.max_total_hash_seconds
+            ):
+                return (
+                    f"run total hash time ({self.total_hash_seconds:.4f}s) reached "
+                    f"max_total_hash_seconds ({self.max_total_hash_seconds}s)"
+                )
+            return None
+
+    def check_before_sample_hash(self, planned_bytes: int) -> Optional[str]:
+        """Read-only run-wide budget check before computing a sampled digest.
+
+        Enforces run-wide ``max_total_hash_bytes`` and ``max_total_hash_seconds``
+        without applying per-file ``max_hash_bytes``, and rejects already-exhausted
+        caps even when ``planned_bytes == 0``.
+        """
+        planned = max(0, int(planned_bytes))
+        with finalization_lock(self._lock, 0.25):
+            if self.max_total_hash_bytes > 0:
+                if self.total_bytes_hashed >= self.max_total_hash_bytes:
+                    return (
+                        f"run total hashed bytes ({self.total_bytes_hashed}) reached "
+                        f"max_total_hash_bytes ({self.max_total_hash_bytes})"
+                    )
+                if self.total_bytes_hashed + planned > self.max_total_hash_bytes:
+                    return (
+                        f"sampling {planned} bytes would exceed "
                         f"max_total_hash_bytes ({self.max_total_hash_bytes}; "
                         f"already hashed {self.total_bytes_hashed})"
                     )
@@ -435,6 +550,10 @@ class FileIoBudgetTracker:
         with finalization_lock(self._lock, 0.25):
             if status == "completed":
                 self.files_hashed += 1
+            elif status == "sampled":
+                self.files_sampled += 1
+            elif status == "directory_fingerprinted":
+                self.directories_fingerprinted += 1
             elif status == "over_budget":
                 self.files_skipped_over_budget += 1
             elif status == "file_changed":
@@ -450,9 +569,12 @@ class FileIoBudgetTracker:
                 "max_total_hash_bytes": self.max_total_hash_bytes,
                 "max_total_hash_seconds": self.max_total_hash_seconds,
                 "hash_algorithm": self.hash_algorithm,
+                "on_over_budget": self.on_over_budget,
                 "total_bytes_hashed": self.total_bytes_hashed,
                 "total_hash_seconds": round(self.total_hash_seconds, 6),
                 "files_hashed": self.files_hashed,
+                "files_sampled": self.files_sampled,
+                "directories_fingerprinted": self.directories_fingerprinted,
                 "files_skipped_over_budget": self.files_skipped_over_budget,
                 "files_changed": self.files_changed,
                 "files_failed": self.files_failed,
@@ -474,6 +596,7 @@ def get_or_create_budget_tracker(run_instance: Any) -> FileIoBudgetTracker:
                 max_total_hash_bytes=cfg["max_total_hash_bytes"],
                 max_total_hash_seconds=cfg["max_total_hash_seconds"],
                 hash_algorithm=cfg["hash_algorithm"],
+                on_over_budget=cfg["on_over_budget"],
             )
             try:
                 run_instance._file_io_budget = tracker
@@ -869,6 +992,415 @@ def hash_file_checked(
         )
 
 
+def compute_sample_windows(size_bytes: int) -> List[Tuple[int, int]]:
+    """Compute deterministic ``sampled_3x1mib_v1`` byte windows for ``size_bytes``.
+
+    Files up to ``SAMPLE_THRESHOLD_BYTES`` (3 MiB) use one full window
+    ``[(0, size_bytes)]``. Larger files use three strictly non-overlapping
+    1 MiB windows at the head, middle, and tail.
+    """
+    if size_bytes < 0:
+        raise ValueError("size_bytes must be non-negative")
+    if size_bytes <= SAMPLE_THRESHOLD_BYTES:
+        return [(0, int(size_bytes))]
+    w = SAMPLE_WINDOW_BYTES
+    return [
+        (0, w),
+        ((size_bytes - w) // 2, w),
+        (size_bytes - w, w),
+    ]
+
+
+def sample_hash_file_checked(
+    path: Union[str, os.PathLike],
+    *,
+    budget: Optional[FileIoBudgetTracker] = None,
+    expected_identity: Optional[FileIdentity] = None,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    record_budget_outcome: bool = True,
+    downgrade_reason: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Compute a deterministic bounded ``sampled_3x1mib_v1`` digest of a regular file.
+
+    Reads at most 3 MiB across head, middle, and tail 1 MiB windows using
+    domain-separated SHA-256 framing, enforces run-wide budget caps and
+    open/close file-identity checks, and always leaves ``sha256`` as ``None``.
+    """
+    def _record_outcome(status: str) -> None:
+        if budget is not None and record_budget_outcome:
+            budget.record_outcome(status)
+
+    def _result(
+        *,
+        hash_status: str,
+        hash_status_detail: Optional[str] = None,
+        digest: Optional[Dict[str, str]] = None,
+        change_detected: bool = False,
+        change_details: Optional[Dict[str, Any]] = None,
+        evidence_source: str = "none",
+        evidence_strength: str = "unavailable",
+        entry_type: Optional[str] = None,
+        is_symlink: Optional[bool] = None,
+        symlink_target: Optional[str] = None,
+        hash_stats: Optional[Dict[str, Any]] = None,
+        identity: Optional[FileIdentity] = None,
+    ) -> Dict[str, Any]:
+        out: Dict[str, Any] = {
+            "hash_status": hash_status,
+            "hash_status_detail": hash_status_detail,
+            "hash_algorithm": SAMPLE_HASH_ALGORITHM,
+            "digest": digest,
+            "sha256": None,
+            "change_detected": change_detected,
+            "change_details": change_details,
+            "evidence_source": evidence_source,
+            "evidence_strength": evidence_strength,
+            "hash_stats": hash_stats,
+            "identity": identity,
+        }
+        if entry_type is not None:
+            out["entry_type"] = entry_type
+        if is_symlink is not None:
+            out["is_symlink"] = is_symlink
+        if symlink_target is not None:
+            out["symlink_target"] = symlink_target
+        return out
+
+    is_symlink = False
+    symlink_target: Optional[str] = None
+
+    # 1. Inspect path metadata safely before calling open().
+    try:
+        lst = os.lstat(path)
+        is_symlink = stat.S_ISLNK(lst.st_mode)
+        if is_symlink:
+            try:
+                symlink_target = _readlink_normalized(path)
+            except OSError:
+                symlink_target = None
+    except FileNotFoundError:
+        return _result(
+            hash_status="unavailable",
+            hash_status_detail="file does not exist",
+            entry_type="missing",
+            is_symlink=False,
+        )
+    except OSError as exc:
+        _record_outcome("failed")
+        return _result(
+            hash_status="failed",
+            hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
+        )
+
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        detail = "broken symlink" if is_symlink else "file does not exist"
+        return _result(
+            hash_status="unavailable",
+            hash_status_detail=detail,
+            entry_type="missing",
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+        )
+    except OSError as exc:
+        _record_outcome("failed")
+        return _result(
+            hash_status="failed",
+            hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+        )
+
+    st_identity = FileIdentity.from_stat_result(st)
+
+    # Guard directories and special files BEFORE open() so FIFOs/devices never hang.
+    if stat.S_ISDIR(st.st_mode):
+        return _result(
+            hash_status="unavailable",
+            hash_status_detail="cannot hash directory",
+            evidence_source="observed",
+            evidence_strength="metadata_only",
+            entry_type="directory",
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+            identity=st_identity,
+        )
+    if not stat.S_ISREG(st.st_mode):
+        return _result(
+            hash_status="unavailable",
+            hash_status_detail="cannot hash non-regular file",
+            evidence_source="observed",
+            evidence_strength="metadata_only",
+            entry_type="special",
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+            identity=st_identity,
+        )
+
+    # 2. Check expected_identity before reading if stat already shows a change.
+    if expected_identity is not None and not st_identity.matches(expected_identity):
+        _record_outcome("file_changed")
+        return _result(
+            hash_status="file_changed",
+            hash_status_detail="file identity or metadata changed before sampled hashing",
+            change_detected=True,
+            change_details=expected_identity.diff_details(st_identity),
+            evidence_source="observed",
+            evidence_strength="changed_unverified",
+            entry_type="file",
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+            hash_stats={
+                "bytes_hashed": 0,
+                "extra_read_bytes": 0,
+                "hash_duration_seconds": 0.0,
+            },
+            identity=st_identity,
+        )
+
+    # 3. Pre-open run-wide budget check (zero content reads when over budget).
+    windows = compute_sample_windows(st_identity.size_bytes)
+    planned_bytes = sum(length for _, length in windows)
+    if budget is not None:
+        over_reason = budget.check_before_sample_hash(planned_bytes)
+        if over_reason is not None:
+            _record_outcome("over_budget")
+            return _result(
+                hash_status="over_budget",
+                hash_status_detail=over_reason,
+                evidence_source="observed",
+                evidence_strength="metadata_only",
+                entry_type="file",
+                is_symlink=is_symlink,
+                symlink_target=symlink_target,
+                hash_stats={
+                    "bytes_hashed": 0,
+                    "extra_read_bytes": 0,
+                    "hash_duration_seconds": 0.0,
+                },
+                identity=st_identity,
+            )
+
+    # 4. Open, verify fd identity, read bounded windows, and re-verify fd identity.
+    bytes_hashed = 0
+    total_elapsed = 0.0
+    try:
+        with builtins.open(path, "rb") as fh:
+            start_id = FileIdentity.from_fd(fh.fileno())
+            if start_id is None:
+                _record_outcome("failed")
+                return _result(
+                    hash_status="failed",
+                    hash_status_detail="fstat failed on open file descriptor",
+                    entry_type="file",
+                    is_symlink=is_symlink,
+                    symlink_target=symlink_target,
+                    identity=st_identity,
+                )
+
+            if not start_id.is_regular_file():
+                return _result(
+                    hash_status="unavailable",
+                    hash_status_detail="cannot hash non-regular file",
+                    evidence_source="observed",
+                    evidence_strength="metadata_only",
+                    entry_type=start_id.entry_type(),
+                    is_symlink=is_symlink,
+                    symlink_target=symlink_target,
+                    identity=start_id,
+                )
+
+            if expected_identity is not None and not start_id.matches(expected_identity):
+                _record_outcome("file_changed")
+                return _result(
+                    hash_status="file_changed",
+                    hash_status_detail="file identity or metadata changed before sampled hashing",
+                    change_detected=True,
+                    change_details=expected_identity.diff_details(start_id),
+                    evidence_source="observed",
+                    evidence_strength="changed_unverified",
+                    entry_type="file",
+                    is_symlink=is_symlink,
+                    symlink_target=symlink_target,
+                    hash_stats={
+                        "bytes_hashed": 0,
+                        "extra_read_bytes": 0,
+                        "hash_duration_seconds": 0.0,
+                    },
+                    identity=start_id,
+                )
+
+            if start_id.size_bytes != st_identity.size_bytes:
+                windows = compute_sample_windows(start_id.size_bytes)
+                planned_bytes = sum(length for _, length in windows)
+                if budget is not None:
+                    over_reason = budget.check_before_sample_hash(planned_bytes)
+                    if over_reason is not None:
+                        _record_outcome("over_budget")
+                        return _result(
+                            hash_status="over_budget",
+                            hash_status_detail=over_reason,
+                            evidence_source="observed",
+                            evidence_strength="metadata_only",
+                            entry_type="file",
+                            is_symlink=is_symlink,
+                            symlink_target=symlink_target,
+                            hash_stats={
+                                "bytes_hashed": 0,
+                                "extra_read_bytes": 0,
+                                "hash_duration_seconds": 0.0,
+                            },
+                            identity=start_id,
+                        )
+
+            hasher = hashlib.sha256()
+            hasher.update(b"pubrun:sampled_3x1mib_v1\n")
+            hasher.update(f"size={start_id.size_bytes}\n".encode("ascii"))
+            effective_chunk = max(1, int(chunk_size))
+
+            for offset, length in windows:
+                fh.seek(offset, os.SEEK_SET)
+                hasher.update(f"window={offset}:{length}\n".encode("ascii"))
+                remaining = length
+                while remaining > 0:
+                    to_read = min(remaining, effective_chunk)
+                    t0 = time.monotonic()
+                    chunk = fh.read(to_read)
+                    if not chunk:
+                        _record_outcome("file_changed")
+                        end_id_eof = FileIdentity.from_fd(fh.fileno())
+                        details_eof: Dict[str, Any] = (
+                            start_id.diff_details(end_id_eof)
+                            if end_id_eof is not None
+                            else {
+                                "reasons": ["fstat_unavailable_after_read"],
+                                "before": start_id.to_dict(),
+                            }
+                        )
+                        details_eof["bytes_hashed"] = bytes_hashed
+                        if "premature_eof" not in details_eof.get("reasons", []):
+                            details_eof.setdefault("reasons", []).append("premature_eof")
+                        return _result(
+                            hash_status="file_changed",
+                            hash_status_detail="file changed during sampled hashing (premature EOF)",
+                            change_detected=True,
+                            change_details=details_eof,
+                            evidence_source="observed",
+                            evidence_strength="changed_unverified",
+                            entry_type="file",
+                            is_symlink=is_symlink,
+                            symlink_target=symlink_target,
+                            hash_stats={
+                                "bytes_hashed": bytes_hashed,
+                                "extra_read_bytes": bytes_hashed,
+                                "hash_duration_seconds": round(total_elapsed, 6),
+                            },
+                            identity=end_id_eof or start_id,
+                        )
+                    hasher.update(chunk)
+                    dt = max(0.0, time.monotonic() - t0)
+                    n = len(chunk)
+                    bytes_hashed += n
+                    total_elapsed += dt
+                    remaining -= n
+                    if budget is not None:
+                        over_reason = budget.consume_chunk(n, dt)
+                        if over_reason is not None:
+                            _record_outcome("over_budget")
+                            return _result(
+                                hash_status="over_budget",
+                                hash_status_detail=over_reason,
+                                evidence_source="observed",
+                                evidence_strength="metadata_only",
+                                entry_type="file",
+                                is_symlink=is_symlink,
+                                symlink_target=symlink_target,
+                                hash_stats={
+                                    "bytes_hashed": bytes_hashed,
+                                    "extra_read_bytes": bytes_hashed,
+                                    "hash_duration_seconds": round(total_elapsed, 6),
+                                },
+                                identity=start_id,
+                            )
+
+            end_id = FileIdentity.from_fd(fh.fileno())
+            if end_id is None or not end_id.matches(start_id):
+                _record_outcome("file_changed")
+                details: Dict[str, Any] = (
+                    start_id.diff_details(end_id)
+                    if end_id is not None
+                    else {
+                        "reasons": ["fstat_unavailable_after_read"],
+                        "before": start_id.to_dict(),
+                    }
+                )
+                return _result(
+                    hash_status="file_changed",
+                    hash_status_detail="file changed during sampled hashing",
+                    change_detected=True,
+                    change_details=details,
+                    evidence_source="observed",
+                    evidence_strength="changed_unverified",
+                    entry_type="file",
+                    is_symlink=is_symlink,
+                    symlink_target=symlink_target,
+                    hash_stats={
+                        "bytes_hashed": bytes_hashed,
+                        "extra_read_bytes": bytes_hashed,
+                        "hash_duration_seconds": round(total_elapsed, 6),
+                    },
+                    identity=end_id or start_id,
+                )
+
+            digest_hex = hasher.hexdigest()
+            _record_outcome("sampled")
+            return _result(
+                hash_status="sampled",
+                hash_status_detail=downgrade_reason,
+                digest={"algorithm": SAMPLE_HASH_ALGORITHM, "value": digest_hex},
+                change_detected=False,
+                change_details=None,
+                evidence_source="observed",
+                evidence_strength="sampled_content",
+                entry_type="file",
+                is_symlink=is_symlink,
+                symlink_target=symlink_target,
+                hash_stats={
+                    "bytes_hashed": bytes_hashed,
+                    "extra_read_bytes": bytes_hashed,
+                    "hash_duration_seconds": round(total_elapsed, 6),
+                    "sampled_windows": [[o, l] for o, l in windows],
+                },
+                identity=end_id,
+            )
+    except FileNotFoundError:
+        return _result(
+            hash_status="unavailable",
+            hash_status_detail="file disappeared before sampled hashing",
+            entry_type="missing",
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+        )
+    except OSError as exc:
+        _record_outcome("failed")
+        return _result(
+            hash_status="failed",
+            hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
+            evidence_source="observed",
+            evidence_strength="metadata_only",
+            entry_type="file",
+            is_symlink=is_symlink,
+            symlink_target=symlink_target,
+            hash_stats={
+                "bytes_hashed": bytes_hashed,
+                "extra_read_bytes": bytes_hashed,
+                "hash_duration_seconds": round(total_elapsed, 6),
+            },
+            identity=st_identity,
+        )
+
+
 VALID_ROLES: Tuple[str, ...] = ("input", "output", "input_output")
 VALID_REGISTRATION_SOURCES: Tuple[str, ...] = (
     "pubrun.open",
@@ -1106,12 +1638,23 @@ def _increment_records_truncated(data_files: Dict[str, Any]) -> None:
 
 def _is_completed_hash_record(record: Dict[str, Any]) -> bool:
     """Return True when ``record`` is eligible for ``_completed_hash_index``."""
-    return (
-        record.get("hash_status") == "completed"
-        and record.get("evidence_source") == "observed"
-        and record.get("evidence_strength") == "verified_content"
-        and record.get("caller_digest") is None
-    )
+    if record.get("caller_digest") is not None:
+        return False
+    if record.get("evidence_source") != "observed":
+        return False
+    if record.get("entry_type") == "directory":
+        return False
+    status = record.get("hash_status")
+    strength = record.get("evidence_strength")
+    if status == "completed" and strength == "verified_content":
+        return True
+    if (
+        status == "sampled"
+        and strength == "sampled_content"
+        and record.get("hash_algorithm") == SAMPLE_HASH_ALGORITHM
+    ):
+        return True
+    return False
 
 
 def _completed_hash_key(record: Dict[str, Any]) -> Tuple[Any, ...]:
@@ -1346,6 +1889,10 @@ def _find_unchanged_completed_record(
     bucket_name = _bucket_for_role(role)
     p_key = (normalized_path, role, label)
     c_key = (path, role, label, target_alg)
+    expected_status = "sampled" if target_alg == SAMPLE_HASH_ALGORITHM else "completed"
+    expected_strength = (
+        "sampled_content" if target_alg == SAMPLE_HASH_ALGORITHM else "verified_content"
+    )
     with lock:
         pending_list = getattr(run_instance, "_pending_file_registrations", None)
         if isinstance(pending_list, list) and pending_list:
@@ -1371,10 +1918,11 @@ def _find_unchanged_completed_record(
                 existing.get("path") == path
                 and existing.get("role") == role
                 and existing.get("label") == label
-                and existing.get("hash_status") == "completed"
+                and existing.get("entry_type") != "directory"
+                and existing.get("hash_status") == expected_status
                 and existing.get("hash_algorithm") == target_alg
                 and existing.get("evidence_source") == "observed"
-                and existing.get("evidence_strength") == "verified_content"
+                and existing.get("evidence_strength") == expected_strength
                 and existing.get("caller_digest") is None
                 and _record_matches_identity(existing, identity)
             ):
@@ -1604,7 +2152,7 @@ def _inspect_local_target(
         )
         return None
     except OSError as exc:
-        if effective_level == "hash" or verify_digest:
+        if effective_level in ("sample_hash", "hash") or verify_digest:
             get_or_create_budget_tracker(run_instance).record_outcome("failed")
         record["hash_status"] = "failed"
         record["hash_status_detail"] = f"{type(exc).__name__}: {exc}"[:300]
@@ -1640,7 +2188,7 @@ def _inspect_local_target(
         if is_symlink:
             record["is_symlink"] = True
             record["symlink_target"] = symlink_target
-        if effective_level == "hash" or verify_digest:
+        if effective_level in ("sample_hash", "hash") or verify_digest:
             get_or_create_budget_tracker(run_instance).record_outcome("failed")
         record["hash_status"] = "failed"
         record["hash_status_detail"] = f"{type(exc).__name__}: {exc}"[:300]
@@ -1669,7 +2217,7 @@ def _inspect_local_target(
             record["is_symlink"] = True
             record["symlink_target"] = symlink_target
 
-    if effective_level in ("realpath", "hash"):
+    if effective_level in ("realpath", "sample_hash", "hash"):
         try:
             record["realpath"] = os.path.realpath(path_str)
         except OSError:
@@ -1706,6 +2254,67 @@ def _inspect_local_target(
         return None
 
     if digest_val is not None and verify_digest:
+        if alg == SAMPLE_HASH_ALGORITHM:
+            budget = get_or_create_budget_tracker(run_instance)
+            res = sample_hash_file_checked(
+                path_str,
+                budget=budget,
+                expected_identity=st_identity,
+                record_budget_outcome=False,
+            )
+            if res.get("hash_stats") is not None:
+                record["hash_stats"] = res["hash_stats"]
+            if res.get("identity") is not None and effective_level != "name":
+                _populate_stat_metadata(record, res["identity"])
+
+            if res["hash_status"] == "sampled" and isinstance(res.get("digest"), dict):
+                computed = res["digest"]["value"]
+                if computed.lower() == digest_val.lower():
+                    budget.record_outcome("sampled")
+                    record["hash_status"] = "sampled"
+                    record["hash_status_detail"] = None
+                    record["hash_algorithm"] = alg
+                    record["caller_digest"] = {
+                        "algorithm": alg,
+                        "value": digest_val,
+                        "verified": True,
+                    }
+                    record["digest"] = {"algorithm": alg, "value": computed}
+                    record["sha256"] = None
+                    record["evidence_source"] = "observed"
+                    record["evidence_strength"] = "sampled_content"
+                    record["observation_time"] = obs_time
+                else:
+                    budget.record_outcome("failed")
+                    record["hash_status"] = "failed"
+                    record["hash_status_detail"] = "caller_digest_mismatch"
+                    record["hash_algorithm"] = alg
+                    record["caller_digest"] = {
+                        "algorithm": alg,
+                        "value": digest_val,
+                        "verified": False,
+                    }
+                    record["digest"] = None
+                    record["sha256"] = None
+                    record["evidence_source"] = "observed"
+                    record["evidence_strength"] = "changed_unverified"
+                    record["observation_time"] = obs_time
+            else:
+                budget.record_outcome(res["hash_status"])
+                record["hash_status"] = res["hash_status"]
+                record["hash_status_detail"] = res["hash_status_detail"]
+                record["hash_algorithm"] = alg
+                record["caller_digest"] = {"algorithm": alg, "value": digest_val, "verified": None}
+                record["digest"] = None
+                record["sha256"] = None
+                record["change_detected"] = bool(res.get("change_detected", False))
+                if res.get("change_details") is not None:
+                    record["change_details"] = res["change_details"]
+                record["evidence_source"] = res["evidence_source"]
+                record["evidence_strength"] = res["evidence_strength"]
+                record["observation_time"] = obs_time
+            return None
+
         if alg not in SUPPORTED_HASH_ALGORITHMS:
             record["hash_status"] = "unavailable"
             record["hash_status_detail"] = f"unsupported digest algorithm '{alg}'"
@@ -1776,6 +2385,47 @@ def _inspect_local_target(
         return None
 
     # No caller digest
+    if effective_level == "sample_hash":
+        budget = get_or_create_budget_tracker(run_instance)
+        if not is_finalization:
+            deduped = _find_unchanged_completed_record(
+                run_instance,
+                path=record["path"],
+                normalized_path=normalized_path,
+                role=role,
+                label=label,
+                identity=st_identity,
+                target_alg=SAMPLE_HASH_ALGORITHM,
+                now=now,
+                metadata_copy=metadata_copy,
+            )
+            if deduped is not None:
+                return deduped
+
+        res = sample_hash_file_checked(
+            path_str,
+            budget=budget,
+            expected_identity=st_identity,
+        )
+        record["hash_status"] = res["hash_status"]
+        record["hash_status_detail"] = res["hash_status_detail"]
+        record["hash_algorithm"] = res["hash_algorithm"]
+        record["digest"] = res["digest"]
+        record["sha256"] = None
+        record["change_detected"] = bool(res.get("change_detected", False))
+        if res.get("change_details") is not None:
+            record["change_details"] = res["change_details"]
+        record["evidence_source"] = res["evidence_source"]
+        record["evidence_strength"] = res["evidence_strength"]
+        record["observation_time"] = obs_time
+        if res.get("hash_stats") is not None:
+            record["hash_stats"] = res["hash_stats"]
+        if res.get("entry_type") is not None:
+            record["entry_type"] = res["entry_type"]
+        if res.get("identity") is not None:
+            _populate_stat_metadata(record, res["identity"])
+        return None
+
     if effective_level == "hash":
         budget = get_or_create_budget_tracker(run_instance)
         target_alg = budget.hash_algorithm
@@ -1794,6 +2444,52 @@ def _inspect_local_target(
             if deduped is not None:
                 return deduped
 
+        if budget.on_over_budget == "sample_hash":
+            over_reason = budget.check_before_hash(st_identity.size_bytes)
+            if over_reason is not None:
+                if not is_finalization:
+                    deduped_sampled = _find_unchanged_completed_record(
+                        run_instance,
+                        path=record["path"],
+                        normalized_path=normalized_path,
+                        role=role,
+                        label=label,
+                        identity=st_identity,
+                        target_alg=SAMPLE_HASH_ALGORITHM,
+                        now=now,
+                        metadata_copy=metadata_copy,
+                    )
+                    if deduped_sampled is not None:
+                        return deduped_sampled
+                downgrade_msg = (
+                    f"downgraded to {SAMPLE_HASH_ALGORITHM} "
+                    f"(on_over_budget='sample_hash'): {over_reason}"
+                )
+                res = sample_hash_file_checked(
+                    path_str,
+                    budget=budget,
+                    expected_identity=st_identity,
+                    downgrade_reason=downgrade_msg,
+                )
+                record["hash_status"] = res["hash_status"]
+                record["hash_status_detail"] = res["hash_status_detail"]
+                record["hash_algorithm"] = res["hash_algorithm"]
+                record["digest"] = res["digest"]
+                record["sha256"] = None
+                record["change_detected"] = bool(res.get("change_detected", False))
+                if res.get("change_details") is not None:
+                    record["change_details"] = res["change_details"]
+                record["evidence_source"] = res["evidence_source"]
+                record["evidence_strength"] = res["evidence_strength"]
+                record["observation_time"] = obs_time
+                if res.get("hash_stats") is not None:
+                    record["hash_stats"] = res["hash_stats"]
+                if res.get("entry_type") is not None:
+                    record["entry_type"] = res["entry_type"]
+                if res.get("identity") is not None:
+                    _populate_stat_metadata(record, res["identity"])
+                return None
+
         res = hash_file_checked(
             path_str,
             algorithm=target_alg,
@@ -1804,7 +2500,12 @@ def _inspect_local_target(
         record["hash_status_detail"] = res["hash_status_detail"]
         record["hash_algorithm"] = res["hash_algorithm"]
         record["digest"] = res["digest"]
-        record["sha256"] = res["sha256"]
+        record["sha256"] = (
+            None
+            if isinstance(res.get("digest"), dict)
+            and res["digest"].get("algorithm") == SAMPLE_HASH_ALGORITHM
+            else res["sha256"]
+        )
         record["change_detected"] = bool(res.get("change_detected", False))
         if res.get("change_details") is not None:
             record["change_details"] = res["change_details"]
@@ -2279,7 +2980,7 @@ class ProvenanceFileProxy:
         self._stream_over_budget_reason: Optional[str] = None
         self._max_tracked_files: int = _resolve_max_tracked_files(self._run)
 
-        if self._level in ("stat", "realpath", "hash") and self._max_tracked_files > 0:
+        if self._level in ("stat", "realpath", "sample_hash", "hash") and self._max_tracked_files > 0:
             try:
                 fileno = self._file_obj.fileno()
                 if isinstance(fileno, int):
@@ -2552,7 +3253,7 @@ class ProvenanceFileProxy:
         self._closed = True
         close_identity: Optional[FileIdentity] = None
         try:
-            if self._level in ("stat", "realpath", "hash") and self._max_tracked_files > 0:
+            if self._level in ("stat", "realpath", "sample_hash", "hash") and self._max_tracked_files > 0:
                 if self._role != "input":
                     try:
                         self._file_obj.flush()
@@ -2642,7 +3343,7 @@ class ProvenanceFileProxy:
                     observed_id = FileIdentity.from_path(self._raw_path)
                 self._populate_stat_fields(record, observed_id)
 
-                if level in ("realpath", "hash"):
+                if level in ("realpath", "sample_hash", "hash"):
                     try:
                         record["realpath"] = os.path.realpath(self._raw_path)
                     except OSError:
@@ -2659,7 +3360,7 @@ class ProvenanceFileProxy:
                     except OSError:
                         pass
 
-                if level != "hash":
+                if level not in ("sample_hash", "hash"):
                     if (
                         self._role == "input"
                         and self._open_identity is not None
@@ -2716,11 +3417,39 @@ class ProvenanceFileProxy:
                 exc,
             )
 
+    def _apply_checked_hash_result(
+        self, record: Dict[str, Any], res: Dict[str, Any]
+    ) -> None:
+        """Populate manifest hash fields from a checked hash or sample-hash result."""
+        record["hash_status"] = res["hash_status"]
+        record["hash_status_detail"] = res["hash_status_detail"]
+        record["hash_algorithm"] = res["hash_algorithm"]
+        record["digest"] = res["digest"]
+        record["sha256"] = (
+            None
+            if isinstance(res.get("digest"), dict)
+            and res["digest"].get("algorithm") == SAMPLE_HASH_ALGORITHM
+            else res["sha256"]
+        )
+        record["change_detected"] = bool(res["change_detected"])
+        if res.get("change_details") is not None:
+            record["change_details"] = res["change_details"]
+        record["evidence_source"] = res["evidence_source"]
+        record["evidence_strength"] = res["evidence_strength"]
+        record["observation_time"] = "at_close"
+        if res.get("hash_stats") is not None:
+            record["hash_stats"] = res["hash_stats"]
+        if res.get("entry_type") is not None:
+            record["entry_type"] = res["entry_type"]
+        if res.get("identity") is not None and "size_bytes" not in record:
+            self._populate_stat_fields(record, res["identity"])
+
     def _populate_hash_fields(
         self, record: Dict[str, Any], close_identity: Optional[FileIdentity]
     ) -> None:
         budget = self._budget or get_or_create_budget_tracker(self._run)
-        alg = budget.hash_algorithm
+        is_sample_level = self._level == "sample_hash"
+        alg = SAMPLE_HASH_ALGORITHM if is_sample_level else budget.hash_algorithm
         record["hash_algorithm"] = alg
 
         # 1. Pure read whose open-fd identity changed between open and close.
@@ -2747,6 +3476,20 @@ class ProvenanceFileProxy:
                 "extra_read_bytes": 0,
                 "hash_duration_seconds": 0.0,
             }
+            return
+
+        expected_identity = (
+            self._open_identity if self._role == "input" else close_identity
+        )
+
+        # 1b. Direct sample_hash level: never run full-file streaming hash.
+        if is_sample_level:
+            res = sample_hash_file_checked(
+                self._raw_path,
+                budget=budget,
+                expected_identity=expected_identity,
+            )
+            self._apply_checked_hash_result(record, res)
             return
 
         # 2. Evaluate sequential binary streaming digest.
@@ -2790,14 +3533,27 @@ class ProvenanceFileProxy:
             self._stream_over_budget = True
             self._stream_over_budget_reason = over_reason
 
-        # 3. Short-circuit over-budget streams with zero fallback content reads
-        #    unless seek/truncate could have shrunk the file back within budget.
+        # 3. Over-budget streams (unless seek/truncate could have shrunk the file
+        #    back within budget): either downgrade to sampled_3x1mib_v1 or skip.
         if self._stream_over_budget and not self._seek_used and not self._truncate_used:
+            over_detail = self._stream_over_budget_reason or "hashing budget exceeded"
+            if budget.on_over_budget == "sample_hash":
+                downgrade_msg = (
+                    f"downgraded to {SAMPLE_HASH_ALGORITHM} "
+                    f"(on_over_budget='sample_hash'): {over_detail}"
+                )
+                res = sample_hash_file_checked(
+                    self._raw_path,
+                    budget=budget,
+                    expected_identity=expected_identity,
+                    downgrade_reason=downgrade_msg,
+                )
+                self._apply_checked_hash_result(record, res)
+                return
+
             budget.record_outcome("over_budget")
             record["hash_status"] = "over_budget"
-            record["hash_status_detail"] = (
-                self._stream_over_budget_reason or "hashing budget exceeded"
-            )
+            record["hash_status_detail"] = over_detail
             record["digest"] = None
             record["sha256"] = None
             record["observation_time"] = "at_close"
@@ -2810,33 +3566,43 @@ class ProvenanceFileProxy:
             }
             return
 
-        # 4. Fallback to checked post-close whole-file hash.
-        expected_identity = (
-            self._open_identity if self._role == "input" else close_identity
-        )
+        # 4. Fallback to checked post-close hash (or sample_hash downgrade when
+        #    over budget under on_over_budget='sample_hash').
+        if budget.on_over_budget == "sample_hash":
+            size_for_check: Optional[int] = None
+            if expected_identity is not None:
+                if expected_identity.is_regular_file():
+                    size_for_check = expected_identity.size_bytes
+            else:
+                probe_id = FileIdentity.from_path(self._raw_path)
+                if probe_id is not None and probe_id.is_regular_file():
+                    size_for_check = probe_id.size_bytes
+            over_reason_fb = (
+                budget.check_before_hash(size_for_check)
+                if size_for_check is not None
+                else None
+            )
+            if over_reason_fb is not None:
+                downgrade_msg = (
+                    f"downgraded to {SAMPLE_HASH_ALGORITHM} "
+                    f"(on_over_budget='sample_hash'): {over_reason_fb}"
+                )
+                res = sample_hash_file_checked(
+                    self._raw_path,
+                    budget=budget,
+                    expected_identity=expected_identity,
+                    downgrade_reason=downgrade_msg,
+                )
+                self._apply_checked_hash_result(record, res)
+                return
+
         res = hash_file_checked(
             self._raw_path,
             algorithm=alg,
             budget=budget,
             expected_identity=expected_identity,
         )
-        record["hash_status"] = res["hash_status"]
-        record["hash_status_detail"] = res["hash_status_detail"]
-        record["hash_algorithm"] = res["hash_algorithm"]
-        record["digest"] = res["digest"]
-        record["sha256"] = res["sha256"]
-        record["change_detected"] = bool(res["change_detected"])
-        if res.get("change_details") is not None:
-            record["change_details"] = res["change_details"]
-        record["evidence_source"] = res["evidence_source"]
-        record["evidence_strength"] = res["evidence_strength"]
-        record["observation_time"] = "at_close"
-        if res.get("hash_stats") is not None:
-            record["hash_stats"] = res["hash_stats"]
-        if res.get("entry_type") is not None:
-            record["entry_type"] = res["entry_type"]
-        if res.get("identity") is not None and "size_bytes" not in record:
-            self._populate_stat_fields(record, res["identity"])
+        self._apply_checked_hash_result(record, res)
 
     def __enter__(self) -> "ProvenanceFileProxy":
         return self

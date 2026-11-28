@@ -387,13 +387,17 @@ system_metrics = true
 #   "realpath" - + resolve symlinks to the canonical path. NOTE: this walks every
 #                path component and can be noticeably costlier on network
 #                filesystems (NFS/Lustre) than "stat"; enable only if you need it.
+#   "sample_hash" - + deterministic bounded sampled digest (sampled_3x1mib_v1:
+#                head, middle, and tail 1 MiB windows, <= 3 MiB read per file,
+#                always leaving the full-file sha256 field null) and bounded
+#                mtime-free directory fingerprinting (dir_fingerprint_v1).
 #   "hash"     - + cryptographic digest of file contents (default sha256).
 #                Sequential binary pure reads and writes within budget are hashed
 #                in a single streaming pass; text, seeked, partial, append, and
 #                mixed-mode streams fall back to a checked post-close read with
 #                open/close fstat identity verification. Files or runs exceeding
-#                the configured budgets are recorded with hash_status="over_budget"
-#                and zero fallback content reads.
+#                the configured budgets follow on_over_budget below (default
+#                "skip": hash_status="over_budget" with zero fallback reads).
 level = "stat"
 
 # Maximum total file provenance records retained per run across inputs, outputs,
@@ -410,17 +414,50 @@ max_tracked_files = 5000
 # 0 = no per-file byte cap.
 max_hash_bytes = 0
 
-# At level "hash", cap total bytes hashed across all files in a run.
+# At level "hash" or "sample_hash", cap total bytes hashed across all files in a run.
 # 0 = no run-wide byte cap.
 max_total_hash_bytes = 0
 
-# At level "hash", cap total wall-clock seconds spent hashing across a run.
+# At level "hash" or "sample_hash", cap total wall-clock seconds spent hashing across a run.
 # 0.0 = no run-wide time cap.
 max_total_hash_seconds = 0.0
 
 # Digest algorithm used at level "hash".
 # Supported values: "sha256" (default), "sha512", "sha1", "md5".
 hash_algorithm = "sha256"
+
+# Policy at level "hash" when a regular file exceeds max_hash_bytes or
+# full-file max_total_hash_bytes.
+# Values:
+#   "skip"        - (default) Record hash_status="over_budget" with zero content reads.
+#   "sample_hash" - Downgrade to the deterministic 3x1 MiB sampled_3x1mib_v1 digest
+#                   when the bounded sample fits within run-wide max_total_hash_bytes
+#                   and max_total_hash_seconds caps (leaving sha256 null).
+on_over_budget = "skip"
+
+# Enable bounded, mtime-free directory and dataset fingerprinting
+# (dir_fingerprint_v1) for directory targets registered at level "sample_hash"
+# or "hash". Set false to keep directory targets as hash_status="unavailable".
+directory_fingerprint = true
+
+# Maximum entries visited during a single directory fingerprint walk.
+# 0 disables directory fingerprinting.
+dir_max_entries = 10000
+
+# Maximum traversal depth below the registered directory root (depth 0).
+dir_max_depth = 16
+
+# Maximum regular files content-sampled (using sampled_3x1mib_v1) per directory
+# fingerprint. 0 produces a structure-only (size + relative path) fingerprint.
+dir_max_content_files = 64
+
+# Maximum total content bytes hashed across sampled files within one directory
+# fingerprint (64 MiB default). 0 = no per-directory byte cap.
+dir_max_hash_bytes = 67108864
+
+# Maximum wall-clock seconds spent fingerprinting a single directory.
+# 0.0 = no per-directory time cap.
+dir_max_seconds = 5.0
 
 
 [capture.profiling]

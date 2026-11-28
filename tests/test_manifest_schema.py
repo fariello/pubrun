@@ -218,7 +218,7 @@ def test_startup_manifest_conforms_to_schema(tmp_path):
     jsonschema.validate(manifest, _schema())
 
 
-@pytest.mark.parametrize("level", ["name", "stat", "realpath", "hash"])
+@pytest.mark.parametrize("level", ["name", "stat", "realpath", "sample_hash", "hash"])
 def test_populated_data_files_manifest_conforms_across_levels(tmp_path, level):
     """Real manifests with populated data_files (inputs, outputs, mixed, hashing_summary)
     must validate against schemas/manifest.schema.json across every tracking level."""
@@ -257,9 +257,142 @@ def test_populated_data_files_manifest_conforms_across_levels(tmp_path, level):
     assert len(manifest["data_files"]["inputs"]) == 1
     assert len(manifest["data_files"]["outputs"]) == 1
     assert len(manifest["data_files"]["mixed"]) == 1
-    if level == "hash":
+    if level in ("sample_hash", "hash"):
         assert "hashing_summary" in manifest["data_files"]
+    if level == "sample_hash":
+        for bucket in ("inputs", "outputs", "mixed"):
+            rec = manifest["data_files"][bucket][0]
+            assert rec["hash_status"] == "sampled"
+            assert rec["evidence_strength"] == "sampled_content"
+            assert rec["sha256"] is None
+        assert manifest["data_files"]["hashing_summary"]["files_sampled"] == 3
     jsonschema.validate(manifest, _schema())
+
+
+def test_populated_data_files_on_over_budget_sample_hash_conforms(tmp_path):
+    """Real manifests produced with on_over_budget='sample_hash' conform to schema."""
+    import os
+
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        import pubrun.noauto as pubrun
+
+        big = tmp_path / "big_downgrade.bin"
+        big.write_bytes(b"0123456789abcdef")
+
+        t = pubrun.start(
+            console={"capture_mode": "off"},
+            capture={
+                "file_io": {
+                    "level": "hash",
+                    "max_hash_bytes": 8,
+                    "on_over_budget": "sample_hash",
+                }
+            },
+        )
+        try:
+            with pubrun.open(big, "rb") as fh:
+                fh.read()
+        finally:
+            pubrun.stop()
+
+        manifest = json.loads((t.run_dir / "manifest.json").read_text(encoding="utf-8"))
+    finally:
+        os.chdir(cwd)
+
+    rec = manifest["data_files"]["inputs"][0]
+    assert rec["hash_status"] == "sampled"
+    assert rec["evidence_strength"] == "sampled_content"
+    assert rec["sha256"] is None
+    assert manifest["data_files"]["hashing_summary"]["on_over_budget"] == "sample_hash"
+    assert manifest["data_files"]["hashing_summary"]["files_sampled"] == 1
+    assert manifest["data_files"]["hashing_summary"]["files_skipped_over_budget"] == 0
+    jsonschema.validate(manifest, _schema())
+
+
+def test_directory_fingerprint_summary_manifest_conforms_and_rejects_invalid():
+    """Manifests carrying a directory_fingerprint summary object validate cleanly,
+    while invalid algorithm, excludes_mtime=false, or unknown keys are rejected."""
+    fixture = _SCHEMA_PATH.parent.parent / "tests" / "fixtures" / "sample_manifest.json"
+    schema = _schema()
+    manifest = json.loads(fixture.read_text(encoding="utf-8"))
+    manifest["data_files"] = {
+        "inputs": [
+            {
+                "path": "/tmp/hive_dataset",
+                "role": "input",
+                "entry_type": "directory",
+                "sha256": None,
+                "digest": {
+                    "algorithm": "dir_fingerprint_v1",
+                    "value": "a" * 64,
+                },
+                "hash_status": "sampled",
+                "hash_algorithm": "dir_fingerprint_v1",
+                "evidence_source": "observed",
+                "evidence_strength": "sampled_content",
+                "directory_fingerprint": {
+                    "algorithm": "dir_fingerprint_v1",
+                    "dataset_format": "hive_parquet",
+                    "excludes_mtime": True,
+                    "file_count": 4,
+                    "dir_count": 2,
+                    "symlink_count": 0,
+                    "special_count": 0,
+                    "total_size_bytes": 4096,
+                    "content_sampled_files": 4,
+                    "content_bytes_hashed": 4096,
+                    "max_depth_observed": 2,
+                    "truncated": False,
+                    "truncation_reason": None,
+                    "content_truncated": False,
+                    "bounds": {
+                        "max_entries": 10000,
+                        "max_depth": 16,
+                        "max_content_files": 64,
+                        "max_hash_bytes": 67108864,
+                        "max_seconds": 5.0,
+                    },
+                },
+            }
+        ],
+        "outputs": [],
+        "mixed": [],
+        "hashing_summary": {
+            "max_hash_bytes": 0,
+            "max_total_hash_bytes": 0,
+            "max_total_hash_seconds": 0.0,
+            "hash_algorithm": "sha256",
+            "on_over_budget": "skip",
+            "total_bytes_hashed": 4096,
+            "total_hash_seconds": 0.01,
+            "files_hashed": 0,
+            "files_sampled": 0,
+            "directories_fingerprinted": 1,
+            "files_skipped_over_budget": 0,
+            "files_changed": 0,
+            "files_failed": 0,
+        },
+    }
+    jsonschema.validate(manifest, schema)
+
+    # Nullable directory_fingerprint is also accepted.
+    m_null = copy.deepcopy(manifest)
+    m_null["data_files"]["inputs"][0]["directory_fingerprint"] = None
+    jsonschema.validate(m_null, schema)
+
+    # excludes_mtime=False must fail schema validation.
+    m_mtime = copy.deepcopy(manifest)
+    m_mtime["data_files"]["inputs"][0]["directory_fingerprint"]["excludes_mtime"] = False
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(m_mtime, schema)
+
+    # Unknown property inside directory_fingerprint must fail additionalProperties: false.
+    m_extra = copy.deepcopy(manifest)
+    m_extra["data_files"]["inputs"][0]["directory_fingerprint"]["unexpected"] = 1
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(m_extra, schema)
 
 
 def test_populated_data_files_over_budget_and_file_changed_conform(tmp_path):

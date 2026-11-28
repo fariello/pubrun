@@ -1343,7 +1343,7 @@ def print(*args: Any, **kwargs: Any) -> None:
 # includes the ones before it. Ordered by cost (see docs/design evaluation): fstat on the
 # open fd is ~free even on NFS, but realpath walks every path component (costly on NFS), so
 # realpath sits ABOVE stat.
-_FILE_IO_LEVELS = ("none", "name", "stat", "realpath", "hash")
+_FILE_IO_LEVELS = ("none", "name", "stat", "realpath", "sample_hash", "hash")
 _VALID_FILE_ROLES = ("input", "output", "input_output")
 
 
@@ -1441,7 +1441,9 @@ def register_file(
         digest: Optional caller-supplied digest value. Recorded as asserted
             evidence unless ``verify_digest=True`` is requested.
         digest_algorithm: Digest algorithm name (default ``"sha256"``).
-        level: Optional per-call override for ``[capture.file_io].level``.
+        level: Optional per-call override for ``[capture.file_io].level``
+            (``"none"``, ``"name"``, ``"stat"``, ``"realpath"``,
+            ``"sample_hash"``, or ``"hash"``).
         verify_digest: If True, verify ``digest`` against on-disk bytes.
         defer: If True on an output or mixed role, defer inspection until
             a post-creation registration call or run finalization.
@@ -1505,7 +1507,9 @@ def register_input(
         label: Optional logical label (for example ``"training_data"``).
         digest: Optional caller-supplied digest value.
         digest_algorithm: Digest algorithm name (default ``"sha256"``).
-        level: Optional per-call override for ``[capture.file_io].level``.
+        level: Optional per-call override for ``[capture.file_io].level``
+            (``"none"``, ``"name"``, ``"stat"``, ``"realpath"``,
+            ``"sample_hash"``, or ``"hash"``).
         verify_digest: If True, verify ``digest`` against on-disk bytes.
         metadata: Optional JSON-serializable dict of extra file metadata.
 
@@ -1570,7 +1574,9 @@ def register_output(
         label: Optional logical label (for example ``"summary"``).
         digest: Optional caller-supplied digest value.
         digest_algorithm: Digest algorithm name (default ``"sha256"``).
-        level: Optional per-call override for ``[capture.file_io].level``.
+        level: Optional per-call override for ``[capture.file_io].level``
+            (``"none"``, ``"name"``, ``"stat"``, ``"realpath"``,
+            ``"sample_hash"``, or ``"hash"``).
         verify_digest: If True, verify ``digest`` against on-disk bytes.
         defer: If True, defer inspection until a later call or finalization.
         metadata: Optional JSON-serializable dict of extra file metadata.
@@ -1619,9 +1625,11 @@ def open(file: Any, mode: str = "r", **kwargs: Any) -> Any:
 
     Records files at the configured ``[capture.file_io].level`` (default
     ``"stat"``: path, size, and mtime/ctime without content hashing). Set the
-    level to ``"hash"`` for SHA-256 content hashes, or ``"none"`` to behave
-    identically to ``builtins.open()``. ``pubrun`` never patches the global
-    ``open``; this only affects files opened via ``pubrun.open()``.
+    level to ``"sample_hash"`` for deterministic bounded 3x1 MiB sampled
+    digests (``sampled_3x1mib_v1``, leaving ``sha256`` null), ``"hash"`` for
+    full-file cryptographic hashes, or ``"none"`` to behave identically to
+    ``builtins.open()``. ``pubrun`` never patches the global ``open``; this
+    only affects files opened via ``pubrun.open()``.
 
     Args:
         file: File path (``str``, ``bytes``, ``os.PathLike``) or integer file
