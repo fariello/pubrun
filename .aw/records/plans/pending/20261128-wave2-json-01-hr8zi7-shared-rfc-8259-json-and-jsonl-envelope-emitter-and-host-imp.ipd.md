@@ -57,7 +57,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Shared JSON and JSONL envelope module
 
-- [ ] E-01 Create `src/pubrun/report/json_output.py` using only the Python standard library (zero top-level imports of `pubrun.core`, `pubrun.writer`, `pubrun.capture`, or `pubrun.tui`), and update the module docstring in `src/pubrun/report/__init__.py` to list `pubrun.report.json_output`:
+- [x] E-01 Create `src/pubrun/report/json_output.py` using only the Python standard library (zero top-level imports of `pubrun.core`, `pubrun.writer`, `pubrun.capture`, or `pubrun.tui`), and update the module docstring in `src/pubrun/report/__init__.py` to list `pubrun.report.json_output`:
   - Define `CLI_JSON_SCHEMA_VERSION = "1.0"` as the single schema version constant for versioned CLI JSON and JSONL output.
   - Define `resolve_output_format(as_json: bool, as_jsonl: bool) -> Optional[str]`:
     - When both `as_json` and `as_jsonl` are `True`, raise `ValueError("--json and --jsonl cannot be combined.")`.
@@ -93,16 +93,16 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Emit each record with `"config_source": config_source`, `"key": dotted_key`, `"value": value`; include `"run_dir": run_dir` when `run_dir is not None` and `"finalized": finalized` when `finalized is not None`; and when `isinstance(provenance, dict)` and `isinstance(provenance.get(dotted_key), dict)`, attach `"layer": info.get("layer")` and `"overrides": list(info.get("overrides") or [])`.
   - Depends on: none
   - Expected outcome: `src/pubrun/report/json_output.py` exists, is fully typed for three-platform `mypy`, uses only the Python standard library plus lazy `pubrun.__version__` lookup, and `src/pubrun/report/__init__.py` documents the submodule.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Host-path import isolation and unit tests
 
-- [ ] E-02 Update `tests/test_report_subpackage_integrity.py` to include `"json_output"` in `_REPORT_SUBMODULES` and `"pubrun.report.json_output"` in `_REPORT_ONLY_MODULES`, add a fresh-subprocess assertion that bare `import pubrun` (the root-import branch in `src/pubrun/__init__.py`) leaves `_REPORT_ONLY_MODULES` unloaded, and assert in `test_report_call_and_submodule_coexist_same_process` that `pubrun.report.json_output` remains importable after a full `pubrun.start()` / `pubrun.report()` / `pubrun.stop()` cycle so tests verify across bare `import pubrun` and all six import modes (`auto`, `noauto`, `full`, `nopatch`, `noconsole`, `minimal`) that `pubrun.report.json_output` is never loaded on host import and coexists with callable `pubrun.report()`.
+- [x] E-02 Update `tests/test_report_subpackage_integrity.py` to include `"json_output"` in `_REPORT_SUBMODULES` and `"pubrun.report.json_output"` in `_REPORT_ONLY_MODULES`, add a fresh-subprocess assertion that bare `import pubrun` (the root-import branch in `src/pubrun/__init__.py`) leaves `_REPORT_ONLY_MODULES` unloaded, and assert in `test_report_call_and_submodule_coexist_same_process` that `pubrun.report.json_output` remains importable after a full `pubrun.start()` / `pubrun.report()` / `pubrun.stop()` cycle so tests verify across bare `import pubrun` and all six import modes (`auto`, `noauto`, `full`, `nopatch`, `noconsole`, `minimal`) that `pubrun.report.json_output` is never loaded on host import and coexists with callable `pubrun.report()`.
   - Depends on: E-01
   - Expected outcome: `tests/test_report_subpackage_integrity.py` enforces host-path isolation (bare `import pubrun` and all six mode imports) and callable-subpackage coexistence for `pubrun.report.json_output`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Create `tests/test_json_output.py` testing observable behavior of every public function in `pubrun.report.json_output`:
+- [x] E-03 Create `tests/test_json_output.py` testing observable behavior of every public function in `pubrun.report.json_output`:
   - `resolve_output_format`: returns `None`, `"json"`, `"jsonl"`, and raises `ValueError` when both flags are `True`.
   - `build_json_envelope`: injects `schema_version == "1.0"` and `pubrun_version == pubrun.__version__` at the top level without mutating the input dict, preserves an existing non-empty non-whitespace `schema_version`, prevents `None`/empty/whitespace `schema_version` or `pubrun_version` in `payload` from overwriting the resolved headers, passes unknown additive keys through verbatim, and raises `TypeError` for non-dict `payload`.
   - `sanitize_strict_json` and `dumps_strict_json`: converts `float("nan")`, `float("inf")`, `float("-inf")` (including nested dicts, lists, tuples, and float keys) into JSON `null`, converts `Path` / `PurePath` values and dict keys to strings, preserves `bool` values, converts tuples to lists, allows shared non-circular DAG references without false cycle errors, rejects circular references with `ValueError`, and produces output parseable by `json.loads(..., parse_constant=...)` that rejects non-standard constants.
@@ -112,12 +112,12 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Standard-library-only import behavior: fresh subprocess after `import pubrun.noauto` importing `pubrun.report.json_output` verifies `pubrun.writer`, `pubrun.capture`, and `pubrun.tui` are not loaded into `sys.modules`.
   - Depends on: E-01
   - Expected outcome: `tests/test_json_output.py` passes with zero failures and zero code-pinning checks.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Run targeted pytest and three-platform `mypy` verification for this child plan (`tests/test_json_output.py`, `tests/test_report_subpackage_integrity.py`, and `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/report/json_output.py` and `src/pubrun/report/__init__.py`).
+- [x] E-04 Run targeted pytest and three-platform `mypy` verification for this child plan (`tests/test_json_output.py`, `tests/test_report_subpackage_integrity.py`, and `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/report/json_output.py` and `src/pubrun/report/__init__.py`).
   - Depends on: E-02, E-03
   - Expected outcome: All targeted tests and three-platform `mypy` checks pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -173,25 +173,25 @@ None. All JSON strictness rules, `schema_version` value (`"1.0"`), Python 3.8+ t
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m mypy src/pubrun/report/json_output.py src/pubrun/report/__init__.py` output with 0 errors and pasted `PYTHONPATH=src python3 -c "import pubrun.noauto, sys, pubrun; from pubrun.report.json_output import CLI_JSON_SCHEMA_VERSION, resolve_output_format, sanitize_strict_json, build_json_envelope, dumps_strict_json, dumps_strict_jsonl_line, emit_json, emit_jsonl, iter_diff_jsonl_records, flatten_config_records; assert pubrun.get_current_run() is None; assert not ({'pubrun.writer', 'pubrun.capture', 'pubrun.tui'} & set(sys.modules)); print('EXPORTS_OK', CLI_JSON_SCHEMA_VERSION)"` output confirming all 10 public exports work without starting a run or loading heavy capture/writer/tui modules.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m mypy src/pubrun/report/json_output.py src/pubrun/report/__init__.py` -> `Success: no issues found in 2 source files` (exit `0`); `PYTHONPATH=src python3 -c "import pubrun.noauto, sys, pubrun; from pubrun.report.json_output import CLI_JSON_SCHEMA_VERSION, resolve_output_format, sanitize_strict_json, build_json_envelope, dumps_strict_json, dumps_strict_jsonl_line, emit_json, emit_jsonl, iter_diff_jsonl_records, flatten_config_records; assert pubrun.get_current_run() is None; assert not ({'pubrun.writer', 'pubrun.capture', 'pubrun.tui'} & set(sys.modules)); print('EXPORTS_OK', CLI_JSON_SCHEMA_VERSION)"` -> `EXPORTS_OK 1.0` (exit `0`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_report_subpackage_integrity.py -v` output confirming bare `import pubrun`, all six import modes, and same-process coexistence pass with `pubrun.report.json_output` isolated from host import and importable alongside callable `pubrun.report()`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_report_subpackage_integrity.py -v` -> `collected 14 items ... 14 passed in 7.50s` (exit `0`, 0 failed, 0 skipped; covers `test_report_is_callable_and_subpackage_under_every_mode[auto|noauto|full|nopatch|noconsole|minimal]`, `test_no_mode_module_shadows_a_pubrun_subpackage[auto|noauto|full|nopatch|noconsole|minimal]`, `test_bare_import_pubrun_isolates_report_only_modules`, and `test_report_call_and_submodule_coexist_same_process`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_json_output.py -v` output showing all unit tests pass with zero failures and zero skips.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_json_output.py -v` -> `collected 40 items ... 40 passed in 0.97s` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted outputs from both commands in `## Required tests / validation` (`pytest` across `tests/test_json_output.py` and `tests/test_report_subpackage_integrity.py`, plus three-platform `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/report/json_output.py` and `src/pubrun/report/__init__.py`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`python3 -m pytest tests/test_json_output.py tests/test_report_subpackage_integrity.py -v`) -> `collected 54 items ... 54 passed in 9.55s` (exit `0`, 0 failed, 0 skipped); Command 2 (`python3 -m mypy src/pubrun/report/json_output.py src/pubrun/report/__init__.py && python3 -m mypy --platform win32 src/pubrun/report/json_output.py src/pubrun/report/__init__.py && python3 -m mypy --platform darwin src/pubrun/report/json_output.py src/pubrun/report/__init__.py`) -> `Success: no issues found in 2 source files` x3 (exit `0`).
+  - Result: pass
 
 ## Approval and execution gate
 

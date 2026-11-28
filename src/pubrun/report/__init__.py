@@ -6,9 +6,10 @@ inside the active run directory and emits an annotation event visible in
 ``pubrun show``.
 
 Submodules (``pubrun.report.checks``, ``pubrun.report.diagnostics``,
-``pubrun.report.methods``, ``pubrun.report.output``,
-``pubrun.report.reproducibility``, ``pubrun.report.utils``) remain lazily
-importable without eagerly loading ``pubrun.core``.
+``pubrun.report.json_output``, ``pubrun.report.methods``,
+``pubrun.report.output``, ``pubrun.report.reproducibility``,
+``pubrun.report.utils``) remain lazily importable without eagerly loading
+``pubrun.core``.
 """
 
 import sys

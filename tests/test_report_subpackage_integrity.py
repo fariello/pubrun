@@ -13,22 +13,39 @@ Each test runs in a fresh subprocess so import-mode selection (which is process-
 and first-wins) is isolated per mode.
 """
 import os
+from pathlib import Path
 import subprocess
 import sys
 
 import pytest
 
+_SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+
 # The public capture-related submodules that must remain importable regardless of mode.
-_REPORT_SUBMODULES = ["output", "checks", "diagnostics", "methods", "utils", "reproducibility"]
+_REPORT_SUBMODULES = [
+    "output",
+    "checks",
+    "diagnostics",
+    "json_output",
+    "methods",
+    "utils",
+    "reproducibility",
+]
 
 # Report-time engines that tracked scripts must never pay for at import time.
-_REPORT_ONLY_MODULES = ["pubrun.report.checks", "pubrun.report.reproducibility"]
+_REPORT_ONLY_MODULES = [
+    "pubrun.report.checks",
+    "pubrun.report.json_output",
+    "pubrun.report.reproducibility",
+]
 
 _MODES = ["auto", "noauto", "full", "nopatch", "noconsole", "minimal"]
 
 
 def _run(code: str, cwd=None) -> subprocess.CompletedProcess:
     clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
+    existing_pp = clean_env.get("PYTHONPATH", "")
+    clean_env["PYTHONPATH"] = f"{_SRC_DIR}{os.pathsep}{existing_pp}" if existing_pp else _SRC_DIR
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=cwd,
@@ -104,6 +121,32 @@ print("OK")
     assert "OK" in r.stdout
 
 
+def test_bare_import_pubrun_isolates_report_only_modules(tmp_path):
+    """Bare ``import pubrun`` (the root-import branch in ``pubrun/__init__.py``)
+    must not eagerly load report-only modules while keeping ``pubrun.report``
+    callable and its submodules importable."""
+    submods = ", ".join(f"'{s}'" for s in _REPORT_SUBMODULES)
+    report_only = ", ".join(f"'{m}'" for m in _REPORT_ONLY_MODULES)
+    code = f"""
+import importlib, sys
+import pubrun
+
+_loaded = [m for m in [{report_only}] if m in sys.modules]
+assert not _loaded, "report-only modules loaded on bare import pubrun: " + repr(_loaded)
+assert callable(pubrun.report), "pubrun.report is not callable after bare import pubrun"
+
+for name in [{submods}]:
+    importlib.import_module("pubrun.report." + name)
+
+if pubrun.get_current_run() is not None:
+    pubrun.stop()
+print("OK")
+"""
+    r = _run(code, cwd=tmp_path)
+    assert r.returncode == 0, f"bare import pubrun failed:\nSTDOUT:{r.stdout}\nSTDERR:{r.stderr}"
+    assert "OK" in r.stdout
+
+
 def test_report_call_and_submodule_coexist_same_process(tmp_path):
     """In one process: call pubrun.report() AND import a report submodule, in both
     orders, to prove they coexist (the exact interaction the regression broke)."""
@@ -119,6 +162,8 @@ pubrun.stop()
 import importlib
 importlib.import_module("pubrun.report.diagnostics")
 importlib.import_module("pubrun.report.checks")
+json_out = importlib.import_module("pubrun.report.json_output")
+assert callable(json_out.emit_json)
 repro = importlib.import_module("pubrun.report.reproducibility")
 assert callable(repro.assess_run)
 print("OK")
