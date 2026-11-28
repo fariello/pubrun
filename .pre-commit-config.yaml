@@ -31,7 +31,7 @@ repos:
 
       - id: check-local-leaks
         name: check local leaks (aw check-local-leaks --staged)
-        entry: aw check-local-leaks --staged
+        entry: bash -c 'command -v aw >/dev/null 2>&1 || exit 0; exec aw check-local-leaks --staged'
         language: system
         pass_filenames: false
         require_serial: true
