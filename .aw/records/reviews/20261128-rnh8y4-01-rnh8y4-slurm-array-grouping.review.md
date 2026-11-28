@@ -4,7 +4,7 @@
 - Subject-Type: spec
 - Reviewed-At: 2026-11-28
 - Reviewer: Antigravity
-- Verdict: REVIEWED - OPEN QUESTIONS
+- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -59,6 +59,27 @@
 | ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
 |---|---|---|---|---|---|---|---|---|
 | SR-004 | HIGH | UNDER-SCOPE | Spec Rubric B, D, E, F / `askme` | `.aw/records/specs/reviewed/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md:142,168,203-211` (`R-04`, `R-06`, `OQ-01`), `src/pubrun/__main__.py:2601-2635` (`_run_status`), `CHANGELOG.md:14`, `docs/cli.md:77,859,890` | Spec `rnh8y4` still awaits the maintainer's final choice on whether `pubrun status -n N --json` with array grouping active applies `-n N` as a run-level cap on `payload["runs"]` (Option 1) or a grouped-item cap on top-level `array_groups` plus standalone runs returning all constituent tasks in `payload["runs"]` (Option 2). Maintainer requested a pros/cons and UX comparison and an updated recommendation/strength before deciding. | C:Low; U:Medium-High; S:Low; F:Medium-High; Overall:Medium-High | OPEN | Updated `OQ-01` in spec `rnh8y4` and escalated the full pros/cons + UX analysis in `.aw/state/lane-submissions/run-20261128T160048Z-3452804/02-rnh8y4/attempt-2/outcomes/02-rnh8y4.json`, updating the recommendation from Option 1 (`medium`) to Option 2 (`strong`) after confirming `status --json` is `[Unreleased]` (`CHANGELOG.md:14`) and identifying Option 1's silent `array_groups` truncation and text/JSON divergence. |
+
+### Decisions
+
+- (none)
+
+## Round 3
+
+### Step 0-1
+
+- Checked: maintainer answer to `OQ-01` (`02-rnh8y4-a2-json-limit-grouped`: `Option 2`), structural preflight (`aw specs check .aw/records/specs/reviewed/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md` exited `0`, 1 spec conformed), sibling spec `.aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md` on `main` (commit `194bd9c`, where cross-root flag was renamed to `--all-roots`), and full spec consistency across `### Neighbouring specifications and dependencies`, Mermaid flowchart, `R-04`, `R-06`, `AC-09`, `## Decisions`, and `## Open questions`.
+- Verified:
+  - Maintainer selected Option 2 on `OQ-01` (`SR-004`): in `pubrun status -n N --json` with array grouping active, `-n N` caps the combined top-level items (`array_groups` plus standalone runs) to at most `N` (`N == 0` fails closed), matching text table mode, and includes all constituent tasks of those groups in `payload["runs"]` (`matched_runs == len(payload["runs"])`), with `--no-group -n N --json`, `pubrun status 1 --json`, and `--job <ID> -n N --json` providing bounded-run escape hatches.
+  - Updated sibling spec reference in `### Neighbouring specifications and dependencies` (`rnh8y4:23`) from `pubrun status --all` to `pubrun status --all-roots` to match hardened spec `oef89t` (`194bd9c`).
+  - All open questions (`OQ-01`) are resolved and zero gating findings remain; spec `rnh8y4` is ready for the human approval gate.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| SR-004 | HIGH | UNDER-SCOPE | Spec Rubric B, D, E, F / `askme` | `.aw/records/specs/reviewed/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md:68-69,143,169,191,200,204-213` (`R-04`, `R-06`, `AC-09`, `OQ-01`) | Resolved by maintainer on 2026-11-28 via `OQ-01` (Option 2): `pubrun status -n N --json` with array grouping active applies `-n N` to top-level grouped items (`array_groups` plus standalone runs), includes all constituent tasks of those groups in `payload["runs"]`, keeps `array_groups` untruncated, and uses `--no-group -n N --json` for a strict `N`-run cap. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Specified Option 2 in `R-04`, `R-06`, the Mermaid flowchart, `AC-09`, and `## Decisions`, removed the unresolved annotation from `R-06`, and marked `OQ-01` resolved per `askme.md` (recommendation strength: `very strong`). |
+| SR-011 | LOW | IN-SCOPE | Spec Rubric F, G / Consistency | `.aw/records/specs/reviewed/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md:23` (`### Neighbouring specifications and dependencies`), `.aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md:167` (`oef89t` `R-04`, commit `194bd9c`) | Neighbouring spec reference still named `oef89t`'s cross-root flag `pubrun status --all` / `--all --json`, which `oef89t` renamed to `pubrun status --all-roots` / `--all-roots --json` in Round 3 (`194bd9c`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated `### Neighbouring specifications and dependencies` in `rnh8y4` to reference `pubrun status --all-roots` and `--all-roots --json` (recommendation strength: `very strong`). |
 
 ### Decisions
 

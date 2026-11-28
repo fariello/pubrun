@@ -8,6 +8,7 @@
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; Round 3 resolved SR-004 (OQ-01) and SR-011
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-004 (Round 2 UX analysis; OQ-01 recommendation updated to Option 2, strong)
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-001..SR-010
 - 2026-11-28 reviewed (aw set): REVIEWED - OPEN QUESTIONS; SR-001..SR-010 (SR-004 open as OQ-01)
@@ -20,7 +21,7 @@ Define compact batch-scheduler metadata capture (starting with Slurm job arrays)
 
 ### Neighbouring specifications and dependencies
 
-- **Independent of sibling spec `oef89t`** (user-level run-root registry and `pubrun status --all`): `rnh8y4` does not depend on `oef89t` and can ship in either order. When `oef89t` is also implemented, array grouping applies within each root's run list in `pubrun status --all`, and `--all --json` preserves per-run `scheduler` and grouping metadata.
+- **Independent of sibling spec `oef89t`** (user-level run-root registry and `pubrun status --all-roots`): `rnh8y4` does not depend on `oef89t` and can ship in either order. When `oef89t` is also implemented, array grouping applies within each root's run list in `pubrun status --all-roots`, and `--all-roots --json` preserves per-run `scheduler` and grouping metadata.
 - **Independent of sibling spec `y06otn`** (upward `.pubrun.toml` discovery and config-relative `[core].output_dir`): `rnh8y4` does not depend on `y06otn` and can ship in either order. `pubrun status` reads `[display].group_arrays` from `src/pubrun/config.py::resolve_config()` regardless of how local config files are discovered.
 
 ## Problem
@@ -65,8 +66,8 @@ flowchart TD
     GROUP_MODE -->|"never (or -v verbose)"| RENDER_FLAT["Apply -n and render standard flat table or verbose blocks"]
     GROUP_MODE -->|"auto (count >= 2) or always (count >= 1)"| PARTITION["Group runs sharing (scheduler_kind, array_job_id) per mode threshold"]
     PARTITION --> INTERLEAVE["Order rollup rows and standalone runs by most recent started_at_utc"]
-    INTERLEAVE --> LIMIT_ROWS["Apply -n row limit (text mode; --json limit see OQ-01)"]
-    LIMIT_ROWS --> RENDER_GROUPED["Render table with compact array rollup rows + drill-down tip"]
+    INTERLEAVE --> LIMIT_ROWS["Apply -n top-level item limit (text mode and --json)"]
+    LIMIT_ROWS --> RENDER_GROUPED["Render grouped table + drill-down tip, or emit --json (array_groups + constituent runs)"]
 ```
 
 ## Functional requirements
@@ -140,7 +141,7 @@ In `src/pubrun/status.py::RunInfo`:
   - `ELAPSED` column: maximum non-null task `elapsed` formatted via `[display].elapsed_format`, or `-` if all tasks have `elapsed is None`.
 - **Ordering, limiting, and discovery hint:**
   - Order rollup rows alongside standalone runs by most recent `started_at_utc` descending (Coordinated Universal Time (UTC) epoch float, `None` last).
-  - In text table mode when `-n N` (`--limit N`) is passed with grouping active, limit the displayed rows (rollups + standalone runs) to `N` (`N == 0` displays zero rows, failing closed) while reporting the total run count in the summary footer.
+  - When `-n N` (`--limit N`) is passed with grouping active, limit the top-level items (rollups + standalone runs) to `N` (`N == 0` yields zero items, failing closed) in both text table mode (reporting the total run count in the summary footer) and `--json` mode (per `R-06` and `OQ-01`).
   - When at least one array rollup row is displayed, append a discovery hint citing an actual displayed array ID: `Tip: pass --job <array_id> to inspect individual tasks in a Slurm array.`
 
 ### R-05: Drill-down with `--job <JOB_ID>`
@@ -166,7 +167,7 @@ In `src/pubrun/status.py::RunInfo`:
   - `max_elapsed_seconds` (`float | null`)
   - `commits` (`list[str]`, sorted unique non-null commit hashes)
 - Omit `"array_groups"` when grouping is inactive (`--no-group`, `group_arrays = "never"`, or `--job`) or when zero groups are formed.
-- **Unresolved (see `OQ-01`):** How `-n N` (`--limit N`) interacts with `pubrun status --json` when array grouping is active (run-level cap on `payload["runs"]` vs grouped-item cap) is pending maintainer decision (`OQ-01`, `SR-004`).
+- **Grouped `-n N` (`--limit N`) semantics in `--json` (per `OQ-01`):** When array grouping is active (`"auto"` or `"always"`, and NOT `--no-group` or `--job`) and `-n N` is supplied, `-n N` caps the combined top-level items (`array_groups` plus standalone runs, ordered by most recent `started_at_utc` descending) to at most `N` items (`N == 0` yields zero groups and zero runs, failing closed), matching text table mode. Every constituent task run of each selected array group is included in `payload["runs"]`, `array_groups` entries carry untruncated counts and statuses across all matching tasks of each selected group, and `matched_runs == len(payload["runs"])` (which may exceed `N` when selected items include multi-task arrays). Passing `--no-group -n N --json` or `--job <ID> -n N --json` disables grouping and caps `payload["runs"]` strictly to at most `N` individual runs (`matched_runs <= N`); `pubrun status 1 --json` continues to inspect the single most recent run. CLI help and `docs/cli.md` must document that `-n N` caps top-level grouped items when grouping is active and `--no-group -n N` caps individual runs.
 - **Test-suite isolation (`tests/conftest.py`):** Update `tests/conftest.py::_isolate_user_config` to strip ambient `SLURM_*` environment variables for the test session (restoring them on teardown, alongside `PUBRUN_*`) so running `pytest` inside a Slurm interactive allocation never injects live cluster job IDs into non-Slurm tests.
 
 ## Honest limits
@@ -188,7 +189,7 @@ In `src/pubrun/status.py::RunInfo`:
 - **AC-06** (Covers `R-04`): `--group` and `--no-group` override `PUBRUN_GROUP_ARRAYS` and `[display].group_arrays` with last-flag-wins semantics (`--group --no-group` renders flat, `--no-group --group` renders grouped); invalid `PUBRUN_GROUP_ARRAYS` or config values log a warning and fall back to `"auto"`; `-n N` in grouped text mode caps displayed rows (rollups + standalone) to `N` with accurate total run count in the footer. Evidence: CLI and config unit tests covering precedence, invalid values, and `-n` row limiting.
 - **AC-07** (Covers `R-04`): Under `PUBRUN_ICONS=never` or non-TTY piped stdout, rollup rows render plain ASCII status labels with aligned columns and zero raw Unicode glyphs; control characters and ANSI escapes in `SLURM_JOB_NAME` are stripped/sanitized before terminal display; `pubrun status -v` and `pubrun status <RUN>` display a `Scheduler:` detail line. Evidence: CLI tests checking non-TTY/no-icons output, ANSI-injection fixture, and verbose/inspect rendering.
 - **AC-08** (Covers `R-05`): `pubrun status --job 2352979` displays matching array tasks ungrouped with a right-aligned `TASK` column sorted numerically (`2` before `10`, non-numeric fallback after), preserves `all_runs` `#` indices, composes with `-s failed` and other run filters, prints a clear zero-match message when no runs match `--job <unknown>`, and exits `2` when `--job` is combined with a positional `RUN` selector. Evidence: CLI tests covering sorting, filtering, zero-match output, and exit-2 rejection.
-- **AC-09** (Covers `R-06`): `pubrun status --json` emits strict RFC 8259 JSON with per-run `scheduler` on Slurm runs (omitted on non-Slurm runs) and `array_groups` rollup metadata when grouping is active, and omits `array_groups` under `--no-group` or `--job <ID>`. Evidence: CLI tests parsing stdout with `json.loads` and asserting exact keys and types.
+- **AC-09** (Covers `R-06`): `pubrun status --json` emits strict RFC 8259 JSON with per-run `scheduler` on Slurm runs (omitted on non-Slurm runs) and `array_groups` rollup metadata when grouping is active, and omits `array_groups` under `--no-group` or `--job <ID>`; with grouping active on a 5-task array plus 2 older standalone runs, `-n 2 --json` selects the 2 newest top-level items (the 5-task array group with untruncated `task_count == 5` plus 1 standalone run, with `matched_runs == len(runs) == 6`), `-n 0 --json` returns zero runs and omits `array_groups`, and `--no-group -n 2 --json` caps `runs` strictly to 2 individual runs (`matched_runs == 2`, no `array_groups`). Evidence: CLI tests parsing stdout with `json.loads` and asserting exact keys, counts, and types.
 
 ## Decisions
 
@@ -197,16 +198,17 @@ In `src/pubrun/status.py::RunInfo`:
 - **Capture `scheduler` before `_write_lock_file()` and preserve on crash closeout:** Ensures live running tasks and dead-PID crashed tasks remain grouped consistently throughout their entire lifecycle.
 - **Last-flag-wins `--group` / `--no-group` (not `add_mutually_exclusive_group()`):** Matches `pubrun`'s `--color`/`--no-color` convention and lets shell aliases or wrapper scripts override an earlier flag cleanly.
 - **Plain ASCII `arr` marker and `use_icons=False` status labels:** Preserves screen-reader and piped-output readability and avoids non-ASCII glyphs on non-UTF-8 terminals.
+- **Grouped-item `-n N` cap in `pubrun status --json` (`OQ-01`):** Because `pubrun status --json` is still `[Unreleased]` (`CHANGELOG.md:14`), adopting grouped-item `-n N` in `--json` establishes text/JSON parity from day one, keeps `--json` a pure output-format flag, prevents silently truncated `array_groups` counts, and shares one selection pipeline across text and JSON while preserving `--no-group -n N --json`, `pubrun status 1 --json`, and `--job <ID> -n N --json` as explicit bounded-run escape hatches.
 - **Irreversible published commitments:** Once released, the top-level `"scheduler"` manifest schema section (`schemas/manifest.schema.json` `$defs.scheduler_section`), `.pubrun.lock["scheduler"]` keys, CLI flags (`--job`, `--group`, `--no-group`), `--json` `"scheduler"` and `"array_groups"` schemas, and `[display].group_arrays` / `PUBRUN_GROUP_ARRAYS` become published public contracts within manifest schema `1.0` and cannot be changed incompatibly without a schema version bump or deprecation cycle.
 
 ## Open questions
 
 ### OQ-01: `-n` / `--limit` semantics in `pubrun status --json` when array grouping is active
-- Status: open
+- Status: resolved
 - Blocking: yes
 - Owner: maintainer
 - Finding: SR-004
 - Question: When a user runs `pubrun status -n N --json` while array grouping is active (`[display].group_arrays = "auto"` or `"always"`, without `--no-group` or `--job`), should `-n N` cap `payload["runs"]` to at most `N` individual runs (preserving strict `matched_runs <= N` backward compatibility) or cap the top-level grouped display items (`array_groups` + standalone runs) to `N` (returning all constituent tasks of those groups in `payload["runs"]`, which can exceed `N`)?
 - Options: (1) Run-level cap in `--json` (`payload["runs"]` always has at most `N` individual runs and `matched_runs <= N`, and `"array_groups"` summarizes only those `N` runs; guarantees bounded JSON payload size, but silently truncates `array_groups` counts/statuses whenever an array exceeds `N` tasks, drops `array_groups` at `-n 1` under `"auto"`, diverges from text mode, and offers no flag to request the top `N` grouped items in JSON), or (2) Grouped-item cap in `--json` (`-n N` caps the combined top-level items of `array_groups` plus standalone runs to `N`, matching text mode, and puts all constituent tasks of those `N` items into `payload["runs"]`; keeps `array_groups` untruncated and accurate, keeps `--json` a pure output-format flag, and provides `--no-group -n N --json` for a strict `N`-run cap, at the cost that `matched_runs` and `len(runs)` can exceed `N` when large Slurm arrays are among the top `N` items).
 - Recommendation: Option 2 (updated from Option 1 after UX analysis and verifying in `CHANGELOG.md:14` and commit `9d79ed4` that `pubrun status --json` is still `[Unreleased]` with no published external script contract to break; Option 2 preserves text/JSON parity, prevents silently wrong truncated `array_groups` counts, and retains clean escape hatches via `--no-group -n N --json`, `pubrun status 1 --json`, and `--job <ID> -n N --json`; recommendation strength updated from `medium` on Option 1 to `strong` on Option 2).
-- Resolution or deferral rationale: Pending human decision on public machine-readable JSON contract before approval.
+- Resolution or deferral rationale: Pending human decision on public machine-readable JSON contract before approval. RESOLVED 2026-11-28 by the user via /askme: Option 2 (grouped-item cap in `--json`: `-n N` caps top-level grouped items of `array_groups` plus standalone runs to `N`, matching text mode, and includes all constituent tasks of those `N` items in `payload["runs"]`, with `--no-group -n N --json` for a strict `N`-run cap). No reason was given.
