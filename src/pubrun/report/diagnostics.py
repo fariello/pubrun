@@ -1,10 +1,11 @@
 from __future__ import annotations
 import collections
+import io
 import json
 import math
 import re
 import shutil
-from typing import Deque, Optional, Dict, Any, List, TextIO, Tuple
+from typing import Deque, Iterator, Optional, Dict, Any, List, TextIO, Tuple
 import os
 import sys
 from pathlib import Path
@@ -17,6 +18,17 @@ from pubrun.report.utils import hydrate_manifest, hydrate_manifest_with_report
 # branches below all reference this so the set cannot drift (it did before: it was
 # duplicated as a literal in three places).
 SHOW_SECTIONS = ("logs", "env", "packages")
+_SHOW_DEPTHS = ("basic", "standard", "deep")
+_RESOURCE_METRICS = ("all", "cpu", "mem")
+
+# Per-stream binary read cap for `show logs --json` (10 MiB); `--jsonl` streams unboundedly.
+MAX_JSON_LOG_BYTES = 10 * 1024 * 1024
+
+_CONSOLE_CAPTURE_HINT = (
+    "No captured stdout.log or stderr.log found for this run. "
+    'Enable console capture with [console].capture_mode = "standard" '
+    "(or `import pubrun.full`)."
+)
 
 _MAX_DIAGNOSTIC_DETAIL_LEN = 160
 _MAX_DISPLAYED_CAPTURE_ERRORS = 10
@@ -1727,3 +1739,713 @@ def print_resources_report(
             out=stream,
         )
     print(file=stream)
+
+
+def _dedupe_warnings(items: List[str]) -> List[str]:
+    """Return unique non-empty warning strings preserving first-seen order."""
+    seen: set[str] = set()
+    out: List[str] = []
+    for item in items:
+        if not isinstance(item, str) or not item:
+            continue
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def _collect_config_notices(manifest: Dict[str, Any]) -> List[str]:
+    """Extract human-readable config notice strings recorded in a manifest."""
+    cfg_notices = _as_dict(manifest.get("config")).get("notices")
+    out: List[str] = []
+    if isinstance(cfg_notices, list):
+        for notice in cfg_notices:
+            if isinstance(notice, dict):
+                raw_msg = notice.get("message")
+                if raw_msg not in (None, ""):
+                    msg = str(raw_msg)
+                else:
+                    raw_code = notice.get("code", "config notice")
+                    msg = str(raw_code) if raw_code not in (None, "") else "config notice"
+                out.append(msg)
+            elif notice:
+                out.append(str(notice))
+    return out
+
+
+def _load_and_hydrate_manifest_with_report(
+    manifest_path: str,
+) -> Tuple[Dict[str, Any], List[str], Any]:
+    """Load a manifest JSON file and hydrate any parent ``meta_ref`` snapshot."""
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+    except FileNotFoundError as e:
+        raise DiagnosticsError(
+            f"Could not find manifest file at '{manifest_path}'.",
+            exit_code=1,
+        ) from e
+    except json.JSONDecodeError as e:
+        raise DiagnosticsError(
+            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON.",
+            exit_code=1,
+        ) from e
+    except OSError as e:
+        raise DiagnosticsError(
+            f"Failed to read manifest file at '{manifest_path}': {e}",
+            exit_code=1,
+        ) from e
+
+    if not isinstance(manifest, dict):
+        manifest = {}
+    hydrated, warnings, hydration_report = hydrate_manifest_with_report(manifest_path, manifest)
+    if not isinstance(hydrated, dict):
+        hydrated = {}
+    return hydrated, list(warnings), hydration_report
+
+
+def _read_lock_run_id(run_dir: Path) -> Optional[str]:
+    """Read ``run_id`` from ``.pubrun.lock`` on a best-effort basis."""
+    lock_path = run_dir / ".pubrun.lock"
+    if not lock_path.exists():
+        return None
+    try:
+        with open(lock_path, "r", encoding="utf-8") as f:
+            lock_data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(lock_data, dict):
+        return None
+    raw_id = lock_data.get("run_id")
+    return raw_id if isinstance(raw_id, str) and raw_id else None
+
+
+def _read_capped_log_lines(path: Path, stream_label: str) -> Tuple[List[str], bool]:
+    """Read up to ``MAX_JSON_LOG_BYTES`` bytes from a log file and split lines safely.
+
+    Reads in binary mode so multi-byte UTF-8 boundaries are decoded with
+    ``errors="replace"`` without raising. Preserves leading indentation and strips
+    only trailing ``\\r`` and ``\\n`` characters.
+    """
+    limit = max(0, int(MAX_JSON_LOG_BYTES))
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(limit + 1)
+    except OSError as e:
+        raise DiagnosticsError(
+            f"Failed to read {stream_label} log: {e}",
+            exit_code=1,
+        ) from e
+
+    truncated = len(raw) > limit
+    if truncated:
+        raw = raw[:limit]
+    text = raw.decode("utf-8", errors="replace")
+    lines = [line.rstrip("\r\n") for line in io.StringIO(text, newline=None)]
+    return lines, truncated
+
+
+def _build_logs_section_payload(
+    run_dir: Path,
+    run_id: Optional[str],
+    base_warnings: List[str],
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Build the structured ``show logs`` payload and separate warnings list."""
+    stdout_path = run_dir / "stdout.log"
+    stderr_path = run_dir / "stderr.log"
+    has_stdout = stdout_path.exists()
+    has_stderr = stderr_path.exists()
+
+    warnings = list(base_warnings)
+    stdout_lines: List[str] = []
+    stderr_lines: List[str] = []
+    truncated = False
+
+    if not has_stdout and not has_stderr:
+        warnings.append(_CONSOLE_CAPTURE_HINT)
+    else:
+        if has_stdout:
+            stdout_lines, out_trunc = _read_capped_log_lines(stdout_path, "stdout")
+            truncated = truncated or out_trunc
+        if has_stderr:
+            stderr_lines, err_trunc = _read_capped_log_lines(stderr_path, "stderr")
+            truncated = truncated or err_trunc
+        if truncated:
+            warnings.append(
+                f"Log output exceeded {MAX_JSON_LOG_BYTES} bytes per stream and was truncated "
+                "in --json mode. Use --jsonl for unbounded streaming."
+            )
+
+    payload: Dict[str, Any] = {
+        "mode": "section",
+        "section": "logs",
+        "run_id": run_id,
+        "run_dir": str(run_dir),
+        "has_stdout": has_stdout,
+        "has_stderr": has_stderr,
+        "stdout": stdout_lines,
+        "stderr": stderr_lines,
+        "truncated": truncated,
+    }
+    return payload, _dedupe_warnings(warnings)
+
+
+def _scan_events_summary(events_path: Path) -> Tuple[Dict[str, Any], List[str]]:
+    """Scan ``events.jsonl`` in O(1) memory keeping the oldest 10 and newest 10 events."""
+    if not events_path.exists():
+        return (
+            {
+                "present": False,
+                "total_events": 0,
+                "skipped_lines": 0,
+                "truncated": False,
+                "samples": [],
+            },
+            [],
+        )
+
+    head_events: List[Dict[str, Any]] = []
+    tail_events: Deque[Dict[str, Any]] = collections.deque(maxlen=10)
+    total_events = 0
+    skipped_lines = 0
+    try:
+        with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
+            for raw_line in ef:
+                if not raw_line.strip():
+                    continue
+                try:
+                    parsed = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    skipped_lines += 1
+                    continue
+                if not isinstance(parsed, dict):
+                    skipped_lines += 1
+                    continue
+                total_events += 1
+                if len(head_events) < 10:
+                    head_events.append(parsed)
+                else:
+                    tail_events.append(parsed)
+    except OSError as exc:
+        return (
+            {
+                "present": True,
+                "total_events": 0,
+                "skipped_lines": 0,
+                "truncated": False,
+                "samples": [],
+            },
+            [f"Events file '{events_path}' is corrupt or unreadable: {exc}"],
+        )
+
+    warnings: List[str] = []
+    if skipped_lines > 0:
+        warnings.append(
+            f"Skipped {skipped_lines} corrupt or non-object event line(s) in events.jsonl."
+        )
+    samples = head_events + list(tail_events)
+    return (
+        {
+            "present": True,
+            "total_events": total_events,
+            "skipped_lines": skipped_lines,
+            "truncated": total_events > 20,
+            "samples": samples,
+        },
+        warnings,
+    )
+
+
+def build_show_payload(
+    manifest_path: str,
+    depth: str = "standard",
+    section: Optional[str] = None,
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Build a structured payload for ``pubrun show`` without writing to stdout.
+
+    Returns ``(payload, warnings)`` where ``warnings`` is an order-preserving,
+    deduplicated list intended for ``stderr`` routing by the CLI.
+    """
+    if depth not in _SHOW_DEPTHS:
+        raise DiagnosticsError(
+            f"Unknown depth '{depth}'. Valid depths: basic, standard, deep.",
+            exit_code=2,
+        )
+    if section is not None and section not in SHOW_SECTIONS:
+        valid_list = ", ".join(SHOW_SECTIONS)
+        raise DiagnosticsError(
+            f"Unknown section '{section}'. Valid sections: {valid_list}.",
+            exit_code=2,
+        )
+
+    manifest, hydration_warnings, hydration_report = _load_and_hydrate_manifest_with_report(
+        manifest_path
+    )
+    warnings = _dedupe_warnings(hydration_warnings + _collect_config_notices(manifest))
+    run_id = _as_dict(manifest.get("run")).get("run_id")
+    run_dir_path = Path(manifest_path).parent
+    run_dir = str(run_dir_path)
+
+    if section == "logs":
+        return _build_logs_section_payload(run_dir_path, run_id, warnings)
+
+    if section == "env":
+        env_sec = _as_dict(manifest.get("environment"))
+        return (
+            {
+                "mode": "section",
+                "section": "env",
+                "run_id": run_id,
+                "run_dir": run_dir,
+                "capture_state": env_sec.get("capture_state"),
+                "variables": _as_dict_list(env_sec.get("variables")),
+            },
+            warnings,
+        )
+
+    if section == "packages":
+        pkg_sec = _as_dict(manifest.get("packages"))
+        return (
+            {
+                "mode": "section",
+                "section": "packages",
+                "run_id": run_id,
+                "run_dir": run_dir,
+                "capture_state": pkg_sec.get("capture_state"),
+                "records": _as_dict_list(pkg_sec.get("records")),
+                "unresolved": _as_dict_list(pkg_sec.get("unresolved")),
+            },
+            warnings,
+        )
+
+    failed_sections: List[Dict[str, str]] = [
+        {
+            "section": sec_name,
+            "detail": _bound_text(_section_detail(manifest, sec_name)),
+        }
+        for sec_name in sorted(
+            name
+            for name, val in manifest.items()
+            if isinstance(val, dict) and _section_status(manifest, name) == "failed"
+        )
+    ]
+
+    events_summary, event_warnings = _scan_events_summary(run_dir_path / "events.jsonl")
+    warnings = _dedupe_warnings(warnings + event_warnings)
+
+    reproducibility: Optional[Dict[str, Any]] = None
+    if depth in ("standard", "deep"):
+        try:
+            import socket as _socket
+
+            try:
+                current_hostname: Optional[str] = _socket.gethostname()
+            except Exception:
+                current_hostname = None
+            from pubrun.report.reproducibility import assess_run as _assess_run
+
+            reproducibility = _assess_run(
+                manifest,
+                manifest_path=manifest_path,
+                hydration_report=hydration_report,
+                current_hostname=current_hostname,
+                preflight=False,
+            )
+        except Exception:
+            reproducibility = None
+
+    resolved_config: Optional[Dict[str, Any]] = None
+    if depth == "deep":
+        cfg_path = run_dir_path / "config.resolved.json"
+        if cfg_path.exists():
+            try:
+                with open(cfg_path, "r", encoding="utf-8") as cf:
+                    loaded_cfg = json.load(cf)
+                if isinstance(loaded_cfg, dict):
+                    resolved_config = loaded_cfg
+            except Exception:
+                resolved_config = None
+
+    parent_metadata: Optional[Dict[str, Any]] = (
+        hydration_report.to_dict() if hasattr(hydration_report, "to_dict") else None
+    )
+
+    payload: Dict[str, Any] = {
+        "mode": "run",
+        "depth": depth,
+        "run_id": run_id,
+        "run_dir": run_dir,
+        "manifest_path": str(manifest_path),
+        "manifest": manifest,
+        "parent_metadata": parent_metadata,
+        "failed_sections": failed_sections,
+        "warnings": list(warnings),
+        "events_summary": events_summary,
+        "reproducibility": reproducibility,
+        "resolved_config": resolved_config,
+    }
+    return payload, warnings
+
+
+def build_lock_only_logs_payload(
+    run_dir: Path,
+    run_id: Optional[str] = None,
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Build a structured ``show logs`` payload for an active or crashed lock-only run."""
+    run_dir_path = Path(run_dir)
+    resolved_run_id = run_id if run_id is not None else _read_lock_run_id(run_dir_path)
+    return _build_logs_section_payload(run_dir_path, resolved_run_id, [])
+
+
+def iter_show_section_jsonl(
+    manifest_path: Optional[str],
+    section: str,
+    *,
+    run_dir: Optional[Path] = None,
+    run_id: Optional[str] = None,
+) -> Tuple[Iterator[Dict[str, Any]], List[str]]:
+    """Return ``(record_iterator, warnings)`` for ``pubrun show <section> --jsonl``.
+
+    Validates arguments, loads and hydrates any manifest, and checks log-file
+    existence eagerly before returning so callers can emit all warnings to
+    ``stderr`` before streaming records.
+    """
+    if section not in SHOW_SECTIONS:
+        valid_list = ", ".join(SHOW_SECTIONS)
+        raise DiagnosticsError(
+            f"Unknown section '{section}'. Valid sections: {valid_list}.",
+            exit_code=2,
+        )
+
+    if section in ("env", "packages") and not manifest_path:
+        raise DiagnosticsError(
+            f"Section '{section}' requires a finalized manifest.json.",
+            exit_code=1,
+        )
+
+    manifest: Dict[str, Any] = {}
+    warnings: List[str] = []
+    if manifest_path:
+        manifest, hydration_warnings, _ = _load_and_hydrate_manifest_with_report(manifest_path)
+        warnings = _dedupe_warnings(hydration_warnings + _collect_config_notices(manifest))
+        resolved_run_dir = Path(manifest_path).parent
+        resolved_run_id = (
+            run_id if run_id is not None else _as_dict(manifest.get("run")).get("run_id")
+        )
+    else:
+        if run_dir is None:
+            raise DiagnosticsError(
+                "Section 'logs' requires either manifest_path or run_dir.",
+                exit_code=1,
+            )
+        resolved_run_dir = Path(run_dir)
+        resolved_run_id = run_id if run_id is not None else _read_lock_run_id(resolved_run_dir)
+
+    run_dir_str = str(resolved_run_dir)
+
+    if section == "logs":
+        stdout_path = resolved_run_dir / "stdout.log"
+        stderr_path = resolved_run_dir / "stderr.log"
+        has_stdout = stdout_path.exists()
+        has_stderr = stderr_path.exists()
+        if not has_stdout and not has_stderr:
+            warnings = _dedupe_warnings(warnings + [_CONSOLE_CAPTURE_HINT])
+            return iter(()), warnings
+
+        def _stream_logs() -> Iterator[Dict[str, Any]]:
+            for stream_name, path in (("stdout", stdout_path), ("stderr", stderr_path)):
+                if not path.exists():
+                    continue
+                try:
+                    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                        for line_number, raw_line in enumerate(handle, start=1):
+                            yield {
+                                "section": "logs",
+                                "run_id": resolved_run_id,
+                                "run_dir": run_dir_str,
+                                "stream": stream_name,
+                                "line_number": line_number,
+                                "line": raw_line.rstrip("\r\n"),
+                            }
+                except OSError as e:
+                    raise DiagnosticsError(
+                        f"Failed to read {stream_name} log: {e}",
+                        exit_code=1,
+                    ) from e
+
+        return _stream_logs(), warnings
+
+    if section == "env":
+        env_vars = _as_dict_list(_as_dict(manifest.get("environment")).get("variables"))
+
+        def _stream_env() -> Iterator[Dict[str, Any]]:
+            for var in env_vars:
+                yield {
+                    "section": "env",
+                    "run_id": resolved_run_id,
+                    "run_dir": run_dir_str,
+                    "name": var.get("name"),
+                    "value": var.get("value"),
+                }
+
+        return _stream_env(), warnings
+
+    pkg_sec = _as_dict(manifest.get("packages"))
+    pkg_records = _as_dict_list(pkg_sec.get("records"))
+    pkg_unresolved = _as_dict_list(pkg_sec.get("unresolved"))
+
+    def _stream_packages() -> Iterator[Dict[str, Any]]:
+        for entry in pkg_records:
+            yield {
+                **entry,
+                "section": "packages",
+                "run_id": resolved_run_id,
+                "run_dir": run_dir_str,
+                "record_type": "package",
+            }
+        for entry in pkg_unresolved:
+            yield {
+                **entry,
+                "section": "packages",
+                "run_id": resolved_run_id,
+                "run_dir": run_dir_str,
+                "record_type": "unresolved",
+            }
+
+    return _stream_packages(), warnings
+
+
+def _series_stat_dict(
+    values: Any,
+    peak_fallback: Any,
+    *,
+    zero_is_missing: bool = False,
+) -> Optional[Dict[str, Optional[float]]]:
+    """Compute ``{peak, avg, min}`` from a sample series or fall back to manifest peak."""
+    st = _series_stats(values)
+    if st is not None:
+        pk, avg, mn = st
+        return {"peak": float(pk), "avg": float(avg), "min": float(mn)}
+    if _is_finite_number(peak_fallback):
+        if zero_is_missing and not peak_fallback:
+            return None
+        return {"peak": float(peak_fallback), "avg": None, "min": None}
+    return None
+
+
+def build_resources_payload(
+    manifest_path: str,
+    *,
+    last: Optional[str] = None,
+    metric: str = "all",
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Build a structured payload for ``pubrun res``/``cpu``/``mem`` without printing.
+
+    Returns ``(payload, warnings)`` where ``summary`` covers the full run and
+    ``samples`` reflects any ``--last`` time window.
+    """
+    if metric not in _RESOURCE_METRICS:
+        valid_metrics = ", ".join(_RESOURCE_METRICS)
+        raise DiagnosticsError(
+            f"Unknown metric '{metric}'. Valid metrics: {valid_metrics}.",
+            exit_code=2,
+        )
+
+    last_seconds: Optional[float] = None
+    if last is not None:
+        try:
+            last_seconds = parse_duration(last)
+        except ValueError as e:
+            raise DiagnosticsError(
+                f"Invalid duration for --last: {e}",
+                exit_code=1,
+            ) from e
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            raw_manifest = json.load(f)
+    except FileNotFoundError as e:
+        raise DiagnosticsError(
+            f"Could not find manifest file at '{manifest_path}'.",
+            exit_code=1,
+        ) from e
+    except json.JSONDecodeError as e:
+        raise DiagnosticsError(
+            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON.",
+            exit_code=1,
+        ) from e
+    except OSError as e:
+        raise DiagnosticsError(
+            f"Failed to read manifest file at '{manifest_path}': {e}",
+            exit_code=1,
+        ) from e
+
+    manifest = _as_dict(raw_manifest)
+    manifest, hydration_warnings = hydrate_manifest(manifest_path, manifest)
+    manifest = _as_dict(manifest)
+    warnings = _dedupe_warnings(list(hydration_warnings))
+
+    run = _as_dict(manifest.get("run"))
+    status_sec = _as_dict(manifest.get("status"))
+    inv = _as_dict(manifest.get("invocation"))
+    resources = _as_dict(manifest.get("resources"))
+
+    run_id = run.get("run_id")
+    run_dir_path = Path(manifest_path).parent
+    run_dir = str(run_dir_path)
+
+    script_info = _as_dict(inv.get("script"))
+    raw_basename = script_info.get("basename")
+    script_name = (
+        raw_basename
+        if isinstance(raw_basename, str) and raw_basename
+        else "<interactive or module>"
+    )
+    raw_outcome = status_sec.get("outcome")
+    outcome = str(raw_outcome) if raw_outcome not in (None, "") else "unknown"
+    raw_scope = resources.get("scope")
+    scope = raw_scope if isinstance(raw_scope, str) and raw_scope else "process"
+
+    events_path = run_dir_path / "events.jsonl"
+    events_file_present = events_path.exists()
+    series: Dict[str, Any] = (
+        read_resource_series(events_path)
+        if events_file_present
+        else {"timestamps": [], "rss": [], "cpu": [], "tree_rss": [], "tree_cpu": []}
+    )
+
+    summary: Dict[str, Any] = {}
+    if metric in ("mem", "all"):
+        summary["rss_main_bytes"] = _series_stat_dict(
+            series.get("rss"),
+            resources.get("peak_rss_bytes"),
+            zero_is_missing=True,
+        )
+        end_rss = resources.get("end_rss_bytes")
+        summary["end_rss_bytes"] = (
+            float(end_rss) if (_is_finite_number(end_rss) and end_rss) else None
+        )
+
+    if metric in ("cpu", "all"):
+        summary["cpu_main_percent"] = _series_stat_dict(
+            series.get("cpu"),
+            resources.get("peak_cpu_percent"),
+            zero_is_missing=False,
+        )
+
+    if metric == "all":
+        summary["rss_tree_bytes"] = _series_stat_dict(
+            series.get("tree_rss"),
+            resources.get("peak_tree_rss_bytes"),
+            zero_is_missing=True,
+        )
+        summary["cpu_tree_percent"] = _series_stat_dict(
+            series.get("tree_cpu"),
+            resources.get("peak_tree_cpu_percent"),
+            zero_is_missing=False,
+        )
+        for extra_key in (
+            "system_memory",
+            "load_average",
+            "system_iowait_pct",
+            "io_counters",
+        ):
+            extra_val = resources.get(extra_key)
+            summary[extra_key] = extra_val if isinstance(extra_val, dict) and extra_val else None
+
+    timestamps = list(series.get("timestamps") or [])
+    rss_values = list(series.get("rss") or [])
+    cpu_values = list(series.get("cpu") or [])
+    tree_rss_values = list(series.get("tree_rss") or [])
+    tree_cpu_values = list(series.get("tree_cpu") or [])
+
+    align_tree_rss = (
+        bool(tree_rss_values)
+        and len(tree_rss_values) == len(timestamps)
+        and metric in ("mem", "all")
+    )
+    align_tree_cpu = (
+        bool(tree_cpu_values)
+        and len(tree_cpu_values) == len(timestamps)
+        and metric in ("cpu", "all")
+    )
+
+    finite_rows: List[Tuple[float, float, float, Optional[float], Optional[float]]] = []
+    row_count = min(len(timestamps), len(rss_values), len(cpu_values))
+    for idx in range(row_count):
+        ts_val = timestamps[idx]
+        rss_val = rss_values[idx]
+        cpu_val = cpu_values[idx]
+        if not (
+            _is_finite_number(ts_val)
+            and _is_finite_number(rss_val)
+            and _is_finite_number(cpu_val)
+        ):
+            continue
+        tr_opt: Optional[float] = None
+        if align_tree_rss and _is_finite_number(tree_rss_values[idx]):
+            tr_opt = float(tree_rss_values[idx])
+        tc_opt: Optional[float] = None
+        if align_tree_cpu and _is_finite_number(tree_cpu_values[idx]):
+            tc_opt = float(tree_cpu_values[idx])
+        finite_rows.append((float(ts_val), float(rss_val), float(cpu_val), tr_opt, tc_opt))
+
+    if last_seconds is not None and finite_rows:
+        cutoff_time = finite_rows[-1][0] - last_seconds
+        finite_rows = [row for row in finite_rows if row[0] >= cutoff_time]
+
+    samples: List[Dict[str, float]] = []
+    for ts_f, rss_f, cpu_f, tr_opt, tc_opt in finite_rows:
+        sample: Dict[str, float] = {"timestamp_utc": ts_f}
+        if metric in ("mem", "all"):
+            sample["rss_bytes"] = rss_f
+            if tr_opt is not None:
+                sample["tree_rss_bytes"] = tr_opt
+        if metric in ("cpu", "all"):
+            sample["cpu_percent"] = cpu_f
+            if tc_opt is not None:
+                sample["tree_cpu_percent"] = tc_opt
+        samples.append(sample)
+
+    if not events_file_present:
+        warnings = _dedupe_warnings(
+            warnings + ["No events.jsonl file found. No per-sample resource series available."]
+        )
+    elif not samples:
+        warnings = _dedupe_warnings(warnings + ["No resource samples found in events.jsonl."])
+
+    payload: Dict[str, Any] = {
+        "run_id": run_id,
+        "run_dir": run_dir,
+        "script": script_name,
+        "status": outcome,
+        "metric": metric,
+        "scope": scope,
+        "last": last,
+        "events_file_present": events_file_present,
+        "summary": summary,
+        "sample_count": len(samples),
+        "samples": samples,
+    }
+    return payload, warnings
+
+
+def iter_resources_jsonl(payload: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
+    """Yield one flat JSONL record per resource sample from ``build_resources_payload``."""
+    run_id = payload.get("run_id")
+    run_dir = payload.get("run_dir")
+    metric = payload.get("metric")
+    scope = payload.get("scope")
+    raw_samples = payload.get("samples")
+    if not isinstance(raw_samples, list):
+        return
+    for sample in raw_samples:
+        if not isinstance(sample, dict):
+            continue
+        yield {
+            **sample,
+            "run_id": run_id,
+            "run_dir": run_dir,
+            "metric": metric,
+            "scope": scope,
+        }

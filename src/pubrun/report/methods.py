@@ -546,3 +546,69 @@ def generate_report_multi(manifests: List[Dict[str, Any]], format_type: str = "m
             f"capture failed for: {', '.join(all_failed_sections)}.*"
         )
     return "\n".join(parts).strip()
+
+
+_SUPPORTED_METHODS_FORMATS = ("markdown", "latex")
+
+
+def build_methods_payload(
+    manifests: List[Dict[str, Any]],
+    format_type: str = "markdown",
+    *,
+    run_refs: Optional[List[Dict[str, Any]]] = None,
+    aggregate: bool = False,
+    skipped_count: int = 0,
+    warnings: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Build a structured payload for single-run or aggregate ``pubrun methods``.
+
+    Args:
+        manifests: Non-empty list of hydrated manifest dictionaries.
+        format_type: Rendered text format (``"markdown"`` or ``"latex"``).
+        run_refs: Optional list of run reference dictionaries to include as ``runs``.
+        aggregate: Force aggregate mode even when ``manifests`` has a single entry.
+        skipped_count: Number of unreadable or corrupt runs skipped during collection.
+        warnings: Optional list of warning strings associated with the run set.
+
+    Returns:
+        Deterministic structured payload dictionary without modifying ``generate_report``
+        or ``generate_report_multi`` text output.
+    """
+    if not manifests:
+        raise ValueError("build_methods_payload requires at least one manifest")
+    if format_type not in _SUPPORTED_METHODS_FORMATS:
+        valid = ", ".join(_SUPPORTED_METHODS_FORMATS)
+        raise ValueError(
+            f"Unsupported methods format '{format_type}'. Valid formats: {valid}."
+        )
+
+    is_aggregate = bool(aggregate or len(manifests) > 1)
+    text = (
+        generate_report_multi(manifests, format_type)
+        if is_aggregate
+        else generate_report(manifests[0], format_type)
+    )
+
+    variance: Dict[str, List[str]] = {}
+    if len(manifests) > 1:
+        for label, fn in _VARIANCE_FIELDS:
+            try:
+                values = sorted({fn(m) for m in manifests})
+            except Exception:
+                continue
+            if len(values) > 1:
+                variance[label] = values
+
+    failed_sections = sorted({sec for m in manifests for sec in _failed_sections(m)})
+
+    return {
+        "mode": "aggregate" if is_aggregate else "single",
+        "format": format_type,
+        "run_count": len(manifests),
+        "skipped_count": int(skipped_count),
+        "runs": [dict(r) for r in run_refs] if run_refs is not None else [],
+        "text": text,
+        "variance": variance,
+        "failed_sections": failed_sections,
+        "warnings": list(warnings or []),
+    }

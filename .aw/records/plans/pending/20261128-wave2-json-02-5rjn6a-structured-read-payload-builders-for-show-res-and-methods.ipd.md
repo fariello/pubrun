@@ -57,7 +57,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Diagnostics structured builders (`show` and `res`)
 
-- [ ] E-01 Add structured `show` and `res` payload and JSONL builders to `src/pubrun/report/diagnostics.py` without changing the observable output of `print_report` or `print_resources_report`:
+- [x] E-01 Add structured `show` and `res` payload and JSONL builders to `src/pubrun/report/diagnostics.py` without changing the observable output of `print_report` or `print_resources_report`:
   - Define constant `MAX_JSON_LOG_BYTES = 10 * 1024 * 1024` (10 mebibytes (MiB) per log stream) to bound in-memory `show logs --json` payloads while keeping `--jsonl` unbounded and O(1) memory.
   - Add `build_show_payload(manifest_path: str, depth: str = "standard", section: Optional[str] = None) -> Tuple[Dict[str, Any], List[str]]`:
     - Validate `depth in ("basic", "standard", "deep")`; raise `DiagnosticsError(f"Unknown depth '{depth}'. Valid depths: basic, standard, deep.", exit_code=2)` otherwise.
@@ -89,11 +89,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `iter_resources_jsonl(payload)` yields one flat record per sample carrying `run_id`, `run_dir`, `metric`, `scope`, and the sample fields (`{**sample, "run_id": ..., "run_dir": ..., "metric": ..., "scope": ...}`).
   - Depends on: none
   - Expected outcome: `src/pubrun/report/diagnostics.py` exposes all five builders (`build_show_payload`, `build_lock_only_logs_payload`, `iter_show_section_jsonl`, `build_resources_payload`, `iter_resources_jsonl`) with complete type annotations for three-platform `mypy` and zero changes to existing `print_report` / `print_resources_report` output.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Methods structured builder
 
-- [ ] E-02 Add `build_methods_payload(...)` to `src/pubrun/report/methods.py` without changing `generate_report` or `generate_report_multi` text output:
+- [x] E-02 Add `build_methods_payload(...)` to `src/pubrun/report/methods.py` without changing `generate_report` or `generate_report_multi` text output:
   - Signature: `build_methods_payload(manifests: List[Dict[str, Any]], format_type: str = "markdown", *, run_refs: Optional[List[Dict[str, Any]]] = None, aggregate: bool = False, skipped_count: int = 0, warnings: Optional[List[str]] = None) -> Dict[str, Any]`.
   - Raise `ValueError` if `manifests` is empty or `format_type not in ("markdown", "latex")`.
   - Compute `is_aggregate = bool(aggregate or len(manifests) > 1)`.
@@ -103,11 +103,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Return a dictionary with keys: `mode` (`"aggregate"` if `is_aggregate` else `"single"`), `format` (`format_type`), `run_count` (`len(manifests)`), `skipped_count` (`int(skipped_count)`), `runs` (`[dict(r) for r in run_refs]` when `run_refs` is provided else `[]`), `text`, `variance`, `failed_sections`, and `warnings` (`list(warnings or [])`).
   - Depends on: none
   - Expected outcome: `src/pubrun/report/methods.py::build_methods_payload` returns complete structured single-run and aggregate methods payloads deterministically with zero changes to `generate_report` / `generate_report_multi`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Unit tests and targeted validation
 
-- [ ] E-03 Create `tests/test_structured_read_builders.py` covering observable behavior of all new builders:
+- [x] E-03 Create `tests/test_structured_read_builders.py` covering observable behavior of all new builders:
   - `build_show_payload`:
     - Tests `"basic"`, `"standard"`, and `"deep"` depths (verifying `reproducibility` is `None` in `"basic"` and populated in `"standard"`/`"deep"` without importing `pubrun.report.checks`, and `resolved_config` is populated in `"deep"`), plus invalid `depth` raising `DiagnosticsError` with `exit_code == 2`.
     - Tests `events_summary` when `events.jsonl` is absent (`present=False`, `samples=[]`), when `> 20` events exist (oldest 10 + newest 10, `total_events`, `truncated=True`), and when corrupt lines exist (`skipped_lines > 0` plus warning in `warnings`).
@@ -122,12 +122,12 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Tests single-run Markdown and LaTeX, aggregate homogeneous vs heterogeneous runs (`variance` populated only when fields differ), `len(manifests) > 1` with `aggregate=False` still setting `mode == "aggregate"`, `aggregate=True` with 1 manifest setting `mode == "aggregate"` with single-run text parity, `failed_sections`, `skipped_count`, `warnings` / `run_refs` copy isolation, and `ValueError` on empty manifests or unsupported format.
   - Depends on: E-01, E-02
   - Expected outcome: All unit tests in `tests/test_structured_read_builders.py` pass with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Run targeted pytest and three-platform `mypy` (`linux`, `win32`, `darwin`) validation covering new and existing diagnostics/methods tests.
+- [x] E-04 Run targeted pytest and three-platform `mypy` (`linux`, `win32`, `darwin`) validation covering new and existing diagnostics/methods tests.
   - Depends on: E-03
   - Expected outcome: All targeted test suites and three-platform `mypy` checks pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -181,25 +181,25 @@ None. All existing manifest fields, section names, `DiagnosticsError` exit codes
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m mypy src/pubrun/report/diagnostics.py` output with 0 errors and pasted `python3 -m pytest tests/test_structured_read_builders.py tests/test_show_sections.py tests/test_diagnostics_seams.py -v` output confirming all `show` and `res` builder tests and existing diagnostics regressions pass with zero failures and zero skips.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m mypy src/pubrun/report/diagnostics.py` -> `Success: no issues found in 1 source file` (exit `0`); `python3 -m pytest tests/test_structured_read_builders.py tests/test_show_sections.py tests/test_diagnostics_seams.py -v` -> `collected 59 items ... 59 passed in 2.50s` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m mypy src/pubrun/report/methods.py` output with 0 errors and pasted `python3 -m pytest tests/test_structured_read_builders.py tests/test_methods_multi.py tests/test_reports.py tests/test_templates.py -v` output confirming all `methods` builder tests and existing methods/template regressions pass with zero failures and zero skips.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m mypy src/pubrun/report/methods.py` -> `Success: no issues found in 1 source file` (exit `0`); `python3 -m pytest tests/test_structured_read_builders.py tests/test_methods_multi.py tests/test_reports.py tests/test_templates.py -v` -> `collected 170 items ... 170 passed in 1.82s` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_structured_read_builders.py -v` output showing zero failures and zero skips.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_structured_read_builders.py -v` -> `collected 22 items ... 22 passed in 0.21s` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted outputs from both commands in `## Required tests / validation` (`pytest` across all six test modules and three-platform `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/report/diagnostics.py` and `src/pubrun/report/methods.py`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`python3 -m pytest tests/test_structured_read_builders.py tests/test_show_sections.py tests/test_methods_multi.py tests/test_diagnostics_seams.py tests/test_reports.py tests/test_templates.py -v`) -> `collected 207 items ... 207 passed in 3.57s` (exit `0`); Command 2 (`python3 -m mypy src/pubrun/report/diagnostics.py src/pubrun/report/methods.py && python3 -m mypy --platform win32 src/pubrun/report/diagnostics.py src/pubrun/report/methods.py && python3 -m mypy --platform darwin src/pubrun/report/diagnostics.py src/pubrun/report/methods.py`) -> `Success: no issues found in 2 source files` x3 (exit `0`); additional isolation check (`python3 -m pytest tests/test_report_subpackage_integrity.py -v`) -> `13 passed in 4.05s` (exit `0`).
+  - Result: pass
 
 ## Approval and execution gate
 
