@@ -1,5 +1,6 @@
 """Tests for configuration resolution, file loading, and merge precedence."""
 import logging
+import os
 import sys
 import pytest
 from pathlib import Path
@@ -308,3 +309,171 @@ class TestKwargFlattening:
         resolved = resolve_config({"core": {"output_dir": "/x"}, "profile": "deep"})
         assert resolved["core"]["profile"] == "deep"
         assert resolved["core"]["output_dir"] == "/x"
+
+
+class TestUpwardDiscoveryAndConfigRelativeOutputDir:
+    """Behavioral tests for Spec y06otn (upward discovery, boundaries, anchoring, VAR:-default)."""
+
+    def test_upward_discovery_and_local_anchoring(self, tmp_path, monkeypatch):
+        from pathlib import Path
+        from pubrun.config import find_local_config_dir, resolve_config_with_provenance
+
+        proj = tmp_path / "proj"
+        deep = proj / "a" / "b"
+        deep.mkdir(parents=True)
+        (proj / ".config" / "pubrun").mkdir(parents=True)
+        (proj / ".config" / "pubrun" / "config.toml").write_text(
+            '[core]\noutput_dir = "from_dotconfig"\n[events]\nmax_tracked_events = 777\n',
+            encoding="utf-8",
+        )
+
+        monkeypatch.chdir(deep)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: deep))
+        assert find_local_config_dir() == proj
+        cfg, prov = resolve_config_with_provenance()
+        assert cfg["core"]["output_dir"] == os.path.normpath(str(proj / "from_dotconfig"))
+        assert prov["core.output_dir"]["layer"] == "local"
+        assert prov["core.output_dir"]["value"] == cfg["core"]["output_dir"]
+        assert cfg["events"]["max_tracked_events"] == 777
+
+        # .pubrun.toml in same project dir wins over .config/pubrun/config.toml
+        (proj / ".pubrun.toml").write_text('[core]\noutput_dir = "pubrun_out"\n', encoding="utf-8")
+        cfg2 = resolve_config()
+        assert cfg2["core"]["output_dir"] == os.path.normpath(str(proj / "pubrun_out"))
+        assert cfg2["events"]["max_tracked_events"] == 777
+
+        # Empty output_dir stays empty (CWD-relative ./runs)
+        (proj / ".pubrun.toml").write_text('[core]\noutput_dir = ""\n', encoding="utf-8")
+        assert resolve_config()["core"]["output_dir"] == ""
+
+    def test_git_home_world_writable_mount_and_no_walk_boundaries(self, tmp_path, monkeypatch):
+        import stat
+        from pathlib import Path
+        from pubrun.config import find_local_config_dir
+
+        # .git directory boundary stops walk above repo root
+        outer = tmp_path / "outer"
+        repo = outer / "repo"
+        sub = repo / "sub"
+        sub.mkdir(parents=True)
+        (outer / ".pubrun.toml").write_text('[core]\noutput_dir = "outer_runs"\n', encoding="utf-8")
+        (repo / ".git").mkdir()
+
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        assert find_local_config_dir() is None
+
+        # .git file (worktree/submodule) also stops walk
+        repo2 = outer / "repo_wt"
+        sub2 = repo2 / "sub"
+        sub2.mkdir(parents=True)
+        (repo2 / ".git").write_text("gitdir: /somewhere\n", encoding="utf-8")
+        assert find_local_config_dir(sub2) is None
+
+        # PUBRUN_NO_CONFIG_WALK=1 restricts to start_dir only
+        (repo / ".pubrun.toml").write_text('[core]\noutput_dir = "repo_runs"\n', encoding="utf-8")
+        assert find_local_config_dir(sub) == repo
+        monkeypatch.setenv("PUBRUN_NO_CONFIG_WALK", "1")
+        assert find_local_config_dir(sub) is None
+        assert find_local_config_dir(repo) == repo
+        monkeypatch.delenv("PUBRUN_NO_CONFIG_WALK")
+
+        # Home boundary: ~/.config/pubrun/config.toml is never treated as local,
+        # and walk never climbs above Path.home().
+        fake_home = outer / "home_user"
+        home_sub = fake_home / "work"
+        home_sub.mkdir(parents=True)
+        (fake_home / ".config" / "pubrun").mkdir(parents=True)
+        (fake_home / ".config" / "pubrun" / "config.toml").write_text(
+            '[core]\noutput_dir = "./user_rel"\n', encoding="utf-8"
+        )
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+        assert find_local_config_dir(home_sub) is None
+        assert find_local_config_dir(fake_home) is None
+
+        # ~/.pubrun.toml IS local when inside home
+        (fake_home / ".pubrun.toml").write_text('[events]\nenabled = false\n', encoding="utf-8")
+        assert find_local_config_dir(home_sub) == fake_home
+
+        # st_dev mount boundary stops walk
+        real_stat = os.stat
+        def fake_stat(p, *a, **kw):
+            st = real_stat(p, *a, **kw)
+            if Path(p) == repo:
+                class _FakeSt:
+                    st_dev = st.st_dev + 999
+                    st_mode = st.st_mode
+                return _FakeSt()
+            return st
+        monkeypatch.setattr(os, "stat", fake_stat)
+        assert find_local_config_dir(sub) is None
+        monkeypatch.setattr(os, "stat", real_stat)
+
+        # POSIX world-writable ancestor (S_IWOTH) stops walk
+        if sys.platform != "win32":
+            def fake_ww_stat(p, *a, **kw):
+                st = real_stat(p, *a, **kw)
+                if Path(p) == repo:
+                    class _WWSt:
+                        st_dev = st.st_dev
+                        st_mode = st.st_mode | stat.S_IWOTH
+                    return _WWSt()
+                return st
+            monkeypatch.setattr(os, "stat", fake_ww_stat)
+            assert find_local_config_dir(sub) is None
+
+    def test_var_default_expansion_unexpanded_warning_and_layer_anchoring(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        import logging
+        from pathlib import Path
+
+        proj = tmp_path / "proj"
+        sub = proj / "sub"
+        sub.mkdir(parents=True)
+        (proj / ".pubrun.toml").write_text(
+            '[core]\noutput_dir = "${TEST_SCRATCH_VAR:-fallback_runs}/stage1"\n',
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        monkeypatch.delenv("TEST_SCRATCH_VAR", raising=False)
+
+        # Fallback relative path anchors to project root
+        cfg = resolve_config()
+        assert cfg["core"]["output_dir"] == os.path.normpath(str(proj / "fallback_runs" / "stage1"))
+
+        # When env var IS set to an absolute path, uses env var value
+        target_abs = str(tmp_path / "scratch_root")
+        monkeypatch.setenv("TEST_SCRATCH_VAR", target_abs)
+        assert resolve_config()["core"]["output_dir"] == str(Path(target_abs) / "stage1")
+
+        # Unexpanded $VAR logs a warning
+        (proj / ".pubrun.toml").write_text('[core]\noutput_dir = "$DEFINITELY_UNSET_XYZ/runs"\n', encoding="utf-8")
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            res = resolve_config()
+        assert "$DEFINITELY_UNSET_XYZ" in res["core"]["output_dir"]
+        assert any("unexpanded" in r.message.lower() for r in caplog.records)
+
+        # User/env/api relative output_dir stays CWD-relative (not anchored to proj)
+        monkeypatch.setenv("PUBRUN_OUTPUT_DIR", "./env_rel")
+        assert resolve_config()["core"]["output_dir"] == "./env_rel"
+        monkeypatch.delenv("PUBRUN_OUTPUT_DIR")
+        assert resolve_config({"output_dir": "./api_rel"})["core"]["output_dir"] == "./api_rel"
+
+    def test_inactive_policy_cache_invalidates_on_ancestor_config_change(self, tmp_path, monkeypatch):
+        from pathlib import Path
+        from pubrun import core as core_mod
+
+        proj = tmp_path / "proj"
+        sub = proj / "nested"
+        sub.mkdir(parents=True)
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        monkeypatch.delenv("PUBRUN_NO_CONFIG_WALK", raising=False)
+
+        assert core_mod._inactive_policy() == "ignore"
+        (proj / ".pubrun.toml").write_text('[events]\non_inactive_annotate = "warn"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "warn"
+        monkeypatch.setenv("PUBRUN_NO_CONFIG_WALK", "1")
+        assert core_mod._inactive_policy() == "ignore"

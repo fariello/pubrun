@@ -123,30 +123,41 @@ def _inactive_policy() -> str:
     except OSError:
         cwd = None
 
+    no_walk_val = environ.get("PUBRUN_NO_CONFIG_WALK")
+    find_local = _config.find_local_config_dir
     if cwd is None:
+        local_dir: Optional[Path] = None
         deep_stat = None
         root_stat = None
     else:
-        local_memo = _LOCAL_CONFIG_PATHS_MEMO
-        if local_memo is None or local_memo[0] != cwd:
-            cwd_str = str(cwd)
-            local_memo = (
-                cwd,
-                os.path.join(cwd_str, ".config", "pubrun", "config.toml"),
-                os.path.join(cwd_str, ".pubrun.toml"),
-            )
-            _LOCAL_CONFIG_PATHS_MEMO = local_memo
-        deep_stat = _stat_identity(local_memo[1])
-        root_stat = _stat_identity(local_memo[2])
+        local_dir = find_local(cwd)
+        if local_dir is None:
+            deep_stat = None
+            root_stat = None
+        else:
+            local_memo = _LOCAL_CONFIG_PATHS_MEMO
+            if local_memo is None or local_memo[0] != local_dir:
+                local_str = str(local_dir)
+                local_memo = (
+                    local_dir,
+                    os.path.join(local_str, ".config", "pubrun", "config.toml"),
+                    os.path.join(local_str, ".pubrun.toml"),
+                )
+                _LOCAL_CONFIG_PATHS_MEMO = local_memo
+            deep_stat = _stat_identity(local_memo[1])
+            root_stat = _stat_identity(local_memo[2])
 
     resolver = _config.resolve_config
     signature = (
         resolver,
         _config.load_user_config,
         _config.load_local_config,
+        find_local,
+        no_walk_val,
         user_path,
         _stat_identity(user_path),
         cwd,
+        local_dir,
         deep_stat,
         root_stat,
     )

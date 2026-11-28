@@ -1286,3 +1286,13 @@ class TestInspectReproducibilityAndPreflightCLI:
         ):
             assert code in expected
         assert "capture_error_git" not in expected
+
+    def test_self_check_warns_on_malformed_ancestor_project_config(self, tmp_path, monkeypatch):
+        proj = tmp_path / "proj"
+        sub = proj / "sub"
+        sub.mkdir(parents=True)
+        (proj / ".pubrun.toml").write_text("[core\nbroken = true\n", encoding="utf-8")
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        findings = checks._config_file_findings()
+        assert any(f["code"] == "config_invalid" and str(proj / ".pubrun.toml") in f["message"] for f in findings)

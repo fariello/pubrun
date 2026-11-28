@@ -1,12 +1,19 @@
 import copy
 import logging
 import os
+import re
+import stat
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import importlib.resources
 
 logger = logging.getLogger("pubrun")
+
+_NO_CONFIG_WALK_TRUE = frozenset({"1", "true", "yes", "on"})
+_MAX_CONFIG_WALK_STEPS = 64
+_VAR_DEFAULT_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}")
+_UNEXPANDED_VAR_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})")
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -116,13 +123,80 @@ def load_user_config() -> Optional[Dict[str, Any]]:
     return None
 
 
-def load_local_config(start_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]:
-    """Load project-level config from ``.pubrun.toml`` and/or ``.config/pubrun/config.toml``.
+def _same_path(a: Path, b: Path) -> bool:
+    """Return True if ``a`` and ``b`` refer to the same filesystem path."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        try:
+            return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+        except OSError:
+            return False
 
-    If both files exist, ``.pubrun.toml`` takes precedence (applied last).
 
-    Args:
-        start_dir: Directory to search. Defaults to the current working directory.
+def _safe_home_dir() -> Optional[Path]:
+    """Return ``Path.home()`` or None when home cannot be resolved."""
+    try:
+        return Path.home()
+    except (RuntimeError, OSError):
+        return None
+
+
+def _no_config_walk_enabled() -> bool:
+    """Return True when ``PUBRUN_NO_CONFIG_WALK`` requests CWD-only local config discovery."""
+    return os.environ.get("PUBRUN_NO_CONFIG_WALK", "").strip().lower() in _NO_CONFIG_WALK_TRUE
+
+
+def _is_world_writable_posix(st: os.stat_result) -> bool:
+    """Return True on POSIX when directory mode has the world-writable bit (``S_IWOTH``)."""
+    return sys.platform != "win32" and bool(st.st_mode & stat.S_IWOTH)
+
+
+def _allow_dotconfig_in_dir(
+    directory: Path,
+    *,
+    home_dir: Optional[Path],
+    global_cfg_file: Optional[Path],
+) -> bool:
+    """Return True if ``directory/.config/pubrun/config.toml`` may act as a local config."""
+    if home_dir is not None and _same_path(directory, home_dir):
+        return False
+    deep_path = directory / ".config" / "pubrun" / "config.toml"
+    if global_cfg_file is not None and _same_path(deep_path, global_cfg_file):
+        return False
+    return True
+
+
+def _dir_has_local_config(
+    directory: Path,
+    *,
+    home_dir: Optional[Path],
+    global_cfg_file: Optional[Path],
+) -> bool:
+    """Return True if ``directory`` contains a local project pubrun config file."""
+    try:
+        if (directory / ".pubrun.toml").is_file():
+            return True
+    except OSError:
+        pass
+    if _allow_dotconfig_in_dir(directory, home_dir=home_dir, global_cfg_file=global_cfg_file):
+        try:
+            if (directory / ".config" / "pubrun" / "config.toml").is_file():
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def find_local_config_dir(start_dir: Optional[Path] = None) -> Optional[Path]:
+    """Locate the nearest ancestor directory containing a project pubrun config file.
+
+    Walks upward from ``start_dir`` (default ``Path.cwd()``) up to 64 parent steps,
+    stopping on the first directory containing ``.pubrun.toml`` or
+    ``.config/pubrun/config.toml``. Respects ``PUBRUN_NO_CONFIG_WALK``, stops after
+    inspecting a ``.git`` root or ``Path.home()`` (never treating
+    ``~/.config/pubrun/config.toml`` as local), stops before any POSIX world-writable
+    ancestor directory, and stops on filesystem mount (``st_dev``) boundaries or errors.
     """
     if start_dir is None:
         try:
@@ -131,23 +205,107 @@ def load_local_config(start_dir: Optional[Path] = None) -> Optional[Dict[str, An
             logger.debug(f"pubrun: current working directory unavailable: {e}")
             return None
 
+    try:
+        start_path = Path(os.path.abspath(start_dir))
+    except OSError:
+        return None
+
+    home_dir = _safe_home_dir()
+    try:
+        global_cfg_file: Optional[Path] = get_global_config_dir() / "config.toml"
+    except Exception:
+        global_cfg_file = None
+
+    if _no_config_walk_enabled():
+        if _dir_has_local_config(start_path, home_dir=home_dir, global_cfg_file=global_cfg_file):
+            return start_path
+        return None
+
+    try:
+        initial_dev = os.stat(start_path).st_dev
+    except OSError:
+        return None
+
+    current = start_path
+    for step in range(_MAX_CONFIG_WALK_STEPS + 1):
+        if step > 0:
+            try:
+                st = os.stat(current)
+            except OSError:
+                return None
+            if st.st_dev != initial_dev:
+                return None
+            if _is_world_writable_posix(st):
+                return None
+
+        if _dir_has_local_config(current, home_dir=home_dir, global_cfg_file=global_cfg_file):
+            return current
+
+        if home_dir is not None and _same_path(current, home_dir):
+            return None
+        try:
+            if (current / ".git").exists():
+                return None
+        except OSError:
+            return None
+
+        parent = current.parent
+        if parent == current:
+            return None
+        current = parent
+
+    return None
+
+
+def _load_local_config_from_dir(matched_dir: Path) -> Optional[Dict[str, Any]]:
+    """Load local project config files from a resolved project directory."""
+    home_dir = _safe_home_dir()
+    try:
+        global_cfg_file: Optional[Path] = get_global_config_dir() / "config.toml"
+    except Exception:
+        global_cfg_file = None
+
     merged: Dict[str, Any] = {}
 
-    # Base local configuration standard targeting explicit ecosystems
-    deep_path = start_dir / ".config" / "pubrun" / "config.toml"
-    if deep_path.is_file():
-        deep_conf = _safe_load_toml(deep_path)
-        if deep_conf:
-            merged = _deep_merge(merged, deep_conf)
+    if _allow_dotconfig_in_dir(matched_dir, home_dir=home_dir, global_cfg_file=global_cfg_file):
+        deep_path = matched_dir / ".config" / "pubrun" / "config.toml"
+        try:
+            if deep_path.is_file():
+                deep_conf = _safe_load_toml(deep_path)
+                if deep_conf:
+                    merged = _deep_merge(merged, deep_conf)
+        except OSError:
+            pass
 
-    # Highly explicit root footprint directly mapping local states
-    root_path = start_dir / ".pubrun.toml"
-    if root_path.is_file():
-        root_conf = _safe_load_toml(root_path)
-        if root_conf:
-            merged = _deep_merge(merged, root_conf)
+    root_path = matched_dir / ".pubrun.toml"
+    try:
+        if root_path.is_file():
+            root_conf = _safe_load_toml(root_path)
+            if root_conf:
+                merged = _deep_merge(merged, root_conf)
+    except OSError:
+        pass
 
     return merged if merged else None
+
+
+def load_local_config(start_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    """Load project-level config from ``.pubrun.toml`` and/or ``.config/pubrun/config.toml``.
+
+    Walks upward from ``start_dir`` via ``find_local_config_dir(start_dir)`` to find
+    the nearest project directory. If both files exist in that directory,
+    ``.pubrun.toml`` takes precedence (applied last).
+
+    Args:
+        start_dir: Directory to start searching from. Defaults to ``Path.cwd()``.
+    """
+    matched_dir = find_local_config_dir(start_dir)
+    if matched_dir is None:
+        return None
+    return _load_local_config_from_dir(matched_dir)
+
+
+_DEFAULT_LOAD_LOCAL_CONFIG = load_local_config
 
 
 def _flatten_leaves(d: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
@@ -162,16 +320,26 @@ def _flatten_leaves(d: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
     return out
 
 
-def _resolve_layers(overrides: Optional[Dict[str, Any]] = None):
-    """Return the ordered list of (layer-name, layer-dict) contributing to a resolve,
-    lowest-precedence first. Single source of truth for both the merge and provenance."""
-    layers = [("built-in", load_default_config())]
+def _resolve_layers_with_anchor(
+    overrides: Optional[Dict[str, Any]] = None,
+) -> Tuple[List[Tuple[str, Dict[str, Any]]], Optional[Path]]:
+    """Return ``(layers, local_anchor_dir)`` lowest-precedence first."""
+    layers: List[Tuple[str, Dict[str, Any]]] = [("built-in", load_default_config())]
 
     user_conf = load_user_config()
     if user_conf:
         layers.append(("user", user_conf))
 
-    local_conf = load_local_config()
+    local_anchor: Optional[Path] = None
+    if load_local_config is _DEFAULT_LOAD_LOCAL_CONFIG:
+        matched_dir = find_local_config_dir()
+        if matched_dir is not None:
+            local_anchor = matched_dir
+            local_conf = _load_local_config_from_dir(matched_dir)
+        else:
+            local_conf = None
+    else:
+        local_conf = load_local_config()
     if local_conf:
         layers.append(("local", local_conf))
 
@@ -211,15 +379,66 @@ def _resolve_layers(overrides: Optional[Dict[str, Any]] = None):
             overrides["core"] = core
         layers.append(("api", overrides))
 
+    return layers, local_anchor
+
+
+def _resolve_layers(overrides: Optional[Dict[str, Any]] = None) -> List[Tuple[str, Dict[str, Any]]]:
+    """Return the ordered list of (layer-name, layer-dict) contributing to a resolve,
+    lowest-precedence first. Single source of truth for both the merge and provenance."""
+    layers, _ = _resolve_layers_with_anchor(overrides)
     return layers
 
 
-def _expand_output_dir(config: Dict[str, Any]) -> None:
-    """Expand environment variables (``$VAR``) and home (``~``) in ``core.output_dir``."""
+def _expand_env_with_defaults(raw: str) -> str:
+    """Expand ``${VAR:-default}``, ``$VAR``/``${VAR}``, and ``~`` in a path string."""
+    def _replace_default(match: Any) -> str:
+        var_name = match.group(1)
+        default_val = match.group(2)
+        val = os.environ.get(var_name)
+        return val if val else default_val
+
+    pre_expanded = _VAR_DEFAULT_RE.sub(_replace_default, raw)
+    expanded = os.path.expanduser(os.path.expandvars(pre_expanded))
+    if _UNEXPANDED_VAR_RE.search(expanded):
+        logger.warning(
+            "pubrun: [core].output_dir still contains unexpanded environment variable(s): %s",
+            expanded,
+        )
+    return expanded
+
+
+def _winning_layer_for_core_key(
+    layers: List[Tuple[str, Dict[str, Any]]], key: str
+) -> Optional[str]:
+    """Return the layer name that last set ``core.<key>``, or None."""
+    winner: Optional[str] = None
+    for layer_name, layer in layers:
+        if key in _section(layer, "core"):
+            winner = layer_name
+    return winner
+
+
+def _expand_output_dir(
+    config: Dict[str, Any],
+    *,
+    anchor_dir: Optional[Path] = None,
+    winning_layer: Optional[str] = None,
+) -> None:
+    """Expand env vars (including ``${VAR:-default}``) and ``~`` in ``core.output_dir``,
+    anchoring relative local-layer paths to ``anchor_dir``."""
     core = _section(config, "core")
     raw = core.get("output_dir")
     if isinstance(raw, str) and raw:
-        core["output_dir"] = os.path.expanduser(os.path.expandvars(raw))
+        expanded = _expand_env_with_defaults(raw)
+        if (
+            winning_layer == "local"
+            and anchor_dir is not None
+            and expanded.strip()
+            and not Path(expanded).is_absolute()
+            and not os.path.isabs(expanded)
+        ):
+            expanded = os.path.normpath(os.path.join(str(anchor_dir), expanded))
+        core["output_dir"] = expanded
 
 
 def resolve_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -228,17 +447,22 @@ def resolve_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
     Precedence (lowest to highest):
     1. Built-in defaults (``default.toml``)
     2. User home config (``~/.config/pubrun/config.toml``)
-    3. Local project config (``.config/pubrun/config.toml`` then ``.pubrun.toml``)
+    3. Local project config (nearest ancestor ``.config/pubrun/config.toml`` then ``.pubrun.toml``)
     4. Environment variables (``PUBRUN_PROFILE`` / ``PUBRUN_META_REF`` / ``PUBRUN_OUTPUT_DIR``)
     5. API overrides (this function's ``overrides`` argument)
 
     Args:
         overrides: Dict of config keys to merge at highest priority.
     """
+    layers, local_anchor = _resolve_layers_with_anchor(overrides)
     config: Dict[str, Any] = {}
-    for _name, layer in _resolve_layers(overrides):
+    for _name, layer in layers:
         config = _deep_merge(config, layer)
-    _expand_output_dir(config)
+    _expand_output_dir(
+        config,
+        anchor_dir=local_anchor,
+        winning_layer=_winning_layer_for_core_key(layers, "output_dir"),
+    )
     return config
 
 
@@ -251,12 +475,16 @@ def resolve_config_with_provenance(overrides: Optional[Dict[str, Any]] = None):
        "overrides": [{"layer","value"}, ...]}`` (lower layers it shadowed, lowest-first).
     Kept separate from ``resolve_config`` so the hot path keeps a single, non-union return type.
     """
-    layers = _resolve_layers(overrides)
+    layers, local_anchor = _resolve_layers_with_anchor(overrides)
 
     config: Dict[str, Any] = {}
     for _name, layer in layers:
         config = _deep_merge(config, layer)
-    _expand_output_dir(config)
+    _expand_output_dir(
+        config,
+        anchor_dir=local_anchor,
+        winning_layer=_winning_layer_for_core_key(layers, "output_dir"),
+    )
 
     provenance: Dict[str, Any] = {}
     for layer_name, layer in layers:

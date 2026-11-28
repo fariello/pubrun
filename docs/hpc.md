@@ -31,7 +31,7 @@ filesystem, and suggests remedies, e.g.:
 
 - Install pubrun into a **node-local** venv (on local scratch or `$TMPDIR`) or use
   `pip install --target` to local disk.
-- Point `[core].output_dir` at node-local storage and copy results back afterward.
+- Point `[core].output_dir` at node-local or scratch storage (for example `output_dir = "${SLURM_TMPDIR:-runs}/pubrun"` in your repository root `.pubrun.toml`) and copy results back afterward. Because `pubrun` discovers the nearest ancestor `.pubrun.toml` (stopping at `.git` or `$HOME`) and anchors relative `[core].output_dir` paths to that project root, batch scripts that `cd` into stage subdirectories will not scatter or nest run folders. Set `PUBRUN_NO_CONFIG_WALK=1` if you want strict CWD-only config lookup.
 - Point `$TMPDIR` at node-local storage.
 
 ## Diagnosing a finished run

@@ -20,6 +20,7 @@ The import-conflict policy ``[imports].on_conflict`` is read from the same
 config files in the same order by ``_read_boot_toml_key``.
 """
 import os
+import stat
 import sys
 from typing import Any, Collection, Dict, Optional, Tuple
 
@@ -27,6 +28,7 @@ from pubrun._modes import VALID_MODES, get_mode_behavior
 
 _AUTO_START_TRUE = ("1", "true", "yes", "on")
 _AUTO_START_FALSE = ("0", "false", "no", "off")
+_MAX_CONFIG_WALK_STEPS = 64
 
 
 def _auto_start_mode(value: Optional[str]) -> Optional[str]:
@@ -54,20 +56,126 @@ def _global_config_dir() -> Any:
     return Path(base) / "pubrun"
 
 
+def _same_path(a: Any, b: Any) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        try:
+            return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+        except OSError:
+            return False
+
+
+def _allow_dotconfig(directory: Any, home_dir: Any, global_cfg_file: Any) -> bool:
+    if home_dir is not None and _same_path(directory, home_dir):
+        return False
+    deep = directory / ".config" / "pubrun" / "config.toml"
+    if global_cfg_file is not None and _same_path(deep, global_cfg_file):
+        return False
+    return True
+
+
+def _dir_has_local_config(directory: Any, home_dir: Any, global_cfg_file: Any) -> bool:
+    try:
+        if (directory / ".pubrun.toml").is_file():
+            return True
+    except OSError:
+        pass
+    if _allow_dotconfig(directory, home_dir, global_cfg_file):
+        try:
+            if (directory / ".config" / "pubrun" / "config.toml").is_file():
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _find_local_config_dir() -> Optional[Any]:
+    """Mirror ``pubrun.config.find_local_config_dir`` without importing ``pubrun.config``."""
+    from pathlib import Path
+
+    try:
+        start_path = Path(os.path.abspath(Path.cwd()))
+    except OSError:
+        return None
+
+    try:
+        home_dir: Optional[Path] = Path.home()
+    except (RuntimeError, OSError):
+        home_dir = None
+
+    try:
+        global_cfg_file: Optional[Path] = _global_config_dir() / "config.toml"
+    except Exception:
+        global_cfg_file = None
+
+    no_walk = os.environ.get("PUBRUN_NO_CONFIG_WALK", "").strip().lower() in _AUTO_START_TRUE
+    if no_walk:
+        if _dir_has_local_config(start_path, home_dir, global_cfg_file):
+            return start_path
+        return None
+
+    try:
+        initial_dev = os.stat(start_path).st_dev
+    except OSError:
+        return None
+
+    current = start_path
+    for step in range(_MAX_CONFIG_WALK_STEPS + 1):
+        if step > 0:
+            try:
+                st = os.stat(current)
+            except OSError:
+                return None
+            if st.st_dev != initial_dev:
+                return None
+            if sys.platform != "win32" and bool(st.st_mode & stat.S_IWOTH):
+                return None
+
+        if _dir_has_local_config(current, home_dir, global_cfg_file):
+            return current
+
+        if home_dir is not None and _same_path(current, home_dir):
+            return None
+        try:
+            if (current / ".git").exists():
+                return None
+        except OSError:
+            return None
+
+        parent = current.parent
+        if parent == current:
+            return None
+        current = parent
+
+    return None
+
+
 def _boot_config_paths() -> list:
     """Config file candidates, highest precedence first."""
     from pathlib import Path
 
     paths = []
     try:
-        cwd = Path.cwd()
-        paths.extend([cwd / ".pubrun.toml", cwd / ".config" / "pubrun" / "config.toml"])
-    except Exception:
-        pass
+        home_dir: Optional[Path] = Path.home()
+    except (RuntimeError, OSError):
+        home_dir = None
+
     try:
-        paths.append(_global_config_dir() / "config.toml")
+        global_cfg: Optional[Path] = _global_config_dir() / "config.toml"
+    except Exception:
+        global_cfg = None
+
+    try:
+        matched_dir = _find_local_config_dir()
+        if matched_dir is not None:
+            paths.append(matched_dir / ".pubrun.toml")
+            if _allow_dotconfig(matched_dir, home_dir, global_cfg):
+                paths.append(matched_dir / ".config" / "pubrun" / "config.toml")
     except Exception:
         pass
+    if global_cfg is not None:
+        paths.append(global_cfg)
     return paths
 
 
@@ -98,11 +206,12 @@ def _load_toml_file(toml_path: Any) -> Optional[Dict[str, Any]]:
 
 
 def _load_local_toml() -> Optional[Dict[str, Any]]:
-    """Read and parse ./.pubrun.toml once (best-effort, None on any failure)."""
+    """Read and parse the discovered project ``.pubrun.toml`` once (best-effort)."""
     try:
-        from pathlib import Path
-
-        return _load_toml_file(Path.cwd() / ".pubrun.toml")
+        matched_dir = _find_local_config_dir()
+        if matched_dir is None:
+            return None
+        return _load_toml_file(matched_dir / ".pubrun.toml")
     except Exception:
         return None
 

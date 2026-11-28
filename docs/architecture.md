@@ -202,7 +202,7 @@ Each run gets its own uniquely named directory:
 <output_dir>/pubrun-<script>-<timestamp>-<pid>-<run_id>/
 ```
 
-`<output_dir>` is `[core].output_dir`, or `./runs` under the current directory when that key is empty (the default).
+`<output_dir>` is `[core].output_dir` (expanded for `${VAR:-default}`, `$VAR`, and `~`, and anchored to the matched project root when declared as a relative path in a local `.pubrun.toml` or `.config/pubrun/config.toml`), or `./runs` under the current directory when that key is empty (the default).
 
 Example:
 ```

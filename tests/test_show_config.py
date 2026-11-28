@@ -131,3 +131,16 @@ class TestShowConfigFlagDeprecation:
         assert "[core]" in r.stdout or "pubrun Configuration" in r.stdout
         assert "deprecated" in r.stderr.lower()
         assert "show default config" in r.stderr
+
+
+class TestShowConfigFromSubdirectory:
+    def test_show_config_reports_anchored_ancestor_output_dir(self, tmp_path):
+        proj = tmp_path / "proj"
+        deep = proj / "sub" / "deep"
+        deep.mkdir(parents=True)
+        (proj / ".pubrun.toml").write_text('[core]\noutput_dir = "proj_runs"\n', encoding="utf-8")
+        r = run_pubrun("show", "config", cwd=str(deep))
+        assert r.returncode == 0, r.stderr
+        expected_dir = os.path.normpath(str(proj / "proj_runs"))
+        assert expected_dir in r.stdout
+        assert "local" in r.stdout

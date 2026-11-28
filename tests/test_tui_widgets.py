@@ -751,7 +751,7 @@ class TestBulkPruneDryRun:
             assert lines[0] == "Scanning runs for pruning (dry_run=True)..."
             assert "1 run(s) eligible for removal." in lines
             assert "[INFO ] Dry run: no files were deleted." in lines
-            assert any(line.startswith("1   old00001") for line in lines)
+            assert any(line.startswith(" 1  old00001") for line in lines)
             assert "RefreshSidebar" not in posts
             assert notes == []
             assert run_dir.exists()
@@ -2322,3 +2322,15 @@ class TestTuiSecurityAndMarkupHardening:
             assert "[blink]yes[/blink]" in rendered
 
         _run_app(runs_dir, _body, monkeypatch)
+
+    def test_config_panel_target_path_uses_ancestor_project_config(self, tmp_path, monkeypatch):
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        proj = tmp_path / "proj"
+        sub = proj / "nested"
+        sub.mkdir(parents=True)
+        (proj / ".pubrun.toml").write_text('[core]\noutput_dir = "runs"\n', encoding="utf-8")
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        panel = ConfigPanel()
+        assert panel._target_path() == proj / ".pubrun.toml"

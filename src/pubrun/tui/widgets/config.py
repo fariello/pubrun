@@ -192,7 +192,8 @@ class ConfigPanel(Vertical):
         self.config_data: Dict[str, Any] = {}
 
     def _target_path(self) -> Path:
-        return Path.cwd() / ".pubrun.toml"
+        from pubrun.config import find_local_config_dir
+        return (find_local_config_dir() or Path.cwd()) / ".pubrun.toml"
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="panel-card"):

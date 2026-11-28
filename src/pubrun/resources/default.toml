@@ -10,9 +10,10 @@
 #   1. Explicit API arguments (e.g., pubrun.start(capture={"hardware": {"depth": "deep"}}))
 #   2. Environment variables:
 #      PUBRUN_IMPORT_MODE, PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR,
-#      PUBRUN_META_REF, PUBRUN_DEBUG, NO_COLOR, FORCE_COLOR, PUBRUN_COLOR,
-#      PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT, PUBRUN_RESULTS_DIR
-#   3. Local project overrides (./.pubrun.toml over ./.config/pubrun/config.toml)
+#      PUBRUN_META_REF, PUBRUN_NO_CONFIG_WALK, PUBRUN_DEBUG, NO_COLOR,
+#      FORCE_COLOR, PUBRUN_COLOR, PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT,
+#      PUBRUN_RESULTS_DIR
+#   3. Local project overrides (nearest ancestor .pubrun.toml over .config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
 
@@ -30,8 +31,10 @@
 profile = "default"
 
 # Base directory for run output. pubrun creates timestamped subdirectories
-# inside this path for each run. Empty string defaults to ./runs/.
-# Supports $VAR and ~ expansion; overridden by PUBRUN_OUTPUT_DIR.
+# inside this path for each run. Empty string defaults to ./runs/ in CWD.
+# Supports $VAR, ${VAR}, ${VAR:-default}, and ~ expansion; relative paths in a
+# local project config anchor to that project's root directory; overridden by
+# PUBRUN_OUTPUT_DIR.
 output_dir = ""
 
 # Legacy fallback when [imports].mode is unset. When [imports].mode is set
