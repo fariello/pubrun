@@ -2057,10 +2057,12 @@ class TestHydrationSidebarLazyAndKeybindings:
 
             # '?' opens KeybindHelpModal when unfocused.
             await pilot.press("?")
-            await pilot.pause()
-            assert isinstance(app.screen, KeybindHelpModal)
+            await _wait_for_modal(app, pilot, KeybindHelpModal, "#dialog-container")
             await pilot.press("escape")
-            await pilot.pause()
+            for _ in range(20):
+                await pilot.pause()
+                if not isinstance(app.screen, KeybindHelpModal):
+                    break
             assert not isinstance(app.screen, KeybindHelpModal)
 
             # '/' focuses #runs-search; once focused, 1-6, /, ? go into the Input, NOT bindings!

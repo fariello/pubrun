@@ -24,6 +24,8 @@ _STAT_KEYS = ("n", "median_ms", "iqr_ms", "stdev_ms", "p95_ms", "min_ms", "max_m
 def _loaded_module(mod_name: str, rel_path: str):
     """Load a script by repo-relative path and restore ``sys.path`` and ``sys.modules`` on exit."""
     path = _REPO / rel_path
+    if not path.is_file():
+        pytest.skip(f"checkout-only file not present: {rel_path}")
     spec = importlib.util.spec_from_file_location(mod_name, path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -46,6 +48,8 @@ def _loaded_module(mod_name: str, rel_path: str):
 @pytest.fixture(scope="module")
 def bench_run(tmp_path_factory):
     """Run the benchmark once with tiny parameters and return (proc, result, workdir)."""
+    if not _SCRIPT.is_file():
+        pytest.skip("checkout-only benchmarks/package_capture_bench.py not present")
     workdir = tmp_path_factory.mktemp("pcbench_work")
     out_json = workdir / "out.json"
     proc = subprocess.run(
@@ -160,6 +164,8 @@ class TestPackageCaptureBenchRun:
 
 class TestPackageCaptureBenchCli:
     def test_rejects_non_positive_repetitions(self, tmp_path):
+        if not _SCRIPT.is_file():
+            pytest.skip("checkout-only benchmarks/package_capture_bench.py not present")
         proc = subprocess.run(
             [sys.executable, str(_SCRIPT), "--repetitions", "0", "--workdir", str(tmp_path)],
             capture_output=True,

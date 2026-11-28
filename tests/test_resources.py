@@ -357,3 +357,57 @@ def test_cpu_poll_clamps_negative_delta_to_zero(monkeypatch):
     clock[0] = 101.0
     times[0] = T(4.0, 1.0)  # negative user and system delta
     assert watcher._poll_cpu() == 0.0
+
+
+def test_resource_subprocess_pollers_bypass_spy_and_fallback_when_unloaded(monkeypatch):
+    """Darwin/Windows subprocess RSS pollers disable SubprocessSpy and survive _SYS_MODULES fallback."""
+    import contextlib
+    import os
+    import subprocess
+    import types
+    from pubrun.capture import resources as R
+    from pubrun.capture import subprocesses as subproc_mod
+
+    depth = {"active": 0}
+    orig_disable = subproc_mod.disable_spy
+
+    @contextlib.contextmanager
+    def _tracked_disable():
+        depth["active"] += 1
+        try:
+            with orig_disable():
+                yield
+        finally:
+            depth["active"] -= 1
+
+    monkeypatch.setattr(subproc_mod, "disable_spy", _tracked_disable)
+
+    my_pid = os.getpid()
+    seen_disabled = []
+
+    def _fake_check_output(cmd, **kwargs):
+        seen_disabled.append(depth["active"])
+        if cmd[0] == "ps" and "-eo" in cmd:
+            return f"  PID  PPID   RSS\n{my_pid} 1 200\n999999 {my_pid} 300\n"
+        if cmd[0] == "ps":
+            return " 128 \n"
+        if cmd[0] == "wmic":
+            return "WorkingSetSize\n4096\n"
+        raise AssertionError(f"unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_check_output)
+
+    assert R._get_rss_darwin() == 128 * 1024
+    assert R._get_tree_rss_darwin() == 500 * 1024
+    monkeypatch.setattr(R.sys, "platform", "linux")  # force wmic fallback branch in _get_rss_windows
+    assert R._get_rss_windows() == 4096
+    assert seen_disabled == [1, 1, 1]
+    assert depth["active"] == 0
+
+    # Fallback to _SYS_MODULES when module-level sys lacks a modules attribute.
+    monkeypatch.setattr(R, "sys", types.SimpleNamespace(platform="linux"))
+    assert R._get_rss_darwin() == 128 * 1024
+    assert R._get_tree_rss_darwin() == 500 * 1024
+    assert R._get_rss_windows() == 4096
+    assert seen_disabled == [1, 1, 1, 1, 1, 1]
+    assert depth["active"] == 0

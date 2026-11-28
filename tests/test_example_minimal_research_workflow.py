@@ -9,6 +9,7 @@ written into the repository tree.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,10 @@ from typing import List
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "examples" / "minimal-research-workflow" / "analysis.py"
+
+
+def _clean_env() -> dict:
+    return {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
 
 
 def _run(script: Path, cwd: Path, extra_args: List[str]) -> subprocess.CompletedProcess:
@@ -38,6 +43,8 @@ def _run(script: Path, cwd: Path, extra_args: List[str]) -> subprocess.Completed
     return subprocess.run(
         [sys.executable, str(script), "--seed", "42", "--n", "100", *extra_args],
         cwd=cwd,
+        env=_clean_env(),
+        timeout=120,
         text=True,
         capture_output=True,
         check=False,
@@ -125,6 +132,8 @@ def test_output_dir_is_created_when_missing(tmp_path: Path) -> None:
             str(nested),
         ],
         cwd=tmp_path,
+        env=_clean_env(),
+        timeout=120,
         text=True,
         capture_output=True,
         check=False,

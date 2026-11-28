@@ -500,3 +500,44 @@ class TestTimelineFormatting:
         out = capsys.readouterr().out
         assert "truncated" not in out
         assert "ev0" in out and "ev19" in out
+
+
+def test_mac_mount_table_bypasses_active_subprocess_spy_and_handles_missing_module(monkeypatch):
+    """_mac_mount_table suppresses SubprocessSpy during mount query and survives _SYS_MODULES fallback."""
+    import contextlib
+    import subprocess
+    import types
+    from pubrun.capture import filesystem as fs
+    from pubrun.capture import subprocesses as subproc_mod
+
+    depth = {"active": 0}
+    orig_disable = subproc_mod.disable_spy
+
+    @contextlib.contextmanager
+    def _tracked_disable():
+        depth["active"] += 1
+        try:
+            with orig_disable():
+                yield
+        finally:
+            depth["active"] -= 1
+
+    monkeypatch.setattr(subproc_mod, "disable_spy", _tracked_disable)
+    spy_states = []
+
+    def _fake_check_output(cmd, **kwargs):
+        spy_states.append(depth["active"])
+        return "/dev/disk1s1 on / (apfs, local)\nserver:/vol on /mnt/nfs (nfs, nodev)\n"
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_check_output)
+    entries = fs._mac_mount_table()
+    assert entries == [("/", "apfs"), ("/mnt/nfs", "nfs")]
+    assert spy_states == [1]
+    assert depth["active"] == 0
+
+    # Fallback to _SYS_MODULES when module-level sys lacks a modules attribute (interpreter teardown).
+    monkeypatch.setattr(fs, "sys", types.SimpleNamespace())
+    entries2 = fs._mac_mount_table()
+    assert entries2 == [("/", "apfs"), ("/mnt/nfs", "nfs")]
+    assert spy_states == [1, 1]
+    assert depth["active"] == 0

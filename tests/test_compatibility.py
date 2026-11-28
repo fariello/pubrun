@@ -455,6 +455,8 @@ def _has_pip_audit_with_arg(run_scripts: Sequence[str], *accepted_args: str) -> 
 @pytest.mark.slow
 def test_scaling_benchmark_quick_smoke_and_share_safety(tmp_path: Path) -> None:
     """Run benchmarks/scaling_bench.py --quick and verify JSON schema, cleanup, and redaction."""
+    if not _SCALING_BENCH.is_file():
+        pytest.skip("checkout-only benchmarks/scaling_bench.py not present")
     workdir = tmp_path / "bench-workdir"
     workdir.mkdir()
     sibling = workdir / "keep-me.txt"
@@ -546,6 +548,8 @@ def test_scaling_benchmark_quick_smoke_and_share_safety(tmp_path: Path) -> None:
 
 def test_ci_workflow_compatibility_matrix_structural() -> None:
     """Always-on stdlib structural checks for .github/workflows/ci.yml."""
+    if not _CI_WORKFLOW.is_file():
+        pytest.skip("checkout-only .github/workflows/ci.yml not present")
     text = _CI_WORKFLOW.read_text(encoding="utf-8")
 
     no_tui = _extract_job_block(text, "no-tui")
@@ -580,6 +584,8 @@ def test_ci_workflow_compatibility_matrix_structural() -> None:
 
 def test_dependency_audit_workflow_structural() -> None:
     """Always-on stdlib structural checks for .github/workflows/dependency-audit.yml."""
+    if not _AUDIT_WORKFLOW.is_file():
+        pytest.skip("checkout-only .github/workflows/dependency-audit.yml not present")
     text = _AUDIT_WORKFLOW.read_text(encoding="utf-8")
     audit = _extract_job_block(text, "pip-audit")
     audit_pythons = _extract_yaml_list_values(_extract_subblock(audit, "matrix"), "python-version")
@@ -670,6 +676,8 @@ jobs:  # top-level comment
 
 def test_workflows_pyyaml_crosscheck_when_available() -> None:
     """Full PyYAML cross-check of CI and dependency-audit workflows when PyYAML is installed."""
+    if not _CI_WORKFLOW.is_file() or not _AUDIT_WORKFLOW.is_file():
+        pytest.skip("checkout-only .github/workflows/ files not present")
     yaml = pytest.importorskip("yaml")
 
     ci_data: Dict[str, Any] = yaml.safe_load(_CI_WORKFLOW.read_text(encoding="utf-8"))

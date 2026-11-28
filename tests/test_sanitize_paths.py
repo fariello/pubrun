@@ -13,11 +13,31 @@ from pathlib import Path
 import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "sanitize_paths.py"
-_spec = importlib.util.spec_from_file_location("sanitize_paths", _SCRIPT)
-assert _spec is not None and _spec.loader is not None
-sp = importlib.util.module_from_spec(_spec)
-sys.modules["sanitize_paths"] = sp  # register so dataclass annotation resolution works
-_spec.loader.exec_module(sp)
+sp = None
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _load_sanitize_paths_module():
+    global sp
+    if not _SCRIPT.is_file():
+        pytest.skip("checkout-only scripts/sanitize_paths.py not present")
+    before_modules = dict(sys.modules)
+    spec = importlib.util.spec_from_file_location("sanitize_paths", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["sanitize_paths"] = mod  # register so dataclass annotation resolution works
+    try:
+        spec.loader.exec_module(mod)
+        sp = mod
+        yield mod
+    finally:
+        sp = None
+        for name in list(sys.modules):
+            if name not in before_modules:
+                sys.modules.pop(name, None)
+        for name, prev in before_modules.items():
+            if sys.modules.get(name) is not prev:
+                sys.modules[name] = prev
 
 
 def _rules(enabled, ip_enabled=False, whitelist=None, blacklist=None):

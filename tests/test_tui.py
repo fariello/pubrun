@@ -640,11 +640,18 @@ class TestTuiLayout80x24:
 
                 # Help modal fits within 80x24 viewport (max-width: 90%)
                 app.action_show_help()
-                await pilot.pause()
+                for _ in range(20):
+                    await pilot.pause()
+                    if isinstance(app.screen, KeybindHelpModal) and len(app.screen.query("#dialog-container")) > 0:
+                        break
                 assert isinstance(app.screen, KeybindHelpModal)
                 dialog = app.screen.query_one("#dialog-container")
                 assert dialog.size.width <= 72
                 app.screen.dismiss(None)
-                await pilot.pause()
+                for _ in range(20):
+                    await pilot.pause()
+                    if not isinstance(app.screen, KeybindHelpModal):
+                        break
+                assert not isinstance(app.screen, KeybindHelpModal)
 
         asyncio.run(_drive())

@@ -23,6 +23,8 @@ _BREAKDOWN_SCRIPT = _REPO / "benchmarks" / "startup_breakdown.py"
 def _loaded_module(mod_name: str, rel_path: str):
     """Load a script by repo-relative path and restore ``sys.path`` and ``sys.modules`` on exit."""
     path = _REPO / rel_path
+    if not path.is_file():
+        pytest.skip(f"checkout-only file not present: {rel_path}")
     spec = importlib.util.spec_from_file_location(mod_name, path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -156,6 +158,11 @@ class TestBreakdownStatisticsAndRedaction:
 
 class TestBreakdownCLIValidation:
     """Verify CLI flag validation rejects out-of-range values and invalid policies cleanly."""
+
+    @pytest.fixture(autouse=True)
+    def _require_checkout_script(self):
+        if not _BREAKDOWN_SCRIPT.is_file():
+            pytest.skip("checkout-only benchmarks/startup_breakdown.py not present")
 
     @pytest.mark.parametrize(
         "extra_args",

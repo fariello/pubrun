@@ -889,9 +889,10 @@ class TestUpdateCommitFileScript:
     def test_removes_stale_commit_file_and_never_creates_it(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     ) -> None:
-        mod = _load_module_from_path(
-            "pubrun_update_commit_file_under_test", REPO_ROOT / "scripts" / "update_commit_file.py"
-        )
+        script_path = REPO_ROOT / "scripts" / "update_commit_file.py"
+        if not script_path.is_file():
+            pytest.skip("checkout-only scripts/update_commit_file.py not present")
+        mod = _load_module_from_path("pubrun_update_commit_file_under_test", script_path)
         stale_commit = tmp_path / "COMMIT"
         stale_commit.write_text(SHA_40_A + "\n", encoding="utf-8")
         monkeypatch.setattr(mod, "_COMMIT_FILE", stale_commit)
@@ -1003,9 +1004,14 @@ class TestLazyVersionAndPipeCleanup:
         )
         assert res.returncode == 0, f"stderr: {res.stderr}"
         data = json.loads(res.stdout.strip())
+        from pubrun.config import tomllib
+
+        expected_version = tomllib.loads(
+            (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        )["project"]["version"]
         assert data["before_meta"] is False
-        assert data["v_root"] == "1.4.0"
-        assert data["v_mod"] == "1.4.0"
+        assert data["v_root"] == expected_version
+        assert data["v_mod"] == expected_version
 
     def test_resolve_commit_works_before_external_version_access(self, tmp_path: Path) -> None:
         site_packages = tmp_path / "site-packages"

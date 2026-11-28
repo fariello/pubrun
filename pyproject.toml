@@ -88,6 +88,7 @@ include = [
     "/LICENSE",
     "/NOTICE",
     "/CITATION.cff",
+    "/.zenodo.json",
     "/tox.ini",
 ]
 exclude = ["src/pubrun/COMMIT", "src/pubrun/_build_meta.json"]

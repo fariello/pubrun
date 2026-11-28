@@ -12,6 +12,7 @@ to be BOTH: callable as the report() API *and* a subpackage exposing submodules.
 Each test runs in a fresh subprocess so import-mode selection (which is process-global
 and first-wins) is isolated per mode.
 """
+import os
 import subprocess
 import sys
 
@@ -27,10 +28,12 @@ _MODES = ["auto", "noauto", "full", "nopatch", "noconsole", "minimal"]
 
 
 def _run(code: str, cwd=None) -> subprocess.CompletedProcess:
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=cwd,
-        capture_output=True, text=True, timeout=60,
+        env=clean_env,
+        capture_output=True, text=True, timeout=120,
     )
 
 
@@ -57,12 +60,10 @@ for name in [{submods}]:
     importlib.import_module("pubrun.report." + name)
 
 # 3. A live run does not corrupt subpackage access afterwards.
-if hasattr(pubrun, "start"):
-    try:
-        t = pubrun.start()
-        pubrun.stop()
-    except Exception:
-        pass  # some modes don't auto-provide start(); the import checks are the point
+assert hasattr(pubrun, "start") and hasattr(pubrun, "stop")
+t = pubrun.start()
+assert t is not None
+pubrun.stop()
 importlib.import_module("pubrun.report.diagnostics")
 print("OK")
 """

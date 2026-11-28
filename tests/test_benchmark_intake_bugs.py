@@ -29,6 +29,8 @@ _FX = _SCRIPTS / "test_fixtures"
 @contextlib.contextmanager
 def _load_scoped(mod_name: str, file_path: Path):
     """Load a standalone script and restore sys.path and sys.modules on exit or error."""
+    if not file_path.is_file():
+        pytest.skip(f"checkout-only file not present: {file_path}")
     before_path = list(sys.path)
     before_modules = dict(sys.modules)
     spec = importlib.util.spec_from_file_location(mod_name, file_path)
@@ -134,9 +136,12 @@ class TestShareSafetyCheckoutShimParity:
     """Confirm benchmarks/share_safety.py matches pubrun._bench.share_safety on safe/unsafe fixtures."""
 
     def test_checkout_shim_matches_packaged_share_safety_without_sys_modules_leak(self):
+        shim_path = _BENCH / "share_safety.py"
+        if not shim_path.is_file():
+            pytest.skip("checkout-only benchmarks/share_safety.py not present")
         mod_name = "_test_checkout_share_safety_shim_parity"
         before_share_safety = sys.modules.get("share_safety")
-        spec = importlib.util.spec_from_file_location(mod_name, _BENCH / "share_safety.py")
+        spec = importlib.util.spec_from_file_location(mod_name, shim_path)
         assert spec is not None and spec.loader is not None
         shim = importlib.util.module_from_spec(spec)
         sys.modules[mod_name] = shim

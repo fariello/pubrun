@@ -22,7 +22,7 @@ def test_example_runs_and_creates_manifest(example_script: Path | None, tmp_path
     """Each numbered example runs cleanly in an isolated directory and writes a manifest."""
     assert _EXAMPLES and example_script is not None, "no examples/[0-9]*.py scripts found"
 
-    env = os.environ.copy()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
     existing_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = (
         f"{_SRC}{os.pathsep}{existing_pythonpath}" if existing_pythonpath else str(_SRC)

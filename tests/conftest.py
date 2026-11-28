@@ -44,11 +44,16 @@ def _subprocess_pythonpath():
 
 @pytest.fixture(scope="session", autouse=True)
 def _isolate_user_config(tmp_path_factory):
-    """Isolate the test session from host user-level pubrun config files."""
+    """Isolate the test session from host user-level pubrun config files and ambient PUBRUN_* env vars."""
     empty_config = str(tmp_path_factory.mktemp("pubrun_xdg_config"))
     previous = {
         key: os.environ.get(key)
         for key in ("XDG_CONFIG_HOME", "APPDATA")
+    }
+    ambient_pubrun = {
+        key: os.environ.pop(key)
+        for key in list(os.environ.keys())
+        if key.startswith("PUBRUN_") and key != "PUBRUN_REQUIRE_WHEEL_TEST"
     }
     os.environ["XDG_CONFIG_HOME"] = empty_config
     os.environ["APPDATA"] = empty_config
@@ -58,6 +63,8 @@ def _isolate_user_config(tmp_path_factory):
             os.environ.pop(key, None)
         else:
             os.environ[key] = val
+    for key, val in ambient_pubrun.items():
+        os.environ[key] = val
 
 
 @pytest.fixture(autouse=True)

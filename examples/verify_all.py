@@ -87,10 +87,30 @@ def main() -> None:
                     if "PASS" in line.upper() or "TESTING" in line.upper():
                         print(line)
 
-                # Check if a new run directory was created
+                expected_marker = (
+                    "Synthetic analysis complete."
+                    if script == analysis_script
+                    else "[PASS]"
+                )
+                marker_ok = expected_marker in result.stdout
+
+                # Check if a new run directory with manifest.json was created
                 runs_after = set(os.listdir(runs_dir)) if os.path.exists(runs_dir) else set()
                 new_runs = runs_after - runs_before
-                if new_runs:
+                manifest_ok = any(
+                    os.path.isfile(os.path.join(runs_dir, r, "manifest.json"))
+                    for r in new_runs
+                )
+
+                if not marker_ok or not manifest_ok:
+                    reasons = []
+                    if not marker_ok:
+                        reasons.append(f"missing {expected_marker!r} in stdout")
+                    if not manifest_ok:
+                        reasons.append("no new runs/*/manifest.json created")
+                    print(f"[FAIL] FAILED: {script_name} ({'; '.join(reasons)})")
+                    failed.append(script_name)
+                elif new_runs:
                     run_name = sorted(new_runs)[0]
                     stdout_log_path = os.path.join(runs_dir, run_name, "stdout.log")
                     if os.path.exists(stdout_log_path):

@@ -106,8 +106,7 @@ def test_windows_rerun_cmd_formatting_uses_proper_quoting(monkeypatch) -> None:
 
 def test_share_safety_catches_sys_path_filesystem_and_forward_slash_windows() -> None:
     """share_safety catches unredacted sys_path, filesystem path/mount_point, and C:/Users/."""
-    repo_root = Path(__file__).resolve().parent.parent
-    ss = _load_module("share_safety_test_mod", repo_root / "benchmarks" / "share_safety.py")
+    from pubrun._bench import share_safety as ss
 
     bad_sys = {"machine": {"python": {"sys_path": ["/opt/venv/lib"]}}}
     ok, reasons = ss.check_share_safe(bad_sys)
@@ -134,7 +133,10 @@ def test_share_safety_catches_sys_path_filesystem_and_forward_slash_windows() ->
 def test_aggregate_sanitizes_markdown_and_csv_formula_injection(tmp_path: Path) -> None:
     """benchmarks/aggregate.py neutralizes CSV formula prefixes and escapes Markdown cells."""
     repo_root = Path(__file__).resolve().parent.parent
-    agg = _load_module("aggregate_test_mod", repo_root / "benchmarks" / "aggregate.py")
+    agg_path = repo_root / "benchmarks" / "aggregate.py"
+    if not agg_path.is_file():
+        pytest.skip("checkout-only benchmarks/aggregate.py not present")
+    agg = _load_module("aggregate_test_mod", agg_path)
 
     rows = [
         {
