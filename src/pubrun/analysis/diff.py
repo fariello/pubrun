@@ -247,6 +247,39 @@ def _normalize_manifest(manifest: Dict[str, Any], ignores: List[str], depth: str
             if not _should_ignore(k):
                 flat[k] = n
 
+    # 2c. Data files: at --deep, flatten element-by-element (full detail). Below --deep,
+    # summarize non-empty counts so reordered or extended file lists do not explode into
+    # noisy index-shifted leaves, while emitting zero keys when empty to stay silent
+    # against older manifests that lack data_files.
+    df_section = manifest.get("data_files")
+    if depth != "deep" and isinstance(df_section, dict) and not _should_ignore("data_files"):
+        raw_inputs = df_section.get("inputs")
+        raw_outputs = df_section.get("outputs")
+        raw_mixed = df_section.get("mixed")
+        inputs_count = sum(1 for r in raw_inputs if isinstance(r, dict)) if isinstance(raw_inputs, list) else 0
+        outputs_count = sum(1 for r in raw_outputs if isinstance(r, dict)) if isinstance(raw_outputs, list) else 0
+        mixed_count = sum(1 for r in raw_mixed if isinstance(r, dict)) if isinstance(raw_mixed, list) else 0
+        total_files = inputs_count + outputs_count + mixed_count
+
+        raw_trunc = df_section.get("records_truncated")
+        trunc_count = (
+            raw_trunc
+            if isinstance(raw_trunc, int) and not isinstance(raw_trunc, bool) and raw_trunc > 0
+            else 0
+        )
+
+        if total_files > 0 or trunc_count > 0:
+            if not _should_ignore("data_files.count"):
+                flat["data_files.count"] = total_files
+            if inputs_count > 0 and not _should_ignore("data_files.inputs.count"):
+                flat["data_files.inputs.count"] = inputs_count
+            if outputs_count > 0 and not _should_ignore("data_files.outputs.count"):
+                flat["data_files.outputs.count"] = outputs_count
+            if mixed_count > 0 and not _should_ignore("data_files.mixed.count"):
+                flat["data_files.mixed.count"] = mixed_count
+            if trunc_count > 0 and not _should_ignore("data_files.records_truncated"):
+                flat["data_files.records_truncated"] = trunc_count
+
     # 3. Recursively flatten everything else
     def _recruit_val(v: Any, full_key: str) -> None:
         if _should_ignore(full_key):
@@ -276,11 +309,12 @@ def _normalize_manifest(manifest: Dict[str, Any], ignores: List[str], depth: str
             else:
                 flat[full_key] = v
 
-    # At non-deep depth we already summarized `subprocesses` above, so skip the element-by-
-    # element flatten for it here. At `--deep`, let it flatten fully (full detail).
+    # At non-deep depth we already summarized `subprocesses` and `data_files` above, so
+    # skip the element-by-element flatten for them here. At `--deep`, let them flatten fully.
     _handled_top = ["environment", "packages"]
     if depth != "deep":
         _handled_top.append("subprocesses")
+        _handled_top.append("data_files")
 
     def _recruit(d: Dict[str, Any], prefix: str = "") -> None:
         for k, v in d.items():
