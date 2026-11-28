@@ -4,7 +4,7 @@
 - Subject-Type: spec
 - Reviewed-At: 2026-11-28
 - Reviewer: Antigravity
-- Verdict: REVIEWED - OPEN QUESTIONS
+- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -60,3 +60,23 @@
 | SR-001 | HIGH | UNDER-SCOPE | Spec Rubric B, D, E / `askme` | `.aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md:169,234-242` (`R-04`, `OQ-01`) | Resolved by maintainer on 2026-11-28 via `OQ-01`: `-n N` (`--limit N`) in cross-root `pubrun status` applies globally across all roots combined (`matched_runs <= N`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated `R-04`, `AC-09`, `## Decisions`, and marked `OQ-01` resolved with verbatim maintainer rationale (recommendation strength: `very strong`). |
 | SR-002 | HIGH | UNDER-SCOPE | Spec Rubric B, D, E, F / `askme` | `.aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md:175-180,244-252` (`R-04`, `OQ-02`) | Resolved by maintainer on 2026-11-28 via `OQ-02`: bare `pubrun status --json` stays strictly local and never auto-falls back to registered roots. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated `R-04`, `AC-10`, `## Decisions`, and marked `OQ-02` resolved (recommendation strength: `very strong`). |
 | SR-011 | HIGH | IN-SCOPE | Spec Rubric B, D, E, F / `askme` | `.aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md:165-166,254-262` (`R-04`, `OQ-03`), `src/pubrun/__main__.py:3592,3705` (`methods --all`, `show config --all`), `src/pubrun/status.py:870-872` (`filter_runs` `limit == 0`) | During `OQ-01` resolution, the maintainer explicitly asked to reconsider whether `--all` should mean "all roots" or "all runs without limit" and how to support a configurable default display cap (~100) with override to all for directories containing > 2,000 runs. Both existing `--all` flags in `pubrun` (`methods --all`, `show config --all`) mean "unbounded / show everything", and `limit == 0` is already fail-closed (`[]`), making the choice of `--all-roots` vs `--all` and whether the default display cap belongs in `oef89t` or a follow-up spec an irreversible public CLI contract decision for the maintainer. | C:Medium; U:Medium-High; S:Low; F:Medium-High; Overall:Medium-High | OPEN | Escalated to `OQ-03` (`- Blocking: yes`, `- Finding: SR-011`) in `## Open questions` and recorded in `.aw/state/lane-submissions/run-20261128T160048Z-3452804/01-oef89t/attempt-2/outcomes/01-oef89t.json` with three concrete options (recommend Option 1: rename cross-root flag to `--all-roots` in `oef89t` now and design `[display].default_limit = 100` + `--all` in a dedicated follow-up spec; recommendation strength: `medium`). |
+
+## Round 3
+
+### Step 0-1
+
+- Checked: maintainer answer to `OQ-03` (`01-oef89t-a2-all-flag-and-default-limit`: `Option 1`), structural preflight (`aw specs check .aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md` exited `0`, 1 spec conformed), full spec consistency sweep across `Short-Description`, `### Neighbouring specifications and dependencies`, `## Goals`, `## Non-goals`, `R-04`, `## Honest limits`, `AC-09`, `AC-10`, `## Decisions`, and `## Open questions`.
+- Verified:
+  - Maintainer selected Option 1 on `OQ-03` (`SR-011`): rename `oef89t`'s cross-root flag to `--all-roots` (removing `--all` for roots so `--all` remains free for lifting a default display cap, consistent with `pubrun methods --all` and `pubrun show config --all`) and defer the configurable ~100-row default display limit plus `--all` override to a dedicated follow-up specification.
+  - All normative sections of `oef89t` now consistently specify `pubrun status --all-roots`, `## Non-goals` and `## Decisions` document the `--all` reservation and follow-up spec boundary, and `OQ-03` is marked `resolved` per `askme.md`.
+  - All open questions (`OQ-01`, `OQ-02`, `OQ-03`) are resolved and zero gating findings remain; spec `oef89t` is ready for the human approval gate.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| SR-011 | HIGH | IN-SCOPE | Spec Rubric B, D, E, F / `askme` | `.aw/records/specs/reviewed/20261128-oef89t-01-oef89t-run-root-registry.spec.md:5,24,35,42,167-180,207,219-220,230-233,257-265` (`R-04`, `AC-09`, `AC-10`, `OQ-03`) | Resolved by maintainer on 2026-11-28 via `OQ-03` (Option 1): cross-root flag is named `--all-roots` in `oef89t` (leaving `--all` free for a future default display limit override), and the configurable default display limit (~100) plus `--all` override is tracked in a separate follow-up specification. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Renamed all normative cross-root flag references in `oef89t` to `--all-roots`, documented the follow-up spec boundary in `## Non-goals` and `## Decisions`, removed the unresolved annotation from `R-04`, and marked `OQ-03` resolved per `askme.md` (recommendation strength: `very strong`). |
+
+### Decisions
+
+- (none)

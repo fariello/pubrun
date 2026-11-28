@@ -2,12 +2,13 @@
 
 - Id: oef89t
 - Status: reviewed
-- Short-Description: Lock-free XDG state run-root registry with pubrun roots CLI and pubrun status --all cross-root listing
+- Short-Description: Lock-free XDG state run-root registry with pubrun roots CLI and pubrun status --all-roots cross-root listing
 - Author: Antigravity
 
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; Round 3 resolved SR-011 (OQ-03)
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; Round 2 resolved SR-001/SR-002 (OQ-01/OQ-02), opened SR-011 (OQ-03)
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-001..SR-010
 - 2026-11-28 reviewed (aw set): REVIEWED - OPEN QUESTIONS; SR-001..SR-010 (SR-001, SR-002 open as OQ-01, OQ-02)
@@ -21,7 +22,7 @@ Define a user-level, Network File System (NFS)-safe registry of `pubrun` base ou
 ### Neighbouring specifications and dependencies
 
 - **Independent of sibling spec `y06otn`** (upward `.pubrun.toml` discovery and config-relative `[core].output_dir`): `oef89t` does not depend on `y06otn` and can ship in either order. When `y06otn` is also implemented, `Run.__init__` and `pubrun status` resolve the project-anchored `[core].output_dir` first, and `oef89t` canonicalizes and registers (or checks for empty-local fallback) that resolved directory.
-- **Independent of sibling spec `rnh8y4`** (Slurm array metadata capture and array-task rollup grouping in `pubrun status`): `oef89t` does not depend on `rnh8y4` and can ship in either order. When `rnh8y4` is also implemented, per-root rendering in `pubrun status --all` composes with array grouping within each root and preserves any per-run `scheduler` and grouping metadata in `--json` output.
+- **Independent of sibling spec `rnh8y4`** (Slurm array metadata capture and array-task rollup grouping in `pubrun status`): `oef89t` does not depend on `rnh8y4` and can ship in either order. When `rnh8y4` is also implemented, per-root rendering in `pubrun status --all-roots` composes with array grouping within each root and preserves any per-run `scheduler` and grouping metadata in `--json` output.
 
 ## Problem
 
@@ -32,13 +33,14 @@ Define a user-level, Network File System (NFS)-safe registry of `pubrun` base ou
 1. Maintain a user-level index of known run roots under the XDG Base Directory Specification (XDG) state directory using per-root marker files so registration needs zero file locking, concurrent batch jobs never lose updates, and steady-state runs perform zero writes (one `stat()` call per task).
 2. Automatically register non-ephemeral run roots on first use (and after mid-run output-directory migration) while excluding temporary and `pytest` directories so test suites never pollute the user's registry.
 3. Provide `pubrun roots` (`list`, `add`, `remove`, `prune`) to inspect, curate, and clean stale registry markers without ever deleting user run directories.
-4. Provide `pubrun status --all` and configurable empty-local fallback when no local runs exist so users can view runs across all registered roots grouped by directory.
+4. Provide `pubrun status --all-roots` and configurable empty-local fallback when no local runs exist so users can view runs across all registered roots grouped by directory.
 
 ## Non-goals
 
 - Deleting run directories on disk from `pubrun roots remove` or `pubrun roots prune` (those commands manage registry markers only; `pubrun clean` remains the sole run-deletion command).
 - Maintaining a global database of individual runs (markers index run roots only; `pubrun status` scans run directories on demand).
 - Extending cross-root run-selector resolution to other CLI commands (`pubrun show`, `pubrun diff`, `pubrun clean`, `pubrun inspect`, `pubrun methods`, `pubrun res`, `pubrun rerun`, `pubrun combined`, or `pubrun ui`); users continue to pass `--dir <root>` or a direct run directory path to those commands.
+- Adding a configurable default display row limit for `pubrun status` (such as `[display].default_limit = 100` lifted by `--all`); that feature belongs in a dedicated follow-up specification, and `oef89t` uses `--all-roots` so `--all` remains reserved for lifting a default display limit (consistent with `pubrun methods --all` and `pubrun show config --all`).
 - Owning upward `.pubrun.toml` discovery or config-relative `[core].output_dir` resolution (owned by spec `y06otn`) or Slurm array rollup grouping in `pubrun status` (owned by spec `rnh8y4`).
 - Syncing registries across distinct home directories or remote hosts without shared storage.
 
@@ -163,20 +165,20 @@ Register a new `roots` subcommand in `src/pubrun/__main__.py`, honoring `pubrun`
 
 ### R-04: Cross-root discovery in `pubrun status`
 Extend `src/pubrun/status.py` and `src/pubrun/__main__.py::_run_status`:
-- **Explicit cross-root listing (`pubrun status --all`, optional `--all-roots` alias; flag name and default display cap subject to `OQ-03`):**
-  - **Unresolved (see `OQ-03`):** Whether the cross-root flag should be named `--all-roots` (leaving `--all` reserved for "all runs without limit") and whether a configurable default display cap (such as ~100 runs with `--all` override) should be added in `oef89t` or a follow-up spec is pending maintainer decision (`OQ-03`, `SR-011`).
-  - Reject the cross-root flag (`--all` / `--all-roots`) combined with `--dir` (exit `2` with an `[ERROR]` message to stderr).
-  - Reject the cross-root flag combined with a positional `RUN` selector (exit `2` with an `[ERROR]` message to stderr guiding the user to pass `--dir <root> <RUN>` or a direct run directory path).
+- **Explicit cross-root listing (`pubrun status --all-roots`):**
+  - Register `--all-roots` on `pubrun status` (do NOT bind `--all` to cross-root scanning; `--all` remains reserved for a future default display limit override per `OQ-03`).
+  - Reject `--all-roots` combined with `--dir` (exit `2` with an `[ERROR]` message to stderr).
+  - Reject `--all-roots` combined with a positional `RUN` selector (exit `2` with an `[ERROR]` message to stderr guiding the user to pass `--dir <root> <RUN>` or a direct run directory path).
   - Collect all existing (`ok` / `empty`) registered roots plus the resolved local run root if it exists, deduplicated by canonical path (`os.path.realpath`, plus `os.path.normcase` on Windows) so a directory is never scanned twice.
   - Scan each candidate root with `src/pubrun/status.py::scan_runs(str(root), keep_manifest=False)`, apply standard non-limit run filters (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`), and then apply `-n N` (`--limit N`) **globally across all roots combined** (keeping the `N` most recent matching runs overall by `started_at_utc` descending, grouped under their respective root headers; `N == 0` matches zero runs, failing closed; per `OQ-01`). Preserve `_run_status`'s best-effort `can_safely_auto_close_crashed_run` behavior on matched crashed runs without failing the listing on `OSError`.
   - Order non-empty matched roots by most recent matched run timestamp descending (deterministic canonical-path ascending tie-break). Omit roots with zero matched runs from per-root rendered tables while still counting scanned roots in the summary and JSON `"roots"` metadata.
   - Support both default short tables and `-v`/`--verbose` blocks (and `--utc`), rendering each root under a styled header (`Root: <path> (<N> runs)`) with a combined summary footer across all scanned roots, a warning footer noting any `missing` roots (suggesting `pubrun roots prune`), and a cross-root discovery tip instructing the user to inspect runs with `pubrun show --dir <root> <id>` (never printing a broken bare `pubrun show 1` tip for non-local roots).
   - When zero runs exist across all scanned roots (or no roots are registered), exit `0` and print a clear empty-state message (plus any `missing`-root warning). When runs exist but filters match zero, print a cross-root `0 of N runs matched` message and exit `0`.
-  - Under `--json` with the cross-root flag, emit strict RFC 8259 JSON to stdout only (no extra banners or warnings printed to stdout) containing `total_runs`, `matched_runs` (`<= N` when `-n N` is given), `roots` (per-root metadata list including `path`, `state`, `total_runs`, `matched_runs`), and `runs` (each serialized run object including `"root": "<canonical-path>"`).
+  - Under `pubrun status --all-roots --json`, emit strict RFC 8259 JSON to stdout only (no extra banners or warnings printed to stdout) containing `total_runs`, `matched_runs` (`<= N` when `-n N` is given), `roots` (per-root metadata list including `path`, `state`, `total_runs`, `matched_runs`), and `runs` (each serialized run object including `"root": "<canonical-path>"`).
 - **Empty-local fallback:**
-  - Triggers when `pubrun status` is invoked in text mode (NOT `--json`) with NO `RUN` selector, NO `--dir`, NO non-empty stripped `PUBRUN_OUTPUT_DIR`, NO cross-root flag, `[registry].fallback_on_empty` is `true` (default), the resolved local run root does not exist or has zero runs, and at least one existing registered root has runs.
+  - Triggers when `pubrun status` is invoked in text mode (NOT `--json`) with NO `RUN` selector, NO `--dir`, NO non-empty stripped `PUBRUN_OUTPUT_DIR`, NO `--all-roots`, `[registry].fallback_on_empty` is `true` (default), the resolved local run root does not exist or has zero runs, and at least one existing registered root has runs.
   - Displays the cross-root grouped listing (applying `-n N` globally across all roots per `OQ-01`) with an informational header noting that no local runs were found and registered roots are shown instead. If runs exist in registered roots but active filters match zero, displays the cross-root zero-match message with that informational header rather than claiming no runs exist locally.
-  - When `--dir`, non-empty stripped `PUBRUN_OUTPUT_DIR`, or `--json` is supplied without the cross-root flag, never falls back to other roots (bare `pubrun status --json` stays strictly local and emits `{"total_runs": 0, "matched_runs": 0, "runs": []}` when local runs are empty, per `OQ-02`).
+  - When `--dir`, non-empty stripped `PUBRUN_OUTPUT_DIR`, or `--json` is supplied without `--all-roots`, never falls back to other roots (bare `pubrun status --json` stays strictly local and emits `{"total_runs": 0, "matched_runs": 0, "runs": []}` when local runs are empty, per `OQ-02`).
 
 ### R-05: Configuration, environment surface, and test isolation
 Add `[registry]` to `src/pubrun/resources/default.toml` (including updating the top-of-file environment-variable comment) and wire layers and expansion in `src/pubrun/config.py`:
@@ -203,7 +205,7 @@ Add `[registry]` to `src/pubrun/resources/default.toml` (including updating the 
 - **Unmounted network filesystems:** If an NFS or Lustre mount is temporarily unmounted and reports `ENOENT`, `pubrun roots` cannot distinguish it from a deleted directory and reports it as `missing`. Requiring interactive confirmation or `--yes` on `pubrun roots prune`, and never deleting run directories, mitigates accidental marker removal.
 - **No cross-home synchronization:** Systems that do not share `$HOME` or `$XDG_STATE_HOME` across hosts maintain separate registries.
 - **64-bit hash prefix:** `<sha256[:16]>.json` uses 64 bits of SHA-256 (birthday collision bound ~2^32 roots). Collisions are negligible at per-user root counts, and marker files still store the full canonical `"path"` field.
-- **On-demand scan cost in `pubrun status --all`:** Scanning scales linearly with the total number of runs across all existing registered roots because no per-run global index is maintained.
+- **On-demand scan cost in `pubrun status --all-roots`:** Scanning scales linearly with the total number of runs across all existing registered roots because no per-run global index is maintained.
 
 ## Acceptance criteria
 
@@ -215,8 +217,8 @@ Add `[registry]` to `src/pubrun/resources/default.toml` (including updating the 
 - **AC-06** (Covers `R-03`): `pubrun roots add <dir>` registers even a temp directory with `source == "manual"` (idempotent on repeat, exit `0`) and rejects non-existent or non-directory paths with exit `1`; `pubrun roots remove <dir>` removes an existing or deleted registered root (exit `0`) and exits `1` for an unregistered path without touching run directories. Evidence: CLI subprocess/in-process tests asserting exit codes, stderr messages, and filesystem state.
 - **AC-07** (Covers `R-03`): `pubrun roots` and `pubrun roots list --json` sort `ok` roots by latest activity descending before `empty`, `unreadable`, and `missing` roots, flag deleted directories as `missing` (and permission-denied directories as `unreadable`, not `missing`), handle an empty registry with exit `0`, and emit strict RFC 8259 JSON matching the `R-03` schema with zero non-JSON bytes on stdout. Evidence: CLI tests asserting text output, JSON parsing, and sorting.
 - **AC-08** (Covers `R-03`): `pubrun roots prune --dry-run` prints `missing` markers and deletes nothing (exit `0`); `pubrun roots prune` without `--yes` refuses on non-TTY with exit `1` and deletes nothing; `pubrun roots prune --yes` removes only `missing` markers (preserving `ok`, `empty`, and `unreadable` markers and touching no user run directories). Evidence: CLI tests covering `--dry-run`, non-TTY refusal, interactive decline, and `--yes`.
-- **AC-09** (Covers `R-04`): Cross-root `pubrun status` displays runs grouped by canonical root (deduplicated with local root, supporting `-v`/`--verbose`, `--utc`, and run filters), applies `-n N` globally across all roots combined (`matched_runs <= N`), prints a warning footer for `missing` roots and a `--dir <root> <id>` discovery tip, emits strict JSON under `--json` with `total_runs`, `matched_runs`, `roots`, and per-run `root`, and exits `2` when combined with `--dir` or a positional `RUN` selector. Evidence: CLI tests verifying grouped text output, global `-n` capping across multiple roots, JSON validity, and exit-2 rejections.
-- **AC-10** (Covers `R-04`): Running bare `pubrun status` in text mode in a directory with no local runs falls back to registered roots with an informational header when `[registry].fallback_on_empty = true`, and stays local/empty when `fallback_on_empty = false`, `--dir` is passed, non-empty `PUBRUN_OUTPUT_DIR` is set, or `--json` is passed without the cross-root flag (`{"total_runs": 0, "matched_runs": 0, "runs": []}`). Evidence: CLI tests covering each gate condition including `--json`.
+- **AC-09** (Covers `R-04`): `pubrun status --all-roots` displays runs grouped by canonical root (deduplicated with local root, supporting `-v`/`--verbose`, `--utc`, and run filters), applies `-n N` globally across all roots combined (`matched_runs <= N`), prints a warning footer for `missing` roots and a `--dir <root> <id>` discovery tip, emits strict JSON under `--all-roots --json` with `total_runs`, `matched_runs`, `roots`, and per-run `root`, and exits `2` when `--all-roots` is combined with `--dir` or a positional `RUN` selector. Evidence: CLI tests verifying grouped text output, global `-n` capping across multiple roots, JSON validity, and exit-2 rejections.
+- **AC-10** (Covers `R-04`): Running bare `pubrun status` in text mode in a directory with no local runs falls back to registered roots with an informational header when `[registry].fallback_on_empty = true`, and stays local/empty when `fallback_on_empty = false`, `--dir` is passed, non-empty `PUBRUN_OUTPUT_DIR` is set, or `--json` is passed without `--all-roots` (`{"total_runs": 0, "matched_runs": 0, "runs": []}`). Evidence: CLI tests covering each gate condition including `--json`.
 - **AC-11** (Covers `R-06`): Symlink marker entries, non-`.json` files, corrupt JSON, and markers with relative or non-string `path` values are ignored safely without crashing `pubrun roots` or cross-root `pubrun status`; `pubrun roots prune` and `pubrun roots remove` refuse to unlink symlinks or targets outside `<roots_dir>`. Evidence: security-focused unit and CLI tests with symlinks, malformed files, and relative-path payloads.
 - **AC-12** (Covers `R-05`): `tests/conftest.py::_isolate_user_config` isolates `XDG_STATE_HOME` and `LOCALAPPDATA`, and existing empty-directory `pubrun status` tests pass even when the developer's host `~/.local/state/pubrun/roots` contains registered roots. Evidence: pytest run of `tests/test_status.py` and `tests/test_cli.py` with a populated simulated host state directory.
 
@@ -226,9 +228,10 @@ Add `[registry]` to `src/pubrun/resources/default.toml` (including updating the 
 - **16-hex-character SHA-256 filenames over URL-encoded paths:** Keeps filenames short, filesystem-safe across POSIX and Windows path-length limits, and collision-free in practice while storing the full canonical path inside the JSON payload.
 - **Global `-n` / `--limit` across all roots (`OQ-01`):** Because a user may have many registered roots, `-n N` caps results globally to the `N` most recent matching runs across all roots combined (`matched_runs <= N`), keeping output bounded and consistent with single-root `pubrun status -n N`.
 - **Empty-local fallback gated on text mode and no explicit `--dir`/`PUBRUN_OUTPUT_DIR` (`OQ-02`):** Prevents surprising scripts or CI pipelines that intentionally target an empty directory or parse bare `pubrun status --json`.
-- **Reject cross-root flag combined with a positional `RUN` selector (exit `2`):** Keeps cross-root scope focused on listing rather than introducing cross-root recency/ID ambiguity; relaxing this later is backward-compatible.
+- **Cross-root flag named `--all-roots` instead of `--all` (`OQ-03`):** Both existing `--all` flags in `pubrun` (`pubrun methods --all` and `pubrun show config --all`) mean "show every item instead of the default subset." Naming the cross-root flag `--all-roots` keeps `--all` reserved for a dedicated follow-up specification covering a configurable default display limit (such as `[display].default_limit = 100` lifted by `--all`) while keeping `oef89t` narrowly scoped to the run-root registry.
+- **Reject `--all-roots` combined with a positional `RUN` selector (exit `2`):** Keeps cross-root scope focused on listing rather than introducing cross-root recency/ID ambiguity; relaxing this later is backward-compatible.
 - **Separate `unreadable` from `missing` in `pubrun roots`:** Prevents `pubrun roots prune` from deleting markers for existing directories that return `PermissionError`.
-- **Irreversible published commitments:** Once released, the marker path layout (`<state_dir>/roots/<sha256[:16]>.json`), marker JSON schema `"version": 1` fields (`version`, `path`, `registered_at_utc`, `source`, `hostname`), CLI commands and flags (`pubrun roots [list|add|remove|prune]`, cross-root `pubrun status` flag per `OQ-03`), `--json` payload keys, and configuration/environment keys (`[registry].*`, `PUBRUN_STATE_DIR`, `PUBRUN_REGISTER_ROOT`) become user-facing contracts shared across `pubrun` versions and cannot be changed incompatibly without a schema version bump or deprecation cycle.
+- **Irreversible published commitments:** Once released, the marker path layout (`<state_dir>/roots/<sha256[:16]>.json`), marker JSON schema `"version": 1` fields (`version`, `path`, `registered_at_utc`, `source`, `hostname`), CLI commands and flags (`pubrun roots [list|add|remove|prune]`, `pubrun status --all-roots`), `--json` payload keys, and configuration/environment keys (`[registry].*`, `PUBRUN_STATE_DIR`, `PUBRUN_REGISTER_ROOT`) become user-facing contracts shared across `pubrun` versions and cannot be changed incompatibly without a schema version bump or deprecation cycle.
 
 ## Open questions
 
@@ -253,11 +256,11 @@ Add `[registry]` to `src/pubrun/resources/default.toml` (including updating the 
 - Resolution or deferral rationale: Pending human decision on public machine-readable JSON contract before approval. RESOLVED 2026-11-28 by the user via /askme: Option 1 (keep `pubrun status --json` strictly local; require the cross-root flag with `--json` for cross-root output). No reason was given.
 
 ### OQ-03: Cross-root flag naming (`--all-roots` vs `--all`) and configurable default display limit (~100)
-- Status: open
+- Status: resolved
 - Blocking: yes
 - Owner: maintainer
 - Finding: SR-011
 - Question: Should `oef89t` rename its cross-root flag from `--all` to `--all-roots` so `--all` remains available for "show all runs without a default row limit" (matching `pubrun methods --all` and `pubrun show config --all`), and should a configurable default display limit (for example `[display].default_limit = 100`, lifted by `--all`) be added to `oef89t` or tracked as a separate follow-up spec?
 - Options: (1) Rename cross-root flag to `--all-roots` in `oef89t` and track the configurable default display limit (`[display].default_limit = 100` + `--all` override) in a separate follow-up spec; (2) Rename cross-root flag to `--all-roots` AND add `[display].default_limit = 100` (with `--all` to lift the cap in text mode, while keeping `--json` uncapped unless `-n N` is given) directly in `oef89t`; (3) Keep `--all` meaning "all registered roots" in `oef89t` and use a different flag (such as `--no-limit`) if a default display cap is added later.
 - Recommendation: Option 1 (rename to `--all-roots` in `oef89t` now to prevent an irreversible `--all` collision with `methods --all` / `show config --all`, and design the default 100-row cap + `--all` override in a dedicated follow-up spec so single-root `status`, existing tests, and `rnh8y4` array-grouping interactions are specified cleanly; recommendation strength: `medium`).
-- Resolution or deferral rationale: Raised 2026-11-28 in response to the maintainer's request during `OQ-01` to reconsider `--all` semantics and a configurable default display cap (~100) for directories with > 2,000 runs.
+- Resolution or deferral rationale: Raised 2026-11-28 in response to the maintainer's request during `OQ-01` to reconsider `--all` semantics and a configurable default display cap (~100) for directories with > 2,000 runs. RESOLVED 2026-11-28 by the user via /askme: Option 1 (rename cross-root flag to `--all-roots` in `oef89t`, removing `--all` for roots, and track the configurable default display limit plus `--all` override in a separate follow-up specification). No reason was given.
