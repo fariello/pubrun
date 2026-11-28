@@ -6,7 +6,7 @@
 - Scope: Coordination of four right-sized child plans for Set `wave2-exec`: `ue4o74` (Order 01: manifest schema `$defs.executable_identity` + `"exec"` entrypoint type, target Process Identifier (PID) process-tree `ResourceWatcher` + `get_proc_io(pid=...)` + `record_rusage_floor`, and `PUBRUN_PARENT_RUN_ID` boot guard + `run.parent_run_id` linkage), `0838pf` (Order 02: stdlib-only `src/pubrun/exec_wrapper/` executable identity inspector, container parser, TTY-safe signal forwarder with Portable Operating System Interface (POSIX) `wait4` reaping, `run_exec` runner with `--input`/`--output` registration, and `[capture.exec]` defaults), `hnzvdb` (Order 03: downstream `status`, `show`, `res`/`cpu`/`mem`, `inspect`/reproducibility, and `methods` support for `entrypoint_type == "exec"` manifests), and `bfzzgp` (Order 04: `pubrun exec` CLI wiring in `src/pubrun/__main__.py`, end-to-end CLI tests, documentation sync across `docs/` and `README.md`, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-exec-00-aibu4s-add-pubrun-exec-wrapper-for-arbitrary-non-python-executables.ipd.md
 - Item-Dependencies: executed:ue4o74, executed:0838pf, executed:hnzvdb, executed:bfzzgp
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -21,11 +21,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: aibu4s
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 coverage pass (aw agy run): fingerprint d2c97563760d, model by host-default
 - 2026-11-28 coverage pass (aw agy run): fingerprint fd21ea31cffa, model by host-default

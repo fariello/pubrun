@@ -6,7 +6,7 @@
 - Scope: Coordination of five right-sized child plans for Set `wave2-recon`: `dw6l1p` (Order 01: `schemas/reconciliation.schema.json`, Python standard-library-only `src/pubrun/reconcile/` core contract, registry, write-once sidecar Input/Output (I/O), engine, Linux `.pubrun.lock` `boot_id` and cgroup v1/v2 baseline capture, host-path isolation guard, and core tests), `tchbgo` (Order 02: `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` and unit tests), `9w4aqx` (Order 03: batched `SlurmReconciliationAdapter` (`<= 200` IDs/call) in `src/pubrun/reconcile/slurm.py` and unit tests), `rn56i7` (Order 04: default adapter registration, read-only `reconciliation.json` consumption and rendering in `src/pubrun/status.py`, CLI-only `pubrun status --reconcile` wiring in `src/pubrun/__main__.py`, and end-to-end CLI tests), and `xjcuxd` (Order 05: documentation sync across `docs/` and `README.md` plus whole-Set verification). This orchestrator modifies no product code, schemas, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-recon-00-2gibu2-add-local-pid-cgroup-and-slurm-out-of-band-reconciliation-wi.ipd.md
 - Item-Dependencies: executed:dw6l1p, executed:tchbgo, executed:9w4aqx, executed:rn56i7, executed:xjcuxd
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -21,11 +21,13 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: 2gibu2
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 coverage pass (aw agy run): fingerprint 5ec366efbd13, model by host-default
 - 2026-11-28 coverage pass (aw agy run): fingerprint 99328c3edcd4, model by host-default

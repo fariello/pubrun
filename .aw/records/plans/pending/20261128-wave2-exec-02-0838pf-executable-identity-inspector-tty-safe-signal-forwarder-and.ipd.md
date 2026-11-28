@@ -6,7 +6,7 @@
 - Scope: Create the Python standard-library-only `src/pubrun/exec_wrapper/` package (`__init__.py`, `identity.py`, `signals.py`, `runner.py`), add `[capture.exec]` defaults and `PUBRUN_PARENT_RUN_ID` documentation to `src/pubrun/resources/default.toml`, and add behavioral unit and integration tests in `tests/test_exec_identity.py` and `tests/test_exec_runner.py`.
 - Scope-Paths: src/pubrun/exec_wrapper/__init__.py, src/pubrun/exec_wrapper/identity.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/exec_wrapper/runner.py, src/pubrun/resources/default.toml, tests/test_exec_identity.py, tests/test_exec_runner.py
 - Item-Dependencies: executed:ue4o74
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Build stdlib-only pubrun.exec_wrapper engine with executable identity, container detection, TTY-safe signal forwarding, wait4 rusage floor, and --input/--output registration
@@ -18,11 +18,13 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: 0838pf
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
 - 2026-11-28 draft (Antigravity): created.

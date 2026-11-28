@@ -6,7 +6,7 @@
 - Scope: Create the `src/pubrun/bundle/` subpackage with two core modules adding zero new third-party dependencies: `src/pubrun/bundle/share_safety.py` (generalized fail-closed structural, identity, and token share-safety gate across run manifests, configuration documents, JSON documents, JSON Lines (JSONL) event streams, and text files) and `src/pubrun/bundle/redact.py` (schema-preserving redaction engine reusing `src/pubrun/capture/redaction.py` and lazily using `src/pubrun/writer.py::_sanitize_json_value`), exported from `src/pubrun/bundle/__init__.py` and verified by behavioral unit tests in `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py`. Does not modify `src/pubrun/_bench/share_safety.py` or wire archive writing or Command-Line Interface (CLI) flags (covered by `e2nz8u` and `9po32s`).
 - Scope-Paths: src/pubrun/bundle/__init__.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Add stdlib structural share-safety validator and schema-valid run artifact redaction engine under src/pubrun/bundle/
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: tni9ek
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
 - 2026-11-28 draft (Antigravity): created.

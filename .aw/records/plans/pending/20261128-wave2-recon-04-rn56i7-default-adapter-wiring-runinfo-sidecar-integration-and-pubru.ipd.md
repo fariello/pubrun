@@ -6,7 +6,7 @@
 - Scope: Register `SlurmReconciliationAdapter` (priority `10`) and `LocalReconciliationAdapter` (priority `20`) in `src/pubrun/reconcile/base.py` and re-export them from `src/pubrun/reconcile/__init__.py`; add read-only `reconciliation.json` sidecar loading, rendering, and auto-closeout protection in `src/pubrun/status.py`; wire CLI-only `pubrun status --reconcile` (list, `--job`, `--all-roots`, single `RUN`, `-v`, `--json`) in `src/pubrun/__main__.py`; and add end-to-end CLI and integration tests in `tests/test_reconcile_cli.py`.
 - Scope-Paths: src/pubrun/reconcile/__init__.py, src/pubrun/reconcile/base.py, src/pubrun/status.py, src/pubrun/__main__.py, tests/test_reconcile_cli.py
 - Item-Dependencies: executed:dw6l1p, executed:tchbgo, executed:9w4aqx
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Register default Slurm/local adapters, render immutable reconciliation.json in RunInfo/status, wire CLI-only pubrun status --reconcile, and add E2E tests
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: rn56i7
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
 - 2026-11-28 draft (Antigravity): created.

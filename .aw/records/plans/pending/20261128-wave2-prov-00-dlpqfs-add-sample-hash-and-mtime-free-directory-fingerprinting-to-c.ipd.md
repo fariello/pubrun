@@ -6,7 +6,7 @@
 - Scope: Coordination of four ordered, right-sized child plans for Set `wave2-prov`: `b1wbi4` (Order 01: manifest schema additions, `[capture.file_io]` config defaults, `sampled_3x1mib_v1` deterministic file hashing, and `on_over_budget = "sample_hash"` downgrade), `x7p3mx` (Order 02: Python standard-library-only bounded `mtime`-free `dir_fingerprint_v1` engine in `src/pubrun/capture/dir_fingerprint.py` and `file_io.py` directory integration), `i31cy8` (Order 03: downstream `file_evidence.py`, `diagnostics.py`, `methods.py`, and `reproducibility.py` including `inspect --preflight` and `rerun --preflight` verification plus `tests/test_reports.py`), and `c80qz6` (Order 04: documentation synchronization across `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-prov-00-dlpqfs-add-sample-hash-and-mtime-free-directory-fingerprinting-to-c.ipd.md
 - Item-Dependencies: executed:b1wbi4, executed:x7p3mx, executed:i31cy8, executed:c80qz6
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -21,11 +21,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: dlpqfs
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 coverage pass (aw agy run): fingerprint d8d140aa02e6, model by host-default
 - 2026-11-28 to-review (aw set): Authored review-ready orchestrator plan for Set wave2-prov from backlog item r5ywsa

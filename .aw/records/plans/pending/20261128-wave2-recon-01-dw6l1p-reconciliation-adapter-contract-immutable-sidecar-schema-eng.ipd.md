@@ -6,7 +6,7 @@
 - Scope: Create the formal JavaScript Object Notation (JSON) Schema in `schemas/reconciliation.schema.json`, implement the Python standard-library-only `src/pubrun/reconcile/` core package (`__init__.py`, `base.py`, `sidecar.py`, `engine.py`) with zero host-path imports, add zero-subprocess Linux `boot_id` and cgroup OOM baseline capture to `.pubrun.lock` in `src/pubrun/tracker.py::Run._write_lock_file`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add unit and schema-conformance tests in `tests/test_reconcile_core.py`.
 - Scope-Paths: schemas/reconciliation.schema.json, src/pubrun/reconcile/__init__.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/engine.py, src/pubrun/tracker.py, tests/test_reconcile_core.py, tests/test_report_subpackage_integrity.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Define reconciliation.json JSON Schema, pluggable adapter registry, write-once sidecar I/O, orchestration engine, and Linux lock boot_id/cgroup capture
@@ -18,11 +18,13 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: dw6l1p
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
 - 2026-11-28 draft (Antigravity): created.

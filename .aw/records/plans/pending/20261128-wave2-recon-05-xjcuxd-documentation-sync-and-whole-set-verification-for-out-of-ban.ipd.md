@@ -6,7 +6,7 @@
 - Scope: Synchronize `docs/cli.md`, `docs/hpc.md`, `docs/manifest.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added Unicode em or en dashes in user-facing prose, and run whole-Set verification covering targeted reconciliation suites, full `pytest` with coverage `>= 78%`, three-platform `mypy` (`linux`, `win32`, `darwin`), leak sanitization (`scripts/sanitize_paths.py --check --all`), documentation dash hygiene, and fresh-subprocess host-path import isolation across all six import modes.
 - Scope-Paths: docs/cli.md, docs/hpc.md, docs/manifest.md, docs/architecture.md, docs/functional_spec.md, README.md
 - Item-Dependencies: executed:rn56i7
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Synchronize docs and README for pubrun status --reconcile and reconciliation.json, and execute whole-Set test, typing, and isolation verification
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: xjcuxd
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
 - 2026-11-28 draft (Antigravity): created.

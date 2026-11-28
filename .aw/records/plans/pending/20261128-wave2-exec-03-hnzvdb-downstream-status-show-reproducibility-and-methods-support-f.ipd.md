@@ -6,7 +6,7 @@
 - Scope: Update `src/pubrun/status.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/report/reproducibility.py`, and `src/pubrun/report/methods.py` to recognize and render `entrypoint_type == "exec"` manifests accurately while preserving exact existing behavior for Python runs, and add comprehensive unit tests in `tests/test_exec_consumers.py`.
 - Scope-Paths: src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/report/methods.py, tests/test_exec_consumers.py
 - Item-Dependencies: executed:ue4o74
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Update status, show, inspect/reproducibility, and methods consumers to render and assess entrypoint_type=exec manifests accurately
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: hnzvdb
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
 - 2026-11-28 draft (Antigravity): created.

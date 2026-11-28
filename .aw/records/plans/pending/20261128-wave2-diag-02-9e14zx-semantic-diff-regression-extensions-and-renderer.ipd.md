@@ -6,7 +6,7 @@
 - Scope: Build a Python standard-library-only regression diff module in `src/pubrun/analysis/regression.py` implementing phase timing, semantic path-keyed `data_files`, resource/node contention, and safe read-only `--git-diff` analyzers; update `src/pubrun/analysis/diff.py::_normalize_manifest` to prevent noisy index-based `data_files` explosion below `--deep`; extend `src/pubrun/analysis/render.py` to render regression sections cleanly in inline and `--table` views; and add comprehensive unit and renderer tests in `tests/test_diff_regression.py`.
 - Scope-Paths: src/pubrun/analysis/regression.py, src/pubrun/analysis/diff.py, src/pubrun/analysis/render.py, tests/test_diff_regression.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Add phase timing, data_files, contention, and read-only git-diff regression analyzers and inline/table rendering to pubrun.analysis
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 9e14zx
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-diag from backlog item 89rslf
 - 2026-11-28 draft (Antigravity): created.

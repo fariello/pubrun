@@ -6,7 +6,7 @@
 - Scope: Implement `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` using only the Python standard library and `pubrun.capture.liveness`, and add cross-platform behavioral unit tests in `tests/test_reconcile_local.py`.
 - Scope-Paths: src/pubrun/reconcile/local.py, tests/test_reconcile_local.py
 - Item-Dependencies: executed:dw6l1p
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Implement LocalReconciliationAdapter detecting host reboots, dead/recycled PIDs, and Linux cgroup v1/v2 OOM kills with unit tests
@@ -18,11 +18,13 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: tchbgo
+- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
 - 2026-11-28 draft (Antigravity): created.
