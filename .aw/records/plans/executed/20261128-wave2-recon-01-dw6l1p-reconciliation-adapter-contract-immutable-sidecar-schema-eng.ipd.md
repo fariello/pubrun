@@ -6,7 +6,7 @@
 - Scope: Create the formal JavaScript Object Notation (JSON) Schema in `schemas/reconciliation.schema.json`, implement the Python standard-library-only `src/pubrun/reconcile/` core package (`__init__.py`, `base.py`, `sidecar.py`, `engine.py`) with zero host-path imports, add zero-subprocess Linux `boot_id` and cgroup OOM baseline capture to `.pubrun.lock` in `src/pubrun/tracker.py::Run._write_lock_file`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add unit and schema-conformance tests in `tests/test_reconcile_core.py`.
 - Scope-Paths: schemas/reconciliation.schema.json, src/pubrun/reconcile/__init__.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/engine.py, src/pubrun/tracker.py, tests/test_reconcile_core.py, tests/test_report_subpackage_integrity.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Define reconciliation.json JSON Schema, pluggable adapter registry, write-once sidecar I/O, orchestration engine, and Linux lock boot_id/cgroup capture
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: dw6l1p
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: dw6l1p verified (set wave2-recon, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
@@ -76,7 +76,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Formal `reconciliation.json` JSON Schema
 
-- [ ] E-01 Create `schemas/reconciliation.schema.json` using JSON Schema Draft 2020-12 (matching `schemas/manifest.schema.json` conventions):
+- [x] E-01 Create `schemas/reconciliation.schema.json` using JSON Schema Draft 2020-12 (matching `schemas/manifest.schema.json` conventions):
   - Set `"additionalProperties": false` on the top-level object.
   - Define `$defs.utc_datetime` as `{"type": "number"}` documenting that every timestamp must be a finite POSIX epoch float (never an International Organization for Standardization (ISO) 8601 string).
   - Require top-level properties:
@@ -100,11 +100,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `elapsed_seconds`: `{"type": ["number", "null"], "minimum": 0}`
   - Depends on: none
   - Expected outcome: `schemas/reconciliation.schema.json` parses as valid JSON Schema Draft 2020-12 and validates well-formed reconciliation records while rejecting ISO string timestamps, non-terminal statuses, `final: false`, or unknown top-level keys.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Pluggable adapter contract and immutable sidecar Input/Output (I/O)
 
-- [ ] E-02 Create `src/pubrun/reconcile/base.py`, `src/pubrun/reconcile/sidecar.py`, and `src/pubrun/reconcile/__init__.py` using only the Python standard library (Python `>=3.8` typing compatibility via `from __future__ import annotations`, zero third-party dependencies, and zero imports of `pubrun.core` or auto-start hooks):
+- [x] E-02 Create `src/pubrun/reconcile/base.py`, `src/pubrun/reconcile/sidecar.py`, and `src/pubrun/reconcile/__init__.py` using only the Python standard library (Python `>=3.8` typing compatibility via `from __future__ import annotations`, zero third-party dependencies, and zero imports of `pubrun.core` or auto-start hooks):
   - In `src/pubrun/reconcile/base.py`:
     - Define constants `RECONCILIATION_SCHEMA_VERSION = "1.0"`, `RECONCILIATION_RECORD_TYPE = "pubrun-reconciliation"`, `TERMINAL_RECONCILIATION_STATUSES = ("completed", "failed", "interrupted", "crashed")`, `CONFIDENCE_LEVELS = ("high", "medium", "low")`, and `ADAPTER_ENTRY_POINT_GROUP = "pubrun.reconcile_adapters"`.
     - Define frozen dataclasses:
@@ -133,11 +133,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - In `src/pubrun/reconcile/__init__.py`: export the public symbols via `__all__` cleanly without importing `pubrun.core` or triggering auto-start.
   - Depends on: E-01
   - Expected outcome: `src/pubrun/reconcile/` exposes the complete pluggable adapter contract, registry, and race-free write-once sidecar I/O with strict RFC 8259 POSIX epoch float serialization.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Reconciliation orchestration engine
 
-- [ ] E-03 Create `src/pubrun/reconcile/engine.py` and re-export `RunReconciliationOutcome`, `ReconciliationSummary`, `candidate_from_run_dir`, and `reconcile_runs` from `src/pubrun/reconcile/__init__.py`:
+- [x] E-03 Create `src/pubrun/reconcile/engine.py` and re-export `RunReconciliationOutcome`, `ReconciliationSummary`, `candidate_from_run_dir`, and `reconcile_runs` from `src/pubrun/reconcile/__init__.py`:
   - Define frozen dataclasses:
     - `RunReconciliationOutcome(run_dir, run_id, action, adapter=None, status=None, reason=None, record=None, detail=None)` where `action` is one of `"reconciled"`, `"already_reconciled"`, `"still_running"`, `"unresolved"`, `"skipped_finalized"`, or `"error"`.
     - `ReconciliationSummary(inspected, reconciled, already_reconciled, still_running, unresolved, skipped_finalized, errors, adapters_used, warnings, outcomes)` with `to_json_dict() -> Dict[str, Any]` producing a strict JSON summary (counts, `adapters_used`, `warnings`).
@@ -163,11 +163,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Mark any candidate still remaining after all adapters as `unresolved` (write no sidecar).
   - Depends on: E-02
   - Expected outcome: `reconcile_runs` dispatches eligible runs across registered adapters in priority order, writes immutable `reconciliation.json` only for terminal outcomes, never mutates `manifest.json`, and degrades gracefully on adapter failures.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Lightweight Linux `boot_id` and cgroup OOM baseline capture in `.pubrun.lock`
 
-- [ ] E-04 Add a lightweight, zero-subprocess Linux identity helper `_read_linux_lock_identity` to `src/pubrun/tracker.py` and invoke it from `Run._write_lock_file`:
+- [x] E-04 Add a lightweight, zero-subprocess Linux identity helper `_read_linux_lock_identity` to `src/pubrun/tracker.py` and invoke it from `Run._write_lock_file`:
   - Define module-level helper `_read_linux_lock_identity(proc_root: Path = Path("/proc"), cgroup_v2_root: Path = Path("/sys/fs/cgroup"), cgroup_v1_memory_root: Path = Path("/sys/fs/cgroup/memory"), *, platform_name: Optional[str] = None) -> Dict[str, Any]` using only modules already imported by `src/pubrun/tracker.py` (`os`, `sys`, `Path`) with zero subprocesses:
     - Return `{}` immediately when `(platform_name or sys.platform) != "linux"`.
     - Read `<proc_root>/sys/kernel/random/boot_id` (stripped non-empty string) into `"boot_id"`.
@@ -178,11 +178,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - In `Run._write_lock_file`, merge any keys returned by `_read_linux_lock_identity()` into `lock_data` before calling `_atomic_json_write`. Do NOT add `boot_id` or `cgroup_*` to `manifest.json`.
   - Depends on: none
   - Expected outcome: Linux runs record `boot_id` and cgroup OOM baseline counters in `.pubrun.lock` with zero subprocesses, zero new imports, and zero changes to `manifest.json`; macOS and Windows runs omit these fields cleanly.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 5: Core unit tests, schema conformance, and host-path import isolation
 
-- [ ] E-05 Create `tests/test_reconcile_core.py` and update `tests/test_report_subpackage_integrity.py`:
+- [x] E-05 Create `tests/test_reconcile_core.py` and update `tests/test_report_subpackage_integrity.py`:
   - In `tests/test_report_subpackage_integrity.py`: add `"pubrun.reconcile"` to `_REPORT_ONLY_MODULES` so all six import modes (`auto`, `noauto`, `full`, `nopatch`, `noconsole`, `minimal`) verify in fresh subprocesses that `import pubrun.<mode>` never imports `pubrun.reconcile` and never shadows the `pubrun.reconcile` subpackage.
   - In `tests/test_reconcile_core.py`, test observable behavior across all core invariants:
     - JSON Schema conformance and record builder validation: validate generated `reconciliation.json` records (both local-style and Slurm-style) against `schemas/reconciliation.schema.json` using `jsonschema.Draft202012Validator`; verify schema rejection of ISO string timestamps, `final: false`, unknown statuses, and unexpected top-level keys; and verify `build_reconciliation_record` rejects Python `bool` numeric values, `signal < 1`, `elapsed_seconds < 0`, non-dict `evidence`, falls back `started_at_utc` to `candidate.started_at_utc`, strips ANSI/control characters, applies heuristic secret redaction, and caps `detail` at `<= 500` characters even after `[REDACTED]` expansion.
@@ -193,7 +193,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Bare `import pubrun` host-path isolation: run a fresh subprocess executing `import pubrun; assert "pubrun.reconcile" not in sys.modules` (covering the root-import branch in `src/pubrun/__init__.py` alongside the six explicit mode imports in `tests/test_report_subpackage_integrity.py`).
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: `tests/test_reconcile_core.py` and `tests/test_report_subpackage_integrity.py` pass with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -252,30 +252,124 @@ None. All JSON Schema conventions, atomic write helpers, redaction utilities, `.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_core.py -v` output (including the schema conformance tests) confirming `schemas/reconciliation.schema.json` loads under `Draft202012Validator`, accepts valid local and Slurm records with POSIX epoch floats, and rejects ISO string timestamps, `final: false`, unknown statuses, and extra top-level keys.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_core.py tests/test_report_subpackage_integrity.py tests/test_status.py::TestLockFile -v
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_is_valid_draft_2020_12_and_accepts_local_and_slurm_records PASSED [  1%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>0] PASSED [  3%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>1] PASSED [  5%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>2] PASSED [  7%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>3] PASSED [  8%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>4] PASSED [ 10%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>5] PASSED [ 12%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>6] PASSED [ 14%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>7] PASSED [ 15%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>8] PASSED [ 17%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>9] PASSED [ 19%]
+    ============================== 57 passed in 6.13s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_core.py -v` output (including the sidecar, registry, immutability, and symlink tests) confirming write-once immutability (`FileExistsError` on duplicate write), symlink and dangling-symlink refusal, `O_CREAT | O_EXCL` fallback, bool/range validation, ANSI/secret redaction capped at `<= 500` characters, and `AdapterRegistry` priority sorting and entry-point discovery, plus pasted `python3 -m mypy src/pubrun/reconcile/base.py src/pubrun/reconcile/sidecar.py src/pubrun/reconcile/__init__.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_core.py tests/test_report_subpackage_integrity.py tests/test_status.py::TestLockFile -v
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence PASSED [ 21%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_strips_ansi_control_redacts_secrets_and_caps_detail_after_redaction PASSED [ 22%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_once_immutability_and_load_roundtrip PASSED [ 24%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_rejects_non_dict_and_non_directory PASSED [ 26%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_and_load_refuse_symlinks_and_dangling_symlinks PASSED [ 28%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_falls_back_to_o_creat_o_excl_when_os_link_unsupported[1] PASSED [ 29%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_falls_back_to_o_creat_o_excl_when_os_link_unsupported[18] PASSED [ 31%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_load_reconciliation_rejects_invalid_payloads_safely PASSED [ 33%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_registry_validation_replace_unregister_and_entry_points PASSED [ 47%]
+    ============================== 57 passed in 6.13s ==============================
 
-- [ ] V-03 validates E-03
+    $ python3 -m mypy src/pubrun/reconcile/base.py src/pubrun/reconcile/sidecar.py src/pubrun/reconcile/__init__.py
+    Success: no issues found in 3 source files
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_core.py -v` output (including the engine and `reconcile_runs` tests) confirming priority dispatch, fallthrough on unresolved, zero sidecar write on `still_running`, zero adapter calls on already-reconciled, in-band finalized (`status.outcome` and `run.outcome`), or empty directories, dangling-symlink and symlinked `run_dir` error handling, `FileExistsError` race reload handling, invoked-only `adapters_used`, graceful adapter error isolation, and zero `manifest.json` mutation, plus pasted `python3 -m mypy src/pubrun/reconcile/engine.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_core.py tests/test_report_subpackage_integrity.py tests/test_status.py::TestLockFile -v
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_manifest_never_mutated_and_lock_only_creates_no_manifest PASSED [ 35%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_priority_dispatch_fallthrough_still_running_and_adapters_used PASSED [ 36%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_already_reconciled_finalized_and_empty_dirs_make_zero_adapter_calls PASSED [ 38%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_handles_symlinked_run_dir_dangling_and_malformed_sidecars PASSED [ 40%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_handles_concurrent_file_exists_race_valid_and_invalid PASSED [ 42%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_isolates_adapter_exceptions_without_aborting PASSED [ 43%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_extracts_lock_manifest_and_legacy_slurm PASSED [ 45%]
+    ============================== 57 passed in 6.13s ==============================
 
-- [ ] V-04 validates E-04
+    $ python3 -m mypy src/pubrun/reconcile/engine.py
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_core.py tests/test_status.py::TestLockFile -v` output (including the lock identity tests) confirming `.pubrun.lock` captures `boot_id` and cgroup v1/v2 (including hybrid v1+v2) OOM baseline counters on Linux with leading-`/` handling, path-traversal/NUL protection, and zero `manifest.json` changes, plus pasted `python3 -m mypy src/pubrun/tracker.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_core.py tests/test_report_subpackage_integrity.py tests/test_status.py::TestLockFile -v
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_cgroup_v2_and_boot_id_capture_with_leading_slash PASSED [ 49%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_cgroup_v1_and_hybrid_v1_v2_fallback PASSED [ 50%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_cgroup_v2_without_readable_counters_still_records_path PASSED [ 52%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_mountinfo_fallback_for_non_default_cgroup2_mount PASSED [ 54%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_path_traversal_and_nul_bytes_are_rejected PASSED [ 56%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_non_linux_platforms_return_empty_dict[darwin] PASSED [ 57%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_non_linux_platforms_return_empty_dict[win32] PASSED [ 59%]
+    tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_run_lock_captures_linux_identity_and_never_writes_to_manifest PASSED [ 61%]
+    tests/test_status.py::TestLockFile::test_lock_file_created_on_start PASSED [ 89%]
+    tests/test_status.py::TestLockFile::test_lock_file_contains_expected_fields PASSED [ 91%]
+    tests/test_status.py::TestLockFile::test_lock_file_removed_on_stop PASSED [ 92%]
+    tests/test_status.py::TestLockFile::test_lock_file_removed_on_atexit_finalization PASSED [ 94%]
+    tests/test_status.py::TestLockFile::test_lock_file_argv_is_redacted PASSED [ 96%]
+    tests/test_status.py::TestLockFile::test_run_dir_created_with_0o700 PASSED [ 98%]
+    tests/test_status.py::TestLockFile::test_ghost_mode_no_lock_file PASSED [100%]
+    ============================== 57 passed in 6.13s ==============================
 
-- [ ] V-05 validates E-05
+    $ python3 -m mypy src/pubrun/tracker.py
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_core.py tests/test_report_subpackage_integrity.py -v` output showing zero failures and zero skips across all core tests (including the bare `import pubrun` subprocess isolation check) and all six import-mode host-path isolation checks, plus pasted `for p in linux win32 darwin; do python3 -m mypy --platform "$p" src/pubrun/reconcile src/pubrun/tracker.py || exit 1; done` output showing 0 errors across all three platforms.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_core.py tests/test_report_subpackage_integrity.py tests/test_status.py::TestLockFile -v
+    tests/test_reconcile_core.py::TestHostPathImportIsolation::test_bare_import_pubrun_never_imports_pubrun_reconcile PASSED [ 63%]
+    tests/test_reconcile_core.py::TestHostPathImportIsolation::test_reconcile_subpackage_exports_expected_public_api PASSED [ 64%]
+    tests/test_report_subpackage_integrity.py::test_report_is_callable_and_subpackage_under_every_mode[auto] PASSED [ 66%]
+    tests/test_report_subpackage_integrity.py::test_report_is_callable_and_subpackage_under_every_mode[noauto] PASSED [ 68%]
+    tests/test_report_subpackage_integrity.py::test_report_is_callable_and_subpackage_under_every_mode[full] PASSED [ 70%]
+    tests/test_report_subpackage_integrity.py::test_report_is_callable_and_subpackage_under_every_mode[nopatch] PASSED [ 71%]
+    tests/test_report_subpackage_integrity.py::test_report_is_callable_and_subpackage_under_every_mode[noconsole] PASSED [ 73%]
+    tests/test_report_subpackage_integrity.py::test_report_is_callable_and_subpackage_under_every_mode[minimal] PASSED [ 75%]
+    tests/test_report_subpackage_integrity.py::test_no_mode_module_shadows_a_pubrun_subpackage[auto] PASSED [ 77%]
+    tests/test_report_subpackage_integrity.py::test_no_mode_module_shadows_a_pubrun_subpackage[noauto] PASSED [ 78%]
+    tests/test_report_subpackage_integrity.py::test_no_mode_module_shadows_a_pubrun_subpackage[full] PASSED [ 80%]
+    tests/test_report_subpackage_integrity.py::test_no_mode_module_shadows_a_pubrun_subpackage[nopatch] PASSED [ 82%]
+    tests/test_report_subpackage_integrity.py::test_no_mode_module_shadows_a_pubrun_subpackage[noconsole] PASSED [ 84%]
+    tests/test_report_subpackage_integrity.py::test_no_mode_module_shadows_a_pubrun_subpackage[minimal] PASSED [ 85%]
+    tests/test_report_subpackage_integrity.py::test_report_call_and_submodule_coexist_same_process PASSED [ 87%]
+    ============================== 57 passed in 6.13s ==============================
+
+    $ for p in linux win32 darwin; do python3 -m mypy --platform "$p" src/pubrun/reconcile src/pubrun/tracker.py || exit 1; done
+    === mypy --platform linux ===
+    Success: no issues found in 5 source files
+    === mypy --platform win32 ===
+    Success: no issues found in 5 source files
+    === mypy --platform darwin ===
+    Success: no issues found in 5 source files
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

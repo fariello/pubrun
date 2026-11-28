@@ -5,8 +5,9 @@
 - Concern: Backlog item `89rslf` requires extending `pubrun diff` with regression-focused deltas for phase timing (`events.jsonl`), `data_files` provenance changes, node/resource contention shifts, and opt-in `--git-diff` source code deltas between two runs.
 - Scope: Build a Python standard-library-only regression diff module in `src/pubrun/analysis/regression.py` implementing phase timing, semantic path-keyed `data_files`, resource/node contention, and safe read-only `--git-diff` analyzers; update `src/pubrun/analysis/diff.py::_normalize_manifest` to prevent noisy index-based `data_files` explosion below `--deep`; extend `src/pubrun/analysis/render.py` to render regression sections cleanly in inline and `--table` views; and add comprehensive unit and renderer tests in `tests/test_diff_regression.py`.
 - Scope-Paths: src/pubrun/analysis/regression.py, src/pubrun/analysis/diff.py, src/pubrun/analysis/render.py, tests/test_diff_regression.py
+- Scope-Exceeded: .aw/records/backlog/open/20261128-3uoyb4-01-3uoyb4-run-write-lock-file-raises-attributeerror-when-inv.backlog.md (Filed defect backlog item 3uoyb4 per driver defect-report contract for pre-existing Run._write_lock_file AttributeError discovered during full suite run)
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Add phase timing, data_files, contention, and read-only git-diff regression analyzers and inline/table rendering to pubrun.analysis
@@ -18,12 +19,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 9e14zx
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 9e14zx verified (set wave2-diag, attempt 1). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261128-3uoyb4-01-3uoyb4-run-write-lock-file-raises-attributeerror-when-inv.backlog.md: Filed defect backlog item 3uoyb4 per driver defect-report contract for pre-existing Run._write_lock_file AttributeError discovered during full suite run]
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-diag from backlog item 89rslf
@@ -58,7 +59,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Regression delta analyzers
 
-- [ ] E-01 Create `src/pubrun/analysis/regression.py` using only the Python standard library and existing `pubrun.report.file_evidence._classify_file_record`, `pubrun.analysis.diff._sanitize_json_floats`, and `pubrun.status.classify_timing_semantics` helpers (Command-Line Interface (CLI)/analysis-only; never imported by `import pubrun`):
+- [x] E-01 Create `src/pubrun/analysis/regression.py` using only the Python standard library and existing `pubrun.report.file_evidence._classify_file_record`, `pubrun.analysis.diff._sanitize_json_floats`, and `pubrun.status.classify_timing_semantics` helpers (Command-Line Interface (CLI)/analysis-only; never imported by `import pubrun`):
   - **Phase timing delta analyzer**:
     - `read_phase_timings(events_path: Optional[Union[str, Path]]) -> Dict[str, Dict[str, Any]]`: verify via `lstat` that `events_path` is a non-symlink regular file (`stat.S_ISREG`), then stream `events.jsonl` in O(1) memory per phase (skipping lines exceeding 262,144 bytes as corrupt and capping per-phase open stacks at 256), pairing `phase_start` and `phase_end` by phase name using a per-name stack (tolerating nested/repeated phases, missing `events.jsonl`, and corrupt JSON Lines (JSONL) records). Guard all numeric timestamps and durations against `bool`, `NaN`, and `Inf`. Prefer finite non-negative `payload.elapsed_seconds` (`duration_clock = payload.get("duration_clock") or "monotonic"`); fall back to `max(0.0, end_ts - start_ts)` with `duration_clock = "wall_clock"` for legacy events without `payload.elapsed_seconds`. Record per phase: `total_seconds` (`None` when `count == 0` and only unclosed starts exist, never fabricating `0.0`), `count`, `error_count`, `unclosed_count`, and `duration_clock` (`"mixed"` when both monotonic and wall-clock completions occur).
     - `diff_phase_timings(run_dir_a: Optional[Union[str, Path]], run_dir_b: Optional[Union[str, Path]]) -> Dict[str, Any]`: compare phase dictionaries from `run_dir_a / "events.jsonl"` and `run_dir_b / "events.jsonl"`. Return `{"available": bool, "phases": [...], "has_changes": bool}` where each entry has `name`, `status` (`"added"` | `"removed"` | `"changed"` | `"unchanged"`, marking `"changed"` when `old_seconds`/`new_seconds` differ by `> 1e-9` or `None`-ness differs, or when `count`, `error_count`, `unclosed_count`, or `duration_clock` changed), `old_seconds`, `new_seconds`, `delta_seconds`, `pct_change` (`None` when `old_seconds` is `None` or `<= 0` or `new_seconds` is `None`), `old_count`, `new_count`, `old_error_count`, `new_error_count`, `old_unclosed`, `new_unclosed`, `clock_changed`, and optional `note`.
@@ -95,11 +96,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `build_regression_deltas(manifest_a, manifest_b, *, run_dir_a=None, run_dir_b=None, include_git_diff=False, cwd=None) -> Dict[str, Any]`: assemble `{"phase_timing": ..., "data_files": ..., "contention": ...}` plus `"git_diff"` when `include_git_diff=True`. Sanitize the returned dict via `pubrun.analysis.diff._sanitize_json_floats` so all values are strictly Request for Comments (RFC) 8259 JSON-safe (no `NaN`/`Inf`).
   - Depends on: none
   - Expected outcome: `src/pubrun/analysis/regression.py` cleanly implements all four regression analyzers with bounded regular-file I/O, streamed git patch caps, strict git security hygiene, and honest node-wide `iowait` caveats.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Manifest diff normalization and rendering
 
-- [ ] E-02 Update `src/pubrun/analysis/diff.py::_normalize_manifest` to prevent fragile index-based `data_files` leaf explosion below `--deep`:
+- [x] E-02 Update `src/pubrun/analysis/diff.py::_normalize_manifest` to prevent fragile index-based `data_files` leaf explosion below `--deep`:
   - Mirror the existing `subprocesses` summarization pattern in `_normalize_manifest`:
     - Always append `"data_files"` to `_handled_top` when `depth != "deep"` (matching `subprocesses` at `src/pubrun/analysis/diff.py:282-283`) so `_recruit` does not flatten `data_files.inputs.0.*` or noisy `hashing_summary` leaves at `--basic` or `--standard`.
     - When `depth != "deep"` and `data_files` is a `dict` and not ignored by `_should_ignore("data_files")`: count valid dict entries across `inputs`, `outputs`, and `mixed`, plus positive-int `records_truncated` (excluding `bool`). ONLY when `total > 0` or `records_truncated > 0`, emit compact summary keys `data_files.count`, non-zero per-role counts (`data_files.inputs.count`, `data_files.outputs.count`, `data_files.mixed.count`), and non-zero `data_files.records_truncated` (each respecting `_should_ignore`). When `total == 0` and `records_truncated == 0`, emit no keys so empty `data_files` never creates spurious diffs against older manifests lacking `data_files`.
@@ -107,9 +108,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Keep `compare_manifests(...)` signature and return structure (`added`, `removed`, `modified`, `same`) 100% backward-compatible for all existing callers (including `pubrun.diff()`, Textual User Interface (TUI) `DiffView`, and all existing tests).
   - Depends on: none
   - Expected outcome: At `--basic` and `--standard`, empty `data_files` emits zero noise and non-empty reordered or extended `data_files` lists do not flood diff output with index-shifted leaf noise, while `--deep` retains full element-by-element detail.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Update `src/pubrun/analysis/render.py` to render optional `diff_report["extensions"]` regression sections in both inline and `--table` views:
+- [x] E-03 Update `src/pubrun/analysis/render.py` to render optional `diff_report["extensions"]` regression sections in both inline and `--table` views:
   - Compute `has_ext_output` from `diff_report.get("extensions")` (`True` when any of `phase_timing`, `data_files`, `contention` has `has_changes is True`, OR `git_diff` is present as a dict).
   - When `diff_report.get("extensions")` is absent or `has_ext_output` is `False`, keep `_render_inline` and `_render_table` output 100% identical to existing behavior.
   - Print `(no differences)` ONLY when BOTH base diff keys (`added`/`removed`/`modified`) are empty AND `has_ext_output` is `False`. In `_render_table`, do NOT return early on `if not rows:` before rendering active regression sections (fixes the early-return drop at `src/pubrun/analysis/render.py:336-337` when base diff keys are empty at `--basic` but `extensions` has changes or `--git-diff` was requested).
@@ -121,11 +122,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Support both inline (`_render_inline`) and `--table` (`_render_table`) modes cleanly without breaking existing table column formatting.
   - Depends on: E-01
   - Expected outcome: `print_diff` renders all four regression sections clearly in both inline and `--table` modes (including when base diff keys are empty), sanitizes untrusted escapes, and preserves existing output unchanged when `extensions` is omitted.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Unit and renderer tests
 
-- [ ] E-04 Create `tests/test_diff_regression.py` testing all four analyzers, `diff.py` `data_files` summarization, and `render.py` inline/table output:
+- [x] E-04 Create `tests/test_diff_regression.py` testing all four analyzers, `diff.py` `data_files` summarization, and `render.py` inline/table output:
   - **Phase timing tests**: monotonic `phase_end.payload.elapsed_seconds` deltas, legacy wall-clock fallback (`phase_end.timestamp_utc - phase_start.timestamp_utc`), repeated phase aggregation, mixed clocks, added/removed phases, unclosed crashed phase detection (`total_seconds is None`), error-count change marked `"changed"`, symlink rejection, corrupt/oversized JSONL line tolerance, and missing `events.jsonl`.
   - **`data_files` tests**: reordered inputs produce zero false `content_changed` diffs; same-algorithm digest change triggers `content_changed`; `verified` -> `over_budget` / `failed` / `identified_only` (same `size_bytes`) and algorithm change (`sha256` -> `sha512`) trigger `evidence_changed` and NOT `content_changed`; `mtime_ns`/`inode`-only change triggers `metadata_only_changed`; `"input_output"` role in `mixed` normalizes to `"mixed"`; added/removed files across `inputs`, `outputs`, `mixed`; `records_truncated` delta sets `has_changes=True`; and `_normalize_manifest` emits zero keys for empty `data_files` (matching older manifests) and avoids `data_files.inputs.0.*` explosion at `--basic`/`--standard` while preserving full flattening at `--deep`.
   - **Contention tests**: load average jump + `load_per_core` (with `logical_cores=0` / `bool` guard), `system_memory.min_available` drop, `system_iowait_pct` shift asserting `indicative_only is True` and node-wide wording, `peak_rss_bytes` / `io_counters.delta`, local-to-Network File System (NFS) `filesystem` shift (`ext4` -> `nfs4`), identical manifests producing `has_changes is False`, and graceful handling of sparse manifests with missing fields (no fabricated zeros).
@@ -133,7 +134,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - **Renderer tests**: `print_diff` inline and `--table` output with `extensions` populated (including when `added`/`removed`/`modified`/`same` are all empty so `_render_table` does NOT early-return before rendering extensions!) and with `extensions` omitted, verifying `(no differences)` behavior, ANSI escape stripping in git patch/phase strings, `no_color=True`, zero ANSI `DIM` (`\033[2m`), node-wide `iowait` caveat visibility, and strict RFC 8259 `json.dumps(..., allow_nan=False)` round-trip of `build_regression_deltas(...)`.
   - Depends on: E-01, E-02, E-03
   - Expected outcome: All tests in `tests/test_diff_regression.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -189,25 +190,25 @@ None. All phase event schemas (`src/pubrun/core.py::phase`), `data_files` fields
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_diff_regression.py -v` output confirming phase timing (including symlink rejection and unclosed phases), semantic `data_files` (including same-algorithm digest rule and `verified -> over_budget` as `evidence_changed` only), contention (with node-wide `iowait` caveat), strict RFC 8259 JSON safety, and real-git `--git-diff` (including SHA validation, binary `--numstat`, dirty warning, and streamed patch truncation) tests pass, plus pasted 3-platform `mypy` (`linux`, `win32`, `darwin`) output on `src/pubrun/analysis/regression.py` with 0 errors.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_diff_regression.py -v` -> `collected 22 items` ... `22 passed in 0.36s` (covering `TestPhaseTimingDeltas`, `TestDataFilesDeltasAndNormalization`, `TestContentionDeltas`, `TestComputeGitDiff`, `TestRegressionRenderingAndJsonSafety`). Three-platform mypy on `src/pubrun/analysis/regression.py` (`linux`, `--platform win32`, `--platform darwin`): `Success: no issues found in 1 source file` (x3, exit 0). Host-path import isolation check (`import pubrun`): `ISOLATED_OK` (`pubrun.analysis.regression` not in `sys.modules`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_diff_regression.py tests/test_diff_usability.py tests/test_cli_diff_bugs.py tests/test_timing_consumers.py -v` output confirming non-empty `data_files` summarization and zero-key empty `data_files` below `--deep`, preserved `--deep` flattening, and zero regressions in existing diff tests, plus pasted 3-platform `mypy` (`linux`, `win32`, `darwin`) output on `src/pubrun/analysis/diff.py` with 0 errors.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_diff_regression.py tests/test_diff_usability.py tests/test_cli_diff_bugs.py tests/test_timing_consumers.py -v --tb=short -q` -> `collected 125 items` ... `125 passed in 6.31s`. Three-platform mypy on `src/pubrun/analysis/diff.py` (`linux`, `--platform win32`, `--platform darwin`): `Success: no issues found in 1 source file` (x3, exit 0).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_diff_regression.py tests/test_render.py tests/test_diff_usability.py -v` output confirming inline and `--table` rendering of all four regression sections (including when base diff rows are empty), ANSI escape sanitization, and unchanged output when `extensions` is omitted, plus pasted 3-platform `mypy` (`linux`, `win32`, `darwin`) output on `src/pubrun/analysis/render.py` with 0 errors.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_diff_regression.py tests/test_render.py tests/test_diff_usability.py -v --tb=short -q` -> `collected 63 items` ... `63 passed in 0.39s`. Combined required bundle (`tests/test_diff_regression.py tests/test_diff_usability.py tests/test_cli_diff_bugs.py tests/test_render.py tests/test_timing_consumers.py`) -> `154 passed in 6.28s`. Three-platform mypy on `src/pubrun/analysis/render.py` (`linux`, `--platform win32`, `--platform darwin`): `Success: no issues found in 1 source file` (x3, exit 0).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted `python3 -m pytest tests/test_diff_regression.py -v` summary showing zero failures and zero skips across all analyzer, normalization, security-hygiene, and rendering tests (and `-p randomly` when `pytest-randomly` is installed).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_diff_regression.py -v` -> `22 passed in 0.36s` (0 failed, 0 skipped). `python3 -m pytest tests/test_diff_regression.py -v -p randomly` (`Using --randomly-seed=282014629`, `plugins: randomly-4.1.0`) -> `22 passed in 0.79s` (0 failed, 0 skipped). Full 3-platform `mypy src/pubrun` (`linux`, `win32`, `darwin`): `Success: no issues found in 74 source files` (x3, exit 0). `python3 scripts/sanitize_paths.py --check --all`: exit 0.
+  - Result: pass
 
 ## Approval and execution gate
 

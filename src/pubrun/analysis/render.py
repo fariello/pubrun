@@ -11,6 +11,9 @@ from typing import Any, Dict, Iterable, List, Optional, TextIO, Tuple
 from pubrun.report.output import use_color as _output_use_color
 
 _ANSI_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
+_ANSI_ANY_ESC_RE = re.compile(
+    r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+)
 
 
 class Colors:
@@ -173,6 +176,458 @@ def _fmt(val: Any, max_length: int, wrap: bool) -> str:
     return _truncate_ansi_aware(s, max_length)
 
 
+def _sanitize_untrusted_text(value: Any) -> str:
+    """Strip ANSI escape sequences and ASCII control characters from single-line display text."""
+    if not isinstance(value, str):
+        if value is None:
+            return ""
+        value = str(value)
+    if not value:
+        return ""
+    cleaned = _ANSI_ANY_ESC_RE.sub("", value)
+    cleaned = "".join(
+        " " if (ord(ch) < 32 or ord(ch) == 127) else ch
+        for ch in cleaned
+    )
+    return " ".join(cleaned.split())
+
+
+def _sanitize_patch_line(value: str) -> str:
+    """Strip ANSI escapes and control characters from a git patch line while preserving indentation."""
+    cleaned = _ANSI_ANY_ESC_RE.sub("", value)
+    out: List[str] = []
+    for ch in cleaned:
+        code = ord(ch)
+        if ch == "\t":
+            out.append("    ")
+        elif code < 32 or code == 127:
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _has_extension_output(extensions: Any) -> bool:
+    """Return True when *extensions* contains at least one active regression section to render."""
+    if not isinstance(extensions, dict):
+        return False
+    for key in ("phase_timing", "data_files", "contention"):
+        sec = extensions.get(key)
+        if isinstance(sec, dict) and sec.get("has_changes") is True:
+            return True
+    if isinstance(extensions.get("git_diff"), dict):
+        return True
+    return False
+
+
+def _fmt_bytes(value: float) -> str:
+    """Format a byte count using binary IEC units (pure ASCII)."""
+    sign = "-" if value < 0 else ""
+    mag = abs(value)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if mag < 1024.0 or unit == "TiB":
+            if unit == "B":
+                return f"{sign}{int(round(mag))} B"
+            return f"{sign}{mag:.2f} {unit}"
+        mag /= 1024.0
+    return f"{sign}{mag:.2f} TiB"
+
+
+def _fmt_metric_value(value: Any, unit: str) -> str:
+    """Format a contention metric value with its unit."""
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "n/a"
+    f = float(value)
+    if not math.isfinite(f):
+        return "n/a"
+    if unit == "bytes":
+        return _fmt_bytes(f)
+    if unit == "s":
+        return f"{f:.3f}s"
+    if unit == "%":
+        return f"{f:.2f}%"
+    if unit == "fraction":
+        return f"{f * 100.0:.1f}%"
+    if unit in ("load", "load/core"):
+        return f"{f:.2f}"
+    return f"{f:g}"
+
+
+def _fmt_metric_delta(delta: Any, unit: str) -> str:
+    """Format a signed metric delta with its unit."""
+    if delta is None or isinstance(delta, bool) or not isinstance(delta, (int, float)):
+        return ""
+    f = float(delta)
+    if not math.isfinite(f):
+        return ""
+    sign = "+" if f >= 0 else "-"
+    mag = abs(f)
+    if unit == "bytes":
+        return f"{sign}{_fmt_bytes(mag)}"
+    if unit == "s":
+        return f"{sign}{mag:.3f}s"
+    if unit == "%":
+        return f"{sign}{mag:.2f} pp"
+    if unit == "fraction":
+        return f"{sign}{mag * 100.0:.1f} pp"
+    if unit in ("load", "load/core"):
+        return f"{sign}{mag:.2f}"
+    return f"{sign}{mag:g}"
+
+
+def _fmt_seconds(value: Any) -> str:
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "n/a"
+    f = float(value)
+    return f"{f:.3f}s" if math.isfinite(f) else "n/a"
+
+
+def _render_phase_timing_section(
+    phase_timing: Dict[str, Any],
+    use_color: bool,
+) -> None:
+    grn = Colors.GREEN if use_color else ""
+    red = Colors.RED if use_color else ""
+    yel = Colors.YELLOW if use_color else ""
+    bold = Colors.BOLD if use_color else ""
+    rst = Colors.RESET if use_color else ""
+
+    print(f"\n{bold}--- Phase Timing Deltas ---{rst}")
+    phases = phase_timing.get("phases")
+    if not isinstance(phases, list):
+        return
+
+    for entry in phases:
+        if not isinstance(entry, dict):
+            continue
+        status = entry.get("status")
+        if status == "unchanged":
+            continue
+        name = _sanitize_untrusted_text(entry.get("name") or "?")
+        old_s = _fmt_seconds(entry.get("old_seconds"))
+        new_s = _fmt_seconds(entry.get("new_seconds"))
+        delta = entry.get("delta_seconds")
+        pct = entry.get("pct_change")
+
+        markers: List[str] = []
+        old_c = entry.get("old_count", 0)
+        new_c = entry.get("new_count", 0)
+        if status == "changed" and old_c != new_c:
+            markers.append(f"count {old_c}->{new_c}")
+        old_e = entry.get("old_error_count", 0)
+        new_e = entry.get("new_error_count", 0)
+        if old_e != new_e or (isinstance(new_e, int) and new_e > 0):
+            markers.append(f"errors {old_e}->{new_e}")
+        old_u = entry.get("old_unclosed", 0)
+        new_u = entry.get("new_unclosed", 0)
+        if (isinstance(old_u, int) and old_u > 0) or (isinstance(new_u, int) and new_u > 0):
+            markers.append(f"unclosed {old_u}->{new_u}")
+        marker_str = f" [{', '.join(markers)}]" if markers else ""
+
+        if status == "added":
+            print(f"{grn}+ [ADDED] {name}: {new_s}{marker_str}{rst}")
+        elif status == "removed":
+            print(f"{red}- [REMOVED] {name}: {old_s}{marker_str}{rst}")
+        else:
+            delta_bits: List[str] = []
+            if isinstance(delta, (int, float)) and not isinstance(delta, bool) and math.isfinite(delta):
+                delta_bits.append(f"{float(delta):+.3f}s")
+            if isinstance(pct, (int, float)) and not isinstance(pct, bool) and math.isfinite(pct):
+                delta_bits.append(f"{float(pct):+.1f}%")
+            delta_str = f" ({', '.join(delta_bits)})" if delta_bits else ""
+            print(f"{yel}~ {name}: {old_s} -> {new_s}{delta_str}{marker_str}{rst}")
+
+        note = _sanitize_untrusted_text(entry.get("note"))
+        if note:
+            print(f"    {yel}note: {note}{rst}")
+
+
+def _fmt_data_file_brief(
+    badge: Any,
+    size_bytes: Any,
+    digest_prefix: Any,
+    label: Any,
+) -> str:
+    bits: List[str] = []
+    clean_badge = _sanitize_untrusted_text(badge)
+    if clean_badge:
+        bits.append(clean_badge)
+    if isinstance(size_bytes, (int, float)) and not isinstance(size_bytes, bool) and math.isfinite(size_bytes):
+        bits.append(_fmt_bytes(float(size_bytes)))
+    clean_dig = _sanitize_untrusted_text(digest_prefix)
+    if clean_dig:
+        bits.append(clean_dig)
+    clean_label = _sanitize_untrusted_text(label)
+    if clean_label:
+        bits.append(f"label={clean_label}")
+    return ", ".join(bits) if bits else "unknown"
+
+
+def _render_data_files_section(
+    data_files: Dict[str, Any],
+    use_color: bool,
+) -> None:
+    grn = Colors.GREEN if use_color else ""
+    red = Colors.RED if use_color else ""
+    yel = Colors.YELLOW if use_color else ""
+    bold = Colors.BOLD if use_color else ""
+    rst = Colors.RESET if use_color else ""
+
+    print(f"\n{bold}--- Data Files Deltas ---{rst}")
+
+    for item in data_files.get("added", []) or []:
+        if not isinstance(item, dict):
+            continue
+        role = _sanitize_untrusted_text(item.get("role") or "file")
+        path = _sanitize_untrusted_text(item.get("path") or "?")
+        brief = _fmt_data_file_brief(
+            item.get("badge"),
+            item.get("size_bytes"),
+            item.get("digest_prefix"),
+            item.get("label"),
+        )
+        print(f"{grn}+ [ADDED] [{role}] {path} ({brief}){rst}")
+
+    for item in data_files.get("removed", []) or []:
+        if not isinstance(item, dict):
+            continue
+        role = _sanitize_untrusted_text(item.get("role") or "file")
+        path = _sanitize_untrusted_text(item.get("path") or "?")
+        brief = _fmt_data_file_brief(
+            item.get("badge"),
+            item.get("size_bytes"),
+            item.get("digest_prefix"),
+            item.get("label"),
+        )
+        print(f"{red}- [REMOVED] [{role}] {path} ({brief}){rst}")
+
+    for item in data_files.get("content_changed", []) or []:
+        if not isinstance(item, dict):
+            continue
+        role = _sanitize_untrusted_text(item.get("role") or "file")
+        path = _sanitize_untrusted_text(item.get("path") or "?")
+        old_brief = _fmt_data_file_brief(
+            item.get("old_badge"),
+            item.get("old_size_bytes"),
+            item.get("old_digest_prefix"),
+            None,
+        )
+        new_brief = _fmt_data_file_brief(
+            item.get("new_badge"),
+            item.get("new_size_bytes"),
+            item.get("new_digest_prefix"),
+            item.get("label"),
+        )
+        print(f"{yel}~ [CONTENT] [{role}] {path}: {old_brief} -> {new_brief}{rst}")
+
+    for item in data_files.get("evidence_changed", []) or []:
+        if not isinstance(item, dict):
+            continue
+        role = _sanitize_untrusted_text(item.get("role") or "file")
+        path = _sanitize_untrusted_text(item.get("path") or "?")
+        old_b = _sanitize_untrusted_text(item.get("old_badge") or "unknown")
+        new_b = _sanitize_untrusted_text(item.get("new_badge") or "unknown")
+        old_alg = _sanitize_untrusted_text(item.get("old_algorithm"))
+        new_alg = _sanitize_untrusted_text(item.get("new_algorithm"))
+        old_dig = _sanitize_untrusted_text(item.get("old_digest_prefix"))
+        new_dig = _sanitize_untrusted_text(item.get("new_digest_prefix"))
+        extra_bits: List[str] = []
+        if old_alg != new_alg:
+            extra_bits.append(f"alg {old_alg or 'none'} -> {new_alg or 'none'}")
+        if old_dig or new_dig:
+            extra_bits.append(f"{old_dig or 'none'} -> {new_dig or 'none'}")
+        extra = f" ({'; '.join(extra_bits)})" if extra_bits else ""
+        print(f"{yel}~ [EVIDENCE] [{role}] {path}: {old_b} -> {new_b}{extra}{rst}")
+
+    trunc = data_files.get("records_truncated")
+    if isinstance(trunc, dict) and trunc.get("old") != trunc.get("new"):
+        print(
+            f"{yel}~ [TRUNCATED] records_truncated: {trunc.get('old', 0)} -> {trunc.get('new', 0)}{rst}"
+        )
+
+    meta_items = data_files.get("metadata_only_changed")
+    if isinstance(meta_items, list) and meta_items:
+        preview_limit = 5
+        shown: List[str] = []
+        for item in meta_items[:preview_limit]:
+            if not isinstance(item, dict):
+                continue
+            role = _sanitize_untrusted_text(item.get("role") or "file")
+            path = _sanitize_untrusted_text(item.get("path") or "?")
+            fields = item.get("changed_fields")
+            field_list = (
+                ",".join(_sanitize_untrusted_text(f) for f in fields if isinstance(f, str))
+                if isinstance(fields, list)
+                else ""
+            )
+            suffix = f" ({field_list})" if field_list else ""
+            shown.append(f"[{role}] {path}{suffix}")
+        more = len(meta_items) - len(shown)
+        tail = f" (+{more} more)" if more > 0 else ""
+        print(f"{yel}~ [METADATA ONLY] {len(meta_items)} file(s): {'; '.join(shown)}{tail}{rst}")
+
+
+def _render_contention_section(
+    contention: Dict[str, Any],
+    use_color: bool,
+) -> None:
+    yel = Colors.YELLOW if use_color else ""
+    bold = Colors.BOLD if use_color else ""
+    rst = Colors.RESET if use_color else ""
+
+    print(f"\n{bold}--- Contention & Resource Deltas ---{rst}")
+
+    metrics = contention.get("metrics")
+    if isinstance(metrics, list):
+        for m in metrics:
+            if not isinstance(m, dict):
+                continue
+            old_v = m.get("old")
+            new_v = m.get("new")
+            delta = m.get("delta")
+            changed = ((old_v is None) != (new_v is None)) or (
+                isinstance(delta, (int, float))
+                and not isinstance(delta, bool)
+                and abs(float(delta)) > 1e-9
+            )
+            if not changed:
+                continue
+            label = _sanitize_untrusted_text(m.get("label") or m.get("metric") or "metric")
+            unit = str(m.get("unit") or "")
+            old_str = _fmt_metric_value(old_v, unit)
+            new_str = _fmt_metric_value(new_v, unit)
+            delta_parts: List[str] = []
+            d_str = _fmt_metric_delta(delta, unit)
+            if d_str:
+                delta_parts.append(d_str)
+            pct = m.get("pct_change")
+            if isinstance(pct, (int, float)) and not isinstance(pct, bool) and math.isfinite(pct):
+                delta_parts.append(f"{float(pct):+.1f}%")
+            delta_str = f" ({', '.join(delta_parts)})" if delta_parts else ""
+
+            caveat = " (node-wide, indicative only)" if m.get("indicative_only") is True else ""
+            note = _sanitize_untrusted_text(m.get("note"))
+            note_str = ""
+            if note and not (m.get("indicative_only") is True and "indicative" in note.lower()):
+                note_str = f" [{note}]"
+
+            print(f"{yel}~ {label}: {old_str} -> {new_str}{delta_str}{caveat}{note_str}{rst}")
+
+    shifts = contention.get("filesystem_shifts")
+    if isinstance(shifts, list):
+        for sh in shifts:
+            if not isinstance(sh, dict):
+                continue
+            loc = _sanitize_untrusted_text(sh.get("location") or "?")
+            old_fs = _sanitize_untrusted_text(sh.get("old_fstype") or "unknown")
+            new_fs = _sanitize_untrusted_text(sh.get("new_fstype") or "unknown")
+            old_net = sh.get("old_is_network")
+            new_net = sh.get("new_is_network")
+            old_tag = " (network)" if old_net is True else (" (local)" if old_net is False else "")
+            new_tag = " (network)" if new_net is True else (" (local)" if new_net is False else "")
+            print(f"{yel}~ [FILESYSTEM] {loc}: {old_fs}{old_tag} -> {new_fs}{new_tag}{rst}")
+
+    highlights = contention.get("highlights")
+    if isinstance(highlights, list):
+        for h in highlights:
+            clean_h = _sanitize_untrusted_text(h)
+            if clean_h:
+                print(f"  * {clean_h}")
+
+
+def _render_git_diff_section(
+    git_diff: Dict[str, Any],
+    use_color: bool,
+    max_length: int,
+    wrap: bool,
+) -> None:
+    grn = Colors.GREEN if use_color else ""
+    red = Colors.RED if use_color else ""
+    yel = Colors.YELLOW if use_color else ""
+    bold = Colors.BOLD if use_color else ""
+    rst = Colors.RESET if use_color else ""
+
+    print(f"\n{bold}--- Git Code Diff ---{rst}")
+    commit_a = _sanitize_untrusted_text(git_diff.get("commit_a"))
+    commit_b = _sanitize_untrusted_text(git_diff.get("commit_b"))
+    if commit_a and commit_b:
+        print(f"Commits: {commit_a[:8]}..{commit_b[:8]}")
+
+    dirty_warning = _sanitize_untrusted_text(git_diff.get("dirty_warning"))
+    if dirty_warning:
+        print(f"{yel}WARNING: {dirty_warning}{rst}")
+
+    status = git_diff.get("status")
+    if status == "same_commit":
+        print("Same commit (no committed code differences).")
+        return
+    if status != "ok":
+        reason = _sanitize_untrusted_text(git_diff.get("reason") or "git diff unavailable")
+        print(f"Unavailable: {reason}")
+        return
+
+    fc = git_diff.get("files_changed", 0)
+    ins = git_diff.get("insertions", 0)
+    dels = git_diff.get("deletions", 0)
+    print(f"Summary: {fc} file(s) changed, +{ins} / -{dels}")
+
+    files = git_diff.get("files")
+    if isinstance(files, list):
+        for f in files:
+            if not isinstance(f, dict):
+                continue
+            fpath = _sanitize_untrusted_text(f.get("path") or "?")
+            if f.get("binary"):
+                print(f"  {fpath} (binary)")
+            else:
+                print(f"  {fpath} (+{f.get('insertions', 0)} / -{f.get('deletions', 0)})")
+
+    patch = git_diff.get("patch")
+    if isinstance(patch, str) and patch:
+        for raw_line in patch.splitlines():
+            clean_line = _sanitize_patch_line(raw_line)
+            if not wrap and len(clean_line) > max_length:
+                clean_line = clean_line[: max(0, max_length)] + " ... [TRUNCATED]"
+            if use_color:
+                if clean_line.startswith("+") and not clean_line.startswith("+++"):
+                    print(f"  {grn}{clean_line}{rst}")
+                elif clean_line.startswith("-") and not clean_line.startswith("---"):
+                    print(f"  {red}{clean_line}{rst}")
+                elif clean_line.startswith("@@"):
+                    print(f"  {yel}{clean_line}{rst}")
+                else:
+                    print(f"  {clean_line}")
+            else:
+                print(f"  {clean_line}")
+
+    if git_diff.get("patch_truncated"):
+        print(f"{yel}... [patch truncated]{rst}")
+
+
+def _render_extensions(
+    extensions: Dict[str, Any],
+    use_color: bool,
+    max_length: int = 300,
+    wrap: bool = False,
+) -> None:
+    """Render active regression sections from ``diff_report['extensions']``."""
+    phase_timing = extensions.get("phase_timing")
+    if isinstance(phase_timing, dict) and phase_timing.get("has_changes") is True:
+        _render_phase_timing_section(phase_timing, use_color)
+
+    data_files = extensions.get("data_files")
+    if isinstance(data_files, dict) and data_files.get("has_changes") is True:
+        _render_data_files_section(data_files, use_color)
+
+    contention = extensions.get("contention")
+    if isinstance(contention, dict) and contention.get("has_changes") is True:
+        _render_contention_section(contention, use_color)
+
+    git_diff = extensions.get("git_diff")
+    if isinstance(git_diff, dict):
+        _render_git_diff_section(git_diff, use_color, max_length=max_length, wrap=wrap)
+
+
 def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int = 300, wrap: bool = False, depth: str = "basic") -> None:
     """Print a plain-text diff using +/- prefixes (git-style)."""
     grn = Colors.GREEN if use_color else ""
@@ -185,7 +640,9 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
     added = diff_report.get("added", {})
     removed = diff_report.get("removed", {})
     modified = diff_report.get("modified", {})
-    if not added and not removed and not modified:
+    extensions = diff_report.get("extensions")
+    has_ext_output = _has_extension_output(extensions)
+    if not added and not removed and not modified and not has_ext_output:
         print("(no differences)")
 
     # ADDED
@@ -256,6 +713,10 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
         if note:
             print(f"    {yel}note: {note}{rst}")
 
+    # REGRESSION EXTENSIONS (if present and active)
+    if has_ext_output and isinstance(extensions, dict):
+        _render_extensions(extensions, use_color=use_color, max_length=max_length, wrap=wrap)
+
     # SAME (if present)
     same = diff_report.get("same", {})
     if same:
@@ -305,7 +766,7 @@ def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
     return cell
 
 
-def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int = 300) -> None:
+def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int = 300, wrap: bool = False) -> None:
     """Aligned two-column table view: 'change | field | A -> B'. Opt-in (--table)."""
     grn = Colors.GREEN if use_color else ""
     red = Colors.RED if use_color else ""
@@ -330,30 +791,34 @@ def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int 
     for k, v in sorted(diff_report.get("same", {}).items()):
         rows.append(("=", "", k, _cell(v)))
 
-    print("--- Pubrun Diagnostic Difference ---")
-    if not has_differences:
-        print("(no differences)")
-    if not rows:
-        return
+    extensions = diff_report.get("extensions")
+    has_ext_output = _has_extension_output(extensions)
 
-    # Column widths (based on the uncolored text), capped so a huge key can't blow out.
-    key_w = min(48, max(len("Field"), max(len(k) for _, _, k, _ in rows)))
-    use_unicode_ellipsis = _can_encode("\u2026", sys.stdout)
-    print(f"{bold}{'':1}  {'Field'.ljust(key_w)}  Change{rst}")
-    print(f"{'-' * (key_w + 12)}")
-    for mark, color, k, detail in rows:
-        if len(k) <= key_w:
-            key_disp = k
-        elif use_unicode_ellipsis:
-            key_disp = k[: key_w - 1] + "\u2026"
-        elif key_w >= 4:
-            key_disp = k[: key_w - 3] + "..."
-        else:
-            key_disp = k[:key_w]
-        detail = detail.replace("\n", " ")
-        mark_str = f"{color}{mark}{rst}" if color else mark
-        detail_str = f"{color}{detail}{rst}" if color else detail
-        print(f"{mark_str}  {key_disp.ljust(key_w)}  {detail_str}")
+    print("--- Pubrun Diagnostic Difference ---")
+    if not has_differences and not has_ext_output:
+        print("(no differences)")
+    if rows:
+        # Column widths (based on the uncolored text), capped so a huge key can't blow out.
+        key_w = min(48, max(len("Field"), max(len(k) for _, _, k, _ in rows)))
+        use_unicode_ellipsis = _can_encode("\u2026", sys.stdout)
+        print(f"{bold}{'':1}  {'Field'.ljust(key_w)}  Change{rst}")
+        print(f"{'-' * (key_w + 12)}")
+        for mark, color, k, detail in rows:
+            if len(k) <= key_w:
+                key_disp = k
+            elif use_unicode_ellipsis:
+                key_disp = k[: key_w - 1] + "\u2026"
+            elif key_w >= 4:
+                key_disp = k[: key_w - 3] + "..."
+            else:
+                key_disp = k[:key_w]
+            detail = detail.replace("\n", " ")
+            mark_str = f"{color}{mark}{rst}" if color else mark
+            detail_str = f"{color}{detail}{rst}" if color else detail
+            print(f"{mark_str}  {key_disp.ljust(key_w)}  {detail_str}")
+
+    if has_ext_output and isinstance(extensions, dict):
+        _render_extensions(extensions, use_color=use_color, max_length=max_length, wrap=wrap)
 
 
 def print_diff(diff_report: Dict[str, Any], no_color: bool = False, wrap: bool = False, max_length: int = 300, depth: str = "basic", table: bool = False) -> None:
@@ -370,6 +835,6 @@ def print_diff(diff_report: Dict[str, Any], no_color: bool = False, wrap: bool =
     """
     has_colors = _has_color(no_color)
     if table:
-        _render_table(diff_report, has_colors, max_length=max_length)
+        _render_table(diff_report, has_colors, max_length=max_length, wrap=wrap)
     else:
         _render_inline(diff_report, has_colors, max_length=max_length, wrap=wrap, depth=depth)

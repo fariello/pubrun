@@ -37,6 +37,7 @@ _REPORT_ONLY_MODULES = [
     "pubrun.report.checks",
     "pubrun.report.json_output",
     "pubrun.report.reproducibility",
+    "pubrun.reconcile",
 ]
 
 _MODES = ["auto", "noauto", "full", "nopatch", "noconsole", "minimal"]
