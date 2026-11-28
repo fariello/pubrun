@@ -6,9 +6,11 @@
 - Scope: Coordination of three right-sized child plans for Set `wave2-bundle`: `tni9ek` (Order 01: generalized structural share-safety gate and schema-preserving run-artifact redaction engine under `src/pubrun/bundle/`), `e2nz8u` (Order 02: portable `.zip` and `.tar.gz` bundle exporter with policy-checked `meta_ref` hydration, scrubbed tar headers, archive verifier, and optional RO-Crate 1.1 JSON-LD metadata builder), and `9po32s` (Order 03: `pubrun bundle` Command-Line Interface (CLI) subcommand in `src/pubrun/__main__.py`, documentation updates across `docs/` and `README.md`, end-to-end CLI tests, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-bundle-00-n9ivn1-portable-provenance-bundle-export-with-fail-closed-share-saf.ipd.md
 - Item-Dependencies: executed:tni9ek, executed:e2nz8u, executed:9po32s
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: f6460e00b3aaace249fc780e821858dbba99c772a24a052ae218b8bf86de7a90
+- Coverage-Fingerprint: d1d2c711564954c8aaa710f5acd1fd2f6277b13b3fca6430a9a778f2f1c6ad70
 - Coverage-Checked: 2026-11-28 by host-default
 - Short-Description: Orchestrate Set wave2-bundle delivering pubrun bundle portable provenance export with fail-closed share-safety gate and optional RO-Crate
 - Work-Kind: feature
@@ -24,6 +26,8 @@
 
 ## Workflow history
 
+- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
+- 2026-11-28 coverage pass (aw agy run): fingerprint d1d2c7115649, model by host-default
 - 2026-11-28 to-review (aw set): Authored review-ready orchestrator plan for Set wave2-bundle from backlog item 777g1f
 - 2026-11-28 coverage pass (aw agy run): fingerprint f6460e00b3aa, model by host-default
 - 2026-11-28 draft (Antigravity): created.
@@ -33,6 +37,8 @@
 Deliver all requirements of backlog item `777g1f` through three ordered, right-sized child plans so users can export and verify self-contained, fail-closed share-safe `.zip` and `.tar.gz` provenance bundles with optional RO-Crate 1.1 JSON-LD metadata using `pubrun bundle`.
 
 ### Set dependency architecture
+
+The flowchart below shows the execution order and dependency relationships across the three child plans (`tni9ek`, `e2nz8u`, `9po32s`) feeding into Order 00 orchestrator retirement (`n9ivn1`).
 
 ```mermaid
 flowchart TD
@@ -80,15 +86,15 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Completion criteria (the whole Set is done only when)
 
-- `src/pubrun/bundle/share_safety.py` and `src/pubrun/bundle/redact.py` exist using Python standard-library modules and `src/pubrun/capture/redaction.py` only, fail closed on any unredacted manifest identity field, home/user-profile path, observed/runtime username or hostname, secret/token, or parse error without echoing raw leaked values, produce redacted manifests valid against `schemas/manifest.schema.json`, and leave `src/pubrun/_bench/share_safety.py` untouched. Owner: `tni9ek`.
-- `src/pubrun/bundle/export.py` and `src/pubrun/bundle/rocrate.py` export self-contained `.zip` and `.tar.gz` provenance bundles with policy-checked `meta_ref` hydration, allowlisted members, scrubbed tar/gzip identity headers (`uid=0`, `gid=0`, `uname=""`, `gname=""`), SHA-256 `bundle_manifest.json` integrity inventory, optional conforming RO-Crate 1.1 `ro-crate-metadata.json`, atomic output writes that leave zero files on share-safety refusal, and safe in-memory `verify_bundle` verification. Owner: `e2nz8u`.
-- `pubrun bundle` and `pubrun bundle --verify` work end-to-end in `src/pubrun/__main__.py` with single-run, multi-run, `--all` + filter selection, `--format {zip,tar.gz}`, `--ro-crate`, `--include-logs`, `--redact-literal`, `--redact-pattern`, `--force`, strict RFC 8259 `--json` output, and `0`/`1`/`2` exit codes; `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` document the feature with zero added Unicode em/en dashes; and all targeted tests, full `pytest` (`--cov=src --cov-fail-under=78`), three-platform `mypy`, `scripts/sanitize_paths.py --check --all`, `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`, and wheel-packaging inclusion checks pass. Owner: `9po32s`.
+- `src/pubrun/bundle/share_safety.py` and `src/pubrun/bundle/redact.py` exist using Python standard-library modules, `src/pubrun/capture/redaction.py`, and lazy `src/pubrun/writer.py::_sanitize_json_value` only (zero new third-party dependencies); enforce union-normalized secret config (never narrowing defaults), fail closed on any unredacted manifest or config identity field, home/user-profile path, observed/runtime username or hostname, secret/token, half-redacted URI, unsafe dict key (using `<redacted-key>` in locations), empty-matching regex, or strict parse error without echoing raw leaked values; provide `redact_json_document_for_bundle` and `check_config_share_safe`; produce redacted manifests valid against `schemas/manifest.schema.json`; and leave `src/pubrun/_bench/share_safety.py` untouched. Owner: `tni9ek`.
+- `src/pubrun/bundle/export.py` and `src/pubrun/bundle/rocrate.py` export self-contained `.zip` and `.tar.gz` provenance bundles with policy-checked `meta_ref` hydration (stripping transient `"is_hydrated"` keys, scrubbing hydration warnings, and collecting `IdentityContext` from both raw and hydrated manifests), allowlisted regular-file collection, scrubbed tar/gzip identity headers (`gzip.GzipFile(filename="", ...)` + `tarfile.open(..., mode="w", format=PAX_FORMAT)` with `uid=0`, `gid=0`, `uname=""`, `gname=""`) and deterministic `0o100644` zip modes, Secure Hash Algorithm 256 (SHA-256) `bundle_manifest.json` integrity inventory, optional conforming RO-Crate 1.1 `ro-crate-metadata.json` (covering `bundle_manifest.json` in `hasPart` plus URL and SPDX `license_id` forms), atomic output writes that leave zero files on share-safety refusal, and safe in-memory `verify_bundle` verification (rejecting traversal, symlinks, encryption, duplicate members, decompression bombs, gzip FNAME, and header/share-safety leaks). Owner: `e2nz8u`.
+- `pubrun bundle` and `pubrun bundle --verify` work end-to-end in `src/pubrun/__main__.py` (updating top-level `Command groups:` under `Publish & UI:`) with single-run, multi-run, `--all` + standard filter selection, `--dir`, `-o/--output`, `--format {zip,tar.gz}`, `--ro-crate`, `--license`, `--include-logs`, `--no-events`, `--redact-literal`, `--redact-pattern` (rejecting empty-matching patterns), `--force`, strict Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) `--json` output (`schema_version`, `pubrun_version`, `mode`), and `0`/`1`/`2` exit codes; `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` document the feature with zero added Unicode em or en dashes; and all targeted tests, full `pytest` (`--cov=src --cov-fail-under=78`, plus `-p randomly` when installed), three-platform `mypy` (`linux`, `win32`, `darwin`), `scripts/sanitize_paths.py --check --all`, `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`, untouched `src/pubrun/_bench/share_safety.py`, and wheel-packaging inclusion checks pass. Owner: `9po32s`.
 
 ## Cross-IPD validation
 
 - Scope-path serialization: `tni9ek` (Order 01) creates `src/pubrun/bundle/__init__.py` and `e2nz8u` (Order 02, depending on `executed:tni9ek`) extends its exports; all other Scope-Paths across `tni9ek`, `e2nz8u`, and `9po32s` are strictly disjoint, verified by `9po32s` running the full combined test suite after both dependencies execute.
-- `e2nz8u` verifies that `export_bundle` composes cleanly with `tni9ek` (`redact_*` + `check_bundle_members_share_safe`), produces `schemas/manifest.schema.json`-valid bundled manifests even after parent `meta_ref` hydration, and fails closed with zero archive bytes written when a leak is injected.
-- `9po32s` verifies end-to-end integration across `tni9ek`, `e2nz8u`, and `src/pubrun/__main__.py` via fresh-subprocess `pubrun bundle` export + `--verify` tests, `tests/test_report_subpackage_integrity.py` (all six import modes cleanly import `pubrun.bundle`), untouched `src/pubrun/_bench/share_safety.py` + `benchmarks/test_share_safety.py`, full `pytest` with coverage `>= 78%`, three-platform `mypy` (`linux`, `win32`, `darwin`), wheel-inclusion check for `pubrun/bundle/`, and `scripts/sanitize_paths.py --check --all`.
+- `e2nz8u` verifies that `export_bundle` composes cleanly with `tni9ek` (`redact_*` + `check_bundle_members_share_safe`), produces `schemas/manifest.schema.json`-valid bundled manifests even after parent `meta_ref` hydration (with `"is_hydrated"` stripped), and fails closed with zero archive bytes written when a leak is injected.
+- `9po32s` verifies end-to-end integration across `tni9ek`, `e2nz8u`, and `src/pubrun/__main__.py` via fresh-subprocess `pubrun bundle` export + `--verify` tests, `tests/test_report_subpackage_integrity.py` (all six import modes cleanly import `pubrun.bundle`), untouched `src/pubrun/_bench/share_safety.py` + `benchmarks/test_share_safety.py`, full `pytest` with coverage `>= 78%` (plus `-p randomly` when installed), three-platform `mypy` (`linux`, `win32`, `darwin`), wheel-inclusion check for `pubrun/bundle/`, modified-line doc dash check, and `scripts/sanitize_paths.py --check --all`.
 
 ## Deferred / out of scope (with reason)
 
@@ -108,7 +114,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Required tests / validation
 
-This orchestrator runs no commands directly. Each child runs its own targeted unit and `mypy` checks during execution (`tni9ek`, `e2nz8u`), and child `9po32s` executes the whole-Set acceptance, packaging, and regression suite: `tests/test_bundle_*.py`, `tests/test_cli.py`, `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`, full `pytest tests/ -m "not slow" --cov=src --cov-fail-under=78`, three-platform `mypy` (`linux`, `win32`, `darwin`), `scripts/sanitize_paths.py --check --all`, documentation em/en dash check, and wheel-inclusion check for `pubrun/bundle/`.
+This orchestrator runs no commands directly. Each child runs its own targeted unit and 3-platform `mypy` checks during execution (`tni9ek` covering `tests/test_bundle_share_safety.py`, `tests/test_bundle_redact.py`, `tests/test_redaction.py`, `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`; `e2nz8u` covering `tests/test_bundle_share_safety.py`, `tests/test_bundle_redact.py`, `tests/test_bundle_rocrate.py`, `tests/test_bundle_export.py`, `tests/test_hpc_hydration_e2e.py`, `tests/test_report_subpackage_integrity.py`), and child `9po32s` executes the whole-Set acceptance, packaging, and regression suite: `tests/test_bundle_*.py`, `tests/test_redaction.py`, `tests/test_hpc_hydration_e2e.py`, `tests/test_cli.py`, `tests/test_cli_negative_paths.py`, `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`, full `pytest tests/ -m "not slow" --cov=src --cov-fail-under=78` (plus `-p randomly` when installed), three-platform `mypy` (`linux`, `win32`, `darwin`), `scripts/sanitize_paths.py --check --all`, modified-line documentation em/en dash check, untouched `src/pubrun/_bench/share_safety.py` check, and wheel-inclusion check for `pubrun/bundle/`.
 
 ## Open questions
 
@@ -116,7 +122,7 @@ None. All archive layout, redaction, share-safety gate, RO-Crate 1.1, CLI flag, 
 
 ## Validation and cross-check (verify before reporting the Set complete)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
   - Required evidence: Pasted confirmation that `.aw/records/plans/executed/20261128-wave2-bundle-01-tni9ek-generalized-structural-share-safety-gate-and-bundle-redactio.ipd.md` exists, carries `- Status: executed`, has all `E-*` performed and all `V-*` passed, and passes `aw ipd lint --phase post-transition`.
@@ -139,6 +145,8 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Cohesion rationale: not required
 
 Execution contract (applies once approved by a human):
-1. **Retirement-only orchestrator:** This Order-0 orchestrator performs no code, test, or documentation edits. Under `aw oc run` or `aw agy run`, once every child (`tni9ek`, `e2nz8u`, `9po32s`) reaches `executed`, the runner retires `n9ivn1` to `.aw/records/plans/executed/`.
-2. **Approval gate:** No child plan may execute until explicit human approval is recorded (`aw ipd set approved wave2-bundle --by-human`).
-3. **Child execution order:** Children execute strictly in dependency order (`tni9ek` -> `e2nz8u` -> `9po32s`), each in an isolated worktree through the merge-and-revalidate gate.
+1. **Open questions and approval:** All open questions are resolved (zero open questions). No child plan may execute until explicit human approval is recorded (`aw ipd set approved wave2-bundle --by-human`).
+2. **Scope declaration and execution order:** `- Scope-Paths:` declares only this orchestrator file (`.aw/records/plans/pending/20261128-wave2-bundle-00-n9ivn1-portable-provenance-bundle-export-with-fail-closed-share-saf.ipd.md`); this Order-0 orchestrator performs no code, test, or documentation edits. Children execute strictly in dependency order (`tni9ek` -> `e2nz8u` -> `9po32s`), each in an isolated worktree through the merge-and-revalidate gate. Any scope delta at manual finalization requires `--scope-reason` or `--scope-ack`.
+3. **Validation honesty (hard requirement):** When finalized manually outside a runner, every `V-*` `Observed evidence:` field must paste actual verification command output from this workspace confirming each child plan reached `executed` and passed `aw ipd lint --phase post-transition`; never claim checks passed without running them.
+4. **Commits and push policy:** Any manual lifecycle commit must use `aw commit` scoped strictly to this plan's files (never `git add -A`, bare `git add`, `git commit -a`, or raw `git commit`). Never push, tag, or publish.
+5. **Lifecycle finalization:** Under `aw oc run` or `aw agy run`, once every child (`tni9ek`, `e2nz8u`, `9po32s`) reaches `executed`, the runner owns retiring `n9ivn1` to `.aw/records/plans/executed/`. When finalized manually outside a runner, run `aw ipd lint --phase pre-transition` and then `aw ipd finalize n9ivn1` only after every `E-*` item is `performed` and every `V-*` item is `pass`.
