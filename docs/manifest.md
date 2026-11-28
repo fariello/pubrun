@@ -158,6 +158,7 @@ Array of subprocess records. Each element:
 | `error` | string \| null | Optional. Bounded, redacted error detail when an explicit wrapper's launch failed. |
 | `cwd` | string \| null | Working directory passed to the subprocess. The global spy records the `cwd=` argument passed to `subprocess.Popen` (else `null`) and `null` for `os.system`; the explicit `pubrun.subprocess` and `pubrun.popen` wrappers omit this key. |
 | `exit_code` | int \| null | Exit code, or `null` when `pubrun` did not observe the exit. |
+| `resolved_executable` | string \| null | Schema-reserved optional field (not populated by current runtime capture). |
 | `capture_state` | object | `"complete"` for exit code 0, `"failed"` for a nonzero exit code or a failed launch (with a redacted `detail`), and `"partial"` with a `detail` while the process runs, when `pubrun` did not observe its exit by finalization, or when its exit status is unavailable. See [Capture State](#capture-state). |
 
 ---

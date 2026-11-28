@@ -30,6 +30,7 @@ import copy
 import getpass
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -531,9 +532,25 @@ def run(
     if out_path is not None:
         out_file = Path(out_path)
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
+        out_file.write_text(_dumps_compact_strict(result), encoding="utf-8")
         print(f"\nWrote {out_file}", file=sys.stderr)
     return result
+
+
+def _sanitize_json_strict(value):
+    """Recursively replace non-finite floats (NaN/Inf) with None for RFC 8259 JSON."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_json_strict(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_json_strict(v) for v in value]
+    return value
+
+
+def _dumps_compact_strict(payload) -> str:
+    """Serialize payload as compact strict RFC 8259 JSON (allow_nan=False)."""
+    return json.dumps(_sanitize_json_strict(payload), separators=(",", ":"), allow_nan=False)
 
 
 def _utc_stamp() -> str:
@@ -836,7 +853,7 @@ def main() -> None:
 
     red_path.parent.mkdir(parents=True, exist_ok=True)
     # Compact (no indent): the redacted copy must fit GitHub's issue-body cap.
-    red_path.write_text(json.dumps(redacted, separators=(",", ":")), encoding="utf-8")
+    red_path.write_text(_dumps_compact_strict(redacted), encoding="utf-8")
     print(f"Wrote redacted result {red_path}", file=sys.stderr)
     # Non-fatal size guard: warn if the shareable file is too big for the GitHub issue-body
     # submission path (~65 KB); suggest attaching the file / using the gist path instead.

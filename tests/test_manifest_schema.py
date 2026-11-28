@@ -975,16 +975,43 @@ def test_large_script_sha256_skipped_and_early_ghost_and_resources_conform(tmp_p
         "mtime": 1700000000.0,
         "sha256_skipped": "file exceeds 1MB",
     }
+    manifest["invocation"]["inputs"] = [
+        {
+            "arg_index": 1,
+            "path": str(tmp_path / "huge.bin"),
+            "real_path": str(tmp_path / "huge.bin"),
+            "is_dir": False,
+            "size": 200_000_000,
+            "mtime": 1700000000.0,
+            "ctime": 1700000000.0,
+            "md5": None,
+            "md5_skipped": "file exceeds 104857600 bytes",
+        }
+    ]
+    manifest["filesystem"] = {
+        "output_dir": {
+            "path": str(tmp_path),
+            "mount_point": "/",
+            "fstype": "ext4",
+            "is_network": False,
+        },
+        "run_dir": {
+            "path": str(tmp_path / "run"),
+            "capture_state": {"status": "failed", "detail": "no matching mount"},
+        },
+        "capture_state": {"status": "complete"},
+    }
     manifest["resources"] = {
         "peak_rss_bytes": 1024 * 1024,
         "system_memory": {
-            "total_bytes": 8 * 1024**3,
-            "min_available_bytes": 4 * 1024**3,
+            "start": {"total_bytes": 8 * 1024**3, "available_bytes": 5 * 1024**3},
+            "last": {"total_bytes": 8 * 1024**3, "available_bytes": 4 * 1024**3},
+            "min_available": {"total_bytes": 8 * 1024**3, "available_bytes": 4 * 1024**3},
         },
         "io_counters": {
-            "first": {"read_bytes": 0, "write_bytes": 0},
-            "last": {"read_bytes": 4096, "write_bytes": 2048},
-            "delta": {"read_bytes": 4096, "write_bytes": 2048},
+            "start": {"rchar": 0, "wchar": 0, "read_bytes": 0, "write_bytes": 0},
+            "last": {"rchar": 8192, "wchar": 4096, "read_bytes": 4096, "write_bytes": 2048},
+            "delta": {"rchar": 8192, "wchar": 4096, "read_bytes": 4096, "write_bytes": 2048},
         },
         "capture_state": {"status": "complete"},
     }
@@ -1006,3 +1033,39 @@ def test_large_script_sha256_skipped_and_early_ghost_and_resources_conform(tmp_p
         jsonschema.validate(ghost_dict, _schema())
     finally:
         ghost.stop()
+
+
+def test_crashed_run_sanitizes_invalid_pid_and_populates_started_at_utc(tmp_path):
+    """close_out_crashed_run coerces negative/bad pid to None and populates missing started_at_utc."""
+    from pubrun.status import close_out_crashed_run
+
+    # 1. Fallback manifest with bad/negative pid coerces pid to None and validates.
+    run_dir1 = tmp_path / "pubrun-badpid-20261126T000000Z-1-badp0001"
+    run_dir1.mkdir()
+    close_out_crashed_run(run_dir1, {"pid": -7, "run_id": "badp0001"})
+    m1 = json.loads((run_dir1 / "manifest.json").read_text(encoding="utf-8"))
+    assert m1["process"]["pid"] is None
+    jsonschema.validate(m1, _schema())
+
+    # 2. Existing non-terminal manifest missing timing.started_at_utc gets populated.
+    run_dir2 = tmp_path / "pubrun-notime-20261126T000000Z-2-notm0002"
+    run_dir2.mkdir()
+    m_partial = _make_manifest(tmp_path)
+    m_partial["status"] = {"outcome": "running", "capture_state": {"status": "partial"}}
+    m_partial["timing"] = {"capture_state": {"status": "partial"}}
+    (run_dir2 / "manifest.json").write_text(json.dumps(m_partial), encoding="utf-8")
+    close_out_crashed_run(run_dir2, {"pid": 99999999})
+    m2 = json.loads((run_dir2 / "manifest.json").read_text(encoding="utf-8"))
+    assert m2["status"]["outcome"] == "crashed"
+    assert isinstance(m2["timing"]["started_at_utc"], float)
+    jsonschema.validate(m2, _schema())
+
+
+def test_harness_dumps_compact_strict_sanitizes_non_finite_floats():
+    """Benchmark strict JSON serializer replaces NaN/Inf with null and rejects raw NaN."""
+    from pubrun._bench.harness import _dumps_compact_strict
+
+    raw = {"ok": 1.25, "nan": float("nan"), "inf": float("inf"), "nested": [float("-inf")]}
+    text = _dumps_compact_strict(raw)
+    assert "NaN" not in text and "Infinity" not in text
+    assert json.loads(text) == {"ok": 1.25, "nan": None, "inf": None, "nested": [None]}

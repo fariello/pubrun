@@ -119,6 +119,15 @@ def load_config(repo_root: Path) -> Config:
     """
     cfg = Config()
     if _toml is None:
+        present = [
+            name for name in (".sanitize-allow.toml", ".sanitize-local.toml")
+            if (repo_root / name).is_file()
+        ]
+        if present:
+            print(
+                f"Warning: TOML parser (tomllib/tomli) unavailable; skipping {', '.join(present)}.",
+                file=sys.stderr,
+            )
         return cfg
     for name in (".sanitize-allow.toml", ".sanitize-local.toml"):
         path = repo_root / name

@@ -197,3 +197,13 @@ def test_custom_match_replace(tmp_path):
     rc = sp.main(["--fix", "--match", r"\d{5}", "--replace", "<n>", str(f)])
     assert rc == 0
     assert f.read_text(encoding="utf-8") == "build <n> done\n"
+
+
+def test_load_config_warns_when_toml_unavailable(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".sanitize-allow.toml").write_text('whitelist = ["ok"]\n', encoding="utf-8")
+    monkeypatch.setattr(sp, "_toml", None)
+    cfg = sp.load_config(tmp_path)
+    assert cfg.whitelist == []
+    err = capsys.readouterr().err
+    assert ".sanitize-allow.toml" in err
+    assert "TOML parser" in err

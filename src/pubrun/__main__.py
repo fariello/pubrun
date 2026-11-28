@@ -581,7 +581,7 @@ def _run_rerun(
                 "executable_as_printed": executable_as_printed,
                 "assessment": assessment,
             }
-            print(json.dumps(payload, indent=2))
+            print(_dump_strict_json(payload, indent=2))
             if strict_failed:
                 sys.exit(1)
             return
@@ -714,7 +714,7 @@ def _run_rerun(
                 "executable_as_printed": executable_as_printed,
                 "assessment": lock_assessment,
             }
-            print(json.dumps(payload, indent=2))
+            print(_dump_strict_json(payload, indent=2))
             if strict_enabled:
                 sys.exit(1)
             return
@@ -1424,7 +1424,7 @@ def _fmt_finding(f: dict, use_color: bool) -> str:
 def _emit_findings(findings: list, *, show_suggestions: bool, as_json: bool, header: str) -> None:
     """Print findings honoring NO_COLOR, terse-by-default, and --json. Never raises."""
     if as_json:
-        print(json.dumps({"findings": findings}, indent=2))
+        print(_dump_strict_json({"findings": findings}, indent=2))
         return
     use_color = _out.use_color(sys.stdout)
     warns = [f for f in findings if f.get("severity") == "warn"]
@@ -1464,8 +1464,8 @@ def _run_self_check(show_suggestions: bool, as_json: bool, strict: bool, quiet: 
         sys.exit(1)
 
     if as_json:
-        print(json.dumps({"checks": checks, "findings": findings,
-                          "elapsed_seconds": round(elapsed, 3)}, indent=2))
+        print(_dump_strict_json({"checks": checks, "findings": findings,
+                                 "elapsed_seconds": round(elapsed, 3)}, indent=2))
     elif quiet:
         # Terse one-liner (the pre-1.4.0 default; kept for scripts/CI).
         _emit_findings(findings, show_suggestions=show_suggestions, as_json=False,
@@ -1565,7 +1565,7 @@ def _run_inspect(
     )
 
     if as_json:
-        print(json.dumps(assessment, indent=2))
+        print(_dump_strict_json(assessment, indent=2))
     else:
         use_color = _out.use_color(sys.stdout)
         findings = assessment.get("findings") or []
@@ -2510,8 +2510,8 @@ def _run_bench(iterations, passes, quick, local, submit, yes, as_json, unredacte
         sys.exit(rc)
     redacted_path = redacted_target
     if as_json:
-        print(json.dumps({"redacted": str(redacted_path),
-                          "unredacted": str(out_path) if unredacted else None}))
+        print(_dump_strict_json({"redacted": str(redacted_path),
+                                 "unredacted": str(out_path) if unredacted else None}, indent=None))
         return
 
     if no_submit:
@@ -2929,7 +2929,7 @@ def _show_info() -> None:
 
     print("--- [ Invocation Details ] ---")
     data = {"invocation": get_invocation({}), "hardware": get_hardware({})}
-    print(json.dumps(data, indent=2))
+    print(_dump_strict_json(data, indent=2))
     print("\nIf GPU details are missing here, your active Python environment")
     print("may not have `nvidia-smi` on PATH or permission to query GPU devices.")
 

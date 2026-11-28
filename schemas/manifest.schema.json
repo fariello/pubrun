@@ -734,6 +734,12 @@
                                     "string",
                                     "null"
                                 ]
+                            },
+                            "md5_skipped": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
                             }
                         }
                     },
@@ -2265,6 +2271,44 @@
                                 "boolean",
                                 "null"
                             ]
+                        },
+                        "capture_state": {
+                            "$ref": "#/$defs/capture_state"
+                        }
+                    }
+                },
+                "output_dir": {
+                    "type": [
+                        "object",
+                        "null"
+                    ],
+                    "properties": {
+                        "path": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "mount_point": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "fstype": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "is_network": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        },
+                        "capture_state": {
+                            "$ref": "#/$defs/capture_state"
                         }
                     }
                 },
@@ -2297,6 +2341,9 @@
                                 "boolean",
                                 "null"
                             ]
+                        },
+                        "capture_state": {
+                            "$ref": "#/$defs/capture_state"
                         }
                     }
                 },

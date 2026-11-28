@@ -855,6 +855,8 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                     pass
         if fallback_started_at is None:
             fallback_started_at = time.time()
+        raw_pid = _as_int(lock_data.get("pid"))
+        fallback_pid = raw_pid if (raw_pid is not None and raw_pid >= 0) else None
         manifest = {
             "schema_version": "1.0",
             "manifest_type": "pubrun-manifest",
@@ -881,7 +883,7 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                 "capture_state": {"status": "unavailable"},
             },
             "process": {
-                "pid": lock_data.get("pid"),
+                "pid": fallback_pid,
                 "capture_state": {"status": "partial"},
             },
             "host": {
@@ -919,11 +921,23 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
         timing = raw_timing if isinstance(raw_timing, dict) else {}
         timing["ended_at_utc"] = ended_at
         started_at_val = _as_float(timing.get("started_at_utc"))
+        if started_at_val is None:
+            started_at_val = _as_float(started_at)
         if started_at_val is not None:
+            timing["started_at_utc"] = started_at_val
             timing["elapsed_seconds"] = max(0.0, ended_at - started_at_val)
             timing["duration_clock"] = "wall_clock_estimated"
             timing["elapsed_basis"] = "crashed_estimate"
         else:
+            fallback_start = ended_at
+            for probe in (lock_path, run_dir):
+                try:
+                    if probe.exists():
+                        fallback_start = float(probe.stat().st_mtime)
+                        break
+                except OSError:
+                    pass
+            timing["started_at_utc"] = fallback_start
             timing["elapsed_seconds"] = None
             timing["duration_clock"] = None
             timing["elapsed_basis"] = None

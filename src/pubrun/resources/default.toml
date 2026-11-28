@@ -63,7 +63,7 @@ artifact_durability = "fsync"
 
 # Path to a parent meta.json for HPC parent-child hydration.
 # Set via PUBRUN_META_REF env var or pubrun.start(meta_ref="path.json").
-# When set, `pubrun report` and `pubrun methods` hydrate from the parent.
+# When set, `pubrun show` (and `pubrun methods` / `pubrun inspect`) hydrate from the parent.
 # meta_ref = ""
 
 
@@ -154,8 +154,9 @@ max_tracked_events = 1000000
 # (annotations, phases) always flush immediately regardless of this setting.
 flush_interval_events = 100
 
-# Behavior when pubrun.annotate() or pubrun.phase() is called with no
-# active run.
+# Behavior when inactive-guarded APIs (pubrun.annotate(), phase(), report(),
+# artifact(), register_file(), register_input(), register_output()) are called
+# with no active run.
 # Values: "ignore" (default, safest), "warn", "error" (raises RuntimeError)
 on_inactive_annotate = "ignore"
 
@@ -288,6 +289,10 @@ ignore_extensions = []
 # mtime and size.
 compute_md5 = false
 
+# Maximum single-file size (bytes) hashed when compute_md5 = true. Files larger
+# than this are recorded with md5_skipped instead of hashing. 0 = uncapped.
+max_md5_bytes = 104857600
+
 
 [capture.hardware]
 # -----------------------------------------------------------------------------
@@ -299,9 +304,9 @@ compute_md5 = false
 depth = "basic"
 
 # Per-command timeout (seconds) for hardware-inspection subprocesses
-# (nvidia-smi, system_profiler, sysctl, wmic). Bounds a hung tool (e.g. a
-# wedged GPU driver) so it cannot orphan the background hardware thread or leave
-# the manifest's hardware section stuck as non-terminal "pending".
+# (nvidia-smi, system_profiler, sysctl, or Windows fallback tools). Bounds a hung
+# tool (e.g. a wedged GPU driver) so it cannot orphan the background hardware
+# thread or leave the manifest's hardware section stuck as non-terminal "pending".
 timeout = 10
 
 # Total wall-clock budget (seconds) across all hardware-inspection subprocess
