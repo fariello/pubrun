@@ -29,6 +29,7 @@ Run identity.
 | Field | Type | Description |
 |---|---|---|
 | `run_id` | string | 8-character hex identifier (e.g., `"a1b2c3d4"`). |
+| `group_id` | string \| null | Optional user-supplied run group identifier (`pubrun.start(group=...)`, `PUBRUN_GROUP`, or `[core].group`). Omitted when unset. |
 | `library_version` | string \| null | Installed or active `pubrun` package version string (resolved from package metadata via `importlib.metadata`, or fallback `"1.0.0"` when metadata is unavailable). |
 | `library_commit` | string \| null | 40- or 64-character hex commit Secure Hash Algorithm (SHA) identifying the `pubrun` library itself, or `null` when unknown, timed out, nested, or stale. |
 | `capture_state` | object | See [Capture State](#capture-state). |
@@ -643,6 +644,25 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 | `sys_argv` | list[string] | Full `sys.argv` list (including `sys.argv[0]`). Sensitive values are redacted. Used when reconstructing invocation commands from a lock file (for example during crashed-run closeout or `pubrun rerun`). |
 | `import_mode` | string \| null | The active import mode (`"auto"`, `"noauto"`, `"nopatch"`, `"noconsole"`, `"minimal"`, or `"full"`). |
 | `import_selected_by` | string \| null | Who selected the mode (e.g., `"pubrun"`, `"pubrun.noauto"`). |
+| `scheduler` | object | Optional compact scheduler subset (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, omitting absent keys) captured from `os.environ` before writing `.pubrun.lock` so live and crashed Slurm tasks group in `pubrun status`. Omitted outside a detected scheduler allocation. |
+| `group_id` | string | Optional user-supplied run group identifier (`PUBRUN_GROUP` / `pubrun.start(group=...)`), preserved on crash closeout. Omitted when unset. |
+
+---
+
+## `scheduler` (optional)
+
+Present only when a supported batch scheduler environment (currently Slurm, when `SLURM_JOB_ID` or `SLURM_ARRAY_JOB_ID` is non-empty) is detected from `os.environ` with zero subprocess calls. Omitted completely on non-HPC runs.
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | string | Scheduler kind: `"slurm"` (schema also reserves `"pbs"`, `"lsf"`, `"sge"`, `"unknown"`). |
+| `job_id` | string \| null | `SLURM_JOB_ID` (optional). |
+| `array_job_id` | string \| null | `SLURM_ARRAY_JOB_ID` (optional). |
+| `array_task_id` | string \| null | `SLURM_ARRAY_TASK_ID` (optional). |
+| `array_task_count` | integer \| null | Non-negative integer parsed from `SLURM_ARRAY_TASK_COUNT` (omitted when malformed or negative). |
+| `job_name` | string \| null | `SLURM_JOB_NAME` (passed through secret heuristics redaction when `[redaction].env_enabled` is `true`). |
+| `partition` | string \| null | `SLURM_JOB_PARTITION` (optional). |
+| `capture_state` | object | `{"status": "complete"}` for live capture, or `{"status": "partial"}` when preserved by crashed-run closeout from `.pubrun.lock`. |
 
 **Example:**
 ```json

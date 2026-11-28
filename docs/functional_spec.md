@@ -400,6 +400,8 @@ An empty or whitespace-only `XDG_CONFIG_HOME` or `APPDATA` is treated as unset. 
 | `PUBRUN_NO_CONFIG_WALK` | When set to `"1"`, `"true"`, `"yes"`, or `"on"` (case-insensitive), restricts local project config discovery in both `config.py` and `_config_boot.py` to `start_dir` (`Path.cwd()`) only. |
 | `PUBRUN_REGISTER_ROOT` | Overrides `[registry].enabled` in `resolve_config()` (`1`/`true`/`yes`/`on` -> `true`; `0`/`false`/`no`/`off` -> `false`). Unrecognized non-empty values log a warning and fall back to the lower layer. |
 | `PUBRUN_STATE_DIR` | Overrides `[registry].state_dir` (expanded with `~` and `$VAR`) for user-level run-root markers under `<state_dir>/roots`. |
+| `PUBRUN_GROUP` | Sets optional `[core].group` (`run.group_id`) for grouping sweeps in `pubrun status`. Overridden by `pubrun.start(group="...")`. |
+| `PUBRUN_GROUP_ARRAYS` | Overrides `[display].group_arrays` (`"auto"`, `"always"`, or `"never"`) for Slurm array and `group_id` rollup grouping in `pubrun status`. |
 | `XDG_STATE_HOME` | POSIX default parent for the user-level run-root registry (`$XDG_STATE_HOME/pubrun/roots`, else `~/.local/state/pubrun/roots`). |
 | `LOCALAPPDATA` | Windows default parent for the user-level run-root registry (`%LOCALAPPDATA%\pubrun\roots`, else `~/.local/state/pubrun/roots`). |
 | `PUBRUN_META_REF` | Sets `[core].meta_ref`. Consumed in `resolve_config()` between local config and API overrides. |

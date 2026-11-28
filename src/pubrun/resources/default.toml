@@ -10,9 +10,10 @@
 #   1. Explicit API arguments (e.g., pubrun.start(capture={"hardware": {"depth": "deep"}}))
 #   2. Environment variables:
 #      PUBRUN_IMPORT_MODE, PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR,
-#      PUBRUN_META_REF, PUBRUN_NO_CONFIG_WALK, PUBRUN_REGISTER_ROOT,
-#      PUBRUN_STATE_DIR, PUBRUN_DEBUG, NO_COLOR, FORCE_COLOR, PUBRUN_COLOR,
-#      PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT, PUBRUN_RESULTS_DIR
+#      PUBRUN_META_REF, PUBRUN_GROUP, PUBRUN_NO_CONFIG_WALK,
+#      PUBRUN_REGISTER_ROOT, PUBRUN_STATE_DIR, PUBRUN_DEBUG, NO_COLOR,
+#      FORCE_COLOR, PUBRUN_COLOR, PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT,
+#      PUBRUN_GROUP_ARRAYS, PUBRUN_RESULTS_DIR
 #   3. Local project overrides (nearest ancestor .pubrun.toml over .config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
@@ -36,6 +37,11 @@ profile = "default"
 # local project config anchor to that project's root directory; overridden by
 # PUBRUN_OUTPUT_DIR.
 output_dir = ""
+
+# Optional user-supplied run group identifier (e.g. a sweep or study name)
+# recorded in manifest["run"]["group_id"] and collapsed into a rollup row in
+# `pubrun status`. Overridden by PUBRUN_GROUP or pubrun.start(group="...").
+group = ""
 
 # Legacy fallback when [imports].mode is unset. When [imports].mode is set
 # (the default is "auto"), [imports].mode takes precedence over core.auto_start;
@@ -488,6 +494,15 @@ icons = "auto"
 #   "compact" - Compact human units (e.g. 0s, 3s, 4m 12s, 3h 44m 59s).
 # Overridden by PUBRUN_ELAPSED_FORMAT.
 elapsed_format = "hms"
+
+# Whether `pubrun status` collapses Slurm array tasks (and runs sharing a
+# group_id) into a single rollup row.
+# Values:
+#   "auto"   - Collapse groups with 2 or more matching runs (default).
+#   "always" - Collapse any run with an array_job_id or group_id (even count 1).
+#   "never"  - Always render flat ungrouped rows.
+# Overridden by PUBRUN_GROUP_ARRAYS and CLI --group / --no-group.
+group_arrays = "auto"
 
 [methods]
 # -----------------------------------------------------------------------------

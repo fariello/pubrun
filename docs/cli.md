@@ -866,16 +866,17 @@ pubrun roots prune [--dry-run] [-y|--yes]
 Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file PID liveness checks. When a crashed run still has a `.pubrun.lock` file (its process is no longer alive), `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so this command can modify run directories.
 
 ```bash
-pubrun status [RUN_ID] [--dir PATH | --all-roots] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
+pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
 ```
 
 **Modes:**
 
 | Usage | Description |
 |---|---|
-| `pubrun status` | Compact table listing local runs; in text mode with no `--dir` and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
+| `pubrun status` | Compact table listing local runs, automatically collapsing multi-task Slurm arrays (and runs sharing `run.group_id`) into one rollup row (`#` = `arr`, task status counts, `<N>!` non-zero exit count). In text mode with no `--dir` and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
+| `pubrun status --job <ID>` | Drill down into individual tasks matching `array_job_id`, `job_id`, or `run.group_id`, sorted numerically by `TASK` ID ascending. Composes with `-s`, `-f`, `-n`, `-v`, and `--json`. Rejects a positional `RUN_ID` with exit `2`. |
 | `pubrun status --all-roots` | Scan all existing registered roots (plus the local root if present, deduplicated canonically) and display runs grouped by root directory. Applies `-n N` globally across all roots combined. Rejects `--dir` or positional `RUN_ID` with exit `2`. |
-| `pubrun status -v` | Verbose listing with PID, hostname, RSS, CPU, events, signals, and directory |
+| `pubrun status -v` | Verbose listing with PID, hostname, scheduler details (when present), RSS, CPU, events, signals, and directory |
 | `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
 
 **Options:**
@@ -884,9 +885,11 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [-v|--verbose] [--utc] [--json
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). Cannot be combined with `--all-roots`. |
 | `--all-roots` | List runs across all registered run roots grouped by canonical directory. Under `--json`, emits `{"total_runs", "matched_runs", "roots", "runs"}` with a `"root"` field on each run object. Bare `pubrun status --json` without `--all-roots` always stays strictly local. |
+| `--job JOB_ID` | Filter and drill down into individual runs matching Slurm `array_job_id`, `job_id`, or `run.group_id` (always ungrouped with a right-aligned `TASK` column). Cannot be combined with a positional `RUN_ID` (exits `2`). |
+| `--group`, `--no-group` | Force or disable Slurm array and `group_id` rollup grouping (last flag wins; overrides `PUBRUN_GROUP_ARRAYS` and `[display].group_arrays`). When grouping is active, `-n N` caps top-level grouped items (`array_groups` + standalone runs) in both text and `--json` mode, including all constituent tasks of selected groups in `runs`; pass `--no-group -n N` to cap individual runs strictly to `N`. |
 | `-v`, `--verbose` | Show detailed information for each run in the listing |
 | `--utc` | Display timestamps in UTC (`YYYY-MM-DD HH:MM` with a trailing `Z` suffix) instead of local time. Timestamps are always stored as UTC epochs; this only affects display. Also available on `pubrun show` (which omits the `Z` suffix), `pubrun roots`, and `pubrun res`/`cpu`/`mem`. |
-| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs"}` for a single-root listing, `{"total_runs", "matched_runs", "roots", "runs"}` with `--all-roots`, or `{"run": {...}}` when `RUN_ID` is given). |
+| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs", ["array_groups"]}` for a single-root listing, `{"total_runs", "matched_runs", "roots", "runs", ["array_groups"]}` with `--all-roots`, or `{"run": {...}}` when `RUN_ID` is given). Per-run `"scheduler"` and top-level `"array_groups"` are included only when present. |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters). |
 
 **Status Values:**

@@ -7,6 +7,7 @@ as completed/running/crashed, and renders tables or detailed views.
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -21,7 +22,7 @@ from pubrun.capture.liveness import (
     is_same_process,
 )
 from pubrun.config import _section, resolve_config
-from pubrun.report.output import get_elapsed_format, use_color, use_icons
+from pubrun.report.output import get_elapsed_format, get_group_arrays_mode, use_color, use_icons
 from pubrun.tracker import Run
 
 
@@ -331,6 +332,66 @@ def classify_timing_semantics(
     }
 
 
+_ANSI_ESC_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+_VALID_SCHEDULER_KINDS = frozenset({"slurm", "pbs", "lsf", "sge", "unknown"})
+_SLURM_LEGACY_KEYS = {
+    "SLURM_JOB_ID": "job_id",
+    "SLURM_ARRAY_JOB_ID": "array_job_id",
+    "SLURM_ARRAY_TASK_ID": "array_task_id",
+    "SLURM_JOB_NAME": "job_name",
+    "SLURM_JOB_PARTITION": "partition",
+}
+
+
+def _sanitize_terminal_text(value: Optional[str]) -> str:
+    """Strip ANSI escapes and ASCII control characters before terminal display."""
+    if not isinstance(value, str) or not value:
+        return ""
+    cleaned = _ANSI_ESC_RE.sub("", value)
+    cleaned = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in cleaned)
+    return " ".join(cleaned.split())
+
+
+def _plain_env_value(raw: Any) -> Optional[str]:
+    """Extract a non-empty plain string from a legacy manifest environment value."""
+    if isinstance(raw, str):
+        s = raw.strip()
+        return s if s else None
+    if isinstance(raw, dict):
+        if raw.get("representation") == "plain":
+            v = raw.get("value")
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    return None
+
+
+def _extract_legacy_slurm_env(env_section: Any) -> Dict[str, str]:
+    """Extract Slurm identifiers from manifest['environment']['variables'] (list or dict)."""
+    if not isinstance(env_section, dict):
+        return {}
+    variables = env_section.get("variables")
+    found: Dict[str, str] = {}
+    if isinstance(variables, list):
+        for entry in variables:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if isinstance(name, str) and name in _SLURM_LEGACY_KEYS:
+                val = _plain_env_value(entry.get("value"))
+                if val is not None:
+                    found[_SLURM_LEGACY_KEYS[name]] = val
+    elif isinstance(variables, dict):
+        for env_key, field_name in _SLURM_LEGACY_KEYS.items():
+            if env_key in variables:
+                val = _plain_env_value(variables.get(env_key))
+                if val is not None:
+                    found[field_name] = val
+    if "job_id" in found or "array_job_id" in found:
+        found["kind"] = "slurm"
+        return found
+    return {}
+
+
 class RunInfo:
     """Lightweight descriptor for a single run directory."""
 
@@ -357,6 +418,16 @@ class RunInfo:
         self.git_commit: Optional[str] = None
         self.cwd: Optional[str] = None
         self.outcome: Optional[str] = None
+
+        # Scheduler and grouping metadata (Spec rnh8y4)
+        self.scheduler_kind: Optional[str] = None
+        self.job_id: Optional[str] = None
+        self.array_job_id: Optional[str] = None
+        self.array_task_id: Optional[str] = None
+        self.job_name: Optional[str] = None
+        self.partition: Optional[str] = None
+        self.array_task_count: Optional[int] = None
+        self.group_id: Optional[str] = None
 
         # Live process info (only for running)
         self.rss_bytes: Optional[int] = None
@@ -452,8 +523,52 @@ class RunInfo:
                 self.hostname = hostname_val.get("value") or self.hostname
             elif isinstance(hostname_val, str):
                 self.hostname = hostname_val or self.hostname
+
+            run_sec = _section(data, "run")
+            if not self.group_id:
+                raw_gid = run_sec.get("group_id")
+                if isinstance(raw_gid, str) and raw_gid.strip():
+                    self.group_id = raw_gid.strip()
+            self._apply_scheduler_from_manifest(data, only_if_missing=True)
         except Exception:
             pass
+
+    def _apply_scheduler_dict(self, sched: Any, *, only_if_missing: bool = False) -> bool:
+        """Populate scheduler fields from a manifest/lock scheduler dict."""
+        if not isinstance(sched, dict):
+            return False
+        any_found = False
+        raw_kind = sched.get("kind")
+        if isinstance(raw_kind, str) and raw_kind.strip():
+            if not only_if_missing or not self.scheduler_kind:
+                self.scheduler_kind = raw_kind.strip()
+            any_found = True
+        for key, attr in (
+            ("job_id", "job_id"),
+            ("array_job_id", "array_job_id"),
+            ("array_task_id", "array_task_id"),
+            ("job_name", "job_name"),
+            ("partition", "partition"),
+        ):
+            val = sched.get(key)
+            if isinstance(val, str) and val.strip():
+                if not only_if_missing or not getattr(self, attr, None):
+                    setattr(self, attr, val.strip())
+                any_found = True
+        raw_cnt = _as_int(sched.get("array_task_count"))
+        if raw_cnt is not None and raw_cnt >= 0:
+            if not only_if_missing or self.array_task_count is None:
+                self.array_task_count = raw_cnt
+            any_found = True
+        return any_found
+
+    def _apply_scheduler_from_manifest(self, data: Dict[str, Any], *, only_if_missing: bool = False) -> None:
+        sched = data.get("scheduler")
+        if self._apply_scheduler_dict(sched, only_if_missing=only_if_missing):
+            return
+        legacy = _extract_legacy_slurm_env(data.get("environment"))
+        if legacy:
+            self._apply_scheduler_dict(legacy, only_if_missing=only_if_missing)
 
     def _classify(self) -> None:
         """Determine run status from artifacts on disk."""
@@ -515,7 +630,12 @@ class RunInfo:
                 return
             if self._keep_manifest:
                 self.manifest = data
-            self.run_id = _section(data, "run").get("run_id")
+            run_sec = _section(data, "run")
+            self.run_id = run_sec.get("run_id")
+            raw_gid = run_sec.get("group_id")
+            if isinstance(raw_gid, str) and raw_gid.strip():
+                self.group_id = raw_gid.strip()
+            self._apply_scheduler_from_manifest(data, only_if_missing=False)
             self.outcome = _section(data, "status").get("outcome", "unknown")
 
             timing = _section(data, "timing")
@@ -670,6 +790,10 @@ class RunInfo:
             self.hostname = data.get("hostname")
             self.git_commit = data.get("git_commit")
             self.cwd = data.get("cwd")
+            raw_gid = data.get("group_id")
+            if isinstance(raw_gid, str) and raw_gid.strip():
+                self.group_id = raw_gid.strip()
+            self._apply_scheduler_dict(data.get("scheduler"), only_if_missing=False)
 
             # Command-line arguments (and redacted inline code preview) from lock file.
             # Coerce every element to str so a non-string entry cannot crash the join.
@@ -792,9 +916,24 @@ def filter_runs(
     exit_code: Optional[int] = None,
     not_filter_str: Optional[str] = None,
     not_status_filter: Optional[str] = None,
+    job_id: Optional[str] = None,
 ) -> List[RunInfo]:
-    """Filter a list of runs by search pattern, status, age limit, limit count, and exit code."""
+    """Filter a list of runs by search pattern, status, job/group ID, age limit, limit count, and exit code."""
     _validate_limit(limit)
+
+    # 0. Filter by scheduler job_id / array_job_id / group_id (exact match after trim)
+    if job_id is not None:
+        target_job = job_id.strip() if isinstance(job_id, str) else ""
+        if not target_job:
+            return []
+        runs = [
+            r for r in runs
+            if (
+                r.array_job_id == target_job
+                or r.job_id == target_job
+                or r.group_id == target_job
+            )
+        ]
 
     # 1. Filter by status (validate non-empty tokens against VALID_STATUSES)
     if status_filter:
@@ -1024,13 +1163,17 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
             fallback_started_at = time.time()
         raw_pid = _as_int(lock_data.get("pid"))
         fallback_pid = raw_pid if (raw_pid is not None and raw_pid >= 0) else None
+        fallback_run_sec: Dict[str, Any] = {
+            "run_id": fallback_run_id,
+            "capture_state": {"status": "partial"},
+        }
+        raw_lock_gid = lock_data.get("group_id")
+        if isinstance(raw_lock_gid, str) and raw_lock_gid.strip():
+            fallback_run_sec["group_id"] = raw_lock_gid.strip()
         manifest = {
             "schema_version": "1.0",
             "manifest_type": "pubrun-manifest",
-            "run": {
-                "run_id": fallback_run_id,
-                "capture_state": {"status": "partial"},
-            },
+            "run": fallback_run_sec,
             "status": {
                 "outcome": "crashed",
                 "capture_state": {"status": "complete"},
@@ -1069,6 +1212,20 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                 "capture_state": {"status": "partial"},
             }
         }
+        raw_lock_sched = lock_data.get("scheduler")
+        if isinstance(raw_lock_sched, dict):
+            lk_kind = raw_lock_sched.get("kind")
+            if isinstance(lk_kind, str) and lk_kind in _VALID_SCHEDULER_KINDS:
+                preserved_sched: Dict[str, Any] = {"kind": lk_kind}
+                for skey in ("job_id", "array_job_id", "array_task_id", "job_name", "partition"):
+                    sval = raw_lock_sched.get(skey)
+                    if isinstance(sval, str) and sval.strip():
+                        preserved_sched[skey] = sval.strip()
+                raw_cnt = _as_int(raw_lock_sched.get("array_task_count"))
+                if raw_cnt is not None and raw_cnt >= 0:
+                    preserved_sched["array_task_count"] = raw_cnt
+                preserved_sched["capture_state"] = {"status": "partial"}
+                manifest["scheduler"] = preserved_sched
     else:
         # Update status of existing manifest to crashed
         manifest["status"] = {
@@ -1640,147 +1797,232 @@ def _render_summary(runs: List[RunInfo], *, color: Optional[bool] = None) -> str
     return f"{line1}\n{line2}"
 
 
-def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = None) -> str:
-    """Render a compact table of all runs.
+class ArrayGroup:
+    """Aggregated rollup of runs sharing a Slurm array job ID or explicit group ID."""
 
-    Args:
-        runs: The runs to display in the table (may be filtered/limited).
-        all_runs: The full unfiltered run set for the summary line. If None,
-            uses ``runs`` for both the table and the summary.
+    def __init__(self, kind: str, array_job_id: str, runs: List[RunInfo]) -> None:
+        self.kind: str = kind
+        self.array_job_id: str = array_job_id
+        self.runs: List[RunInfo] = list(runs)
 
-    Columns: #, RUN ID, SCRIPT, [COMMIT when width >= 76], STARTED, STATUS, EXIT, ELAPSED
-    Numeric columns (#, EXIT, ELAPSED) are right-aligned.
+        job_name: Optional[str] = None
+        for r in self.runs:
+            if r.job_name:
+                job_name = r.job_name
+                break
+        self.job_name: Optional[str] = job_name
+
+        statuses: Dict[str, int] = {}
+        commits_set: set = set()
+        latest: Optional[float] = None
+        max_elapsed: Optional[float] = None
+        non_zero_exits = 0
+
+        for r in self.runs:
+            statuses[r.status] = statuses.get(r.status, 0) + 1
+            if r.git_commit:
+                commits_set.add(r.git_commit)
+            if r.started_at_utc is not None:
+                if latest is None or r.started_at_utc > latest:
+                    latest = r.started_at_utc
+            if r.elapsed is not None:
+                if max_elapsed is None or r.elapsed > max_elapsed:
+                    max_elapsed = r.elapsed
+            if r.exit_code is not None and r.exit_code != 0:
+                non_zero_exits += 1
+
+        self.statuses: Dict[str, int] = statuses
+        self.commits: List[str] = sorted(commits_set)
+        self.latest_started_at_utc: Optional[float] = latest
+        self.max_elapsed_seconds: Optional[float] = max_elapsed
+        self.non_zero_exit_count: int = non_zero_exits
+
+    @property
+    def task_count(self) -> int:
+        return len(self.runs)
+
+    @property
+    def started_at_utc(self) -> Optional[float]:
+        return self.latest_started_at_utc
+
+    def to_json_dict(self) -> Dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "array_job_id": self.array_job_id,
+            "job_name": self.job_name,
+            "task_count": self.task_count,
+            "statuses": dict(self.statuses),
+            "latest_started_at_utc": self.latest_started_at_utc,
+            "max_elapsed_seconds": self.max_elapsed_seconds,
+            "commits": list(self.commits),
+        }
+
+
+def _group_key_for_run(r: RunInfo) -> Optional[Tuple[str, str]]:
+    if r.group_id:
+        return ("group", r.group_id)
+    if r.array_job_id:
+        return (r.scheduler_kind or "slurm", r.array_job_id)
+    return None
+
+
+def group_array_runs(
+    runs: List[RunInfo],
+    *,
+    mode: str = "auto",
+) -> List[Union[ArrayGroup, RunInfo]]:
+    """Collapse runs sharing ``group_id`` or ``(scheduler_kind, array_job_id)`` into ``ArrayGroup`` rows.
+
+    - ``"never"``: returns all runs ungrouped.
+    - ``"auto"``: collapses keys with >= 2 matching runs.
+    - ``"always"``: collapses any run carrying a group or array ID (count >= 1).
     """
-    if not runs:
-        if all_runs:
-            return (
-                f"0 of {len(all_runs)} runs matched the filter criteria. "
-                "Run 'pubrun status' to list all runs."
-            )
-        return _NO_RUNS_GUIDANCE
+    if mode == "never" or not runs:
+        return list(runs)
 
-    use_ansi = use_color(sys.stdout)
-    show_icons = use_icons(sys.stdout)
-    term_width = _get_terminal_width()
-
-    # Recency index (#1 = most recent) from the FULL run set, so the number a user passes
-    # to any command (`pubrun show 2`) matches what this column shows even when filtered.
-    recency_of = {}
-    _order = all_runs if all_runs is not None else runs
-    for i, r in enumerate(_order, start=1):
-        recency_of[id(r)] = i
-
-    num_w = max(2, len(str(len(_order))))
-    idx_width = num_w + 2
-    show_commit = term_width >= 76
-    status_w = 14 if show_icons else 12
-    elapsed_fmt = get_elapsed_format()
-    elapsed_vals = [_format_elapsed(r.elapsed, fmt=elapsed_fmt) for r in runs]
-    elapsed_w = max(8, max(len(e) for e in elapsed_vals))
-
-    # Calculate script column width: at least 8, flexible based on terminal.
-    # Remaining space goes to script name, capped at 40% of terminal width.
-    fixed_width = idx_width + 10 + (9 if show_commit else 0) + 18 + status_w + 6 + elapsed_w
-    available = term_width - fixed_width
-    script_max = max(8, min(available, int(term_width * 0.4)))
-
-    # Header
-    commit_hdr = f"{'COMMIT':<9}" if show_commit else ""
-    hdr_plain = (
-        f"{'#':>{num_w}}  "
-        f"{'RUN ID':<10}"
-        f"{'SCRIPT':<{script_max}}"
-        f"{commit_hdr}"
-        f"{'STARTED':<18}"
-        f"{'STATUS':<{status_w}}"
-        f"{'EXIT':>4}  "
-        f"{'ELAPSED':>{elapsed_w}}"
-    )
-    rule_plain = "-" * min(len(hdr_plain), term_width)
-    lines = [
-        _style(hdr_plain, "\033[1;36m", use_ansi),
-        _style(rule_plain, "\033[36m", use_ansi),
-    ]
-
-    for r, elapsed in zip(runs, elapsed_vals):
-        idx = recency_of.get(id(r))
-        idx_str = f"{idx}" if idx is not None else "-"
-        idx_cell = _style(f"{idx_str:>{num_w}}", "\033[36m", use_ansi) + "  "
-
-        run_id_raw = (r.run_id or "-")[:8]
-        run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
-
-        # Show script name + args if there's enough space
-        script_name = r.script or "-"
-        if r.args:
-            script_with_args = f"{script_name} {r.args}"
+    min_count = 1 if mode == "always" else 2
+    buckets: Dict[Tuple[str, str], List[RunInfo]] = {}
+    standalone: List[RunInfo] = []
+    for r in runs:
+        key = _group_key_for_run(r)
+        if key is None:
+            standalone.append(r)
         else:
-            script_with_args = script_name
-        script_plain = _truncate(script_with_args, script_max - 2)
-        script_pad = " " * max(0, script_max - len(script_plain))
-        if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
-            if script_plain.startswith(script_name):
-                rest = script_plain[len(script_name):]
-                script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
-            else:
-                script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+            buckets.setdefault(key, []).append(r)
+
+    items: List[Union[ArrayGroup, RunInfo]] = list(standalone)
+    for (kind, aid), members in buckets.items():
+        if len(members) >= min_count:
+            items.append(ArrayGroup(kind, aid, members))
         else:
-            script_cell = f"{script_plain}{script_pad}"
+            items.extend(members)
 
-        if show_commit:
-            commit_raw = (r.git_commit or "-")[:7]
-            commit_cell = _style(f"{commit_raw:<7}", "\033[94m", use_ansi) + "  "
+    def _item_sort_key(item: Union[ArrayGroup, RunInfo]) -> Tuple[int, float, str]:
+        ts = item.started_at_utc
+        if ts is None:
+            return (1, 0.0, item.array_job_id if isinstance(item, ArrayGroup) else (item.run_id or ""))
+        ident = item.array_job_id if isinstance(item, ArrayGroup) else (item.run_id or "")
+        return (0, -float(ts), ident)
+
+    items.sort(key=_item_sort_key)
+    return items
+
+
+def sort_job_tasks(runs: List[RunInfo]) -> List[RunInfo]:
+    """Sort tasks for ``--job <ID>`` numerically by non-negative integer ``array_task_id`` ascending."""
+    def _task_key(r: RunInfo) -> Tuple[int, int, float, str]:
+        tid_raw = r.array_task_id
+        ts = -(float(r.started_at_utc)) if r.started_at_utc is not None else 0.0
+        if isinstance(tid_raw, str) and tid_raw.isdigit():
+            return (0, int(tid_raw), ts, r.run_id or "")
+        return (1, 0, ts, r.run_id or "")
+
+    return sorted(runs, key=_task_key)
+
+
+_GROUP_STATUS_ORDER = (
+    STATUS_COMPLETED,
+    STATUS_RUNNING,
+    STATUS_FAILED,
+    STATUS_CRASHED,
+    STATUS_INTERRUPTED,
+    STATUS_BROKEN_PIPE,
+    STATUS_GHOST,
+)
+
+_GROUP_STATUS_ICON = {
+    STATUS_COMPLETED: ("\u2713", "\033[32m"),
+    STATUS_RUNNING: ("\u25b6", "\033[1;33m"),
+    STATUS_FAILED: ("\u2717", "\033[1;91m"),
+    STATUS_CRASHED: ("\u2716", "\033[1;91m"),
+    STATUS_INTERRUPTED: ("\u25a0", "\033[33m"),
+    STATUS_BROKEN_PIPE: ("\u26a0", "\033[33m"),
+    STATUS_GHOST: ("\u25cb", "\033[36m"),
+}
+
+_GROUP_STATUS_ASCII = {
+    STATUS_COMPLETED: ("ok", "\033[32m"),
+    STATUS_RUNNING: ("run", "\033[1;33m"),
+    STATUS_FAILED: ("fail", "\033[1;91m"),
+    STATUS_CRASHED: ("crash", "\033[1;91m"),
+    STATUS_INTERRUPTED: ("int", "\033[33m"),
+    STATUS_BROKEN_PIPE: ("pipe", "\033[33m"),
+    STATUS_GHOST: ("ghost", "\033[36m"),
+}
+
+
+def _format_group_status(
+    group: ArrayGroup, *, color: bool, icons: bool
+) -> Tuple[str, str]:
+    """Return ``(visible_plain, styled_text)`` for an ``ArrayGroup`` status summary."""
+    table = _GROUP_STATUS_ICON if icons else _GROUP_STATUS_ASCII
+    ordered_keys = [s for s in _GROUP_STATUS_ORDER if s in group.statuses]
+    for s in sorted(group.statuses):
+        if s not in ordered_keys:
+            ordered_keys.append(s)
+
+    plain_parts: List[str] = []
+    styled_parts: List[str] = []
+    for st in ordered_keys:
+        cnt = group.statuses[st]
+        token, ansi = table.get(st, (st, ""))
+        piece = f"{cnt} {token}"
+        plain_parts.append(piece)
+        styled_parts.append(_style(piece, ansi, color) if ansi else piece)
+
+    return ", ".join(plain_parts), ", ".join(styled_parts)
+
+
+def _format_group_script_label(group: ArrayGroup, max_len: Optional[int] = None) -> str:
+    scripts = [r.script or "-" for r in group.runs]
+    unique_scripts: List[str] = []
+    for s in scripts:
+        if s not in unique_scripts:
+            unique_scripts.append(s)
+    n_tasks = group.task_count
+    noun = "task" if n_tasks == 1 else "tasks"
+    suffix = f" ({n_tasks} {noun})"
+    if len(unique_scripts) == 1:
+        base_script = unique_scripts[0]
+        clean_jname = _sanitize_terminal_text(group.job_name)
+        if clean_jname and clean_jname != base_script:
+            prefix = f"{base_script} ({clean_jname})"
         else:
-            commit_cell = ""
+            prefix = base_script
+    else:
+        most_recent_script = scripts[0]
+        extra = len(unique_scripts) - 1
+        prefix = f"{most_recent_script} (+{extra} more)"
+    full = f"{prefix}{suffix}"
+    if max_len is not None and len(full) > max_len:
+        budget = max_len - len(suffix)
+        if budget >= 4:
+            return f"{_truncate(prefix, budget)}{suffix}"
+        return _truncate(full, max_len)
+    return full
 
-        started = _format_timestamp(r.started_at_utc)
-        # Pad from the visible status text so ANSI escapes (absent under
-        # NO_COLOR / non-TTY) never shift the following columns.
-        status_visible = _status_plain(r.status, icons=show_icons)
-        status_styled = _status_marker(r.status, color=use_ansi, icons=show_icons)
-        status_cell = status_styled + " " * max(1, status_w - len(status_visible))
 
-        exit_str = str(r.exit_code) if r.exit_code is not None else "-"
-        exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
-        elapsed_cell = _style_elapsed(elapsed, elapsed_w, use_ansi)
-
-        line = (
-            f"{idx_cell}"
-            f"{run_id_cell}"
-            f"{script_cell}"
-            f"{commit_cell}"
-            f"{started:<18}"
-            f"{status_cell}"
-            f"{exit_cell}"
-            f"{elapsed_cell}"
-        )
-        lines.append(line)
-
-    # Append summary (based on full run set if provided)
-    summary_runs = all_runs if all_runs is not None else runs
-    lines.append("")
-    summary = _render_summary(summary_runs, color=use_ansi)
-    if all_runs is not None and len(all_runs) != len(runs):
-        summary += f" (showing {len(runs)})"
-    lines.append(summary)
-
-    # Discovery hint: point at the per-run detail when any listed run has config
-    # notices (e.g. a deprecated setting), so they are not buried in the manifest.
-    notice_runs = sum(1 for r in runs if getattr(r, "config_notices", None))
-    if notice_runs:
-        plural = "run has" if notice_runs == 1 else "runs have"
-        warn_tag = _style("[WARN ]", "\033[1;33m", use_ansi)
-        lines.append(
-            f"{warn_tag} {notice_runs} {plural} config notices -- see `pubrun status <id>` "
-            f"or `pubrun inspect`."
-        )
-
-    tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
-    lines.append(
-        f"{tip_prefix} pass a # index (e.g. 'pubrun show 1' or 'pubrun diff 1 2') to any command."
-    )
-
-    return "\n".join(lines)
+def _format_scheduler_detail(r: RunInfo) -> Optional[str]:
+    """Build a sanitized single-line Scheduler detail summary for `-v` / inspect."""
+    parts: List[str] = []
+    if r.scheduler_kind:
+        parts.append(_sanitize_terminal_text(r.scheduler_kind))
+    if r.job_id:
+        parts.append(f"job={_sanitize_terminal_text(r.job_id)}")
+    if r.array_job_id:
+        aid = _sanitize_terminal_text(r.array_job_id)
+        if r.array_task_id:
+            tid = _sanitize_terminal_text(r.array_task_id)
+            parts.append(f"array={aid}[{tid}]")
+        else:
+            parts.append(f"array={aid}")
+    if r.job_name:
+        parts.append(f"name={_sanitize_terminal_text(r.job_name)}")
+    if r.partition:
+        parts.append(f"partition={_sanitize_terminal_text(r.partition)}")
+    if r.group_id:
+        parts.append(f"group={_sanitize_terminal_text(r.group_id)}")
+    return " ".join(p for p in parts if p) if parts else None
 
 
 def _render_compact_table_lines(
@@ -1791,83 +2033,183 @@ def _render_compact_table_lines(
     show_icons: bool,
     term_width: int,
     elapsed_fmt: str,
-) -> List[str]:
-    """Render compact status table header, rule, and rows without summary/tip footer."""
+    items: Optional[List[Union[ArrayGroup, RunInfo]]] = None,
+    show_task_col: bool = False,
+) -> Tuple[List[str], Optional[str]]:
+    """Render compact status table header, rule, and rows (supporting rollups and TASK column).
+
+    Returns ``(lines, first_array_id)`` where ``first_array_id`` is the sanitized ID of the
+    first ``ArrayGroup`` rendered (or ``None`` if no rollup rows were rendered).
+    """
+    display_items: List[Union[ArrayGroup, RunInfo]] = (
+        list(items) if items is not None else list(runs)
+    )
+    has_groups = any(isinstance(it, ArrayGroup) for it in display_items)
+
     recency_of = {}
     _order = all_runs if all_runs is not None else runs
     for i, r in enumerate(_order, start=1):
         recency_of[id(r)] = i
 
-    num_w = max(2, len(str(len(_order))))
+    num_w = max(3 if has_groups else 2, len(str(len(_order))))
     idx_width = num_w + 2
+
+    # Compute dynamic RUN ID width (8..16) so 8-10 digit Slurm job IDs are never truncated
+    raw_ids: List[str] = []
+    for it in display_items:
+        if isinstance(it, ArrayGroup):
+            raw_ids.append(_sanitize_terminal_text(it.array_job_id) or "-")
+        else:
+            raw_ids.append((it.run_id or "-")[:8])
+    run_id_w = max(8, min(16, max((len(s) for s in raw_ids), default=8)))
+    run_id_col_w = run_id_w + 2
+
+    # Optional TASK column for --job drill-down
+    task_strs: List[str] = []
+    task_w = 0
+    if show_task_col:
+        for it in display_items:
+            if isinstance(it, RunInfo) and it.array_task_id:
+                task_strs.append(_sanitize_terminal_text(it.array_task_id) or "-")
+            else:
+                task_strs.append("-")
+        task_w = max(4, max((len(t) for t in task_strs), default=4))
+    task_col_w = (task_w + 2) if show_task_col else 0
+
     show_commit = term_width >= 76
-    status_w = 14 if show_icons else 12
-    elapsed_vals = [_format_elapsed(r.elapsed, fmt=elapsed_fmt) for r in runs]
-    elapsed_w = max(8, max(len(e) for e in elapsed_vals))
 
-    fixed_width = idx_width + 10 + (9 if show_commit else 0) + 18 + status_w + 6 + elapsed_w
+    # Pre-compute status, exit, and elapsed visible strings for exact alignment
+    status_pairs: List[Tuple[str, str]] = []
+    exit_strs: List[str] = []
+    elapsed_vals: List[str] = []
+    for it in display_items:
+        if isinstance(it, ArrayGroup):
+            st_plain, st_styled = _format_group_status(it, color=use_ansi, icons=show_icons)
+            status_pairs.append((st_plain, st_styled))
+            exit_strs.append(f"{it.non_zero_exit_count}!" if it.non_zero_exit_count > 0 else "-")
+            elapsed_vals.append(_format_elapsed(it.max_elapsed_seconds, fmt=elapsed_fmt))
+        else:
+            st_plain = _status_plain(it.status, icons=show_icons)
+            st_styled = _status_marker(it.status, color=use_ansi, icons=show_icons)
+            status_pairs.append((st_plain, st_styled))
+            exit_strs.append(str(it.exit_code) if it.exit_code is not None else "-")
+            elapsed_vals.append(_format_elapsed(it.elapsed, fmt=elapsed_fmt))
+
+    base_status_w = 14 if show_icons else 12
+    status_w = max(base_status_w, max((len(p) + 2 for p, _s in status_pairs), default=base_status_w))
+    exit_w = max(4, max((len(e) for e in exit_strs), default=4))
+    elapsed_w = max(8, max((len(e) for e in elapsed_vals), default=8))
+
+    fixed_width = (
+        idx_width
+        + run_id_col_w
+        + task_col_w
+        + (9 if show_commit else 0)
+        + 18
+        + status_w
+        + (exit_w + 2)
+        + elapsed_w
+    )
     available = term_width - fixed_width
-    script_max = max(8, min(available, int(term_width * 0.4)))
+    min_script_w = 18 if has_groups else 8
+    script_max = max(min_script_w, min(max(available, min_script_w), int(term_width * 0.45)))
 
+    task_hdr = f"{'TASK':>{task_w}}  " if show_task_col else ""
     commit_hdr = f"{'COMMIT':<9}" if show_commit else ""
     hdr_plain = (
         f"{'#':>{num_w}}  "
-        f"{'RUN ID':<10}"
+        f"{'RUN ID':<{run_id_w}}  "
+        f"{task_hdr}"
         f"{'SCRIPT':<{script_max}}"
         f"{commit_hdr}"
         f"{'STARTED':<18}"
         f"{'STATUS':<{status_w}}"
-        f"{'EXIT':>4}  "
+        f"{'EXIT':>{exit_w}}  "
         f"{'ELAPSED':>{elapsed_w}}"
     )
-    rule_plain = "-" * min(len(hdr_plain), term_width)
+    rule_plain = "-" * min(len(hdr_plain), max(term_width, len(hdr_plain)))
     lines = [
         _style(hdr_plain, "\033[1;36m", use_ansi),
         _style(rule_plain, "\033[36m", use_ansi),
     ]
 
-    for r, elapsed in zip(runs, elapsed_vals):
-        idx = recency_of.get(id(r))
-        idx_str = f"{idx}" if idx is not None else "-"
-        idx_cell = _style(f"{idx_str:>{num_w}}", "\033[36m", use_ansi) + "  "
+    first_array_id: Optional[str] = None
+    for row_idx, (it, id_raw, (st_plain, st_styled), exit_str, elapsed) in enumerate(
+        zip(display_items, raw_ids, status_pairs, exit_strs, elapsed_vals)
+    ):
+        if isinstance(it, ArrayGroup):
+            clean_aid = _sanitize_terminal_text(it.array_job_id) or "-"
+            if first_array_id is None:
+                first_array_id = clean_aid
+            idx_cell = _style(f"{'arr':>{num_w}}", "\033[1;36m", use_ansi) + "  "
+            id_disp = _truncate(id_raw, run_id_w)
+            run_id_cell = _style(f"{id_disp:<{run_id_w}}", "\033[1;36m", use_ansi) + "  "
+            task_cell = f"{'-':>{task_w}}  " if show_task_col else ""
 
-        run_id_raw = (r.run_id or "-")[:8]
-        run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
-
-        script_name = r.script or "-"
-        if r.args:
-            script_with_args = f"{script_name} {r.args}"
-        else:
-            script_with_args = script_name
-        script_plain = _truncate(script_with_args, script_max - 2)
-        script_pad = " " * max(0, script_max - len(script_plain))
-        if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
-            if script_plain.startswith(script_name):
-                rest = script_plain[len(script_name):]
-                script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
-            else:
-                script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
-        else:
+            script_plain = _format_group_script_label(it, max_len=script_max - 2)
+            script_pad = " " * max(0, script_max - len(script_plain))
             script_cell = f"{script_plain}{script_pad}"
 
-        if show_commit:
-            commit_raw = (r.git_commit or "-")[:7]
-            commit_cell = _style(f"{commit_raw:<7}", "\033[94m", use_ansi) + "  "
+            if show_commit:
+                if len(it.commits) == 1:
+                    c_raw = it.commits[0][:7]
+                    commit_cell = _style(f"{c_raw:<7}", "\033[94m", use_ansi) + "  "
+                elif len(it.commits) > 1:
+                    commit_cell = _style(f"{'mixed':<7}", "\033[33m", use_ansi) + "  "
+                else:
+                    commit_cell = _style(f"{'-':<7}", "\033[94m", use_ansi) + "  "
+            else:
+                commit_cell = ""
+
+            started = _format_timestamp(it.latest_started_at_utc)
+            status_cell = st_styled + " " * max(1, status_w - len(st_plain))
+            if it.non_zero_exit_count > 0:
+                exit_cell = _style(f"{exit_str:>{exit_w}}", "\033[1;91m", use_ansi) + "  "
+            else:
+                exit_cell = f"{exit_str:>{exit_w}}  "
+            elapsed_cell = _style_elapsed(elapsed, elapsed_w, use_ansi)
         else:
-            commit_cell = ""
+            idx = recency_of.get(id(it))
+            idx_str = f"{idx}" if idx is not None else "-"
+            idx_cell = _style(f"{idx_str:>{num_w}}", "\033[36m", use_ansi) + "  "
+            run_id_cell = _style(f"{id_raw:<{run_id_w}}", "\033[1m", use_ansi) + "  "
+            task_cell = (
+                _style(f"{task_strs[row_idx]:>{task_w}}", "\033[36m", use_ansi) + "  "
+                if show_task_col
+                else ""
+            )
 
-        started = _format_timestamp(r.started_at_utc)
-        status_visible = _status_plain(r.status, icons=show_icons)
-        status_styled = _status_marker(r.status, color=use_ansi, icons=show_icons)
-        status_cell = status_styled + " " * max(1, status_w - len(status_visible))
+            script_name = it.script or "-"
+            if it.args:
+                script_with_args = f"{script_name} {it.args}"
+            else:
+                script_with_args = script_name
+            script_plain = _truncate(script_with_args, script_max - 2)
+            script_pad = " " * max(0, script_max - len(script_plain))
+            if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
+                if script_plain.startswith(script_name):
+                    rest = script_plain[len(script_name):]
+                    script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
+                else:
+                    script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+            else:
+                script_cell = f"{script_plain}{script_pad}"
 
-        exit_str = str(r.exit_code) if r.exit_code is not None else "-"
-        exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
-        elapsed_cell = _style_elapsed(elapsed, elapsed_w, use_ansi)
+            if show_commit:
+                commit_raw = (it.git_commit or "-")[:7]
+                commit_cell = _style(f"{commit_raw:<7}", "\033[94m", use_ansi) + "  "
+            else:
+                commit_cell = ""
+
+            started = _format_timestamp(it.started_at_utc)
+            status_cell = st_styled + " " * max(1, status_w - len(st_plain))
+            exit_cell = _style_exit_code(exit_str, it.exit_code, exit_w, use_ansi) + "  "
+            elapsed_cell = _style_elapsed(elapsed, elapsed_w, use_ansi)
 
         lines.append(
             f"{idx_cell}"
             f"{run_id_cell}"
+            f"{task_cell}"
             f"{script_cell}"
             f"{commit_cell}"
             f"{started:<18}"
@@ -1875,7 +2217,124 @@ def _render_compact_table_lines(
             f"{exit_cell}"
             f"{elapsed_cell}"
         )
-    return lines
+
+    return lines, first_array_id
+
+
+def render_short_list(
+    runs: List[RunInfo],
+    all_runs: Optional[List[RunInfo]] = None,
+    *,
+    group_mode: str = "never",
+    job_id: Optional[str] = None,
+    display_limit: Optional[int] = None,
+) -> str:
+    """Render a compact table of runs (optionally grouped into Slurm array rollups or job drill-down).
+
+    Args:
+        runs: The runs to display in the table (may be filtered/limited).
+        all_runs: The full unfiltered run set for recency indices and the summary line.
+        group_mode: ``"never"`` (default for direct callers), ``"auto"``, or ``"always"``.
+        job_id: When set, render an ungrouped ``--job <ID>`` drill-down with a ``TASK`` column.
+        display_limit: Optional cap on top-level displayed rows (rollups + standalone runs).
+    """
+    if not runs:
+        if job_id is not None:
+            clean_jid = _sanitize_terminal_text(job_id) or job_id
+            if all_runs:
+                return f"0 of {len(all_runs)} runs matched job '{clean_jid}'."
+            return _NO_RUNS_GUIDANCE
+        if all_runs:
+            return (
+                f"0 of {len(all_runs)} runs matched the filter criteria. "
+                "Run 'pubrun status' to list all runs."
+            )
+        return _NO_RUNS_GUIDANCE
+
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
+    term_width = _get_terminal_width()
+    elapsed_fmt = get_elapsed_format()
+
+    lines: List[str] = []
+    if job_id is not None:
+        ordered_runs = sort_job_tasks(runs)
+        if display_limit is not None:
+            ordered_runs = [] if display_limit == 0 else ordered_runs[:display_limit]
+        clean_jid = _sanitize_terminal_text(job_id) or job_id
+        jname = next((_sanitize_terminal_text(r.job_name) for r in ordered_runs if r.job_name), "")
+        name_part = f" ({jname})" if jname else ""
+        hdr_line = f"Job {clean_jid}{name_part}: {len(ordered_runs)} task(s)"
+        lines.append(_style(hdr_line, "\033[1;36m", use_ansi))
+        table_lines, first_array_id = _render_compact_table_lines(
+            ordered_runs,
+            all_runs,
+            use_ansi=use_ansi,
+            show_icons=show_icons,
+            term_width=term_width,
+            elapsed_fmt=elapsed_fmt,
+            show_task_col=True,
+        )
+        lines.extend(table_lines)
+        shown_runs = ordered_runs
+    else:
+        items = group_array_runs(runs, mode=group_mode)
+        if display_limit is not None:
+            items = [] if display_limit == 0 else items[:display_limit]
+        if not items:
+            if all_runs:
+                return (
+                    f"0 of {len(all_runs)} runs matched the filter criteria. "
+                    "Run 'pubrun status' to list all runs."
+                )
+            return _NO_RUNS_GUIDANCE
+        table_lines, first_array_id = _render_compact_table_lines(
+            runs,
+            all_runs,
+            use_ansi=use_ansi,
+            show_icons=show_icons,
+            term_width=term_width,
+            elapsed_fmt=elapsed_fmt,
+            items=items,
+            show_task_col=False,
+        )
+        lines.extend(table_lines)
+        shown_runs = []
+        for it in items:
+            if isinstance(it, ArrayGroup):
+                shown_runs.extend(it.runs)
+            else:
+                shown_runs.append(it)
+
+    # Append summary (based on full run set if provided)
+    summary_runs = all_runs if all_runs is not None else runs
+    lines.append("")
+    summary = _render_summary(summary_runs, color=use_ansi)
+    if all_runs is not None and len(all_runs) != len(shown_runs):
+        summary += f" (showing {len(shown_runs)})"
+    lines.append(summary)
+
+    # Discovery hint for config notices
+    notice_runs = sum(1 for r in shown_runs if getattr(r, "config_notices", None))
+    if notice_runs:
+        plural = "run has" if notice_runs == 1 else "runs have"
+        warn_tag = _style("[WARN ]", "\033[1;33m", use_ansi)
+        lines.append(
+            f"{warn_tag} {notice_runs} {plural} config notices -- see `pubrun status <id>` "
+            f"or `pubrun inspect`."
+        )
+
+    tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
+    if first_array_id is not None:
+        lines.append(
+            f"{tip_prefix} pass --job {first_array_id} to inspect individual tasks in a Slurm array."
+        )
+    else:
+        lines.append(
+            f"{tip_prefix} pass a # index (e.g. 'pubrun show 1' or 'pubrun diff 1 2') to any command."
+        )
+
+    return "\n".join(lines)
 
 
 def render_multi_root_short_list(
@@ -1884,16 +2343,10 @@ def render_multi_root_short_list(
     *,
     fallback_notice: Optional[str] = None,
     verbose: bool = False,
+    group_mode: str = "never",
+    job_id: Optional[str] = None,
 ) -> str:
-    """Render runs grouped by canonical run root directory (Spec ``oef89t``).
-
-    Args:
-        root_runs: List of ``(root_path, matched_runs, all_root_runs)`` tuples.
-        missing_roots: List of registered root paths currently missing on disk.
-        fallback_notice: Optional informational banner printed at top when
-            triggered by empty-local fallback.
-        verbose: When True, render verbose per-run blocks under each root header.
-    """
+    """Render runs grouped by canonical run root directory (Spec ``oef89t``)."""
     use_ansi = use_color(sys.stdout)
     show_icons = use_icons(sys.stdout)
     term_width = _get_terminal_width()
@@ -1921,8 +2374,15 @@ def render_multi_root_short_list(
         lines.append(f"{info_tag} {fallback_notice}")
         lines.append("")
 
+    first_array_id_any: Optional[str] = None
     if not matched_combined:
-        if all_combined:
+        if job_id is not None and all_combined:
+            clean_jid = _sanitize_terminal_text(job_id) or job_id
+            lines.append(
+                f"0 of {len(all_combined)} runs matched job '{clean_jid}' across "
+                f"{len(root_runs)} root(s)."
+            )
+        elif all_combined:
             lines.append(
                 f"0 of {len(all_combined)} runs matched the filter criteria across "
                 f"{len(root_runs)} root(s)."
@@ -1941,17 +2401,33 @@ def render_multi_root_short_list(
             lines.append(_style(hdr_text, "\033[1;36m", use_ansi))
             if verbose:
                 lines.append(render_verbose_list(matched, all_runs=all_r))
-            else:
-                lines.extend(
-                    _render_compact_table_lines(
-                        matched,
-                        all_r,
-                        use_ansi=use_ansi,
-                        show_icons=show_icons,
-                        term_width=term_width,
-                        elapsed_fmt=elapsed_fmt,
-                    )
+            elif job_id is not None:
+                ordered = sort_job_tasks(matched)
+                t_lines, _ = _render_compact_table_lines(
+                    ordered,
+                    all_r,
+                    use_ansi=use_ansi,
+                    show_icons=show_icons,
+                    term_width=term_width,
+                    elapsed_fmt=elapsed_fmt,
+                    show_task_col=True,
                 )
+                lines.extend(t_lines)
+            else:
+                items = group_array_runs(matched, mode=group_mode)
+                t_lines, found_aid = _render_compact_table_lines(
+                    matched,
+                    all_r,
+                    use_ansi=use_ansi,
+                    show_icons=show_icons,
+                    term_width=term_width,
+                    elapsed_fmt=elapsed_fmt,
+                    items=items,
+                    show_task_col=False,
+                )
+                if first_array_id_any is None and found_aid is not None:
+                    first_array_id_any = found_aid
+                lines.extend(t_lines)
 
         lines.append("")
         summary = _render_summary(all_combined, color=use_ansi)
@@ -1961,10 +2437,16 @@ def render_multi_root_short_list(
         lines.append(f"{summary} across {len(root_runs)} {root_word}")
 
         tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
-        lines.append(
-            f"{tip_prefix} inspect a run in another root with "
-            "'pubrun show --dir <root> <id>' or pass its full run directory path."
-        )
+        if first_array_id_any is not None:
+            lines.append(
+                f"{tip_prefix} pass --job {first_array_id_any} to inspect individual tasks in a Slurm array, "
+                "or 'pubrun show --dir <root> <id>' for a specific run."
+            )
+        else:
+            lines.append(
+                f"{tip_prefix} inspect a run in another root with "
+                "'pubrun show --dir <root> <id>' or pass its full run directory path."
+            )
 
     if missing_roots:
         lines.append("")
@@ -2108,6 +2590,8 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
         events = f"~{r.event_count} (est.)" if r.event_count else ("0" if r.event_count == 0 else "-")
 
         args = r.args or "-"
+        sched_detail = _format_scheduler_detail(r)
+        sched_line = f"  {_lbl('Scheduler:')} {sched_detail}\n" if sched_detail else ""
 
         lines.append(
             f"  {_lbl('Run ID:')}    {run_id}\n"
@@ -2120,6 +2604,7 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
             f"  {_lbl('Exit Code:')} {exit_code}\n"
             f"  {_lbl('PID:')}       {pid}\n"
             f"  {_lbl('Host:')}      {hostname}\n"
+            f"{sched_line}"
             f"  {_lbl('RSS:')}       {rss}\n"
             f"  {_lbl('CPU:')}       {cpu}\n"
             f"  {_lbl('Events:')}    {events}\n"
@@ -2211,6 +2696,9 @@ def render_inspect(run_info: RunInfo) -> str:
     lines.append(f"  Hostname:      {run_info.hostname or '-'}")
     if run_info.cwd:
         lines.append(f"  Working Dir:   {run_info.cwd}")
+    sched_detail = _format_scheduler_detail(run_info)
+    if sched_detail:
+        lines.append(f"  Scheduler:     {sched_detail}")
     lines.append("")
 
     # Git

@@ -335,6 +335,7 @@ The execution engine is divided into these key systems:
 - **CLI Entry Point** (`__main__.py`): Parses command-line arguments and dispatches every `pubrun` subcommand.
 - **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files, closes out crashed runs, and renders single-root, multi-root, and run-root registry tables.
 - **Run-Root Registry** (`roots.py`): Standard-library-only, lock-free per-root marker store under `<state_dir>/roots/<sha256[:16]>.json` with single-`stat()` steady-state checks, ephemeral/pytest exclusion, and symlink-safe marker curation (`pubrun roots`).
+- **Scheduler Metadata Capture** (`capture/scheduler.py`): Standard-library-only, zero-subprocess environment capture of Slurm job/array identifiers into `.pubrun.lock` and optional `manifest["scheduler"]`.
 - **Diff Engine Package** (`analysis/`): Implements structural manifest diffing and normalization rules.
 - **Reporting and Assessment Package** (`report/`): Implements post-hoc diagnostics, reproducibility checks, hydration, methods rendering, and meta snapshots.
 - **Interactive Dashboard Package** (`tui/`): Implements the optional Textual terminal user interface.

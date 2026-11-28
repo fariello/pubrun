@@ -54,7 +54,10 @@ def _isolate_user_config(tmp_path_factory):
     ambient_pubrun = {
         key: os.environ.pop(key)
         for key in list(os.environ.keys())
-        if key.startswith("PUBRUN_") and key != "PUBRUN_REQUIRE_WHEEL_TEST"
+        if (
+            (key.startswith("PUBRUN_") and key != "PUBRUN_REQUIRE_WHEEL_TEST")
+            or key.startswith("SLURM_")
+        )
     }
     os.environ["XDG_CONFIG_HOME"] = empty_config
     os.environ["APPDATA"] = empty_config

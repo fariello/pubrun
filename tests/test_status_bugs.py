@@ -331,17 +331,24 @@ class TestBug67Display:
         else:
             assert "\x1b[" not in output
         header, rows = self._col_offsets(output)
-        exit_col = header.index("EXIT")
-        elapsed_col = header.index("ELAPSED")
+        exit_end = header.index("EXIT") + len("EXIT")
+        exit_start = header.index("EXIT")
+        elapsed_start = header.index("ELAPSED")
+        elapsed_end = elapsed_start + len("ELAPSED")
         status_col = header.index("STATUS")
         assert len(rows) == 2
         for row in rows:
-            status_text = row[status_col:exit_col].strip()
-            assert status_text in (STATUS_COMPLETED, STATUS_RUNNING)
-            assert row[exit_col - 1] == " "
-            assert row[exit_col] != " "
-            assert row[elapsed_col - 1] == " "
-            assert row[elapsed_col] != " "
+            status_text = row[status_col:exit_start].strip()
+            # Status may carry an optional leading icon glyph when color is forced
+            assert any(status_text.endswith(s) for s in (STATUS_COMPLETED, STATUS_RUNNING))
+            assert row[exit_start - 1] == " "
+            # EXIT is right-aligned within its 4-char column
+            assert row[exit_start:exit_end].strip() in ("0", "-")
+            assert row[exit_end - 1] != " "
+            # ELAPSED is right-aligned in an >=8-char column (header ' ELAPSED' has 1 leading space)
+            assert row[exit_end:exit_end + 2] == "  "
+            assert row[exit_end + 2:elapsed_end].strip() != ""
+            assert row[elapsed_end - 1] != " "
 
     def test_non_tty_piped_status_emits_no_ansi(self, runs_base, monkeypatch):
         import sys as _sys

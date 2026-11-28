@@ -84,7 +84,7 @@ def get_global_config_dir() -> Path:
     return Path(config_dir) / "pubrun"
 
 
-_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref"})
+_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group"})
 
 
 def _section(cfg: Any, key: str) -> Dict[str, Any]:
@@ -351,6 +351,10 @@ def _resolve_layers_with_anchor(
     if env_meta_ref:
         layers.append(("env", {"core": {"meta_ref": env_meta_ref}}))
 
+    env_group = os.environ.get("PUBRUN_GROUP", "").strip()
+    if env_group:
+        layers.append(("env", {"core": {"group": env_group}}))
+
     env_output_dir = os.environ.get("PUBRUN_OUTPUT_DIR", "").strip()
     if env_output_dir:
         layers.append(("env", {"core": {"output_dir": env_output_dir}}))
@@ -366,6 +370,18 @@ def _resolve_layers_with_anchor(
     env_elapsed_fmt = os.environ.get("PUBRUN_ELAPSED_FORMAT", "").strip().lower()
     if env_elapsed_fmt:
         layers.append(("env", {"display": {"elapsed_format": env_elapsed_fmt}}))
+
+    env_group_arrays = os.environ.get("PUBRUN_GROUP_ARRAYS")
+    if env_group_arrays is not None:
+        norm_ga = env_group_arrays.strip().lower()
+        if norm_ga in ("auto", "always", "never"):
+            layers.append(("env", {"display": {"group_arrays": norm_ga}}))
+        elif norm_ga:
+            logger.warning(
+                "pubrun: ignoring unrecognized PUBRUN_GROUP_ARRAYS value %r "
+                "(expected auto, always, or never)",
+                env_group_arrays,
+            )
 
     env_register_root = os.environ.get("PUBRUN_REGISTER_ROOT")
     if env_register_root is not None:

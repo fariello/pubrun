@@ -1081,3 +1081,71 @@ def test_harness_dumps_compact_strict_sanitizes_non_finite_floats():
     text = _dumps_compact_strict(raw)
     assert "NaN" not in text and "Infinity" not in text
     assert json.loads(text) == {"ok": 1.25, "nan": None, "inf": None, "nested": [None]}
+
+
+def test_scheduler_and_group_id_conform_to_schema(tmp_path, monkeypatch):
+    """Slurm runs (complete and crash-closeout) and non-Slurm runs validate against manifest.schema.json (rnh8y4)."""
+    from pubrun.status import close_out_crashed_run
+
+    schema = _schema()
+
+    # 1. Non-Slurm run omits scheduler and group_id and conforms
+    non_slurm_dir = tmp_path / "non_slurm"
+    non_slurm_dir.mkdir()
+    non_slurm = _make_manifest(non_slurm_dir)
+    assert "scheduler" not in non_slurm
+    assert "group_id" not in non_slurm["run"]
+    jsonschema.validate(non_slurm, schema)
+
+    # 2. Real Slurm run with group_id conforms
+    monkeypatch.setenv("SLURM_JOB_ID", "2352979_42")
+    monkeypatch.setenv("SLURM_ARRAY_JOB_ID", "2352979")
+    monkeypatch.setenv("SLURM_ARRAY_TASK_ID", "42")
+    monkeypatch.setenv("SLURM_ARRAY_TASK_COUNT", "500")
+    monkeypatch.setenv("SLURM_JOB_NAME", "rdl-step01A")
+    monkeypatch.setenv("SLURM_JOB_PARTITION", "gpu")
+    slurm_dir = tmp_path / "slurm_run"
+    slurm_dir.mkdir()
+    slurm_manifest = _make_manifest(slurm_dir, group="exp-grid-1")
+    assert slurm_manifest["scheduler"]["kind"] == "slurm"
+    assert slurm_manifest["scheduler"]["array_task_count"] == 500
+    assert slurm_manifest["run"]["group_id"] == "exp-grid-1"
+    jsonschema.validate(slurm_manifest, schema)
+
+    # 3. Crash-closeout manifest preserving scheduler (partial) and group_id conforms
+    crashed_dir = tmp_path / "pubrun-crash-20261128T100000Z-999998-c0ffee01"
+    crashed_dir.mkdir()
+    close_out_crashed_run(
+        crashed_dir,
+        {
+            "pid": 999998,
+            "run_id": "c0ffee01",
+            "scheduler": {
+                "kind": "slurm",
+                "job_id": "2352979_43",
+                "array_job_id": "2352979",
+                "array_task_id": "43",
+                "job_name": "rdl-step01A",
+            },
+            "group_id": "exp-grid-1",
+        },
+    )
+    crashed_m = json.loads((crashed_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert crashed_m["scheduler"]["capture_state"]["status"] == "partial"
+    jsonschema.validate(crashed_m, schema)
+
+    # 4. Negative schema checks: unknown kind, extra property, negative array_task_count
+    bad_kind = copy.deepcopy(slurm_manifest)
+    bad_kind["scheduler"]["kind"] = "grid_unknown"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad_kind, schema)
+
+    bad_extra = copy.deepcopy(slurm_manifest)
+    bad_extra["scheduler"]["unexpected_field"] = "nope"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad_extra, schema)
+
+    bad_neg = copy.deepcopy(slurm_manifest)
+    bad_neg["scheduler"]["array_task_count"] = -1
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad_neg, schema)

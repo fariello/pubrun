@@ -61,7 +61,7 @@ def _dump_strict_json(payload: Any, *, indent: Optional[int] = 2) -> str:
 
 def _serialize_run_info(run_info: Any, *, index: Optional[int]) -> Dict[str, Any]:
     """Serialize a RunInfo object into the stable ``status --json`` schema."""
-    return {
+    obj: Dict[str, Any] = {
         "index": index,
         "run_id": getattr(run_info, "run_id", None),
         "run_dir": str(getattr(run_info, "run_dir", "")),
@@ -80,6 +80,19 @@ def _serialize_run_info(run_info: Any, *, index: Optional[int]) -> Dict[str, Any
         "event_count": getattr(run_info, "event_count", None),
         "console_log_size": getattr(run_info, "console_log_size", None),
     }
+    sched_kind = getattr(run_info, "scheduler_kind", None)
+    if sched_kind or getattr(run_info, "job_id", None) or getattr(run_info, "array_job_id", None):
+        obj["scheduler"] = {
+            "kind": sched_kind or "slurm",
+            "job_id": getattr(run_info, "job_id", None),
+            "array_job_id": getattr(run_info, "array_job_id", None),
+            "array_task_id": getattr(run_info, "array_task_id", None),
+            "job_name": getattr(run_info, "job_name", None),
+        }
+    group_id = getattr(run_info, "group_id", None)
+    if group_id:
+        obj["group_id"] = group_id
+    return obj
 
 
 def _emit_ambiguous_selector(e: Any) -> None:
@@ -2660,16 +2673,21 @@ def _run_status_cross_root(
     not_status_filter: Optional[str],
     as_json: bool,
     fallback_notice: Optional[str] = None,
+    job_id: Optional[str] = None,
+    group_mode: str = "auto",
 ) -> None:
     """Scan all existing registered roots (plus existing local root), apply global `-n`, and render."""
     from pubrun import roots as _roots
     from pubrun.config import resolve_config
     from pubrun.status import (
+        ArrayGroup,
         can_safely_auto_close_crashed_run,
         close_out_crashed_run,
         filter_runs,
+        group_array_runs,
         render_multi_root_short_list,
         scan_runs,
+        sort_job_tasks,
     )
 
     # Fail closed on invalid filter/limit arguments even if no roots exist.
@@ -2683,6 +2701,7 @@ def _run_status_cross_root(
             exit_code=exit_code,
             not_filter_str=not_filter_str,
             not_status_filter=not_status_filter,
+            job_id=job_id,
         )
     except ValueError as e:
         _print_error(str(e))
@@ -2729,10 +2748,13 @@ def _run_status_cross_root(
                 exit_code=exit_code,
                 not_filter_str=not_filter_str,
                 not_status_filter=not_status_filter,
+                job_id=job_id,
             )
         except ValueError as e:
             _print_error(str(e))
             sys.exit(1)
+        if job_id is not None:
+            matched_r = sort_job_tasks(matched_r)
         eff_state = "ok" if all_r else ("empty" if root_state in ("ok", "empty") else root_state)
         per_root_all.append((root_path, eff_state, matched_r, all_r))
 
@@ -2764,7 +2786,7 @@ def _run_status_cross_root(
     else:
         per_root_final = per_root_all
 
-    # Best-effort crashed-run auto-closeout on matched runs.
+    # Best-effort crashed-run auto-closeout on matched runs before grouping.
     for _rp, _st, matched_r, _all_r in per_root_final:
         for r in matched_r:
             if r.status == "crashed":
@@ -2777,6 +2799,7 @@ def _run_status_cross_root(
     if as_json:
         roots_meta: List[Dict[str, Any]] = []
         runs_json: List[Dict[str, Any]] = []
+        groups_json: List[Dict[str, Any]] = []
         total_runs = 0
         matched_runs = 0
         for rp, st, matched_r, all_r in per_root_final:
@@ -2790,6 +2813,12 @@ def _run_status_cross_root(
                     "matched_runs": len(matched_r),
                 }
             )
+            if group_mode != "never" and job_id is None:
+                for it in group_array_runs(matched_r, mode=group_mode):
+                    if isinstance(it, ArrayGroup):
+                        gdict = it.to_json_dict()
+                        gdict["root"] = str(rp)
+                        groups_json.append(gdict)
             index_map = {id(r): i for i, r in enumerate(all_r, 1)}
             for r in matched_r:
                 serialized = _serialize_run_info(r, index=index_map.get(id(r)))
@@ -2805,12 +2834,14 @@ def _run_status_cross_root(
                         "matched_runs": 0,
                     }
                 )
-        payload = {
+        payload: Dict[str, Any] = {
             "total_runs": total_runs,
             "matched_runs": matched_runs,
             "roots": roots_meta,
             "runs": runs_json,
         }
+        if groups_json:
+            payload["array_groups"] = groups_json
         print(_dump_strict_json(payload, indent=2))
         return
 
@@ -2821,6 +2852,8 @@ def _run_status_cross_root(
             missing_roots,
             fallback_notice=fallback_notice,
             verbose=verbose,
+            group_mode=group_mode,
+            job_id=job_id,
         )
     )
 
@@ -2838,17 +2871,36 @@ def _run_status(
     not_status_filter: Optional[str] = None,
     as_json: bool = False,
     all_roots: bool = False,
+    job_id: Optional[str] = None,
+    group_mode: Optional[str] = None,
 ) -> None:
     """List runs or inspect a specific run."""
     from pubrun.status import (
+        ArrayGroup,
         render_inspect,
         render_short_list,
         render_verbose_list,
         scan_runs,
         filter_runs,
+        group_array_runs,
+        sort_job_tasks,
         can_safely_auto_close_crashed_run,
         close_out_crashed_run,
     )
+
+    if job_id is not None and run_id:
+        _print_error(
+            "--job cannot be combined with a positional RUN selector. "
+            "Use 'pubrun status --job <ID>' to list tasks, or 'pubrun status <RUN>' to inspect one run."
+        )
+        sys.exit(2)
+
+    if job_id is not None or verbose:
+        eff_group_mode = "never"
+    elif group_mode is not None:
+        eff_group_mode = group_mode
+    else:
+        eff_group_mode = _out.get_group_arrays_mode()
 
     if all_roots:
         if output_dir is not None:
@@ -2870,6 +2922,8 @@ def _run_status(
             not_filter_str=not_filter_str,
             not_status_filter=not_status_filter,
             as_json=as_json,
+            job_id=job_id,
+            group_mode=eff_group_mode,
         )
         return
 
@@ -2940,6 +2994,8 @@ def _run_status(
                                 "No local runs found; showing runs across registered roots "
                                 "(use --all-roots explicitly or set [registry].fallback_on_empty = false)."
                             ),
+                            job_id=job_id,
+                            group_mode=eff_group_mode,
                         )
                         return
             except SystemExit:
@@ -2947,27 +3003,83 @@ def _run_status(
             except Exception:
                 pass
 
+        # Validate limit and apply non-limit filters first so grouping and --job sort see full sets.
         try:
-            runs = filter_runs(
+            filter_runs([], limit=limit)
+            matched = filter_runs(
                 all_runs,
                 filter_str=filter_str,
                 status_filter=status_filter,
-                limit=limit,
+                limit=None,
                 older_than=older_than,
                 exit_code=exit_code,
                 not_filter_str=not_filter_str,
                 not_status_filter=not_status_filter,
+                job_id=job_id,
             )
         except ValueError as e:
             _print_error(str(e))
             sys.exit(1)
 
-        for r in runs:
+        # Auto-close crashed runs before building rollups so dead tasks count as crashed.
+        for r in matched:
             if r.status == "crashed" and can_safely_auto_close_crashed_run(
                 r.run_dir, r.lock_data
             ):
                 close_out_crashed_run(r.run_dir, r.lock_data)
 
+        if job_id is not None:
+            ordered_tasks = sort_job_tasks(matched)
+            if limit is not None:
+                ordered_tasks = [] if limit == 0 else ordered_tasks[:limit]
+            if as_json:
+                index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
+                payload = {
+                    "total_runs": len(all_runs),
+                    "matched_runs": len(ordered_tasks),
+                    "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in ordered_tasks],
+                }
+                print(_dump_strict_json(payload, indent=2))
+            elif verbose:
+                print(render_verbose_list(ordered_tasks, all_runs=all_runs))
+            else:
+                print(render_short_list(ordered_tasks, all_runs=all_runs, group_mode="never", job_id=job_id))
+            return
+
+        if eff_group_mode != "never":
+            grouped_items = group_array_runs(matched, mode=eff_group_mode)
+            if limit is not None:
+                grouped_items = [] if limit == 0 else grouped_items[:limit]
+            if as_json:
+                index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
+                selected_runs: List[Any] = []
+                array_groups_json: List[Dict[str, Any]] = []
+                for item in grouped_items:
+                    if isinstance(item, ArrayGroup):
+                        array_groups_json.append(item.to_json_dict())
+                        selected_runs.extend(item.runs)
+                    else:
+                        selected_runs.append(item)
+                payload = {
+                    "total_runs": len(all_runs),
+                    "matched_runs": len(selected_runs),
+                    "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in selected_runs],
+                }
+                if array_groups_json:
+                    payload["array_groups"] = array_groups_json
+                print(_dump_strict_json(payload, indent=2))
+            else:
+                print(
+                    render_short_list(
+                        matched,
+                        all_runs=all_runs,
+                        group_mode=eff_group_mode,
+                        display_limit=limit,
+                    )
+                )
+            return
+
+        runs = ([] if limit == 0 else matched[:limit]) if limit is not None else matched
         if as_json:
             index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
             payload = {
@@ -2979,7 +3091,7 @@ def _run_status(
         elif verbose:
             print(render_verbose_list(runs, all_runs=all_runs))
         else:
-            print(render_short_list(runs, all_runs=all_runs))
+            print(render_short_list(runs, all_runs=all_runs, group_mode="never"))
 
 
 def _run_clean(
@@ -4118,6 +4230,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     status_parser.add_argument("run_id", type=str, nargs="?", metavar="RUN", help="Run selector (recency index #1/#2 as 1/2, run ID/prefix, or directory path) to inspect in detail. If omitted, lists matching runs.")
     status_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
     status_parser.add_argument("--all-roots", action="store_true", dest="all_roots", help="Scan all registered run roots (plus local root if present) and display runs grouped by root directory.")
+    status_parser.add_argument("--job", type=str, default=None, metavar="JOB_ID", help="Drill down into individual tasks matching Slurm array_job_id, job_id, or run.group_id (always ungrouped with a TASK column).")
+    status_parser.add_argument("--group", action="store_const", const="always", dest="group_mode", default=None, help="Force Slurm array and group_id rollup grouping (last of --group/--no-group wins). When grouping is active, -n caps top-level grouped items.")
+    status_parser.add_argument("--no-group", action="store_const", const="never", dest="group_mode", default=None, help="Disable array/group rollups and show every run as a flat row (with -n capping individual runs).")
     status_parser.add_argument("-v", "--verbose", action="store_true", help="Show detailed information for each run in the listing.")
     status_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
     status_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit run status output as strict JSON to stdout.")
@@ -4438,6 +4553,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             not_status_filter=getattr(args, "not_status", None),
             as_json=getattr(args, "as_json", False),
             all_roots=getattr(args, "all_roots", False),
+            job_id=getattr(args, "job", None),
+            group_mode=getattr(args, "group_mode", None),
         )
         executed = True
 

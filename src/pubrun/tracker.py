@@ -42,6 +42,7 @@ _LAZY_DEPS: Dict[str, Tuple[str, str]] = {
     "get_environment": ("pubrun.capture.environment", "get_environment"),
     "get_git": ("pubrun.capture.git", "get_git"),
     "get_host": ("pubrun.capture.host", "get_host"),
+    "get_scheduler_info": ("pubrun.capture.scheduler", "get_scheduler_info"),
     "SignalExitCapture": ("pubrun.capture.signals", "SignalExitCapture"),
     "finalization_lock": ("pubrun.capture.signals", "finalization_lock"),
 }
@@ -348,7 +349,7 @@ if hasattr(os, "register_at_fork"):
 
 # Top-level ``start()`` keyword shortcuts that belong under ``[core]``; mirrors
 # the flattening in ``pubrun.config._resolve_layers``.
-_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref"})
+_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group"})
 
 
 def _normalize_overrides(overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -518,6 +519,15 @@ class Run:
         self.environment_data: Dict[str, Any] = {}
         self.hardware_data: Dict[str, Any] = {}
         self.host_data: Dict[str, Any] = {}
+        self.scheduler_data: Optional[Dict[str, Any]] = None
+        raw_group = (
+            self.config.get("core", {}).get("group")
+            if isinstance(self.config, dict) and isinstance(self.config.get("core"), dict)
+            else None
+        )
+        self.group_id: Optional[str] = (
+            raw_group.strip() if isinstance(raw_group, str) and raw_group.strip() else None
+        )
         self.filesystem_data: Dict[str, Any] = {}
         self.console_data: Dict[str, Any] = {}
         self.resources_data: Optional[Dict[str, Any]] = None
@@ -853,6 +863,16 @@ class Run:
                     lock_data["module_name"] = self.invocation_data["module_name"]
                 if isinstance(self.invocation_data.get("inline_code"), str):
                     lock_data["inline_code"] = self.invocation_data["inline_code"]
+            if isinstance(self.scheduler_data, dict):
+                sched_subset: Dict[str, Any] = {}
+                for skey in ("kind", "job_id", "array_job_id", "array_task_id", "job_name"):
+                    sval = self.scheduler_data.get(skey)
+                    if isinstance(sval, str) and sval:
+                        sched_subset[skey] = sval
+                if sched_subset:
+                    lock_data["scheduler"] = sched_subset
+            if isinstance(getattr(self, "group_id", None), str) and self.group_id:
+                lock_data["group_id"] = self.group_id
             lock_path = self.run_dir / self.LOCK_FILENAME
             from pubrun.writer import _atomic_json_write
             _atomic_json_write(lock_path, lock_data, durability="atomic")
@@ -1003,6 +1023,16 @@ class Run:
         except Exception as exc:
             detail = self._record_capture_error("git", "bootstrap", exc)
             self.git_data = {"capture_state": {"status": "failed", "detail": detail}}
+
+        # 2b. Zero-subprocess batch scheduler metadata (before lock file so live tasks group)
+        try:
+            sched_res = _get_dep("get_scheduler_info")(self.config)
+            self.scheduler_data = sched_res if isinstance(sched_res, dict) else None
+            if self.scheduler_data is not None:
+                self._check_section_failed("scheduler", self.scheduler_data)
+        except Exception as exc:
+            self._record_capture_error("scheduler", "bootstrap", exc)
+            self.scheduler_data = None
 
         # Write lock file early so external tools can detect this run is active.
         self._write_lock_file()
@@ -1486,6 +1516,9 @@ class Run:
                     self.config_notices = new_notices
                     self._api_overrides = accumulated
                     self.config = merged
+                    merged_group = _section(merged, "core").get("group")
+                    if isinstance(merged_group, str) and merged_group.strip():
+                        self.group_id = merged_group.strip()
                     writer = getattr(self, "writer", None)
                     if writer is not None and hasattr(writer, "sync_config_if_changed"):
                         writer.sync_config_if_changed()
@@ -2243,16 +2276,25 @@ class Run:
         events_cfg = _section(self.config, "events")
         console_cfg = _section(self.config, "console")
 
-        return {
+        run_section: Dict[str, Any] = {
+            "run_id": self.run_id,
+            "library_version": __version__,
+            "library_commit": __commit__,
+            "capture_state": {"status": "complete"},
+        }
+        raw_group_id = getattr(self, "group_id", None)
+        if not raw_group_id:
+            cfg_group = core_cfg.get("group")
+            if isinstance(cfg_group, str) and cfg_group.strip():
+                raw_group_id = cfg_group.strip()
+        if isinstance(raw_group_id, str) and raw_group_id:
+            run_section["group_id"] = raw_group_id
+
+        manifest_out: Dict[str, Any] = {
             "schema_version": "1.0",
             "manifest_type": "pubrun-manifest",
             "meta_ref": core_cfg.get("meta_ref", None),
-            "run": {
-                "run_id": self.run_id,
-                "library_version": __version__,
-                "library_commit": __commit__,
-                "capture_state": {"status": "complete"}
-            },
+            "run": run_section,
             "timing": timing_dict,
 
             # Integrated Phase 3 sections
@@ -2305,3 +2347,7 @@ class Run:
                 "capture_state": {"status": "complete"}
             }
         }
+        sched_data = getattr(self, "scheduler_data", None)
+        if isinstance(sched_data, dict):
+            manifest_out["scheduler"] = sched_data
+        return manifest_out

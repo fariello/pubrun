@@ -210,6 +210,56 @@ def get_elapsed_format() -> str:
     return "hms"
 
 
+_VALID_GROUP_ARRAYS_MODES = frozenset({"auto", "always", "never"})
+
+
+def get_group_arrays_mode() -> str:
+    """Return configured array-grouping mode: 'auto', 'always', or 'never'.
+
+    Precedence:
+    1. ``PUBRUN_GROUP_ARRAYS`` environment variable
+    2. Config file ``[display].group_arrays``
+    3. Default ``"auto"``
+
+    Logs a warning on unrecognized non-empty values and falls back cleanly.
+    """
+    import logging as _logging
+
+    raw_env = os.environ.get("PUBRUN_GROUP_ARRAYS")
+    if raw_env is not None:
+        norm_env = raw_env.strip().lower()
+        if norm_env in _VALID_GROUP_ARRAYS_MODES:
+            return norm_env
+        if norm_env:
+            _logging.getLogger("pubrun").warning(
+                "pubrun: invalid PUBRUN_GROUP_ARRAYS %r; falling back to config/default (valid: auto, always, never)",
+                raw_env,
+            )
+    try:
+        from pubrun.config import resolve_config
+        cfg = resolve_config()
+        display = cfg.get("display")
+        if isinstance(display, dict):
+            raw_cfg = display.get("group_arrays")
+            if isinstance(raw_cfg, str):
+                norm_cfg = raw_cfg.strip().lower()
+                if norm_cfg in _VALID_GROUP_ARRAYS_MODES:
+                    return norm_cfg
+                if norm_cfg:
+                    _logging.getLogger("pubrun").warning(
+                        "pubrun: invalid [display].group_arrays %r; falling back to 'auto' (valid: auto, always, never)",
+                        raw_cfg,
+                    )
+            elif raw_cfg is not None:
+                _logging.getLogger("pubrun").warning(
+                    "pubrun: invalid [display].group_arrays %r; falling back to 'auto' (valid: auto, always, never)",
+                    raw_cfg,
+                )
+    except Exception:
+        pass
+    return "auto"
+
+
 def _use_color(stream: TextIO) -> bool:
     return use_color(stream)
 

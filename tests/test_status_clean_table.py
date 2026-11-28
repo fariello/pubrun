@@ -54,7 +54,7 @@ def test_clean_dry_run_table_shows_each_run_exit_code(tmp_path: Path, capsys) ->
     lines = capsys.readouterr().out.splitlines()
     header = next(line for line in lines if "RUN ID" in line and "EXIT" in line and "AGE" in line)
     exit_start = header.index("EXIT")
-    exit_end = header.index("AGE")
+    exit_end = exit_start + len("EXIT")
 
     exit_by_run_id = {}
     for line in lines:

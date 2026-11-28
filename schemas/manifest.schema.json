@@ -280,6 +280,9 @@
         },
         "filesystem": {
             "$ref": "#/$defs/filesystem_section"
+        },
+        "scheduler": {
+            "$ref": "#/$defs/scheduler_section"
         }
     },
     "$defs": {
@@ -401,6 +404,12 @@
                     ]
                 },
                 "run_label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "group_id": {
                     "type": [
                         "string",
                         "null"
@@ -2665,6 +2674,66 @@
                         "object",
                         "null"
                     ]
+                }
+            }
+        },
+        "scheduler_section": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "kind",
+                "capture_state"
+            ],
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "slurm",
+                        "pbs",
+                        "lsf",
+                        "sge",
+                        "unknown"
+                    ]
+                },
+                "job_id": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "array_job_id": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "array_task_id": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "array_task_count": {
+                    "type": [
+                        "integer",
+                        "null"
+                    ],
+                    "minimum": 0
+                },
+                "job_name": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "partition": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "capture_state": {
+                    "$ref": "#/$defs/capture_state"
                 }
             }
         }

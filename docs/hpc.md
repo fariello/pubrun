@@ -194,6 +194,25 @@ repository directories. `pubrun` maintains a lock-free user-level run-root regis
   `pubrun roots prune --dry-run`, then `pubrun roots prune --yes`.
 - Opt out of auto-registration per job with `PUBRUN_REGISTER_ROOT=0` or `[registry].enabled = false`.
 
+## Monitoring Slurm job arrays and sweeps (`pubrun status`)
+
+When Python runs inside a Slurm job, `pubrun` records compact scheduler metadata directly from
+`os.environ` (`SLURM_JOB_ID`, `SLURM_ARRAY_JOB_ID`, `SLURM_ARRAY_TASK_ID`,
+`SLURM_ARRAY_TASK_COUNT`, `SLURM_JOB_NAME`, `SLURM_JOB_PARTITION`) with zero subprocess calls
+into both `.pubrun.lock` and `manifest.json` (`scheduler` section), and preserves it across
+crashed-run closeout. Historical manifests without a `scheduler` section are grouped
+retroactively from recorded `environment.variables` when `SLURM_*` variables were captured.
+
+- By default (`[display].group_arrays = "auto"`), `pubrun status` collapses multi-task arrays
+  into a single rollup row (`#` = `arr`) showing task status counts, non-zero exit counts (`<N>!`),
+  and max elapsed time.
+- Drill down into individual tasks sorted numerically by `TASK` ID:
+  `pubrun status --job <ARRAY_JOB_ID>` (compose with `-s failed,crashed` to inspect only failures).
+- Toggle flat vs grouped views on demand with `--no-group` / `--group` (last flag wins) or
+  `PUBRUN_GROUP_ARRAYS=never|auto|always`.
+- Group non-Slurm parameter sweeps or multi-stage batches with `PUBRUN_GROUP=<name>` or
+  `pubrun.start(group="<name>")`, then drill down with `pubrun status --job <name>`.
+
 ---
 
 [README](../README.md) | [Architecture](architecture.md) | [Functional Spec](functional_spec.md) | [API](api.md) | [CLI](cli.md) | [Configuration](configuration.md) | [Manifest](manifest.md) | [Performance](performance.md) | [Research Use](research-use.md) | [HPC](hpc.md) | [Changelog](../CHANGELOG.md)
