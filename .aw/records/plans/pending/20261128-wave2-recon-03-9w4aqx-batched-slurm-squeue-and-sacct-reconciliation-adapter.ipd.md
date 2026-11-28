@@ -1,0 +1,206 @@
+# IPD: Batched Slurm squeue and sacct reconciliation adapter
+
+- Date: 2026-11-28
+- Kind: child
+- Concern: Backlog item `iq836y` requires a pluggable Slurm out-of-band reconciliation adapter that queries Slurm via batched `squeue` and `sacct` calls capped at `<= 200` job IDs per call and records authoritative terminal outcomes with Portable Operating System Interface (POSIX) epoch float timestamps into `reconciliation.json`.
+- Scope: Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` using only the Python standard library (strict job ID validation, `<= 200` IDs/call batching, `TZ=UTC` timestamp parsing to POSIX epoch floats, step-level `OUT_OF_MEMORY` elevation and `MaxRSS` parsing, safe non-fatal degradation when Slurm tools are missing or time out), and add unit and schema-conformance tests in `tests/test_reconcile_slurm.py`.
+- Scope-Paths: src/pubrun/reconcile/slurm.py, tests/test_reconcile_slurm.py
+- Item-Dependencies: executed:dw6l1p
+- Status: to-review
+- Short-Description: Implement SlurmReconciliationAdapter with <=200 IDs/call batched squeue/sacct queries, step OOM elevation, and POSIX epoch float parsing
+- Work-Kind: feature
+- Priority: medium
+- From-Backlog: iq836y
+- Set: wave2-recon
+- Order: 3
+- Highest E allocated: 03
+- Author: Antigravity
+- Id: 9w4aqx
+
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+## Workflow history
+
+- 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
+- 2026-11-28 draft (Antigravity): created.
+
+## Goal
+
+Provide `SlurmReconciliationAdapter` under `src/pubrun/reconcile/slurm.py` so High-Performance Computing (HPC) runs recorded on Slurm compute nodes can be reconciled reliably from login or compute nodes using bounded, batched `squeue` and `sacct` queries (`<= 200` IDs/call) that parse Coordinated Universal Time (UTC) timestamps into POSIX epoch floats, preserve step-level Out of Memory (OOM) and exit-code details, and degrade cleanly when Slurm Command-Line Interface (CLI) binaries are unavailable.
+
+### Batched Slurm reconciliation flow
+
+```mermaid
+flowchart TD
+    IN["Slurm candidates with validated job or array_task IDs"] --> DEDUP["Deduplicate IDs and split into chunks of <= 200 IDs"]
+    DEDUP --> SQ_CHK{"squeue available?"}
+    SQ_CHK -->|"Yes"| SQ["Run batched squeue (<= 200 IDs/call, TZ=UTC, LC_ALL=C)"]
+    SQ_CHK -->|"No"| SA_CHK{"sacct available?"}
+    SQ --> SQ_ACT{"Active non-terminal state in squeue?"}
+    SQ_ACT -->|"Yes"| STILL["Non-terminal: status=running (skip sacct, write no sidecar)"]
+    SQ_ACT -->|"No (absent or terminal)"| SA_CHK
+    SA_CHK -->|"Yes"| SA["Run batched sacct (<= 200 IDs/call, --parsable2, TZ=UTC)"]
+    SA_CHK -->|"No"| FALLBACK{"squeue saw terminal state?"}
+    SA --> PARSE["Group allocation + step rows (.batch/.0), elevate step OUT_OF_MEMORY, parse ExitCode and UTC floats"]
+    PARSE --> OUT["Emit terminal ReconciliationObservation or still_running"]
+    FALLBACK -->|"Yes"| OUT
+    FALLBACK -->|"No"| WARN["Record non-fatal warning; leave unresolved"]
+```
+
+## Detailed Implementation Checklist (TODO)
+
+Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
+
+### Task group 1: Slurm ID validation, batching, and parser helpers
+
+- [ ] E-01 Create `src/pubrun/reconcile/slurm.py` defining constants and pure, side-effect-free parsing helpers using only the Python standard library (`from __future__ import annotations`, Python `>=3.8` compatible):
+  - Define constants:
+    - `SLURM_MAX_BATCH_SIZE = 200` (hard upper bound enforcing `<= 200` IDs/call).
+    - `SLURM_DEFAULT_TIMEOUT_SECONDS = 15.0`.
+    - `_SLURM_JOB_ID_RE = re.compile(r"^[0-9]+(?:_[0-9]+)?$")` (rejecting leading dashes, commas, whitespace, or shell metacharacters).
+  - Implement pure helpers:
+    - `_extract_slurm_query_ids(candidate: ReconciliationCandidate) -> Tuple[Optional[str], Tuple[str, ...]]`: inspect `candidate.scheduler` (only when `kind == "slurm"`); validate `job_id` and composite `f"{array_job_id}_{array_task_id}"` against `_SLURM_JOB_ID_RE`. Prefer `f"{array_job_id}_{array_task_id}"` as the canonical query ID when both `array_job_id` and `array_task_id` are valid, and return all valid lookup aliases (`(canonical_id, lookup_keys)`) so `sacct` rows keyed by either `JobID` (`12345_0`) or `JobIDRaw` (`12346`) match cleanly. Return `(None, ())` when no valid Slurm ID exists.
+    - `_chunk_ids(ids: Sequence[str], batch_size: int) -> List[List[str]]`: deduplicate while preserving order and slice into chunks of at most `batch_size` (`1 <= batch_size <= SLURM_MAX_BATCH_SIZE`).
+    - `_parse_slurm_timestamp_utc(raw: str) -> Optional[float]`: return `None` for empty strings, `"Unknown"`, `"None"`, or `"N/A"`. Parse `YYYY-MM-DDTHH:MM:SS` (with optional fractional seconds and optional `Z` or `±HH:MM` offset) assuming UTC when naive (because subprocesses run with `TZ=UTC`) into a finite POSIX epoch `float`; return `None` on parse failure.
+    - `_parse_slurm_exit_code(raw: str) -> Tuple[Optional[int], Optional[int], Optional[str]]`: parse Slurm `"<exit>:<sig>"` (for example `"0:9"` -> `exit_code=137, signal=9, signal_name="SIGKILL"`; `"2:0"` -> `exit_code=2, signal=None, signal_name=None`; `"0:0"` -> `exit_code=0, signal=None, signal_name=None`). Resolve `signal_name` via `signal.Signals(sig).name` defensively (falling back to `f"SIG{sig}"`).
+    - `_parse_slurm_memory_bytes(raw: str) -> Optional[int]`: parse Slurm `MaxRSS` values with optional binary suffixes (`K`/`KiB`, `M`/`MiB`, `G`/`GiB`, `T`/`TiB`, `P`/`PiB`, or bare bytes) into a non-negative `int`, returning `None` for empty or unparseable values.
+    - `_normalize_slurm_state(raw_state: str) -> str`: normalize strings such as `"CANCELLED by 1000"` or `"CANCELLED+"` to uppercase base tokens (`"CANCELLED"`), stripping trailing `+` and any `" by <uid>"` suffix so User Identifiers (UIDs) never leak into `normalized_state` or `detail`.
+    - `_map_slurm_state(normalized_state: str, *, exit_code: Optional[int], step_oom: bool) -> Tuple[bool, str, str]`: map `(normalized_state, exit_code, step_oom)` to `(terminal, status, reason)`:
+      - Active non-terminal states (`PENDING`, `PD`, `RUNNING`, `R`, `CONFIGURING`, `CF`, `COMPLETING`, `CG`, `STAGE_OUT`, `SO`, `SUSPENDED`, `S`, `RESIZING`, `RS`, `REQUEUED`, `RQ`, `REQUEUE_FED`, `RF`, `REQUEUE_HOLD`, `RH`, `SIGNALING`, `SI`, `SPECIAL_EXIT`, `SE`) -> `(False, "running", "slurm_active")`.
+      - `OUT_OF_MEMORY`, `OOM` (or `step_oom=True` on a terminal job) -> `(True, "crashed", "oom_killed")`.
+      - `TIMEOUT`, `TO`, `DEADLINE`, `DL` -> `(True, "crashed", "timeout")`.
+      - `CANCELLED`, `CA`, `REVOKED`, `RV` -> `(True, "interrupted", "cancelled")`.
+      - `PREEMPTED`, `PR` -> `(True, "interrupted", "preempted")`.
+      - `NODE_FAIL`, `NF`, `BOOT_FAIL`, `BF` -> `(True, "crashed", "node_fail")`.
+      - `FAILED`, `F` -> `(True, "failed", "failed")`.
+      - `COMPLETED`, `CD` -> `(True, "failed", "failed")` if `exit_code is not None and exit_code != 0`, else `(True, "completed", "completed")`.
+      - Any unrecognized state -> `(False, "unresolved", "slurm_unknown")` (never invent a terminal outcome for an unknown scheduler state).
+  - Depends on: none
+  - Expected outcome: All Slurm parsing, validation, chunking, timestamp conversion, exit-code, memory-size, and state-mapping helpers are pure, well-typed, and Python 3.8+ compatible.
+  - Execution state: pending
+
+### Task group 2: `SlurmReconciliationAdapter` batched `squeue` and `sacct` execution
+
+- [ ] E-02 Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` conforming to `pubrun.reconcile.base.ReconciliationAdapter`:
+  - Set `name: str = "slurm"` and `priority: int = 10` (runs ahead of `LocalReconciliationAdapter` at priority `20`).
+  - Validate constructor arguments: `batch_size: int = SLURM_MAX_BATCH_SIZE` (raise `ValueError` if `isinstance(batch_size, bool)` or `batch_size < 1` or `batch_size > SLURM_MAX_BATCH_SIZE`), `timeout_seconds: float = SLURM_DEFAULT_TIMEOUT_SECONDS` (must be finite and `> 0`), plus optional `squeue_bin: Optional[str] = None`, `sacct_bin: Optional[str] = None`, and injectable `runner: Optional[Callable[..., Any]] = None` (defaulting to `subprocess.run`).
+  - Implement `can_handle(self, candidate: ReconciliationCandidate) -> bool`: return `True` if and only if `_extract_slurm_query_ids(candidate)[0]` is not `None`.
+  - Implement safe subprocess execution helper `_run_slurm_cmd(cmd: List[str])`:
+    - Always invoke with `shell=False`, `capture_output=True`, `text=True`, `timeout=self.timeout_seconds`, and environment `{**os.environ, "TZ": "UTC", "LC_ALL": "C"}`.
+    - Wrap invocation in `pubrun.capture.subprocesses.disable_spy()` when `pubrun.capture.subprocesses` is already loaded in `sys.modules` (without importing it unnecessarily).
+  - Implement `reconcile_batch(self, candidates: Sequence[ReconciliationCandidate]) -> AdapterBatchResult`:
+    - Resolve `squeue` and `sacct` executable paths via `shutil.which` when not explicitly injected. If neither binary is available, return empty `observations` with one clear non-fatal warning (`"Slurm CLI binaries (squeue, sacct) were not found on PATH; skipping Slurm reconciliation."`).
+    - Map each eligible candidate to its canonical query ID and lookup aliases, then chunk unique query IDs with `_chunk_ids(..., self.batch_size)` so every `squeue` and `sacct` subprocess call receives at most `batch_size` (`<= 200`) job IDs.
+    - **Phase A (`squeue`, when available):**
+      - For each chunk, run `[squeue_path, "--noheader", "--jobs", ",".join(chunk), "--format=%i|%T|%r|%S"]`.
+      - Parse pipe-delimited rows cleanly. Treat non-zero exit when stderr indicates invalid/unknown job IDs (for example `"Invalid job id specified"`) as normal completion of retired jobs (not a hard error); record timeouts, `OSError`, or other non-zero failures as bounded warnings and proceed to `sacct`.
+      - Any candidate confirmed in an active non-terminal state emits `ReconciliationObservation(adapter="slurm", terminal=False, status="running", reason="slurm_active", confidence="high", ...)` and is excluded from Phase B (`sacct`).
+    - **Phase B (`sacct`, when available):**
+      - Collect remaining unique query IDs not confirmed active by `squeue`, re-chunk at `<= self.batch_size` (`<= 200`), and for each chunk run:
+        `[sacct_path, "--noheader", "--parsable2", "--delimiter=|", "--jobs", ",".join(chunk), "--format=JobID,JobIDRaw,State,ExitCode,DerivedExitCode,Start,End,ElapsedRaw,MaxRSS,Reason"]`.
+      - Group returned rows by base job identifier (stripping `.batch`, `.extern`, `.<step>` suffixes from `JobID` and `JobIDRaw`):
+        - Take authoritative `State`, `ExitCode`, `DerivedExitCode`, `Start`, `End`, `ElapsedRaw`, and `Reason` from the top-level allocation row (no `.step` suffix; fall back to `.batch` only if no top-level row was returned).
+        - Compute `max_rss_bytes` as the maximum parsed `_parse_slurm_memory_bytes` across the allocation and step rows.
+        - Detect `step_oom = True` if any non-`.extern` step row carries normalized state `"OUT_OF_MEMORY"` or `"OOM"`, elevating a top-level `"FAILED"` job to `status="crashed"`, `reason="oom_killed"`.
+        - Parse `Start` and `End` into POSIX epoch floats (`started_at_utc`, `ended_at_utc`), and `ElapsedRaw` into `elapsed_seconds` (falling back to `max(0.0, ended_at_utc - started_at_utc)` when both floats are present and `ElapsedRaw` is missing).
+        - Build `evidence` containing `query_source`, `job_id`, `raw_state` (sanitized of `" by <uid>"` and ANSI/control chars), `normalized_state`, `exit_code_raw`, `derived_exit_code_raw`, `reason`, `max_rss_bytes`, and `step_matched`.
+      - If `sacct` is unavailable or returns no row for a job whose `squeue` row already reported a terminal state, fall back cleanly to the `squeue` terminal state (`confidence="medium"`, `query_source="squeue"`).
+    - Never raise on malformed `squeue`/`sacct` output lines, timeouts, or missing binaries; report bounded warnings and leave unqueried candidates unresolved.
+  - Depends on: E-01
+  - Expected outcome: `SlurmReconciliationAdapter.reconcile_batch` reconciles Slurm jobs and array tasks in bounded chunks (`<= 200` IDs/call), produces POSIX epoch float timestamps and normalized exit/signal/OOM evidence, and degrades cleanly when Slurm is absent or failing.
+  - Execution state: pending
+
+### Task group 3: Unit and schema-conformance tests for `SlurmReconciliationAdapter`
+
+- [ ] E-03 Create `tests/test_reconcile_slurm.py` exercising all observable behaviors of `SlurmReconciliationAdapter` via an injectable fake `runner` (no live Slurm daemon required):
+  - Test `batch_size` validation: accepts `1..200`, rejects `0`, `-1`, `201`, and `True` with `ValueError`.
+  - Test strict `<= 200` IDs/call batching invariant: create 450 distinct Slurm candidates, run `reconcile_batch`, and assert `squeue` is called 3 times (`200`, `200`, `50` IDs) and `sacct` is called 3 times (`200`, `200`, `50` IDs) with zero calls exceeding 200 IDs and duplicate job IDs deduplicated.
+  - Test job ID injection rejection: candidates with `-o`, `12345;rm`, or whitespace job IDs return `can_handle() == False` and never reach `squeue` or `sacct`.
+  - Test two-phase `squeue` -> `sacct` flow: active `RUNNING`/`PENDING` job in `squeue` produces `terminal=False`, `status="running"` and is omitted from `sacct`; retired jobs absent from `squeue` (including benign `squeue` exit `1` `"Invalid job id specified"`) are queried via `sacct`.
+  - Test all Slurm terminal state mappings: `COMPLETED` (`0:0`), `COMPLETED` with non-zero exit (`1:0` -> `failed`), `OUT_OF_MEMORY` (`0:9` -> `crashed`/`oom_killed`, `exit_code=137`, `signal=9`, `signal_name="SIGKILL"`), `TIMEOUT`, `CANCELLED by 1000` (asserting UID `"1000"` is stripped from `normalized_state`, `raw_state`, and `detail`), `PREEMPTED`, `NODE_FAIL`, `BOOT_FAIL`, `FAILED` (`2:0`), and unrecognized state (stays unresolved).
+  - Test `sacct` multi-row aggregation: top-level row `12345_0` reports `FAILED` while `12345_0.batch` reports `OUT_OF_MEMORY` and `MaxRSS=4096M` -> elevates to `reason="oom_killed"`, `status="crashed"`, and records `max_rss_bytes == 4096 * 1024 * 1024`; also verify `JobIDRaw` matching for array tasks.
+  - Test UTC POSIX epoch float timestamps: verify `TZ="UTC"` and `LC_ALL="C"` are passed to subprocesses, `Start`/`End` strings convert to exact UTC POSIX epoch floats (`float`, never `str`), and `"Unknown"`/`"N/A"` become `None`.
+  - Test missing binaries (`squeue` and `sacct` absent on `PATH`), `subprocess.TimeoutExpired`, and unexpected non-zero `sacct` error: verify non-fatal warnings are returned, no exception escapes, and no bogus sidecar is written.
+  - Test end-to-end persistence via `reconcile_runs` with `SlurmReconciliationAdapter`: validate persisted `reconciliation.json` against `schemas/reconciliation.schema.json` and confirm `manifest.json` stays byte-for-byte unchanged.
+  - Depends on: E-01, E-02
+  - Expected outcome: All tests in `tests/test_reconcile_slurm.py` pass with zero failures and zero skips.
+  - Execution state: pending
+
+## Project conventions discovered (Step 0)
+
+- `src/pubrun/capture/scheduler.py` captures `scheduler.kind == "slurm"`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, `partition`, and `array_task_count` from `os.environ` with zero subprocesses.
+- `src/pubrun/status.py::_extract_legacy_slurm_env` extracts Slurm IDs from historical manifests' `environment.variables` when `manifest.scheduler` is absent.
+- `src/pubrun/capture/subprocesses.py::disable_spy` prevents internal `pubrun` subprocess calls from being recorded if `SubprocessSpy` is active.
+- `src/pubrun/reconcile/base.py` and `schemas/reconciliation.schema.json` (created by prerequisite `dw6l1p`) define the adapter contract and strict POSIX epoch float sidecar schema.
+
+## Findings
+
+| ID | Concerns | Severity | Remediation Risk | Persona | Summary |
+|---|---|---|---|---|---|
+| `SLURM-01` | scalability; scheduler-load | High | Low (`chunking`) | Architect | Enforcing a hard `<= 200` job IDs per call cap on both `squeue` and `sacct` (and excluding active `squeue` jobs from `sacct`) protects cluster `slurmctld` and `slurmdbd` daemons during large array reconciliations. |
+| `SLURM-02` | accuracy; slurm-accounting | High | Low (`row-grouping`) | Domain Expert | `sacct` emits separate allocation and step rows (`.batch`, `.0`, `.extern`) where `MaxRSS` and `OUT_OF_MEMORY` often appear on step rows; grouping by base job ID prevents missed OOM kills and missing peak RSS. |
+| `SLURM-03` | security; timezone-safety | High | Low (`input-guard`) | Red-Teamer | Validating job IDs against `^[0-9]+(?:_[0-9]+)?$`, passing `shell=False` with `TZ=UTC` and `LC_ALL=C`, and stripping `" by <uid>"` from `CANCELLED` prevents option injection, local-timezone drift, and UID leaks. |
+
+## Proposed changes (ordered, validatable)
+
+1. `E-01` (`src/pubrun/reconcile/slurm.py`): Add constants, strict job ID validation, chunking (`<= 200`), UTC timestamp-to-epoch conversion, `ExitCode`/`MaxRSS` parsing, and Slurm state mapping.
+2. `E-02` (`src/pubrun/reconcile/slurm.py`): Implement `SlurmReconciliationAdapter` two-phase batched `squeue`/`sacct` execution, multi-row aggregation with step OOM elevation, and non-fatal failure handling.
+3. `E-03` (`tests/test_reconcile_slurm.py`): Add unit, 450-job batching, injection-rejection, multi-row OOM elevation, failure-degradation, and JSON Schema conformance tests.
+
+## Deferred / out of scope (with reason)
+
+- Local PID, `boot_id`, and cgroup OOM reconciliation is implemented in parallel sibling child `tchbgo` (Order 02) with disjoint `Scope-Paths`.
+  - Carrier: tchbgo
+- Registering `SlurmReconciliationAdapter` in `get_default_registry()` and wiring `pubrun status --reconcile` are handled in child `rn56i7` (Order 04).
+  - Carrier: rn56i7
+- Additional scheduler adapters (PBS/Torque, LSF, SGE, Kubernetes) are outside backlog item `iq836y`, which specifies starting with local PID/boot_id/cgroup and Slurm via the pluggable adapter interface.
+  - Carrier-Declined: Backlog item `iq836y` scopes built-in adapters to local and Slurm; additional schedulers plug into `AdapterRegistry` or `pubrun.reconcile_adapters` entry points in future work.
+
+## Scope check
+
+- Over-scope: none. Only `src/pubrun/reconcile/slurm.py` and `tests/test_reconcile_slurm.py` are modified.
+- Under-scope: none for Order 03. Core contract (`dw6l1p`), local adapter (`tchbgo`), CLI wiring (`rn56i7`), and docs/verification (`xjcuxd`) are covered by sibling plans in Set `wave2-recon`.
+
+## Required tests / validation
+
+1. `python3 -m pytest tests/test_reconcile_slurm.py -v`
+2. `python3 -m mypy src/pubrun/reconcile/slurm.py`
+
+## Spec / documentation sync
+
+N/A for Order 03. Documentation sync across `docs/` and `README.md` is performed in child `xjcuxd` (Order 05).
+
+## Open questions
+
+None. Slurm metadata fields (`scheduler.kind`, `job_id`, `array_job_id`, `array_task_id`) are verified in `src/pubrun/capture/scheduler.py`, and the adapter contract and schema are fixed in prerequisite `dw6l1p`.
+
+## Validation and cross-check (verify before reporting done)
+
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+
+- [ ] V-01 validates E-01
+  - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_slurm.py -k "parse or state or injection or batch_size" -v` output confirming strict job ID validation, `<= 200` batch validation, UTC POSIX epoch float parsing, `ExitCode`/`MaxRSS` parsing, UID stripping, and state mapping, plus pasted `python3 -m mypy src/pubrun/reconcile/slurm.py` output with 0 errors.
+  - Observed evidence:
+  - Result: pending
+
+- [ ] V-02 validates E-02
+  - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_slurm.py -k "batch or squeue or sacct or oom or missing or timeout" -v` output confirming 450-job chunking (`<= 200` IDs/call), two-phase `squeue`->`sacct` filtering, step OOM elevation, `MaxRSS` aggregation, and non-fatal degradation on missing binaries or timeouts.
+  - Observed evidence:
+  - Result: pending
+
+- [ ] V-03 validates E-03
+  - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_slurm.py -v` full run output showing zero failures and zero skips, including `schemas/reconciliation.schema.json` validation and manifest non-mutation verification.
+  - Observed evidence:
+  - Result: pending
+
+## Approval and execution gate
+
+- Size assessment: standard
+- Cohesion rationale: not required
+
+Execution contract (applies once approved by a human):
+1. **Open questions gate:** All open questions are resolved (zero open questions).
+2. **Scope fence:** Modify only the two paths listed in `Scope-Paths` (`src/pubrun/reconcile/slurm.py`, `tests/test_reconcile_slurm.py`). Do not expand scope; if additional edits appear necessary, STOP and report.
+3. **Honesty rule:** Paste actual command outputs in every `V-*` `Observed evidence:` field. Never claim tests or type checks passed without running them.
+4. **Path-scoped commits:** Commit only this plan's changed files via `aw commit 9w4aqx -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push.
+5. **Lifecycle transition:** After all `E-*` items are `performed`, all `V-*` items are `pass`, and `aw ipd lint --phase pre-transition` passes, finalize the plan through `aw ipd finalize 9w4aqx` (or report completed work and evidence so the runner finalizes the transition in a managed lane).
