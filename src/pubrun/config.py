@@ -367,6 +367,24 @@ def _resolve_layers_with_anchor(
     if env_elapsed_fmt:
         layers.append(("env", {"display": {"elapsed_format": env_elapsed_fmt}}))
 
+    env_register_root = os.environ.get("PUBRUN_REGISTER_ROOT")
+    if env_register_root is not None:
+        norm_reg = env_register_root.strip().lower()
+        if norm_reg in ("1", "true", "yes", "on"):
+            layers.append(("env", {"registry": {"enabled": True}}))
+        elif norm_reg in ("0", "false", "no", "off"):
+            layers.append(("env", {"registry": {"enabled": False}}))
+        elif norm_reg:
+            logger.warning(
+                "pubrun: ignoring unrecognized PUBRUN_REGISTER_ROOT value %r "
+                "(expected 1/true/yes/on or 0/false/no/off)",
+                env_register_root,
+            )
+
+    env_state_dir = os.environ.get("PUBRUN_STATE_DIR", "").strip()
+    if env_state_dir:
+        layers.append(("env", {"registry": {"state_dir": env_state_dir}}))
+
     if overrides:
         # Convenience flattening: allow start(profile="deep", output_dir="./x")
         # as shorthand for start(core={"profile": "deep", "output_dir": "./x"}).
@@ -441,6 +459,14 @@ def _expand_output_dir(
         core["output_dir"] = expanded
 
 
+def _expand_registry_state_dir(config: Dict[str, Any]) -> None:
+    """Expand env vars and ``~`` in ``registry.state_dir`` when non-empty."""
+    registry = _section(config, "registry")
+    raw = registry.get("state_dir")
+    if isinstance(raw, str) and raw.strip():
+        registry["state_dir"] = os.path.expanduser(os.path.expandvars(raw.strip()))
+
+
 def resolve_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Build the final configuration by merging all sources.
 
@@ -463,6 +489,7 @@ def resolve_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
         anchor_dir=local_anchor,
         winning_layer=_winning_layer_for_core_key(layers, "output_dir"),
     )
+    _expand_registry_state_dir(config)
     return config
 
 
@@ -485,6 +512,7 @@ def resolve_config_with_provenance(overrides: Optional[Dict[str, Any]] = None):
         anchor_dir=local_anchor,
         winning_layer=_winning_layer_for_core_key(layers, "output_dir"),
     )
+    _expand_registry_state_dir(config)
 
     provenance: Dict[str, Any] = {}
     for layer_name, layer in layers:
@@ -508,6 +536,14 @@ def resolve_config_with_provenance(overrides: Optional[Dict[str, Any]] = None):
         and "core.output_dir" in provenance
     ):
         provenance["core.output_dir"]["value"] = expanded_output_dir
+
+    expanded_state_dir = _section(config, "registry").get("state_dir")
+    if (
+        isinstance(expanded_state_dir, str)
+        and expanded_state_dir
+        and "registry.state_dir" in provenance
+    ):
+        provenance["registry.state_dir"]["value"] = expanded_state_dir
 
     return config, provenance
 

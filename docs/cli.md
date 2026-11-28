@@ -833,19 +833,48 @@ The wrapper returns the child process exit code. It does not create a run in the
 
 ---
 
+### `roots`: Run-Root Registry
+
+Inspect and curate the user-level run-root registry (lock-free per-root JSON markers stored under
+`$XDG_STATE_HOME/pubrun/roots`, `~/.local/state/pubrun/roots`, `%LOCALAPPDATA%\pubrun\roots`,
+or `PUBRUN_STATE_DIR`). Non-ephemeral output directories are registered automatically on first run
+startup (and after mid-run `output_dir` migration) with a single `stat()` fast path on subsequent
+runs. `pubrun roots` manages registry markers only and never deletes run directories on disk.
+
+```bash
+pubrun roots [list] [--json] [--utc]
+pubrun roots add PATH
+pubrun roots remove PATH
+pubrun roots prune [--dry-run] [-y|--yes]
+```
+
+**Subcommands and options:**
+
+| Usage | Description |
+|---|---|
+| `pubrun roots` / `pubrun roots list` | List registered roots sorted by state tier (`ok` by latest activity, `empty`, `unreadable`, `missing`), showing run counts, latest activity, and source (`auto`/`manual`). |
+| `pubrun roots --json` / `list --json` | Emit strict JSON (`{"state_dir": "...", "roots": [...]}`) to stdout. |
+| `pubrun roots --utc` / `list --utc` | Format latest-activity timestamps in UTC instead of local time. |
+| `pubrun roots add PATH` | Manually register an existing directory (`source = "manual"`, bypassing temp-path auto-skip). Exits `1` if `PATH` does not exist or is not a directory. |
+| `pubrun roots remove PATH` | Remove the registry marker for `PATH` (supports deleted directories). Exits `1` if `PATH` is not registered. |
+| `pubrun roots prune [--dry-run] [-y|--yes]` | Remove markers whose target directory is confirmed `missing` (never prunes `ok`, `empty`, or `unreadable` roots). Prompts `[y/N]` on a TTY; requires `--yes` on non-TTY streams (exits `1` without it). |
+
+---
+
 ### `status`: Run Monitoring
 
 Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file PID liveness checks. When a crashed run still has a `.pubrun.lock` file (its process is no longer alive), `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so this command can modify run directories.
 
 ```bash
-pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
+pubrun status [RUN_ID] [--dir PATH | --all-roots] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
 ```
 
 **Modes:**
 
 | Usage | Description |
 |---|---|
-| `pubrun status` | Compact table listing all runs (right-aligned `#` recency index, ID, script / `-m <module>` / `<pkg>/__main__.py` / `<python -c>` / `<stdin>` / `<interactive>` with args or inline code preview, commit, started, icon + status, right-aligned exit code and elapsed) |
+| `pubrun status` | Compact table listing local runs; in text mode with no `--dir` and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
+| `pubrun status --all-roots` | Scan all existing registered roots (plus the local root if present, deduplicated canonically) and display runs grouped by root directory. Applies `-n N` globally across all roots combined. Rejects `--dir` or positional `RUN_ID` with exit `2`. |
 | `pubrun status -v` | Verbose listing with PID, hostname, RSS, CPU, events, signals, and directory |
 | `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
 
@@ -853,10 +882,11 @@ pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [-f QUERY] [
 
 | Flag | Description |
 |---|---|
-| `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`) |
+| `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). Cannot be combined with `--all-roots`. |
+| `--all-roots` | List runs across all registered run roots grouped by canonical directory. Under `--json`, emits `{"total_runs", "matched_runs", "roots", "runs"}` with a `"root"` field on each run object. Bare `pubrun status --json` without `--all-roots` always stays strictly local. |
 | `-v`, `--verbose` | Show detailed information for each run in the listing |
-| `--utc` | Display timestamps in UTC (`YYYY-MM-DD HH:MM` with a trailing `Z` suffix) instead of local time. Timestamps are always stored as UTC epochs; this only affects display. Also available on `pubrun show` (which omits the `Z` suffix) and `pubrun res`/`cpu`/`mem`. |
-| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs"}` for a listing, or `{"run": {...}}` when `RUN_ID` is given). |
+| `--utc` | Display timestamps in UTC (`YYYY-MM-DD HH:MM` with a trailing `Z` suffix) instead of local time. Timestamps are always stored as UTC epochs; this only affects display. Also available on `pubrun show` (which omits the `Z` suffix), `pubrun roots`, and `pubrun res`/`cpu`/`mem`. |
+| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs"}` for a single-root listing, `{"total_runs", "matched_runs", "roots", "runs"}` with `--all-roots`, or `{"run": {...}}` when `RUN_ID` is given). |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters). |
 
 **Status Values:**

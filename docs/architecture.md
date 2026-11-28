@@ -333,7 +333,8 @@ The execution engine is divided into these key systems:
 - **Artifact Writer** (`writer.py`): Creates the run directory, enforces atomic visibility via unique temporary files and `os.replace()`, applies `[core].artifact_durability`, coalesces unchanged `config.resolved.json` writes by SHA-256 digest and durability rank, and guards finalized artifacts with `_artifacts_written`.
 - **Import Mode Submodules** (`auto.py`, `full.py`, `minimal.py`, `noauto.py`, `noconsole.py`, `nopatch.py`): Namespaced entry points that select an import preset before loading `pubrun.core`.
 - **CLI Entry Point** (`__main__.py`): Parses command-line arguments and dispatches every `pubrun` subcommand.
-- **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files and closes out crashed runs.
+- **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files, closes out crashed runs, and renders single-root, multi-root, and run-root registry tables.
+- **Run-Root Registry** (`roots.py`): Standard-library-only, lock-free per-root marker store under `<state_dir>/roots/<sha256[:16]>.json` with single-`stat()` steady-state checks, ephemeral/pytest exclusion, and symlink-safe marker curation (`pubrun roots`).
 - **Diff Engine Package** (`analysis/`): Implements structural manifest diffing and normalization rules.
 - **Reporting and Assessment Package** (`report/`): Implements post-hoc diagnostics, reproducibility checks, hydration, methods rendering, and meta snapshots.
 - **Interactive Dashboard Package** (`tui/`): Implements the optional Textual terminal user interface.

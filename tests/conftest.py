@@ -44,11 +44,12 @@ def _subprocess_pythonpath():
 
 @pytest.fixture(scope="session", autouse=True)
 def _isolate_user_config(tmp_path_factory):
-    """Isolate the test session from host user-level pubrun config files and ambient PUBRUN_* env vars."""
+    """Isolate the test session from host user-level pubrun config/state files and ambient PUBRUN_* env vars."""
     empty_config = str(tmp_path_factory.mktemp("pubrun_xdg_config"))
+    empty_state = str(tmp_path_factory.mktemp("pubrun_xdg_state"))
     previous = {
         key: os.environ.get(key)
-        for key in ("XDG_CONFIG_HOME", "APPDATA")
+        for key in ("XDG_CONFIG_HOME", "APPDATA", "XDG_STATE_HOME", "LOCALAPPDATA")
     }
     ambient_pubrun = {
         key: os.environ.pop(key)
@@ -57,6 +58,8 @@ def _isolate_user_config(tmp_path_factory):
     }
     os.environ["XDG_CONFIG_HOME"] = empty_config
     os.environ["APPDATA"] = empty_config
+    os.environ["XDG_STATE_HOME"] = empty_state
+    os.environ["LOCALAPPDATA"] = empty_state
     yield empty_config
     for key, val in previous.items():
         if val is None:

@@ -1783,6 +1783,292 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
     return "\n".join(lines)
 
 
+def _render_compact_table_lines(
+    runs: List[RunInfo],
+    all_runs: Optional[List[RunInfo]],
+    *,
+    use_ansi: bool,
+    show_icons: bool,
+    term_width: int,
+    elapsed_fmt: str,
+) -> List[str]:
+    """Render compact status table header, rule, and rows without summary/tip footer."""
+    recency_of = {}
+    _order = all_runs if all_runs is not None else runs
+    for i, r in enumerate(_order, start=1):
+        recency_of[id(r)] = i
+
+    num_w = max(2, len(str(len(_order))))
+    idx_width = num_w + 2
+    show_commit = term_width >= 76
+    status_w = 14 if show_icons else 12
+    elapsed_vals = [_format_elapsed(r.elapsed, fmt=elapsed_fmt) for r in runs]
+    elapsed_w = max(8, max(len(e) for e in elapsed_vals))
+
+    fixed_width = idx_width + 10 + (9 if show_commit else 0) + 18 + status_w + 6 + elapsed_w
+    available = term_width - fixed_width
+    script_max = max(8, min(available, int(term_width * 0.4)))
+
+    commit_hdr = f"{'COMMIT':<9}" if show_commit else ""
+    hdr_plain = (
+        f"{'#':>{num_w}}  "
+        f"{'RUN ID':<10}"
+        f"{'SCRIPT':<{script_max}}"
+        f"{commit_hdr}"
+        f"{'STARTED':<18}"
+        f"{'STATUS':<{status_w}}"
+        f"{'EXIT':>4}  "
+        f"{'ELAPSED':>{elapsed_w}}"
+    )
+    rule_plain = "-" * min(len(hdr_plain), term_width)
+    lines = [
+        _style(hdr_plain, "\033[1;36m", use_ansi),
+        _style(rule_plain, "\033[36m", use_ansi),
+    ]
+
+    for r, elapsed in zip(runs, elapsed_vals):
+        idx = recency_of.get(id(r))
+        idx_str = f"{idx}" if idx is not None else "-"
+        idx_cell = _style(f"{idx_str:>{num_w}}", "\033[36m", use_ansi) + "  "
+
+        run_id_raw = (r.run_id or "-")[:8]
+        run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
+
+        script_name = r.script or "-"
+        if r.args:
+            script_with_args = f"{script_name} {r.args}"
+        else:
+            script_with_args = script_name
+        script_plain = _truncate(script_with_args, script_max - 2)
+        script_pad = " " * max(0, script_max - len(script_plain))
+        if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
+            if script_plain.startswith(script_name):
+                rest = script_plain[len(script_name):]
+                script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
+            else:
+                script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+        else:
+            script_cell = f"{script_plain}{script_pad}"
+
+        if show_commit:
+            commit_raw = (r.git_commit or "-")[:7]
+            commit_cell = _style(f"{commit_raw:<7}", "\033[94m", use_ansi) + "  "
+        else:
+            commit_cell = ""
+
+        started = _format_timestamp(r.started_at_utc)
+        status_visible = _status_plain(r.status, icons=show_icons)
+        status_styled = _status_marker(r.status, color=use_ansi, icons=show_icons)
+        status_cell = status_styled + " " * max(1, status_w - len(status_visible))
+
+        exit_str = str(r.exit_code) if r.exit_code is not None else "-"
+        exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
+        elapsed_cell = _style_elapsed(elapsed, elapsed_w, use_ansi)
+
+        lines.append(
+            f"{idx_cell}"
+            f"{run_id_cell}"
+            f"{script_cell}"
+            f"{commit_cell}"
+            f"{started:<18}"
+            f"{status_cell}"
+            f"{exit_cell}"
+            f"{elapsed_cell}"
+        )
+    return lines
+
+
+def render_multi_root_short_list(
+    root_runs: List[Tuple[Path, List[RunInfo], List[RunInfo]]],
+    missing_roots: List[Path],
+    *,
+    fallback_notice: Optional[str] = None,
+    verbose: bool = False,
+) -> str:
+    """Render runs grouped by canonical run root directory (Spec ``oef89t``).
+
+    Args:
+        root_runs: List of ``(root_path, matched_runs, all_root_runs)`` tuples.
+        missing_roots: List of registered root paths currently missing on disk.
+        fallback_notice: Optional informational banner printed at top when
+            triggered by empty-local fallback.
+        verbose: When True, render verbose per-run blocks under each root header.
+    """
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
+    term_width = _get_terminal_width()
+    elapsed_fmt = get_elapsed_format()
+
+    all_combined: List[RunInfo] = []
+    matched_combined: List[RunInfo] = []
+    non_empty: List[Tuple[Path, List[RunInfo], List[RunInfo]]] = []
+    for root_path, matched, all_r in root_runs:
+        all_combined.extend(all_r)
+        matched_combined.extend(matched)
+        if matched:
+            non_empty.append((root_path, matched, all_r))
+
+    def _root_sort_key(item: Tuple[Path, List[RunInfo], List[RunInfo]]) -> Tuple[float, str]:
+        root_p, matched_r, _all_r = item
+        latest = max((r.started_at_utc or 0.0) for r in matched_r)
+        return (-float(latest), str(root_p))
+
+    non_empty.sort(key=_root_sort_key)
+
+    lines: List[str] = []
+    if fallback_notice:
+        info_tag = _style("[INFO ]", "\033[1;32m", use_ansi)
+        lines.append(f"{info_tag} {fallback_notice}")
+        lines.append("")
+
+    if not matched_combined:
+        if all_combined:
+            lines.append(
+                f"0 of {len(all_combined)} runs matched the filter criteria across "
+                f"{len(root_runs)} root(s)."
+            )
+        else:
+            lines.append(
+                "No runs found across registered roots. Run a tracked script or register "
+                "a directory with 'pubrun roots add <PATH>'."
+            )
+    else:
+        for block_idx, (root_path, matched, all_r) in enumerate(non_empty):
+            if block_idx > 0:
+                lines.append("")
+            count_word = "run" if len(matched) == 1 else "runs"
+            hdr_text = f"Root: {root_path} ({len(matched)} {count_word})"
+            lines.append(_style(hdr_text, "\033[1;36m", use_ansi))
+            if verbose:
+                lines.append(render_verbose_list(matched, all_runs=all_r))
+            else:
+                lines.extend(
+                    _render_compact_table_lines(
+                        matched,
+                        all_r,
+                        use_ansi=use_ansi,
+                        show_icons=show_icons,
+                        term_width=term_width,
+                        elapsed_fmt=elapsed_fmt,
+                    )
+                )
+
+        lines.append("")
+        summary = _render_summary(all_combined, color=use_ansi)
+        if len(all_combined) != len(matched_combined):
+            summary += f" (showing {len(matched_combined)})"
+        root_word = "root" if len(root_runs) == 1 else "roots"
+        lines.append(f"{summary} across {len(root_runs)} {root_word}")
+
+        tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
+        lines.append(
+            f"{tip_prefix} inspect a run in another root with "
+            "'pubrun show --dir <root> <id>' or pass its full run directory path."
+        )
+
+    if missing_roots:
+        lines.append("")
+        warn_tag = _style("[WARN ]", "\033[1;33m", use_ansi)
+        m_word = "root is" if len(missing_roots) == 1 else "roots are"
+        lines.append(
+            f"{warn_tag} {len(missing_roots)} registered {m_word} missing on disk "
+            "(run 'pubrun roots prune' to clean stale markers):"
+        )
+        for mp in missing_roots:
+            lines.append(f"  - {mp}")
+
+    return "\n".join(lines)
+
+
+def render_roots_table(entries: List[Dict[str, Any]]) -> str:
+    """Render registered run-root entries for ``pubrun roots`` (Spec ``oef89t``)."""
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
+    term_width = _get_terminal_width()
+
+    if not entries:
+        return (
+            "No registered run roots found.\n"
+            "  Run a tracked script to auto-register its output directory, or register one manually with:\n"
+            "    pubrun roots add <PATH>"
+        )
+
+    state_meta = {
+        "ok": ("ok", "✓", "\033[32m"),
+        "empty": ("empty", "○", "\033[36m"),
+        "unreadable": ("unreadable", "⚠", "\033[1;33m"),
+        "missing": ("missing", "✗", "\033[1;91m"),
+    }
+
+    def _state_plain(state: str) -> str:
+        word, icon, _code = state_meta.get(state, (state, "?", ""))
+        return f"{icon} {word}" if show_icons else word
+
+    def _state_styled(state: str) -> str:
+        word, icon, code = state_meta.get(state, (state, "?", ""))
+        plain = f"{icon} {word}" if show_icons else word
+        return _style(plain, code, use_ansi) if code else plain
+
+    state_w = max(12, max(len(_state_plain(str(e.get("state", "")))) for e in entries) + 2)
+    count_strs = [
+        str(e["run_count"]) if isinstance(e.get("run_count"), int) else "-"
+        for e in entries
+    ]
+    runs_w = max(4, max(len(c) for c in count_strs))
+    source_w = max(6, max(len(str(e.get("source", "auto"))) for e in entries))
+    latest_w = 18
+
+    fixed_w = state_w + (runs_w + 2) + (latest_w + 2) + (source_w + 2)
+    path_w = max(20, min(max(len(str(e.get("path", ""))) for e in entries) + 2, max(20, term_width - fixed_w)))
+
+    hdr_plain = (
+        f"{'STATE':<{state_w}}"
+        f"{'RUNS':>{runs_w}}  "
+        f"{'LATEST':<{latest_w}}  "
+        f"{'SOURCE':<{source_w}}  "
+        f"PATH"
+    )
+    rule_plain = "-" * min(max(len(hdr_plain) + path_w, 60), term_width)
+    lines = [
+        _style(hdr_plain, "\033[1;36m", use_ansi),
+        _style(rule_plain, "\033[36m", use_ansi),
+    ]
+
+    missing_count = 0
+    for e, count_s in zip(entries, count_strs):
+        state = str(e.get("state", "missing"))
+        if state == "missing":
+            missing_count += 1
+        st_plain = _state_plain(state)
+        st_cell = _state_styled(state) + " " * max(1, state_w - len(st_plain))
+        runs_cell = _style(f"{count_s:>{runs_w}}", "\033[1m", use_ansi) + "  "
+        latest_raw = e.get("latest_run_utc")
+        latest_str = _format_timestamp(latest_raw) if isinstance(latest_raw, (int, float)) else "-"
+        latest_cell = f"{latest_str:<{latest_w}}  "
+        src_str = str(e.get("source", "auto"))
+        src_cell = f"{src_str:<{source_w}}  "
+        path_str = str(e.get("path", ""))
+        if state == "missing":
+            badge = _style("[MISSING]", "\033[1;33m", use_ansi)
+            path_cell = f"{path_str} {badge}"
+        else:
+            path_cell = path_str
+        lines.append(f"{st_cell}{runs_cell}{latest_cell}{src_cell}{path_cell}")
+
+    lines.append("")
+    total_word = "root" if len(entries) == 1 else "roots"
+    lines.append(f"{len(entries)} registered {total_word}")
+    if missing_count:
+        warn_tag = _style("[WARN ]", "\033[1;33m", use_ansi)
+        m_word = "root is" if missing_count == 1 else "roots are"
+        lines.append(
+            f"{warn_tag} {missing_count} registered {m_word} missing on disk. "
+            "Run 'pubrun roots prune' to remove stale markers (run directories are never deleted)."
+        )
+
+    return "\n".join(lines)
+
+
 def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = None) -> str:
     """Render a detailed table with additional columns.
 

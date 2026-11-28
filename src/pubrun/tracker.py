@@ -627,6 +627,13 @@ class Run:
 
         self.writer.register_atexit()
 
+        # Best-effort user-level run-root registration (NFS-safe single-stat fast path).
+        try:
+            from pubrun.roots import register_root
+            register_root(self.output_base_dir, source="auto", config=self.config)
+        except Exception as exc:
+            logging.getLogger("pubrun").debug("pubrun: root auto-registration skipped: %s", exc)
+
         # Anchor t1: synchronous startup complete; observed tracked workload begins.
         self._workload_start_mono = time.perf_counter()
         self.workload_started_at_utc = time.time()
@@ -1422,6 +1429,14 @@ class Run:
                                     self.run_dir = new_dir
                                     self.output_base_dir = new_base
                                     moved = True
+                                    try:
+                                        from pubrun.roots import register_root
+                                        register_root(self.output_base_dir, source="auto", config=merged)
+                                    except Exception as reg_exc:
+                                        logging.getLogger("pubrun").debug(
+                                            "pubrun: migrated root auto-registration skipped: %s",
+                                            reg_exc,
+                                        )
                                 except Exception as e:
                                     from pubrun.capture.redaction import format_safe_error_detail
                                     logging.getLogger("pubrun").warning(

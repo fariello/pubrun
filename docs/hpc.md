@@ -174,6 +174,26 @@ network or no `gh`), finish on the login node with
 Tip: `pubrun self-check` on a login node prints an informational nudge suggesting you run the
 benchmark on a compute node for representative numbers.
 
+## Tracking runs across repositories and scratch workspaces (`pubrun roots`)
+
+On shared clusters, researchers often write runs across `/scratch`, `/project`, and multiple
+repository directories. `pubrun` maintains a lock-free user-level run-root registry under
+`$XDG_STATE_HOME/pubrun/roots` (default `~/.local/state/pubrun/roots`, overridable via
+`PUBRUN_STATE_DIR` or `[registry].state_dir`). Each run root gets its own marker file
+(`<sha256[:16]>.json`), created atomically with `os.replace()` and zero file locking:
+
+- Once a directory is registered, subsequent tasks (such as 500 Slurm array tasks targeting the
+  same directory) perform a single `stat()` check and zero writes.
+- Temporary directories (`/tmp`, `/var/tmp`, `$TMPDIR`, `pytest-*`) and runs under
+  `PYTEST_CURRENT_TEST` are skipped automatically so test suites never pollute your registry.
+- List all known run directories (flagging expired scratch workspaces as `missing`, and
+  permission-denied directories separately as `unreadable`): `pubrun roots` (or `pubrun roots --json`).
+- View runs across every registered root from any login directory: `pubrun status --all-roots`
+  (or bare `pubrun status` when no local runs exist and `[registry].fallback_on_empty = true`).
+- Clean stale markers after scratch purges without deleting any run directories:
+  `pubrun roots prune --dry-run`, then `pubrun roots prune --yes`.
+- Opt out of auto-registration per job with `PUBRUN_REGISTER_ROOT=0` or `[registry].enabled = false`.
+
 ---
 
 [README](../README.md) | [Architecture](architecture.md) | [Functional Spec](functional_spec.md) | [API](api.md) | [CLI](cli.md) | [Configuration](configuration.md) | [Manifest](manifest.md) | [Performance](performance.md) | [Research Use](research-use.md) | [HPC](hpc.md) | [Changelog](../CHANGELOG.md)

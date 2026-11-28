@@ -369,6 +369,18 @@ long); override any of them in your `.pubrun.toml`.
 
 ---
 
+### `[registry]`
+
+Controls the lock-free user-level run-root registry (`pubrun roots` and `pubrun status --all-roots`).
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | bool | `true` | Automatically register non-ephemeral run root directories on first run startup and after mid-run `output_dir` migration. Skips `/tmp`, `/var/tmp`, `$TMPDIR`, `pytest-*` paths, and runs with `PYTEST_CURRENT_TEST` set. Overridden by `PUBRUN_REGISTER_ROOT`. |
+| `fallback_on_empty` | bool | `true` | When `true`, bare `pubrun status` in text mode falls back to registered roots if the local output directory is missing or empty. Never triggers when `--dir`, `PUBRUN_OUTPUT_DIR`, or `--json` is supplied without `--all-roots`. |
+| `state_dir` | string | `""` | Override the state directory whose `roots/` subdirectory stores per-root marker files. Empty string uses `$XDG_STATE_HOME/pubrun` (or `~/.local/state/pubrun`) on POSIX and `%LOCALAPPDATA%\pubrun` on Windows. Expands `~` and `$VAR`; overridden by `PUBRUN_STATE_DIR`. |
+
+---
+
 ## Environment Variables
 
 | Variable | Description |
@@ -379,6 +391,8 @@ long); override any of them in your `.pubrun.toml`.
 | `PUBRUN_AUTO_START` | Legacy alias for import mode. `"1"`, `"true"`, `"yes"`, or `"on"` maps to `auto`; `"0"`, `"false"`, `"no"`, or `"off"` maps to `noauto` (case-insensitive). Other values are ignored. |
 | `PUBRUN_OUTPUT_DIR` | Override `[core].output_dir`. Surrounding whitespace is stripped (blank values are treated as unset) and `$VAR` / `${VAR:-default}` / `~` paths are expanded. Takes precedence above `.pubrun.toml` and user config, and below explicit API `pubrun.start(output_dir=...)` or CLI `--dir`. |
 | `PUBRUN_NO_CONFIG_WALK` | When set to `"1"`, `"true"`, `"yes"`, or `"on"` (case-insensitive), restricts local project config discovery to the current working directory only instead of walking upward toward the repository root. |
+| `PUBRUN_REGISTER_ROOT` | Override `[registry].enabled`: `"1"`, `"true"`, `"yes"`, or `"on"` enables auto-registration; `"0"`, `"false"`, `"no"`, or `"off"` disables it (case-insensitive). Unrecognized non-empty values log a warning and fall back to the lower config layer. |
+| `PUBRUN_STATE_DIR` | Override `[registry].state_dir` (the state directory whose `roots/` subdirectory holds per-root registry markers). Expands `~` and `$VAR`. |
 | `PUBRUN_META_REF` | Path to a parent `meta.json` for HPC hydration. Child runs will reference this. |
 | `PUBRUN_IMPORT_CONFLICT` | Override `[imports].on_conflict`. Set to `"ignore"`, `"warn"`, or `"error"`. |
 | `PUBRUN_DEBUG` | Any non-empty value shows `[DEBUG]` CLI diagnostic lines. |

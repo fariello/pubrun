@@ -2538,6 +2538,293 @@ def _run_bench(iterations, passes, quick, local, submit, yes, as_json, unredacte
                 consented=bool(contribute), no_submit=(contribute is False))
 
 
+def _canonical_root_key(path: Path) -> str:
+    try:
+        canon = os.path.realpath(str(path))
+    except OSError:
+        canon = os.path.normpath(os.path.abspath(str(path)))
+    return os.path.normcase(canon) if sys.platform == "win32" else canon
+
+
+def _run_roots(
+    action: Optional[str],
+    path_arg: Optional[str] = None,
+    as_json: bool = False,
+    dry_run: bool = False,
+    yes: bool = False,
+) -> None:
+    """Manage user-level registered run roots (`pubrun roots`)."""
+    from pubrun import roots as _roots
+    from pubrun.config import resolve_config
+    from pubrun.status import render_roots_table
+
+    cfg = resolve_config()
+    sub = action or "list"
+
+    if sub == "list":
+        reg_dir = _roots.get_registry_dir(cfg)
+        entries = _roots.inspect_roots(config=cfg)
+        if as_json:
+            payload = {
+                "state_dir": str(reg_dir),
+                "roots": entries,
+            }
+            print(_dump_strict_json(payload, indent=2))
+        else:
+            print(render_roots_table(entries))
+        return
+
+    if sub == "add":
+        if not path_arg or not path_arg.strip():
+            _print_error("No path provided. Usage: pubrun roots add <PATH>")
+            sys.exit(1)
+        expanded = os.path.expanduser(os.path.expandvars(path_arg.strip()))
+        target = Path(expanded)
+        if not target.exists() or not target.is_dir():
+            _print_error(f"Cannot register '{path_arg}': path does not exist or is not a directory.")
+            sys.exit(1)
+        try:
+            _roots.register_root(target, source="manual", config=cfg)
+        except Exception as exc:
+            _print_error(f"Failed to register run root '{path_arg}': {exc}")
+            sys.exit(1)
+        canon = os.path.realpath(str(target))
+        _out.ok(f"Registered run root: {canon}", stream=sys.stdout)
+        return
+
+    if sub == "remove":
+        if not path_arg or not path_arg.strip():
+            _print_error("No path provided. Usage: pubrun roots remove <PATH>")
+            sys.exit(1)
+        removed = _roots.remove_root(path_arg.strip(), config=cfg)
+        if not removed:
+            _print_error(f"Run root '{path_arg}' is not registered.")
+            sys.exit(1)
+        _out.ok(f"Removed run root marker for: {path_arg}", stream=sys.stdout)
+        return
+
+    if sub == "prune":
+        missing = _roots.prune_missing_roots(dry_run=True, config=cfg)
+        if not missing:
+            _out.info("No missing registered run roots to prune.", stream=sys.stdout)
+            return
+
+        noun = "marker" if len(missing) == 1 else "markers"
+        if dry_run:
+            _out.info(
+                f"Dry run: would remove {len(missing)} stale root {noun} "
+                "(user run directories are never deleted):",
+                stream=sys.stdout,
+            )
+            for item in missing:
+                print(f"  - {item['path']}")
+            return
+
+        if not yes:
+            if not sys.stdin.isatty():
+                _print_error(
+                    f"Refusing to prune {len(missing)} missing root {noun} on a non-interactive stream. "
+                    "Re-run with --yes (or --dry-run to preview)."
+                )
+                sys.exit(1)
+            print(f"The following {len(missing)} missing root {noun} will be removed (no run directories deleted):")
+            for item in missing:
+                print(f"  - {item['path']}")
+            try:
+                resp = input(f"Remove {len(missing)} stale root {noun}? [y/N] ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print("\nPrune cancelled.")
+                return
+            if resp not in ("y", "yes"):
+                print("Prune cancelled.")
+                return
+
+        pruned = _roots.prune_missing_roots(dry_run=False, config=cfg)
+        p_noun = "marker" if len(pruned) == 1 else "markers"
+        _out.ok(f"Removed {len(pruned)} stale root {p_noun}.", stream=sys.stdout)
+        return
+
+    _print_error(f"Unknown roots action: {sub!r}")
+    sys.exit(2)
+
+
+def _run_status_cross_root(
+    *,
+    verbose: bool,
+    filter_str: Optional[str],
+    limit: Optional[int],
+    status_filter: Optional[str],
+    older_than: Optional[str],
+    exit_code: Optional[int],
+    not_filter_str: Optional[str],
+    not_status_filter: Optional[str],
+    as_json: bool,
+    fallback_notice: Optional[str] = None,
+) -> None:
+    """Scan all existing registered roots (plus existing local root), apply global `-n`, and render."""
+    from pubrun import roots as _roots
+    from pubrun.config import resolve_config
+    from pubrun.status import (
+        can_safely_auto_close_crashed_run,
+        close_out_crashed_run,
+        filter_runs,
+        render_multi_root_short_list,
+        scan_runs,
+    )
+
+    # Fail closed on invalid filter/limit arguments even if no roots exist.
+    try:
+        filter_runs(
+            [],
+            filter_str=filter_str,
+            status_filter=status_filter,
+            limit=limit,
+            older_than=older_than,
+            exit_code=exit_code,
+            not_filter_str=not_filter_str,
+            not_status_filter=not_status_filter,
+        )
+    except ValueError as e:
+        _print_error(str(e))
+        sys.exit(1)
+
+    cfg = resolve_config()
+    inspected = _roots.inspect_roots(config=cfg)
+    missing_roots: List[Path] = [Path(e["path"]) for e in inspected if e["state"] == "missing"]
+
+    candidate_roots: List[Tuple[Path, str]] = []
+    seen_keys: Set[str] = set()
+    for entry in inspected:
+        st = str(entry.get("state", "missing"))
+        if st in ("ok", "empty"):
+            p = Path(entry["path"])
+            key = _canonical_root_key(p)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                candidate_roots.append((Path(os.path.realpath(str(p))), st))
+
+    # Include resolved local output dir if it exists and is not already in the registry.
+    try:
+        local_dir = _resolve_output_base_dir(None)
+        if local_dir.exists() and local_dir.is_dir():
+            local_canon = Path(os.path.realpath(str(local_dir)))
+            local_key = _canonical_root_key(local_canon)
+            if local_key not in seen_keys:
+                seen_keys.add(local_key)
+                candidate_roots.append((local_canon, "ok"))
+    except OSError:
+        pass
+
+    # Scan and apply non-limit filters per root.
+    per_root_all: List[Tuple[Path, str, List[Any], List[Any]]] = []
+    for root_path, root_state in candidate_roots:
+        all_r = scan_runs(str(root_path), keep_manifest=False)
+        try:
+            matched_r = filter_runs(
+                all_r,
+                filter_str=filter_str,
+                status_filter=status_filter,
+                limit=None,
+                older_than=older_than,
+                exit_code=exit_code,
+                not_filter_str=not_filter_str,
+                not_status_filter=not_status_filter,
+            )
+        except ValueError as e:
+            _print_error(str(e))
+            sys.exit(1)
+        eff_state = "ok" if all_r else ("empty" if root_state in ("ok", "empty") else root_state)
+        per_root_all.append((root_path, eff_state, matched_r, all_r))
+
+    # Apply global -n / --limit across all roots combined (Spec oef89t OQ-01).
+    if limit is not None:
+        if limit == 0:
+            per_root_final: List[Tuple[Path, str, List[Any], List[Any]]] = [
+                (rp, st, [], all_r) for rp, st, _m, all_r in per_root_all
+            ]
+        else:
+            global_items: List[Tuple[float, str, str, int, Any]] = []
+            for r_idx, (rp, _st, matched_r, _all_r) in enumerate(per_root_all):
+                for run_obj in matched_r:
+                    ts = float(run_obj.started_at_utc) if run_obj.started_at_utc is not None else 0.0
+                    global_items.append((-ts, str(rp), run_obj.run_dir.name, r_idx, run_obj))
+            global_items.sort(key=lambda item: (item[0], item[1], item[2]))
+            kept_ids_by_root: Dict[int, Set[int]] = {}
+            for _neg_ts, _rp_s, _rname, r_idx, run_obj in global_items[:limit]:
+                kept_ids_by_root.setdefault(r_idx, set()).add(id(run_obj))
+            per_root_final = [
+                (
+                    rp,
+                    st,
+                    [r for r in matched_r if id(r) in kept_ids_by_root.get(r_idx, set())],
+                    all_r,
+                )
+                for r_idx, (rp, st, matched_r, all_r) in enumerate(per_root_all)
+            ]
+    else:
+        per_root_final = per_root_all
+
+    # Best-effort crashed-run auto-closeout on matched runs.
+    for _rp, _st, matched_r, _all_r in per_root_final:
+        for r in matched_r:
+            if r.status == "crashed":
+                try:
+                    if can_safely_auto_close_crashed_run(r.run_dir, r.lock_data):
+                        close_out_crashed_run(r.run_dir, r.lock_data)
+                except OSError:
+                    pass
+
+    if as_json:
+        roots_meta: List[Dict[str, Any]] = []
+        runs_json: List[Dict[str, Any]] = []
+        total_runs = 0
+        matched_runs = 0
+        for rp, st, matched_r, all_r in per_root_final:
+            total_runs += len(all_r)
+            matched_runs += len(matched_r)
+            roots_meta.append(
+                {
+                    "path": str(rp),
+                    "state": st,
+                    "total_runs": len(all_r),
+                    "matched_runs": len(matched_r),
+                }
+            )
+            index_map = {id(r): i for i, r in enumerate(all_r, 1)}
+            for r in matched_r:
+                serialized = _serialize_run_info(r, index=index_map.get(id(r)))
+                serialized["root"] = str(rp)
+                runs_json.append(serialized)
+        for entry in inspected:
+            if entry["state"] in ("unreadable", "missing"):
+                roots_meta.append(
+                    {
+                        "path": str(entry["path"]),
+                        "state": str(entry["state"]),
+                        "total_runs": 0,
+                        "matched_runs": 0,
+                    }
+                )
+        payload = {
+            "total_runs": total_runs,
+            "matched_runs": matched_runs,
+            "roots": roots_meta,
+            "runs": runs_json,
+        }
+        print(_dump_strict_json(payload, indent=2))
+        return
+
+    root_tuples = [(rp, matched_r, all_r) for rp, _st, matched_r, all_r in per_root_final]
+    print(
+        render_multi_root_short_list(
+            root_tuples,
+            missing_roots,
+            fallback_notice=fallback_notice,
+            verbose=verbose,
+        )
+    )
+
+
 def _run_status(
     run_id: Optional[str],
     output_dir: Optional[str],
@@ -2550,6 +2837,7 @@ def _run_status(
     not_filter_str: Optional[str] = None,
     not_status_filter: Optional[str] = None,
     as_json: bool = False,
+    all_roots: bool = False,
 ) -> None:
     """List runs or inspect a specific run."""
     from pubrun.status import (
@@ -2561,6 +2849,29 @@ def _run_status(
         can_safely_auto_close_crashed_run,
         close_out_crashed_run,
     )
+
+    if all_roots:
+        if output_dir is not None:
+            _print_error("--all-roots cannot be combined with --dir.")
+            sys.exit(2)
+        if run_id:
+            _print_error(
+                "--all-roots cannot be combined with a positional RUN selector. "
+                "Pass --dir <root> <RUN> or a direct run directory path instead."
+            )
+            sys.exit(2)
+        _run_status_cross_root(
+            verbose=verbose,
+            filter_str=filter_str,
+            limit=limit,
+            status_filter=status_filter,
+            older_than=older_than,
+            exit_code=exit_code,
+            not_filter_str=not_filter_str,
+            not_status_filter=not_status_filter,
+            as_json=as_json,
+        )
+        return
 
     if run_id:
         # Inspect a specific run (recency index / id-prefix / dir-substring / direct path).
@@ -2599,6 +2910,43 @@ def _run_status(
     else:
         # List all runs
         all_runs = scan_runs(output_dir, keep_manifest=False)
+
+        # Text-only empty-local fallback to registered roots (Spec oef89t R-04 / OQ-02).
+        if (
+            not all_runs
+            and not as_json
+            and output_dir is None
+            and not os.environ.get("PUBRUN_OUTPUT_DIR", "").strip()
+        ):
+            try:
+                from pubrun import roots as _roots
+                from pubrun.config import _section, resolve_config
+
+                cfg = resolve_config()
+                if bool(_section(cfg, "registry").get("fallback_on_empty", True)):
+                    inspected_roots = _roots.inspect_roots(config=cfg)
+                    if any(e["state"] == "ok" for e in inspected_roots):
+                        _run_status_cross_root(
+                            verbose=verbose,
+                            filter_str=filter_str,
+                            limit=limit,
+                            status_filter=status_filter,
+                            older_than=older_than,
+                            exit_code=exit_code,
+                            not_filter_str=not_filter_str,
+                            not_status_filter=not_status_filter,
+                            as_json=False,
+                            fallback_notice=(
+                                "No local runs found; showing runs across registered roots "
+                                "(use --all-roots explicitly or set [registry].fallback_on_empty = false)."
+                            ),
+                        )
+                        return
+            except SystemExit:
+                raise
+            except Exception:
+                pass
+
         try:
             runs = filter_runs(
                 all_runs,
@@ -3255,7 +3603,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             "  Inspect runs:   status, show, diff, inspect, rerun, combined\n"
             "  Resources:      res (resources), cpu, mem\n"
             "  Publish & UI:   methods, cite, ui (tui/gui), bench\n"
-            "  Maintenance:    clean, report-bug"
+            "  Maintenance:    roots, clean, report-bug"
         ),
         epilog=(
             "Quick start:\n"
@@ -3706,16 +4054,70 @@ def main(argv: Optional[List[str]] = None) -> None:
     show_parser.set_defaults(depth="standard")
     _add_run_filter_args(show_parser)
 
+    # ---------------- Roots Subparser ----------------
+    roots_parser = subparsers.add_parser(
+        "roots",
+        help="List and manage registered pubrun run-root directories.",
+        description=(
+            "Inspect and curate the user-level run-root registry (stored as lock-free "
+            "per-root JSON markers under the XDG state directory). Never deletes run directories."
+        ),
+        epilog=(
+            f"Examples:\n"
+            f"  {prog_name} roots\n"
+            f"  {prog_name} roots list --json\n"
+            f"  {prog_name} roots add /scratch/proj/runs\n"
+            f"  {prog_name} roots remove /scratch/proj/runs\n"
+            f"  {prog_name} roots prune --dry-run"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    roots_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit registered roots as strict JSON to stdout.")
+    roots_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
+    roots_subparsers = roots_parser.add_subparsers(dest="roots_action", title="Roots actions", metavar="<action>")
+
+    roots_list_parser = roots_subparsers.add_parser(
+        "list",
+        help="List all registered run roots (default action).",
+        description="List all registered run roots with status, run count, latest activity, and source.",
+    )
+    roots_list_parser.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit registered roots as strict JSON to stdout.")
+    roots_list_parser.add_argument("--utc", action="store_true", default=argparse.SUPPRESS, help="Display timestamps in UTC instead of local time.")
+
+    roots_add_parser = roots_subparsers.add_parser(
+        "add",
+        help="Manually register an existing run-root directory.",
+        description="Register an existing directory in the run-root registry (source='manual').",
+    )
+    roots_add_parser.add_argument("path", type=str, metavar="PATH", help="Existing run-root directory to register.")
+
+    roots_remove_parser = roots_subparsers.add_parser(
+        "remove",
+        help="Remove a run-root marker from the registry (never deletes runs).",
+        description="Unregister a run-root directory by removing its marker file. Never deletes run directories.",
+    )
+    roots_remove_parser.add_argument("path", type=str, metavar="PATH", help="Registered run-root directory path to unregister.")
+
+    roots_prune_parser = roots_subparsers.add_parser(
+        "prune",
+        help="Remove stale markers whose target directories no longer exist.",
+        description="Remove registry markers whose target directories are confirmed missing. Never deletes run directories.",
+    )
+    roots_prune_parser.add_argument("--dry-run", action="store_true", help="Preview stale markers that would be removed without modifying anything.")
+    roots_prune_parser.add_argument("-y", "--yes", action="store_true", help="Skip confirmation prompt (required on non-interactive streams).")
+
     # ---------------- Status Subparser ----------------
     status_parser = subparsers.add_parser(
         "status",
+        allow_abbrev=False,
         help="List runs and their status, or inspect a specific run.",
         description="List runs and their status, or inspect a specific run.",
-        epilog=f"Examples:\n  {prog_name} status\n  {prog_name} status --status failed,crashed\n  {prog_name} status --limit 5\n  {prog_name} status -f train.py --json",
+        epilog=f"Examples:\n  {prog_name} status\n  {prog_name} status --all-roots\n  {prog_name} status --status failed,crashed\n  {prog_name} status --limit 5\n  {prog_name} status -f train.py --json",
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
     status_parser.add_argument("run_id", type=str, nargs="?", metavar="RUN", help="Run selector (recency index #1/#2 as 1/2, run ID/prefix, or directory path) to inspect in detail. If omitted, lists matching runs.")
     status_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
+    status_parser.add_argument("--all-roots", action="store_true", dest="all_roots", help="Scan all registered run roots (plus local root if present) and display runs grouped by root directory.")
     status_parser.add_argument("-v", "--verbose", action="store_true", help="Show detailed information for each run in the listing.")
     status_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
     status_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit run status output as strict JSON to stdout.")
@@ -4012,6 +4414,16 @@ def main(argv: Optional[List[str]] = None) -> None:
         )
         executed = True
 
+    elif args.command == "roots":
+        _run_roots(
+            getattr(args, "roots_action", None),
+            path_arg=getattr(args, "path", None),
+            as_json=getattr(args, "as_json", False),
+            dry_run=getattr(args, "dry_run", False),
+            yes=getattr(args, "yes", False),
+        )
+        executed = True
+
     elif args.command == "status":
         _run_status(
             getattr(args, "run_id", None),
@@ -4025,6 +4437,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             not_filter_str=getattr(args, "not_filter", None),
             not_status_filter=getattr(args, "not_status", None),
             as_json=getattr(args, "as_json", False),
+            all_roots=getattr(args, "all_roots", False),
         )
         executed = True
 

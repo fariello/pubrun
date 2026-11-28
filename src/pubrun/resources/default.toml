@@ -10,9 +10,9 @@
 #   1. Explicit API arguments (e.g., pubrun.start(capture={"hardware": {"depth": "deep"}}))
 #   2. Environment variables:
 #      PUBRUN_IMPORT_MODE, PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR,
-#      PUBRUN_META_REF, PUBRUN_NO_CONFIG_WALK, PUBRUN_DEBUG, NO_COLOR,
-#      FORCE_COLOR, PUBRUN_COLOR, PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT,
-#      PUBRUN_RESULTS_DIR
+#      PUBRUN_META_REF, PUBRUN_NO_CONFIG_WALK, PUBRUN_REGISTER_ROOT,
+#      PUBRUN_STATE_DIR, PUBRUN_DEBUG, NO_COLOR, FORCE_COLOR, PUBRUN_COLOR,
+#      PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT, PUBRUN_RESULTS_DIR
 #   3. Local project overrides (nearest ancestor .pubrun.toml over .config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
@@ -577,3 +577,25 @@ wrap = true
 
 # Max characters per value before wrapping or truncation.
 max_string_length = 300
+
+
+[registry]
+# -----------------------------------------------------------------------------
+# User-level run-root registry (NFS-safe per-root markers in XDG state dir).
+# -----------------------------------------------------------------------------
+
+# Automatically register non-ephemeral run root directories on first run
+# startup and after mid-run output_dir migration. Overridden by
+# PUBRUN_REGISTER_ROOT (1/true/yes/on or 0/false/no/off).
+enabled = true
+
+# When true, bare `pubrun status` in text mode falls back to registered roots
+# if the local output directory is absent or contains zero runs. Never triggers
+# when --dir, PUBRUN_OUTPUT_DIR, or --json is supplied without --all-roots.
+fallback_on_empty = true
+
+# Override the user-level state directory whose `roots/` subdirectory stores
+# per-root marker files. Empty string uses $XDG_STATE_HOME/pubrun (or
+# ~/.local/state/pubrun) on POSIX and %LOCALAPPDATA%\pubrun on Windows.
+# Supports ~ and $VAR expansion; overridden by PUBRUN_STATE_DIR.
+state_dir = ""
