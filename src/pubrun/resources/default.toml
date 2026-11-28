@@ -10,7 +10,8 @@
 #   1. Explicit API arguments (e.g., pubrun.start(capture={"hardware": {"depth": "deep"}}))
 #   2. Environment variables:
 #      PUBRUN_IMPORT_MODE, PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR,
-#      PUBRUN_META_REF, PUBRUN_DEBUG, NO_COLOR, FORCE_COLOR, PUBRUN_RESULTS_DIR
+#      PUBRUN_META_REF, PUBRUN_DEBUG, NO_COLOR, FORCE_COLOR, PUBRUN_COLOR,
+#      PUBRUN_ICONS, PUBRUN_RESULTS_DIR
 #   3. Local project overrides (./.pubrun.toml over ./.config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
@@ -453,6 +454,29 @@ depth = "off"
 
 # RESERVED (no effect): Whether to write a human-readable summary.txt in the run directory.
 write_summary = false
+
+
+[display]
+# -----------------------------------------------------------------------------
+# Terminal display preferences for CLI output (status, clean, show, diff, ...).
+# -----------------------------------------------------------------------------
+
+# ANSI color mode for CLI output.
+# Values:
+#   "auto"   - Enable vibrant colors and bolding when attached to a TTY (default).
+#   "always" - Always emit ANSI colors (even when piped).
+#   "never"  - Never emit ANSI colors.
+# Precedence (highest to lowest):
+#   1. CLI flags (--no-color / --color)
+#   2. Environment variables (NO_COLOR, FORCE_COLOR, PUBRUN_COLOR)
+#   3. This config key ([display].color)
+#   4. TTY detection (stream.isatty())
+color = "auto"
+
+# Whether to display Unicode status icons (e.g. running, completed, failed)
+# in status and clean tables when the output stream supports UTF-8.
+# Values: "auto" (default), "always", "never"
+icons = "auto"
 
 [methods]
 # -----------------------------------------------------------------------------

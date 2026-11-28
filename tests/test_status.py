@@ -1683,3 +1683,130 @@ class TestTerminalRenderingAndLayout:
         assert after["status"]["outcome"] == "completed"
         assert after["timing"]["elapsed_seconds"] == 42.5
         assert after["timing"]["elapsed_basis"] == "workload_seconds"
+
+    def test_readable_script_labels_for_inline_stdin_interactive_notebook_and_module(self, tmp_path):
+        from pubrun.status import RunInfo, _display_lock_script
+
+        runs_dir = tmp_path / "runs"
+
+        d_c = _write_manifest(runs_dir, "pubrun-c", "cccc1111", 1000.0, argv=["-c"])
+        m_c = json.loads((d_c / "manifest.json").read_text(encoding="utf-8"))
+        m_c["invocation"]["script"] = {}
+        m_c["invocation"]["entrypoint_type"] = "interactive"
+        (d_c / "manifest.json").write_text(json.dumps(m_c), encoding="utf-8")
+        assert RunInfo(d_c).script == "<py -c>"
+
+        d_stdin = _write_manifest(runs_dir, "pubrun-stdin", "dddd1111", 1001.0, argv=["-"])
+        m_stdin = json.loads((d_stdin / "manifest.json").read_text(encoding="utf-8"))
+        m_stdin["invocation"]["script"] = {}
+        m_stdin["invocation"]["entrypoint_type"] = "interactive"
+        (d_stdin / "manifest.json").write_text(json.dumps(m_stdin), encoding="utf-8")
+        assert RunInfo(d_stdin).script == "<stdin>"
+
+        d_repl = _write_manifest(runs_dir, "pubrun-repl", "eeee1111", 1002.0, argv=[""])
+        m_repl = json.loads((d_repl / "manifest.json").read_text(encoding="utf-8"))
+        m_repl["invocation"]["script"] = {}
+        m_repl["invocation"]["entrypoint_type"] = "interactive"
+        (d_repl / "manifest.json").write_text(json.dumps(m_repl), encoding="utf-8")
+        assert RunInfo(d_repl).script == "<interactive>"
+
+        d_nb = _write_manifest(runs_dir, "pubrun-nb", "ffff1111", 1003.0, argv=[])
+        m_nb = json.loads((d_nb / "manifest.json").read_text(encoding="utf-8"))
+        m_nb["invocation"]["script"] = {}
+        m_nb["invocation"]["entrypoint_type"] = "notebook"
+        (d_nb / "manifest.json").write_text(json.dumps(m_nb), encoding="utf-8")
+        assert RunInfo(d_nb).script == "<notebook>"
+
+        d_mod = _write_manifest(runs_dir, "pubrun-mod", "99991111", 1004.0, argv=["-m", "mypkg.cli"])
+        m_mod = json.loads((d_mod / "manifest.json").read_text(encoding="utf-8"))
+        m_mod["invocation"]["script"] = {}
+        m_mod["invocation"]["entrypoint_type"] = "module"
+        m_mod["invocation"]["module_name"] = "mypkg.cli"
+        (d_mod / "manifest.json").write_text(json.dumps(m_mod), encoding="utf-8")
+        assert RunInfo(d_mod).script == "-m mypkg.cli"
+
+        assert _display_lock_script("inline", ["-c"]) == "<py -c>"
+        assert _display_lock_script("stdin", ["-"]) == "<stdin>"
+        assert _display_lock_script("interactive", [""]) == "<interactive>"
+
+    def test_numeric_columns_right_aligned_and_status_icons(self, tmp_path, monkeypatch, capsys):
+        from pubrun.status import (
+            STATUS_BROKEN_PIPE,
+            STATUS_COMPLETED,
+            STATUS_CRASHED,
+            STATUS_FAILED,
+            STATUS_GHOST,
+            STATUS_INTERRUPTED,
+            STATUS_RUNNING,
+            _status_plain,
+            clean_runs,
+            render_short_list,
+            scan_runs,
+        )
+
+        # Every status has a distinct readable icon when icons=True, plain text when icons=False
+        expected_icons = {
+            STATUS_RUNNING: "\u25b6 running",
+            STATUS_COMPLETED: "\u2713 completed",
+            STATUS_FAILED: "\u2717 failed",
+            STATUS_CRASHED: "\u2716 crashed",
+            STATUS_INTERRUPTED: "\u25a0 interrupted",
+            STATUS_BROKEN_PIPE: "\u26a0 broken pipe",
+            STATUS_GHOST: "\u25cb ghost",
+        }
+        for st, label in expected_icons.items():
+            assert _status_plain(st, icons=True) == label
+            assert _status_plain(st, icons=False) == st
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        monkeypatch.setenv("PUBRUN_ICONS", "always")
+        monkeypatch.setattr("pubrun.status._get_terminal_width", lambda: 120)
+
+        runs_dir = tmp_path / "runs"
+        for i in range(12):
+            d = _write_manifest(
+                runs_dir,
+                f"pubrun-r-{i:02d}",
+                f"aa{i:06d}",
+                1000.0 + i,
+                outcome="failed" if i == 0 else "completed",
+                exit_code=137 if i == 0 else 0,
+            )
+            m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+            m["timing"]["elapsed_seconds"] = float(i * 10)
+            (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+        runs = scan_runs(str(runs_dir))
+        out = render_short_list(runs)
+        lines = out.splitlines()
+        hdr = lines[0]
+        row1 = lines[2]   # index 1 (single digit)
+        row12 = lines[13]  # index 12 (two digits, exit 137)
+
+        # '#' column is right-aligned: ' 1  ' vs '12  '
+        assert hdr.startswith(" #  ")
+        assert row1.startswith(" 1  ")
+        assert row12.startswith("12  ")
+
+        # EXIT column is right-aligned (4-char field): '   0' vs ' 137'
+        exit_end = hdr.index("EXIT") + len("EXIT")
+        assert row1[exit_end - 4:exit_end] == "   0"
+        assert row12[exit_end - 4:exit_end] == " 137"
+
+        # Status icons present in rows
+        assert "\u2713 completed" in row1
+        assert "\u2717 failed" in row12
+
+        # clean_runs dry-run table also right-aligns '#' and 'EXIT'
+        monkeypatch.setattr("pubrun.status._dir_size", lambda p: 2048)
+        clean_runs(output_dir=str(runs_dir), dry_run=True)
+        clean_out = capsys.readouterr().out
+        clean_lines = clean_out.splitlines()
+        c_hdr = next(ln for ln in clean_lines if "RUN ID" in ln and "SIZE" in ln)
+        c_row1 = next(ln for ln in clean_lines if "aa000011" in ln)
+        c_row12 = next(ln for ln in clean_lines if "aa000000" in ln)
+        assert c_hdr.startswith(" #  ")
+        assert c_row1.startswith(" 1  ")
+        assert c_row12.startswith("12  ")
+        c_exit_end = c_hdr.index("EXIT") + len("EXIT")
+        assert c_row1[c_exit_end - 4:c_exit_end] == "   0"
+        assert c_row12[c_exit_end - 4:c_exit_end] == " 137"

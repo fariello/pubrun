@@ -8,7 +8,7 @@ The `pubrun` CLI is accessible via `pubrun <command>`, `pbr <command>` (a conven
 - `pubrun help [CMD]` and `pubrun <CMD> help` print top-level or subcommand help.
 - Bare `pubrun` (with no subcommand or flag) prints top-level help followed by the number of runs found in the output directory.
 - **Selector-first shorthand:** you can place a run selector (index, run-id prefix, or path) before the subcommand, for example `pubrun 1 cpu` (rewritten to `pubrun cpu 1`).
-- **Global `--no-color`:** accepted in any position on the command line (sets `NO_COLOR=1` internally). When placed after `pubrun run`, `--no-color` is not consumed by `pubrun` and is passed through to the child command instead.
+- **Global `--no-color` and `--color`:** accepted in any position on the command line (last flag wins). `--no-color` disables ANSI color even when `FORCE_COLOR` or `[display].color = "always"` is set; `--color` forces ANSI color even when piped or `NO_COLOR` is set. When placed after `pubrun run`, neither flag is consumed by `pubrun` and both are passed through to the child command instead.
 
 ### Output conventions
 
@@ -23,12 +23,16 @@ pubrun status lines use a consistent set of prefixes so output is easy to scan a
 | `[DEBUG]` | debug detail (light blue) - silent unless `PUBRUN_DEBUG` is set |
 | `[FAIL ]` | a failed built-in self-test (`--run-tests`) (red) |
 
-Color is optional reinforcement only, and the textual label is authoritative. All CLI commands
-share a centralized TTY-aware color helper (`use_color`) with zero `DIM` styling: color is
-suppressed when `--no-color` is passed, `NO_COLOR` is set, or the output stream is not a terminal
-(such as a pipe or redirect), and forced on when `FORCE_COLOR` is set to any non-empty value other
-than `"0"` (unless `--no-color` or `NO_COLOR` overrides it). If you parse pubrun output in a
-script, match on the level word (for example `WARN`), not the exact bracketing.
+Color and status icons are optional reinforcement only, and the textual label is authoritative. All
+CLI commands share a centralized TTY-aware color helper (`use_color`) with zero `DIM` styling.
+Color follows this precedence (highest to lowest): CLI `--no-color` / `--color` (last flag wins)
+> `NO_COLOR` > `FORCE_COLOR` (any non-empty value other than `"0"`) > `PUBRUN_COLOR`
+(`auto`/`always`/`never`) > `[display].color` in config > TTY detection. Unicode status icons in
+`status` and `clean` tables (`▶` running, `✓` completed, `✗` failed, `✖` crashed, `■` interrupted,
+`⚠` broken pipe, `○` ghost) follow `PUBRUN_ICONS` / `[display].icons` (`auto`/`always`/`never`),
+rendering automatically on UTF-8 terminals (or when color is forced) and falling back to plain
+ASCII when piped. If you parse pubrun output in a script, match on the status or level word (for
+example `WARN` or `completed`), not the icon or bracketing.
 
 ### Selecting a run
 
@@ -513,7 +517,7 @@ pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [OPTIONS]
 | `--same` / `--no-same` | Show or hide unchanged values |
 | `--wrap` / `--no-wrap` | Wrap long strings or truncate with ellipsis |
 | `--max-length N` | Maximum character length before truncation |
-| `--no-color` | Disable ANSI color output |
+| `--color` / `--no-color` | Force or disable ANSI color output |
 | `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code) |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run filters. When run directories are omitted, the auto-selected pair is drawn from the runs matching these filters (with no filters, from all runs - the historical behavior) |
 
@@ -839,7 +843,7 @@ pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [-f QUERY] [
 
 | Usage | Description |
 |---|---|
-| `pubrun status` | Compact table listing all runs (leading `#` recency index, ID, script, commit, started, status, exit code, elapsed) |
+| `pubrun status` | Compact table listing all runs (right-aligned `#` recency index, ID, script or `<py -c>`/`<stdin>`/`<interactive>` label, commit, started, icon + status, right-aligned exit code and elapsed) |
 | `pubrun status -v` | Verbose listing with PID, hostname, RSS, CPU, events, signals, and directory |
 | `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
 

@@ -153,6 +153,7 @@ def pubrun_state_isolation():
         if _output is not None:
             try:
                 _output.set_debug(None)
+                _output.set_color_mode(None)
             except Exception:
                 pass
         try:

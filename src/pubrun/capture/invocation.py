@@ -132,7 +132,7 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
                     pass
             elif main_file == "-m":
                 entrypoint_type = "module"
-            elif main_file == "-c":
+            elif main_file in ("-c", "-"):
                 entrypoint_type = "interactive"
 
             # Detect `python -m <pkg.mod>` via __main__.__spec__ when the spec
@@ -269,7 +269,7 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             redacted_cmdline = _sp.list2cmdline(redacted_argv)
             quoted_cwd = _sp.list2cmdline([str(cwd)])
             quoted_exe = _sp.list2cmdline([exe])
-            if is_jupyter or main_file == "-c" or not main_file:
+            if is_jupyter or main_file in ("-c", "-") or not main_file:
                 redacted_rerun: Optional[str] = None
             elif entrypoint_type == "module" and module_name:
                 extra_args = (
@@ -285,7 +285,7 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             redacted_cmdline = shlex.join(redacted_argv)
             quoted_cwd = shlex.quote(str(cwd))
             quoted_exe = shlex.quote(exe)
-            if is_jupyter or main_file == "-c" or not main_file:
+            if is_jupyter or main_file in ("-c", "-") or not main_file:
                 redacted_rerun = None
             elif entrypoint_type == "module" and module_name:
                 extra_args = (

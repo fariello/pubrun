@@ -48,6 +48,7 @@ _DEFAULT_STREAM = {
 }
 
 _debug_enabled: Optional[bool] = None
+_color_mode_override: Optional[str] = None
 
 
 def set_debug(enabled: Optional[bool]) -> None:
@@ -63,27 +64,121 @@ def debug_enabled() -> bool:
     return bool(os.environ.get("PUBRUN_DEBUG", ""))
 
 
+def _normalize_display_mode(value: object) -> Optional[str]:
+    """Normalize a display mode value to 'auto', 'always', 'never', or None."""
+    if not isinstance(value, str):
+        if isinstance(value, bool):
+            return "always" if value else "never"
+        return None
+    norm = value.strip().lower()
+    if norm in ("always", "1", "true", "yes", "on", "force"):
+        return "always"
+    if norm in ("never", "0", "false", "no", "off"):
+        return "never"
+    if norm == "auto":
+        return "auto"
+    return None
+
+
+def set_color_mode(mode: Optional[str]) -> None:
+    """Explicitly set CLI color mode ('always', 'never', 'auto', or None to clear)."""
+    global _color_mode_override
+    _color_mode_override = _normalize_display_mode(mode) if mode is not None else None
+
+
+def get_color_mode() -> Optional[str]:
+    """Return the active CLI color-mode override ('always', 'never', 'auto', or None)."""
+    return _color_mode_override
+
+
+def _config_display_mode(key: str) -> Optional[str]:
+    """Read [display].<key> from resolved configuration, failing open to None."""
+    try:
+        from pubrun.config import resolve_config
+        cfg = resolve_config()
+        display = cfg.get("display")
+        if isinstance(display, dict):
+            return _normalize_display_mode(display.get(key))
+    except Exception:
+        pass
+    return None
+
+
 def use_color(stream: Optional[TextIO] = None, force_no_color: bool = False) -> bool:
     """Determine whether ANSI color escapes should be emitted to ``stream``.
 
     Precedence:
     1. ``force_no_color=True`` -> ``False``
-    2. Non-empty ``NO_COLOR`` environment variable -> ``False``
-    3. ``FORCE_COLOR`` environment variable set to any non-empty value other than ``"0"`` -> ``True``
-    4. ``(stream or sys.stdout).isatty()`` (falling back to ``False`` on error)
+    2. CLI override via ``set_color_mode`` (``--no-color`` -> ``False``, ``--color`` -> ``True``)
+    3. Non-empty ``NO_COLOR`` environment variable -> ``False``
+    4. ``FORCE_COLOR`` environment variable set to any non-empty value other than ``"0"`` -> ``True``
+    5. ``PUBRUN_COLOR`` environment variable (``always`` / ``never`` / ``auto``)
+    6. Config file ``[display].color`` (``always`` / ``never`` / ``auto``)
+    7. ``(stream or sys.stdout).isatty()`` (falling back to ``False`` on error)
     """
     if force_no_color:
         return False
+    if _color_mode_override == "never":
+        return False
+    if _color_mode_override == "always":
+        return True
     if os.environ.get("NO_COLOR", ""):
         return False
     force_color = os.environ.get("FORCE_COLOR", "")
     if force_color and force_color != "0":
         return True
+    env_mode = _normalize_display_mode(os.environ.get("PUBRUN_COLOR", ""))
+    if env_mode == "never":
+        return False
+    if env_mode == "always":
+        return True
+    if env_mode != "auto" and _color_mode_override != "auto":
+        cfg_mode = _config_display_mode("color")
+        if cfg_mode == "never":
+            return False
+        if cfg_mode == "always":
+            return True
     target = stream if stream is not None else sys.stdout
     try:
         return bool(target.isatty())
     except Exception:
         return False
+
+
+def _stream_supports_unicode(sample: str, stream: Optional[TextIO] = None) -> bool:
+    """Return True if ``stream`` encoding can encode every character in ``sample``."""
+    target = stream if stream is not None else sys.stdout
+    encoding = getattr(target, "encoding", None) or "utf-8"
+    try:
+        sample.encode(encoding)
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+def use_icons(stream: Optional[TextIO] = None) -> bool:
+    """Determine whether Unicode status icons should be rendered on ``stream``.
+
+    Precedence:
+    1. ``PUBRUN_ICONS`` environment variable (``always`` / ``never`` / ``auto``)
+    2. Config file ``[display].icons`` (``always`` / ``never`` / ``auto``)
+    3. ``"auto"``: enabled when ``stream`` is a TTY (or color is explicitly forced)
+       and its encoding supports the status glyphs; plain ASCII when piped.
+    """
+    env_mode = _normalize_display_mode(os.environ.get("PUBRUN_ICONS", ""))
+    mode = env_mode if env_mode is not None else _config_display_mode("icons")
+    if mode == "never":
+        return False
+    if mode == "always":
+        return True
+    target = stream if stream is not None else sys.stdout
+    try:
+        is_tty = bool(target.isatty())
+    except Exception:
+        is_tty = False
+    if not is_tty and not use_color(target):
+        return False
+    return _stream_supports_unicode("\u25b6\u2713\u2717\u2716\u25a0\u26a0\u25cb", target)
 
 
 def _use_color(stream: TextIO) -> bool:

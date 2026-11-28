@@ -3098,8 +3098,8 @@ def _preprocess_argv(argv: List[str], subcommands: Set[str]) -> Tuple[List[str],
     """Return (rewritten argv, no_color_present) without mutating the input."""
     argv = list(argv)
 
-    # Handle global --no-color flag regardless of position
-    # But do not strip it if it is part of the command run by 'pubrun run'
+    # Handle global --no-color / --color flags regardless of position (last wins).
+    # Do not strip them if they are part of the command run by 'pubrun run'.
     run_idx = -1
     for idx, arg in enumerate(argv[1:], start=1):
         if arg in subcommands:
@@ -3107,15 +3107,16 @@ def _preprocess_argv(argv: List[str], subcommands: Set[str]) -> Tuple[List[str],
                 run_idx = idx
             break
 
-    no_color_present = False
-    if run_idx != -1:
-        if "--no-color" in argv[:run_idx]:
-            no_color_present = True
-            argv = [arg for i, arg in enumerate(argv) if i >= run_idx or arg != "--no-color"]
-    else:
-        if "--no-color" in argv:
-            no_color_present = True
-            argv = [arg for arg in argv if arg != "--no-color"]
+    color_mode: Optional[str] = None
+    scan_end = run_idx if run_idx != -1 else len(argv)
+    filtered_argv: List[str] = []
+    for i, arg in enumerate(argv):
+        if i < scan_end and arg in ("--no-color", "--color"):
+            color_mode = "never" if arg == "--no-color" else "always"
+            continue
+        filtered_argv.append(arg)
+    argv = filtered_argv
+    no_color_present = color_mode == "never"
 
     # Support placing run ID / prefix / path before the subcommand
     # (e.g. `pubrun 16528343 cpu` -> `pubrun cpu 16528343`)
@@ -3140,12 +3141,50 @@ def _preprocess_argv(argv: List[str], subcommands: Set[str]) -> Tuple[List[str],
     return argv, no_color_present
 
 
-def _apply_global_flags(args: argparse.Namespace, no_color_present: bool) -> None:
-    """Apply global CLI side effects (NO_COLOR env, UTC display mode, --dir expansion) after parsing."""
-    if no_color_present:
+def _preprocess_argv_with_color(
+    raw_argv: List[str], subcommands: set
+) -> Tuple[List[str], Optional[str]]:
+    """Like ``_preprocess_argv`` but preserves '--color' ('always') vs '--no-color' ('never')."""
+    run_idx = -1
+    for idx, arg in enumerate(raw_argv[1:], start=1):
+        if arg in subcommands:
+            if arg == "run":
+                run_idx = idx
+            break
+    scan_end = run_idx if run_idx != -1 else len(raw_argv)
+    color_mode: Optional[str] = None
+    for i in range(scan_end):
+        if raw_argv[i] == "--no-color":
+            color_mode = "never"
+        elif raw_argv[i] == "--color":
+            color_mode = "always"
+    rewritten, _ = _preprocess_argv(raw_argv, subcommands)
+    return rewritten, color_mode
+
+
+def _apply_global_flags(
+    args: argparse.Namespace,
+    no_color_present: bool,
+    *,
+    color_mode: Optional[str] = None,
+) -> None:
+    """Apply global CLI side effects (color mode, UTC display mode, --dir expansion) after parsing."""
+    effective_color: Optional[str] = color_mode
+    if no_color_present or getattr(args, "no_color", False):
+        effective_color = "never"
+    elif getattr(args, "color", False) and effective_color is None:
+        effective_color = "always"
+
+    if effective_color == "never":
         setattr(args, "no_color", True)
-    if getattr(args, "no_color", False):
         os.environ["NO_COLOR"] = "1"
+        _out.set_color_mode("never")
+    elif effective_color == "always":
+        setattr(args, "color", True)
+        setattr(args, "no_color", False)
+        _out.set_color_mode("always")
+    else:
+        _out.set_color_mode(None)
 
     raw_dir = getattr(args, "dir", None)
     if isinstance(raw_dir, str) and raw_dir:
@@ -3239,6 +3278,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         ),
     )
     parser.add_argument("--no-color", action="store_true", help="Suppress ANSI color output globally.")
+    parser.add_argument("--color", action="store_true", help="Force ANSI color output globally (even when piped).")
 
     subparsers = parser.add_subparsers(dest="command", title="Available core commands", metavar="<command>")
 
@@ -3474,6 +3514,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
     diff_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the structured diff report as strict JSON to stdout (cannot be combined with --export).")
     diff_parser.add_argument("--no-color", action="store_true", help="Disable ANSI color output.")
+    diff_parser.add_argument("--color", action="store_true", help="Force ANSI color output.")
 
     wrap_group = diff_parser.add_mutually_exclusive_group()
     wrap_group.add_argument("--wrap", action="store_true", default=None, help="Wrap long strings across multiple lines instead of truncating.")
@@ -3717,7 +3758,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     # command can never be missing from the argv preprocessing below.
     subcommands = set(subparsers.choices.keys())
 
-    argv, no_color_present = _preprocess_argv(argv, subcommands)
+    argv, color_mode = _preprocess_argv_with_color(argv, subcommands)
 
     # Easter egg
     if len(argv) >= 2 and prog_name == "pbr" and argv[1] == "me":
@@ -3726,7 +3767,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     _argv_for_errors[:] = argv
     args = parser.parse_args(argv[1:])
-    _apply_global_flags(args, no_color_present)
+    _apply_global_flags(args, color_mode == "never", color_mode=color_mode)
 
     # `pubrun show config` family (positional grammar), intercepted BEFORE run resolution so
     # the keyword `config` is not mistaken for a run selector. Forms:

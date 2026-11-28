@@ -315,6 +315,15 @@ Controls `meta_ref` parent-snapshot hydration in every command and API that hydr
 
 ---
 
+### `[display]`
+
+Controls CLI color and status-icon rendering across commands.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `color` | string | `"auto"` | ANSI color policy: `"auto"` (colorize when attached to a TTY), `"always"` (emit ANSI color even when piped), or `"never"` (disable ANSI color). Precedence (highest to lowest): CLI `--no-color` / `--color` (last flag wins) > `NO_COLOR` > `FORCE_COLOR` > `PUBRUN_COLOR` > `[display].color` > TTY detection. |
+| `icons` | string | `"auto"` | Status-icon policy for `status` and `clean` tables (`▶` running, `✓` completed, `✗` failed, `✖` crashed, `■` interrupted, `⚠` broken pipe, `○` ghost): `"auto"` (show icons on UTF-8 TTYs or when color is forced; plain ASCII when piped), `"always"` (always show icons), or `"never"` (plain text only). Overridden by `PUBRUN_ICONS`. |
+
 ### `[logging]`
 
 | Key | Type | Default | Description |
@@ -372,7 +381,9 @@ long); override any of them in your `.pubrun.toml`.
 | `PUBRUN_IMPORT_CONFLICT` | Override `[imports].on_conflict`. Set to `"ignore"`, `"warn"`, or `"error"`. |
 | `PUBRUN_DEBUG` | Any non-empty value shows `[DEBUG]` CLI diagnostic lines. |
 | `NO_COLOR` | Any non-empty value disables ANSI color output across CLI commands. Passing `--no-color` sets this variable internally. |
-| `FORCE_COLOR` | Any non-empty value forces ANSI color output even when stdout is not a TTY (overridden by `NO_COLOR` or `--no-color`). |
+| `FORCE_COLOR` | Any non-empty value (other than `"0"`) forces ANSI color output even when stdout is not a TTY (overridden by `--no-color` or `NO_COLOR`). |
+| `PUBRUN_COLOR` | Override `[display].color` (`"auto"`, `"always"`, or `"never"`). Overridden by CLI `--color`/`--no-color`, `NO_COLOR`, and `FORCE_COLOR`. |
+| `PUBRUN_ICONS` | Override `[display].icons` (`"auto"`, `"always"`, or `"never"`) for status icons in `status` and `clean` tables. |
 | `PUBRUN_RESULTS_DIR` | Override the default output directory for `pubrun bench` and packaged HPC benchmark scripts (takes precedence over `benchmarks/results/` inside a checkout and `./pubrun-bench-results/` outside one). |
 
 ---

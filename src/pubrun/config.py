@@ -187,6 +187,14 @@ def _resolve_layers(overrides: Optional[Dict[str, Any]] = None):
     if env_output_dir:
         layers.append(("env", {"core": {"output_dir": env_output_dir}}))
 
+    env_color = os.environ.get("PUBRUN_COLOR", "").strip().lower()
+    if env_color:
+        layers.append(("env", {"display": {"color": env_color}}))
+
+    env_icons = os.environ.get("PUBRUN_ICONS", "").strip().lower()
+    if env_icons:
+        layers.append(("env", {"display": {"icons": env_icons}}))
+
     if overrides:
         # Convenience flattening: allow start(profile="deep", output_dir="./x")
         # as shorthand for start(core={"profile": "deep", "output_dir": "./x"}).

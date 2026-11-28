@@ -293,7 +293,7 @@ class TestModuleNotebookAndInputHardening:
         )
 
     def test_dash_c_and_interactive_rerun_command_is_none(self, argv):
-        for vals in (["-c"], ["-c", "print(1)"], [""], []):
+        for vals in (["-c"], ["-c", "print(1)"], ["-"], ["-", "--flag"], [""], []):
             argv(vals)
             res = get_invocation()
             assert res["entrypoint_type"] == "interactive"

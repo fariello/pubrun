@@ -21,7 +21,7 @@ from pubrun.capture.liveness import (
     is_same_process,
 )
 from pubrun.config import _section, resolve_config
-from pubrun.report.output import use_color
+from pubrun.report.output import use_color, use_icons
 from pubrun.tracker import Run
 
 
@@ -90,6 +90,59 @@ def _as_float(value: Any) -> Optional[float]:
         if f != f or f in (float("inf"), float("-inf")):
             return None
         return f
+    return None
+
+
+def _display_script_name(
+    script_data: Dict[str, Any],
+    argv: Any,
+    entrypoint_type: Optional[str] = None,
+    module_name: Optional[str] = None,
+) -> Optional[str]:
+    """Derive a readable script/entrypoint label for status tables and summaries."""
+    basename = script_data.get("basename")
+    if isinstance(basename, str) and basename:
+        return basename
+    if entrypoint_type == "module" and isinstance(module_name, str) and module_name:
+        return f"-m {module_name}"
+    if entrypoint_type == "notebook":
+        return "<notebook>"
+    if isinstance(argv, list) and argv:
+        argv0 = argv[0]
+        if isinstance(argv0, str):
+            if argv0 == "-c":
+                return "<py -c>"
+            if argv0 == "-":
+                return "<stdin>"
+            if argv0 == "":
+                return "<interactive>"
+            if argv0 == "-m" and len(argv) > 1 and isinstance(argv[1], str) and argv[1]:
+                return f"-m {argv[1]}"
+            stem = Path(argv0).stem
+            return stem if stem else Path(argv0).name
+    if entrypoint_type == "interactive":
+        return "<interactive>"
+    return None
+
+
+def _display_lock_script(raw_script: Any, sys_argv: Any) -> Optional[str]:
+    """Derive a readable script label from .pubrun.lock fields."""
+    if isinstance(sys_argv, list) and sys_argv and isinstance(sys_argv[0], str):
+        argv0 = sys_argv[0]
+        if argv0 == "-c":
+            return "<py -c>"
+        if argv0 == "-":
+            return "<stdin>"
+        if argv0 == "":
+            return "<interactive>"
+    if isinstance(raw_script, str) and raw_script:
+        if raw_script in ("-c", "inline"):
+            return "<py -c>"
+        if raw_script in ("-", "stdin"):
+            return "<stdin>"
+        if raw_script == "interactive":
+            return "<interactive>"
+        return raw_script
     return None
 
 
@@ -414,19 +467,22 @@ class RunInfo:
             invocation = _section(data, "invocation")
             script_data = _section(invocation, "script")
             argv = invocation.get("argv")
-            if script_data.get("basename"):
-                self.script = script_data["basename"]
-            elif isinstance(argv, list) and argv:
-                # Fallback: use first argv element (e.g. "-c", "train.py").
-                # Guard against a non-string argv[0] from a foreign/edited manifest.
-                argv0 = argv[0]
-                if isinstance(argv0, str):
-                    self.script = Path(argv0).stem
+            entrypoint_type = invocation.get("entrypoint_type")
+            module_name = invocation.get("module")
+            self.script = _display_script_name(
+                script_data,
+                argv,
+                entrypoint_type=entrypoint_type if isinstance(entrypoint_type, str) else None,
+                module_name=module_name if isinstance(module_name, str) else None,
+            )
 
             # Command-line arguments (everything after the script name). Coerce
             # every element to str so a non-string entry cannot crash the join.
             if isinstance(argv, list) and len(argv) > 1:
-                self.args = " ".join(str(a) for a in argv[1:])
+                if argv[0] == "-m" and len(argv) > 2:
+                    self.args = " ".join(str(a) for a in argv[2:])
+                elif argv[0] != "-m":
+                    self.args = " ".join(str(a) for a in argv[1:])
 
             # Signals/exit
             signals = _section(data, "signals")
@@ -504,7 +560,8 @@ class RunInfo:
             self.lock_data = data
             self.pid = _as_int(data.get("pid"))
             self.started_at_utc = _as_float(data.get("started_at_utc"))
-            self.script = data.get("script")
+            raw_lock_script = data.get("script")
+            self.script = _display_lock_script(raw_lock_script, data.get("sys_argv"))
             self.run_id = data.get("run_id")
             self.hostname = data.get("hostname")
             self.git_commit = data.get("git_commit")
@@ -534,7 +591,8 @@ class RunInfo:
                         else None
                     )
             elif self.pid and self.started_at_utc is not None:
-                if is_same_process(self.pid, self.started_at_utc, expected_script=self.script):
+                expected_script = raw_lock_script if isinstance(raw_lock_script, str) else None
+                if is_same_process(self.pid, self.started_at_utc, expected_script=expected_script):
                     self.status = STATUS_RUNNING
                     self.elapsed = max(0.0, time.time() - self.started_at_utc)
                     # Fetch live resource usage
@@ -1286,24 +1344,63 @@ def _get_terminal_width() -> int:
         return 80
 
 
-def _status_marker(status: str, *, color: Optional[bool] = None) -> str:
-    """Return a colored/styled status string for terminal output."""
+_STATUS_ICONS = {
+    STATUS_RUNNING: "\u25b6",      # ▶
+    STATUS_COMPLETED: "\u2713",    # ✓
+    STATUS_FAILED: "\u2717",       # ✗
+    STATUS_CRASHED: "\u2716",      # ✖
+    STATUS_INTERRUPTED: "\u25a0",  # ■
+    STATUS_BROKEN_PIPE: "\u26a0",  # ⚠
+    STATUS_GHOST: "\u25cb",        # ○
+}
+
+_STATUS_ANSI = {
+    STATUS_COMPLETED: "\033[1;32m",   # bold green
+    STATUS_FAILED: "\033[1;91m",      # bold bright red
+    STATUS_INTERRUPTED: "\033[1;35m", # bold magenta
+    STATUS_BROKEN_PIPE: "\033[1;33m", # bold yellow
+    STATUS_RUNNING: "\033[1;93m",     # bold bright yellow
+    STATUS_CRASHED: "\033[1;31m",     # bold red
+    STATUS_GHOST: "\033[90m",         # gray
+}
+
+
+def _status_plain(status: str, *, icons: Optional[bool] = None) -> str:
+    """Return the visible status text (with optional single-width Unicode icon, no ANSI)."""
+    show_icons = use_icons(sys.stdout) if icons is None else bool(icons)
+    if show_icons:
+        icon = _STATUS_ICONS.get(status)
+        if icon:
+            return f"{icon} {status}"
+    return status
+
+
+def _status_marker(
+    status: str,
+    *,
+    color: Optional[bool] = None,
+    icons: Optional[bool] = None,
+) -> str:
+    """Return a colored/styled status string (with icon when enabled) for terminal output."""
+    text = _status_plain(status, icons=icons)
     use_ansi = use_color(sys.stdout) if color is None else bool(color)
     if not use_ansi:
-        return status
-    # ANSI color codes (works on most terminals including Windows 10+)
-    colors = {
-        STATUS_COMPLETED: "\033[32m",   # green
-        STATUS_FAILED: "\033[31m",      # red
-        STATUS_INTERRUPTED: "\033[35m", # magenta
-        STATUS_BROKEN_PIPE: "\033[33m", # yellow (warning, not error)
-        STATUS_RUNNING: "\033[33m",     # yellow
-        STATUS_CRASHED: "\033[31m",     # red
-        STATUS_GHOST: "\033[90m",       # gray
-    }
-    reset = "\033[0m"
-    code = colors.get(status, "")
-    return f"{code}{status}{reset}" if code else status
+        return text
+    code = _STATUS_ANSI.get(status, "")
+    return f"{code}{text}\033[0m" if code else text
+
+
+def _style(text: str, ansi: str, enabled: bool) -> str:
+    return f"{ansi}{text}\033[0m" if (enabled and ansi) else text
+
+
+def _style_exit_code(exit_str: str, exit_code: Optional[int], width: int, enabled: bool) -> str:
+    padded = f"{exit_str:>{width}}"
+    if not enabled or exit_code is None:
+        return padded
+    if exit_code == 0:
+        return f"\033[32m{padded}\033[0m"
+    return f"\033[1;91m{padded}\033[0m"
 
 
 # --------------------------------------------------------------------------
@@ -1322,8 +1419,10 @@ def _render_summary(runs: List[RunInfo], *, color: Optional[bool] = None) -> str
     from collections import Counter
 
     use_ansi = use_color(sys.stdout) if color is None else bool(color)
+    show_icons = use_icons(sys.stdout)
     bold = "\033[1m" if use_ansi else ""
-    red = "\033[31m" if use_ansi else ""
+    bold_red = "\033[1;91m" if use_ansi else ""
+    cyan = "\033[36m" if use_ansi else ""
     reset = "\033[0m" if use_ansi else ""
 
     count = len(runs)
@@ -1339,18 +1438,24 @@ def _render_summary(runs: List[RunInfo], *, color: Optional[bool] = None) -> str
 
     date_range = ""
     if earliest and latest:
-        date_range = f" | {_format_timestamp(earliest)} to {_format_timestamp(latest)}"
+        date_range = (
+            f" | {cyan}{_format_timestamp(earliest)}{reset} to "
+            f"{cyan}{_format_timestamp(latest)}{reset}"
+        )
 
-    # Status frequencies (colored per status)
+    # Status frequencies (colored per status, with icon when enabled)
     statuses = Counter(r.status for r in runs)
-    status_parts = [f"{c} {_status_marker(s, color=use_ansi)}" for s, c in statuses.most_common()]
+    status_parts = [
+        f"{bold}{c}{reset} {_status_marker(s, color=use_ansi, icons=show_icons)}"
+        for s, c in statuses.most_common()
+    ]
     status_str = ", ".join(status_parts)
 
     # Exit code frequencies (non-zero only, to keep it concise)
     exit_codes = Counter(r.exit_code for r in runs if r.exit_code is not None and r.exit_code != 0)
     exit_str = ""
     if exit_codes:
-        exit_parts = [f"{red}exit {code}{reset}: {c}" for code, c in exit_codes.most_common(5)]
+        exit_parts = [f"{bold_red}exit {code}{reset}: {c}" for code, c in exit_codes.most_common(5)]
         exit_str = " | " + ", ".join(exit_parts)
 
     line1 = f"{bold}{count} runs{reset}{date_range}"
@@ -1367,6 +1472,7 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
             uses ``runs`` for both the table and the summary.
 
     Columns: #, RUN ID, SCRIPT, [COMMIT when width >= 76], STARTED, STATUS, EXIT, ELAPSED
+    Numeric columns (#, EXIT, ELAPSED) are right-aligned.
     """
     if not runs:
         if all_runs:
@@ -1376,6 +1482,8 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
             )
         return _NO_RUNS_GUIDANCE
 
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
     term_width = _get_terminal_width()
 
     # Recency index (#1 = most recent) from the FULL run set, so the number a user passes
@@ -1385,65 +1493,91 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
     for i, r in enumerate(_order, start=1):
         recency_of[id(r)] = i
 
-    idx_width = max(4, len(str(len(_order))) + 2)
+    num_w = max(2, len(str(len(_order))))
+    idx_width = num_w + 2
     show_commit = term_width >= 76
+    status_w = 14 if show_icons else 12
+    elapsed_vals = [_format_elapsed(r.elapsed) for r in runs]
+    elapsed_w = max(8, max(len(e) for e in elapsed_vals))
 
     # Calculate script column width: at least 8, flexible based on terminal.
     # Remaining space goes to script name, capped at 40% of terminal width.
-    fixed_width = idx_width + 10 + (9 if show_commit else 0) + 18 + 12 + 6 + 8 + 2
+    fixed_width = idx_width + 10 + (9 if show_commit else 0) + 18 + status_w + 6 + elapsed_w
     available = term_width - fixed_width
     script_max = max(8, min(available, int(term_width * 0.4)))
 
     # Header
     commit_hdr = f"{'COMMIT':<9}" if show_commit else ""
-    hdr = (
-        f"{'#':<{idx_width}}"
+    hdr_plain = (
+        f"{'#':>{num_w}}  "
         f"{'RUN ID':<10}"
         f"{'SCRIPT':<{script_max}}"
         f"{commit_hdr}"
         f"{'STARTED':<18}"
-        f"{'STATUS':<12}"
-        f"{'EXIT':<6}"
-        f"{'ELAPSED':<8}"
+        f"{'STATUS':<{status_w}}"
+        f"{'EXIT':>4}  "
+        f"{'ELAPSED':>{elapsed_w}}"
     )
-    lines = [hdr, "-" * min(len(hdr), term_width)]
+    rule_plain = "-" * min(len(hdr_plain), term_width)
+    lines = [
+        _style(hdr_plain, "\033[1;36m", use_ansi),
+        _style(rule_plain, "\033[36m", use_ansi),
+    ]
 
-    for r in runs:
+    for r, elapsed in zip(runs, elapsed_vals):
         idx = recency_of.get(id(r))
         idx_str = f"{idx}" if idx is not None else "-"
-        run_id = (r.run_id or "-")[:8]
+        idx_cell = _style(f"{idx_str:>{num_w}}", "\033[36m", use_ansi) + "  "
+
+        run_id_raw = (r.run_id or "-")[:8]
+        run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
+
         # Show script name + args if there's enough space
         script_name = r.script or "-"
         if r.args:
             script_with_args = f"{script_name} {r.args}"
         else:
             script_with_args = script_name
-        script = _truncate(script_with_args, script_max - 2)
-        commit = (r.git_commit or "-")[:7]
-        commit_cell = f"{commit:<9}" if show_commit else ""
+        script_plain = _truncate(script_with_args, script_max - 2)
+        script_pad = " " * max(0, script_max - len(script_plain))
+        if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
+            script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+        else:
+            script_cell = f"{script_plain}{script_pad}"
+
+        if show_commit:
+            commit_raw = (r.git_commit or "-")[:7]
+            commit_cell = _style(f"{commit_raw:<7}", "\033[94m", use_ansi) + "  "
+        else:
+            commit_cell = ""
+
         started = _format_timestamp(r.started_at_utc)
         # Pad from the visible status text so ANSI escapes (absent under
         # NO_COLOR / non-TTY) never shift the following columns.
-        status = _status_marker(r.status) + " " * max(1, 12 - len(r.status))
-        exit_code = str(r.exit_code) if r.exit_code is not None else "-"
-        elapsed = _format_elapsed(r.elapsed)
+        status_visible = _status_plain(r.status, icons=show_icons)
+        status_styled = _status_marker(r.status, color=use_ansi, icons=show_icons)
+        status_cell = status_styled + " " * max(1, status_w - len(status_visible))
+
+        exit_str = str(r.exit_code) if r.exit_code is not None else "-"
+        exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
+        elapsed_cell = _style(f"{elapsed:>{elapsed_w}}", "\033[36m", use_ansi)
 
         line = (
-            f"{idx_str:<{idx_width}}"
-            f"{run_id:<10}"
-            f"{script:<{script_max}}"
+            f"{idx_cell}"
+            f"{run_id_cell}"
+            f"{script_cell}"
             f"{commit_cell}"
             f"{started:<18}"
-            f"{status}"
-            f"{exit_code:<6}"
-            f"{elapsed:<8}"
+            f"{status_cell}"
+            f"{exit_cell}"
+            f"{elapsed_cell}"
         )
         lines.append(line)
 
     # Append summary (based on full run set if provided)
     summary_runs = all_runs if all_runs is not None else runs
     lines.append("")
-    summary = _render_summary(summary_runs)
+    summary = _render_summary(summary_runs, color=use_ansi)
     if all_runs is not None and len(all_runs) != len(runs):
         summary += f" (showing {len(runs)})"
     lines.append(summary)
@@ -1453,13 +1587,15 @@ def render_short_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] = N
     notice_runs = sum(1 for r in runs if getattr(r, "config_notices", None))
     if notice_runs:
         plural = "run has" if notice_runs == 1 else "runs have"
+        warn_tag = _style("[WARN ]", "\033[1;33m", use_ansi)
         lines.append(
-            f"[WARN ] {notice_runs} {plural} config notices -- see `pubrun status <id>` "
+            f"{warn_tag} {notice_runs} {plural} config notices -- see `pubrun status <id>` "
             f"or `pubrun inspect`."
         )
 
+    tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
     lines.append(
-        "Tip: pass a # index (e.g. 'pubrun show 1' or 'pubrun diff 1 2') to any command."
+        f"{tip_prefix} pass a # index (e.g. 'pubrun show 1' or 'pubrun diff 1 2') to any command."
     )
 
     return "\n".join(lines)
@@ -1478,15 +1614,22 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
             )
         return _NO_RUNS_GUIDANCE
 
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
+
+    def _lbl(name: str) -> str:
+        return _style(name, "\033[1m", use_ansi)
+
     lines = []
     for r in runs:
-        run_id = (r.run_id or "-")[:8]
+        run_id = _style((r.run_id or "-")[:8], "\033[1;36m", use_ansi)
         script = r.script or "-"
-        commit = (r.git_commit or "-")[:7]
+        commit = _style((r.git_commit or "-")[:7], "\033[94m", use_ansi)
         started = _format_timestamp(r.started_at_utc)
-        status = _status_marker(r.status)
-        exit_code = str(r.exit_code) if r.exit_code is not None else "-"
-        elapsed = _format_elapsed(r.elapsed)
+        status = _status_marker(r.status, color=use_ansi, icons=show_icons)
+        exit_str = str(r.exit_code) if r.exit_code is not None else "-"
+        exit_code = _style_exit_code(exit_str, r.exit_code, len(exit_str), use_ansi)
+        elapsed = _style(_format_elapsed(r.elapsed), "\033[36m", use_ansi)
         pid = str(r.pid) if r.pid else "-"
         hostname = r.hostname or "-"
         rss = _format_bytes(r.rss_bytes) if r.status == STATUS_RUNNING else "-"
@@ -1497,43 +1640,49 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
         args = r.args or "-"
 
         lines.append(
-            f"  Run ID:    {run_id}\n"
-            f"  Script:    {script}\n"
-            f"  Args:      {args}\n"
-            f"  Commit:    {commit}\n"
-            f"  Status:    {status}\n"
-            f"  Started:   {started}\n"
-            f"  Elapsed:   {elapsed}\n"
-            f"  Exit Code: {exit_code}\n"
-            f"  PID:       {pid}\n"
-            f"  Host:      {hostname}\n"
-            f"  RSS:       {rss}\n"
-            f"  CPU:       {cpu}\n"
-            f"  Events:    {events}\n"
-            f"  Signals:   {sig_count}\n"
-            f"  Directory: {r.run_dir}\n"
+            f"  {_lbl('Run ID:')}    {run_id}\n"
+            f"  {_lbl('Script:')}    {script}\n"
+            f"  {_lbl('Args:')}      {args}\n"
+            f"  {_lbl('Commit:')}    {commit}\n"
+            f"  {_lbl('Status:')}    {status}\n"
+            f"  {_lbl('Started:')}   {started}\n"
+            f"  {_lbl('Elapsed:')}   {elapsed}\n"
+            f"  {_lbl('Exit Code:')} {exit_code}\n"
+            f"  {_lbl('PID:')}       {pid}\n"
+            f"  {_lbl('Host:')}      {hostname}\n"
+            f"  {_lbl('RSS:')}       {rss}\n"
+            f"  {_lbl('CPU:')}       {cpu}\n"
+            f"  {_lbl('Events:')}    {events}\n"
+            f"  {_lbl('Signals:')}   {sig_count}\n"
+            f"  {_lbl('Directory:')} {r.run_dir}\n"
         )
 
-    sep = "\n" + "-" * 40 + "\n\n"
+    sep = "\n" + _style("-" * 40, "\033[36m", use_ansi) + "\n\n"
     return sep.join(lines)
 
 
 def render_inspect(run_info: RunInfo) -> str:
     """Render detailed information about a single run."""
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
+
+    def _lbl(name: str) -> str:
+        return _style(name, "\033[1m", use_ansi)
+
     lines: List[str] = []
 
-    lines.append(f"Run: {run_info.run_id or '-'}")
-    lines.append(f"{'=' * 50}")
+    lines.append(_style(f"Run: {run_info.run_id or '-'}", "\033[1;36m", use_ansi))
+    lines.append(_style("=" * 50, "\033[36m", use_ansi))
     lines.append("")
 
     # Core info
-    lines.append(f"  Script:        {run_info.script or '-'}")
+    lines.append(f"  {_lbl('Script:')}        {run_info.script or '-'}")
     if run_info.args:
-        lines.append(f"  Arguments:     {run_info.args}")
-    lines.append(f"  Status:        {_status_marker(run_info.status)}")
-    lines.append(f"  Started:       {_format_timestamp(run_info.started_at_utc)}")
+        lines.append(f"  {_lbl('Arguments:')}     {run_info.args}")
+    lines.append(f"  {_lbl('Status:')}        {_status_marker(run_info.status, color=use_ansi, icons=show_icons)}")
+    lines.append(f"  {_lbl('Started:')}       {_format_timestamp(run_info.started_at_utc)}")
     if run_info.ended_at_utc is not None:
-        lines.append(f"  Ended:         {_format_timestamp(run_info.ended_at_utc)}")
+        lines.append(f"  {_lbl('Ended:')}         {_format_timestamp(run_info.ended_at_utc)}")
     sem = getattr(run_info, "timing_semantics", None) or classify_timing_semantics(
         run_info.manifest.get("timing") if isinstance(run_info.manifest, dict) else None,
         status=run_info.status,
@@ -1544,14 +1693,15 @@ def render_inspect(run_info: RunInfo) -> str:
         if run_info.elapsed is None or sem.get("is_incomplete")
         else _format_duration_detail(run_info.elapsed)
     )
-    lines.append(f"  {elapsed_label}: {elapsed_str}")
+    elapsed_styled = _style(elapsed_str, "\033[36m", use_ansi)
+    lines.append(f"  {_lbl(elapsed_label + ':')} {elapsed_styled}")
     lines.append(
-        "  Timing Scope:  tracked interval "
+        f"  {_lbl('Timing Scope:')}  tracked interval "
         "(start() to stop(), not full process lifetime if imported late)"
     )
     if run_info.startup_overhead_seconds is not None:
         lines.append(
-            f"  Startup overhead: {_format_duration_detail(run_info.startup_overhead_seconds)}"
+            f"  {_lbl('Startup overhead:')} {_format_duration_detail(run_info.startup_overhead_seconds)}"
         )
     if run_info.finalization_overhead_seconds is not None:
         fin_str = _format_duration_detail(run_info.finalization_overhead_seconds)
@@ -1559,21 +1709,23 @@ def render_inspect(run_info: RunInfo) -> str:
             fin_str += (
                 f" (includes Hardware wait: {_format_duration_detail(run_info.hardware_wait_seconds)})"
             )
-        lines.append(f"  Finalization overhead: {fin_str}")
+        lines.append(f"  {_lbl('Finalization overhead:')} {fin_str}")
     elif run_info.hardware_wait_seconds is not None:
         lines.append(
-            f"  Hardware wait: {_format_duration_detail(run_info.hardware_wait_seconds)}"
+            f"  {_lbl('Hardware wait:')} {_format_duration_detail(run_info.hardware_wait_seconds)}"
         )
     if run_info.session_seconds is not None:
         lines.append(
-            f"  Tracked session: {_format_duration_detail(run_info.session_seconds)}"
+            f"  {_lbl('Tracked session:')} {_format_duration_detail(run_info.session_seconds)}"
         )
     if run_info.background_hardware_seconds is not None:
         lines.append(
-            f"  Background hardware (overlaps workload): "
+            f"  {_lbl('Background hardware (overlaps workload):')} "
             f"{_format_duration_detail(run_info.background_hardware_seconds)}"
         )
-    lines.append(f"  Exit Code:     {run_info.exit_code if run_info.exit_code is not None else '-'}")
+    exit_raw = str(run_info.exit_code) if run_info.exit_code is not None else "-"
+    exit_styled = _style_exit_code(exit_raw, run_info.exit_code, len(exit_raw), use_ansi)
+    lines.append(f"  {_lbl('Exit Code:')}     {exit_styled}")
     lines.append("")
 
     # Config notices (e.g. deprecated core.profile) — surfaced, not buried in JSON.
@@ -1954,44 +2106,59 @@ def clean_runs(
         return 0
 
     # Display candidates with terminal-width-adaptive columns
+    use_ansi = use_color(sys.stdout)
+    show_icons = use_icons(sys.stdout)
     term_width = _get_terminal_width()
-    idx_width = max(4, len(str(len(candidates))) + 2)
-    fixed_cols = idx_width + 10 + 13 + 6 + 14 + 10
+    num_w = max(2, len(str(len(candidates))))
+    idx_width = num_w + 2
+    status_w = 14 if show_icons else 13
+    fixed_cols = idx_width + 10 + status_w + 6 + 14 + 10
     script_max = max(8, min(term_width - fixed_cols, int(term_width * 0.4)))
 
-    hdr = (
-        f"{'#':<{idx_width}}"
+    hdr_plain = (
+        f"{'#':>{num_w}}  "
         f"{'RUN ID':<10}"
         f"{'SCRIPT':<{script_max}}"
-        f"{'STATUS':<13}"
-        f"{'EXIT':<6}"
-        f"{'AGE':<14}"
-        f"{'SIZE':<10}"
+        f"{'STATUS':<{status_w}}"
+        f"{'EXIT':>4}  "
+        f"{'AGE':>12}  "
+        f"{'SIZE':>10}"
     )
-    print(f"\n{hdr}")
-    print("-" * min(len(hdr), term_width))
+    hdr_styled = _style(hdr_plain, "\033[1;36m", use_ansi)
+    print(f"\n{hdr_styled}")
+    print(_style("-" * min(len(hdr_plain), term_width), "\033[36m", use_ansi))
     for i, r in enumerate(candidates, 1):
-        run_id = (r.run_id or "-")[:8]
+        idx_cell = _style(f"{i:>{num_w}}", "\033[36m", use_ansi) + "  "
+        run_id_raw = (r.run_id or "-")[:8]
+        run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
         # Show script + args if space permits
         script_name = r.script or "-"
         if r.args:
             script_with_args = f"{script_name} {r.args}"
         else:
             script_with_args = script_name
-        script = _truncate(script_with_args, script_max - 2)
-        status = r.status
+        script_plain = _truncate(script_with_args, script_max - 2)
+        script_pad = " " * max(0, script_max - len(script_plain))
+        if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
+            script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+        else:
+            script_cell = f"{script_plain}{script_pad}"
+        status_visible = _status_plain(r.status, icons=show_icons)
+        status_cell = _status_marker(r.status, color=use_ansi, icons=show_icons) + " " * max(1, status_w - len(status_visible))
         exit_str = str(r.exit_code) if r.exit_code is not None else "-"
+        exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
         age_seconds = (now - r.started_at_utc) if r.started_at_utc else None
         age = _format_age(age_seconds)
         size = _format_bytes(_dir_size(r.run_dir))
+        size_cell = _style(f"{size:>10}", "\033[36m", use_ansi)
         print(
-            f"{i:<{idx_width}}"
-            f"{run_id:<10}"
-            f"{script:<{script_max}}"
-            f"{status:<13}"
-            f"{exit_str:<6}"
-            f"{age:<14}"
-            f"{size:<10}"
+            f"{idx_cell}"
+            f"{run_id_cell}"
+            f"{script_cell}"
+            f"{status_cell}"
+            f"{exit_cell}"
+            f"{age:>12}  "
+            f"{size_cell}"
         )
 
     print(f"\n{len(candidates)} run(s) eligible for removal.")

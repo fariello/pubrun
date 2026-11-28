@@ -314,3 +314,98 @@ class TestDiagnosticsErrorAtCli:
         err = capsys.readouterr().err
         assert "Invalid duration for --last: " in err
         assert "Failed to generate" not in err
+
+
+class TestDisplayColorAndIcons:
+    """Behavioral tests for global --color/--no-color, env vars, and [display] config."""
+
+    def test_preprocess_color_flags_last_wins_and_run_passthrough(self):
+        from pubrun.__main__ import _preprocess_argv_with_color
+
+        subcmds = {"status", "run", "show"}
+        rewritten, mode = _preprocess_argv_with_color(
+            ["pubrun", "--no-color", "status", "--color"], subcmds
+        )
+        assert rewritten == ["pubrun", "status"]
+        assert mode == "always"
+
+        rewritten2, mode2 = _preprocess_argv_with_color(
+            ["pubrun", "--color", "status", "--no-color"], subcmds
+        )
+        assert rewritten2 == ["pubrun", "status"]
+        assert mode2 == "never"
+
+        rewritten3, mode3 = _preprocess_argv_with_color(
+            ["pubrun", "run", "--", "python", "x.py", "--color", "--no-color"], subcmds
+        )
+        assert rewritten3 == ["pubrun", "run", "--", "python", "x.py", "--color", "--no-color"]
+        assert mode3 is None
+
+    def test_cli_color_flag_overrides_no_color_and_no_color_overrides_force_color(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PUBRUN_AUTO_START", "false")
+        runs = tmp_path / "runs"
+        _write_run(runs, "pubrun-aaaa1111", manifest=_good_manifest(run_id="aaaa1111"))
+
+        # --color wins over NO_COLOR and non-TTY stdout (zero DIM escapes)
+        monkeypatch.setenv("NO_COLOR", "1")
+        main(["pubrun", "status", "--dir", str(runs), "--color"])
+        out_color = capsys.readouterr().out
+        assert "\033[" in out_color
+        assert "\033[2m" not in out_color
+        assert "\u2713 completed" in out_color
+
+        # --no-color wins over FORCE_COLOR
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        main(["pubrun", "status", "--dir", str(runs), "--no-color"])
+        out_plain = capsys.readouterr().out
+        assert "\033[" not in out_plain
+        assert "completed" in out_plain
+
+    def test_env_and_config_display_color_and_icons_precedence(self, tmp_path, monkeypatch):
+        import io
+        from pubrun.report import output as out_mod
+
+        class _FakeStream(io.StringIO):
+            def __init__(self, tty: bool, enc: str = "utf-8"):
+                super().__init__()
+                self._tty = tty
+                self._enc = enc
+
+            def isatty(self) -> bool:
+                return self._tty
+
+            @property
+            def encoding(self) -> str:
+                return self._enc
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
+        monkeypatch.delenv("PUBRUN_COLOR", raising=False)
+        monkeypatch.delenv("PUBRUN_ICONS", raising=False)
+        out_mod.set_color_mode(None)
+
+        (tmp_path / ".pubrun.toml").write_text(
+            '[display]\ncolor = "always"\nicons = "always"\n', encoding="utf-8"
+        )
+
+        piped_utf8 = _FakeStream(tty=False, enc="utf-8")
+        assert out_mod.use_color(piped_utf8) is True
+        assert out_mod.use_icons(piped_utf8) is True
+
+        # Env overrides config
+        monkeypatch.setenv("PUBRUN_COLOR", "never")
+        monkeypatch.setenv("PUBRUN_ICONS", "never")
+        assert out_mod.use_color(piped_utf8) is False
+        assert out_mod.use_icons(piped_utf8) is False
+
+        # Auto icons obey TTY and encoding
+        monkeypatch.setenv("PUBRUN_ICONS", "auto")
+        monkeypatch.setenv("PUBRUN_COLOR", "auto")
+        assert out_mod.use_icons(_FakeStream(tty=False, enc="utf-8")) is False
+        assert out_mod.use_icons(_FakeStream(tty=True, enc="utf-8")) is True
+        assert out_mod.use_icons(_FakeStream(tty=True, enc="ascii")) is False

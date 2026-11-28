@@ -434,7 +434,15 @@ class Run:
         self.ref_count = 1
         self.run_id = uuid.uuid4().hex[:8]
         self.pid = os.getpid()
-        raw_script = Path(sys.argv[0]).stem if sys.argv and sys.argv[0] else "interactive"
+        argv0 = sys.argv[0] if sys.argv else ""
+        if argv0 == "-c":
+            raw_script = "inline"
+        elif argv0 == "-":
+            raw_script = "stdin"
+        elif argv0:
+            raw_script = Path(argv0).stem
+        else:
+            raw_script = "interactive"
         import re
         sanitized_script = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", raw_script)
         if not sanitized_script or not sanitized_script.strip("._-"):
