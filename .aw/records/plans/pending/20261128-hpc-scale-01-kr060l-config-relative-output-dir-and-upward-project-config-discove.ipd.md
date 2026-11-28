@@ -6,7 +6,7 @@
 - Scope: Implement Spec `y06otn` (`.aw/records/specs/to-review/20261128-y06otn-01-y06otn-config-relative-output-dir.spec.md`): add bounded upward project-config discovery with `.git`, home, sticky world-writable ancestor, and mount boundaries plus `PUBRUN_NO_CONFIG_WALK` opt-out in `src/pubrun/config.py` and `src/pubrun/_config_boot.py`; anchor relative `[core].output_dir` values declared in the local project layer to the matched project root directory; update `src/pubrun/core.py::_inactive_policy` cache invalidation for ancestor project configs; add behavioral tests in `tests/test_config.py`, new `tests/test_config_boot.py`, and `tests/test_show_config.py`; and synchronize configuration, HPC, functional specification, architecture, and default-template documentation.
 - Scope-Paths: src/pubrun/config.py, src/pubrun/_config_boot.py, src/pubrun/core.py, src/pubrun/resources/default.toml, docs/configuration.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md, tests/test_config.py, tests/test_config_boot.py, tests/test_show_config.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Resolve relative core.output_dir against its defining config file and discover nearest ancestor project config
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: kr060l
+- Approval: 2026-11-28, human ("approved"): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
 - 2026-11-28 draft (Antigravity): created.

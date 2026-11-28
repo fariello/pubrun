@@ -6,7 +6,7 @@
 - Scope: Implement Spec `oef89t` (`.aw/records/specs/to-review/20261128-oef89t-01-oef89t-run-root-registry.spec.md`): add a lock-free per-root marker registry in new `src/pubrun/roots.py`, wire zero-contention auto-registration in `src/pubrun/tracker.py` (`Run.__init__` and `Run._merge_and_migrate`), add `[registry]` configuration in `src/pubrun/resources/default.toml` and `src/pubrun/config.py`, add `pubrun roots` (`list`/`add`/`remove`/`prune`) and `pubrun status --all` (plus empty-local fallback) in `src/pubrun/status.py` and `src/pubrun/__main__.py`, isolate state directories in `tests/conftest.py`, add behavioral tests in new `tests/test_roots.py`, and synchronize CLI, configuration, HPC, functional specification, and architecture documentation.
 - Scope-Paths: src/pubrun/roots.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/tracker.py, src/pubrun/status.py, src/pubrun/__main__.py, tests/conftest.py, tests/test_roots.py, docs/cli.md, docs/configuration.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md
 - Item-Dependencies: executed:kr060l
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Add lock-free per-root XDG state registry, pubrun roots subcommand, and pubrun status --all cross-root discovery
@@ -18,11 +18,13 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: ci6r5f
+- Approval: 2026-11-28, human ("approved"): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
 - 2026-11-28 draft (Antigravity): created.

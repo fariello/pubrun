@@ -6,7 +6,7 @@
 - Scope: Implement Spec `rnh8y4` (`.aw/records/specs/to-review/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): add standard-library-only `src/pubrun/capture/scheduler.py`, record optional `scheduler` metadata in `manifest.json` (with `schemas/manifest.schema.json` update) and `.pubrun.lock`, add retroactive Slurm extraction (supporting both canonical list and dict `environment.variables`) plus grouped rollup rendering and `--job <ID>` drill-down in `src/pubrun/status.py`, `src/pubrun/report/output.py`, `src/pubrun/config.py`, `src/pubrun/resources/default.toml`, and `src/pubrun/__main__.py`, add tests in new `tests/test_slurm_grouping.py` and existing `tests/test_manifest_schema.py`, and synchronize CLI, configuration, manifest, HPC, functional specification, and architecture documentation.
 - Scope-Paths: src/pubrun/capture/scheduler.py, src/pubrun/tracker.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/report/output.py, src/pubrun/status.py, src/pubrun/__main__.py, schemas/manifest.schema.json, tests/test_slurm_grouping.py, tests/test_manifest_schema.py, docs/cli.md, docs/configuration.md, docs/manifest.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md
 - Item-Dependencies: executed:ci6r5f
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Capture compact scheduler job/array metadata and group Slurm arrays in pubrun status
@@ -18,11 +18,13 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: i3gg4x
+- Approval: 2026-11-28, human ("approved"): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
 - 2026-11-28 draft (Antigravity): created.
