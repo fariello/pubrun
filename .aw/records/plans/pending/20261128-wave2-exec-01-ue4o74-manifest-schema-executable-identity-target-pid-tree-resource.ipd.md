@@ -6,7 +6,9 @@
 - Scope: Extend `schemas/manifest.schema.json` with `"exec"` entrypoint type and `$defs.executable_identity`; parameterize `src/pubrun/capture/resources.py` and `src/pubrun/capture/system_metrics.py` for an optional target `root_pid` (with `rusage` peak floor for short-lived commands); implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `run.parent_run_id` recording in `src/pubrun/tracker.py`; and add unit and schema tests in `tests/test_manifest_schema.py` and `tests/test_exec_foundation.py`.
 - Scope-Paths: schemas/manifest.schema.json, src/pubrun/capture/resources.py, src/pubrun/capture/system_metrics.py, src/pubrun/core.py, src/pubrun/tracker.py, tests/test_manifest_schema.py, tests/test_exec_foundation.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: complex
 - Short-Description: Extend manifest schema for exec identity, add target-PID tree RSS/CPU polling to ResourceWatcher, and add PUBRUN_PARENT_RUN_ID double-tracking guard
 - Work-Kind: feature
 - Priority: high
@@ -21,6 +23,7 @@
 
 ## Workflow history
 
+- 2026-11-28 reviewed (/plan-review): Round 1 complex review applied 7 low-risk revisions (zero-argument monkeypatch and Win32 _WIN_RSS_API compatibility, post-stop record_rusage_floor and capture_state invariants, container sub-property schema types, PID validation and platform CPU/fallback fixes, Ghost Mode parent_run_id and lock-file test coverage, broadened regression validation commands, and technical-writing/IPD-C802 polish); Verdict: APPROVE WITH REVISIONS APPLIED; Readiness: go-pending-approval.
 - 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
 - 2026-11-28 draft (Antigravity): created.
 
@@ -30,14 +33,16 @@ Establish the schema contract, target Process Identifier (PID) process-tree reso
 
 ### Component relationships
 
+The diagram below maps the three foundational contracts created by this plan (`schemas/manifest.schema.json`, target-PID `ResourceWatcher` with `system_metrics.get_proc_io`, and the `_execute_boot_sequence` guard paired with `Run` parent-run tracking).
+
 ```mermaid
 erDiagram
-    MANIFEST_SCHEMA ||--o{ EXECUTABLE_IDENTITY : "validates invocation.executable"
-    MANIFEST_SCHEMA ||--o| RUN_PARENT_ID : "validates run.parent_run_id"
-    RESOURCE_WATCHER ||--|| TARGET_ROOT_PID : "polls process and tree RSS/CPU"
+    MANIFEST_SCHEMA ||--o| EXECUTABLE_IDENTITY : "validates optional invocation.executable"
+    MANIFEST_SCHEMA ||--o| RUN_SECTION : "validates existing run.parent_run_id"
+    RESOURCE_WATCHER ||--|| TARGET_PROCESS_TREE : "polls root_pid and descendant RSS/CPU"
     RESOURCE_WATCHER ||--o| SYSTEM_METRICS : "reads /proc/<root_pid>/io"
     BOOT_SEQUENCE ||--|| PARENT_RUN_GUARD : "suppresses auto-start on PUBRUN_PARENT_RUN_ID"
-    RUN_TRACKER ||--o| RUN_PARENT_ID : "records parent_run_id on explicit or nested start"
+    RUN_TRACKER ||--o| RUN_SECTION : "records parent_run_id in manifest and lock file"
 ```
 
 ## Detailed Implementation Checklist (TODO)
@@ -61,10 +66,18 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `format`: `["string", "null"]`, `enum: ["elf", "mach-o", "pe", "script", "unknown", null]`.
     - `shebang`: `["string", "null"]` (redacted first-line `#!` interpreter directive for scripts).
     - `version`: `["string", "null"]` (bounded first line from allowlisted read-only version probe).
-    - `container`: `anyOf` of `null` or `object` (`additionalProperties: false`, properties: `runtime`, `subcommand`, `image`, `image_path`, `image_size_bytes`, `image_mtime`, `image_sha256`, `image_sha256_skipped`).
+    - `container`: `anyOf` of `{"type": "null"}` or `{"type": "object", "additionalProperties": false, "properties": {...}}` with explicit sub-property schemas:
+      - `runtime`: `["string", "null"]`
+      - `subcommand`: `["string", "null"]`
+      - `image`: `["string", "null"]`
+      - `image_path`: `["string", "null"]`
+      - `image_size_bytes`: `["integer", "null"]`, `minimum: 0`
+      - `image_mtime`: `["number", "null"]`
+      - `image_sha256`: `["string", "null"]`
+      - `image_sha256_skipped`: `["string", "null"]`
     - `capture_state`: `$ref: "#/$defs/capture_state"`.
   - Add optional property `"executable": {"$ref": "#/$defs/executable_identity"}` to `$defs.invocation.properties` (never required, so all existing Python manifests stay valid).
-  - Verify `schemas/manifest.schema.json` remains valid Draft 2020-12 JSON Schema.
+  - Verify `schemas/manifest.schema.json` remains valid Draft 2020-12 JavaScript Object Notation (JSON) Schema.
   - Depends on: none
   - Expected outcome: `schemas/manifest.schema.json` validates existing manifests and `exec` manifests carrying `invocation.executable`, `run.parent_run_id`, and suppressed `python`/`packages` sections.
   - Execution state: pending
@@ -72,19 +85,20 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ### Task group 2: Target-PID process and tree resource monitoring
 
 - [ ] E-02 Parameterize `src/pubrun/capture/system_metrics.py` and `src/pubrun/capture/resources.py` to support monitoring a target `root_pid` and its descendant process tree:
-  - In `src/pubrun/capture/system_metrics.py::get_proc_io`: add optional keyword parameter `pid: Optional[int] = None`; when `pid is not None` and `path == "/proc/self/io"`, read `f"/proc/{pid}/io"`, preserving exact default behavior for callers passing no `pid` or an explicit `path`.
+  - In `src/pubrun/capture/system_metrics.py::get_proc_io`: add optional keyword parameter `pid: Optional[int] = None`; when `pid is not None`, reject `bool`, non-`int`, or `pid <= 0` by returning `None`, and when `path == "/proc/self/io"`, read `f"/proc/{pid}/io"` (logging the resolved path on debug failure), preserving exact default behavior for callers passing no `pid` or an explicit `path`.
   - In `src/pubrun/capture/resources.py`:
-    - Add optional `pid: Optional[int] = None` (defaulting to `os.getpid()`) to `_get_rss_linux`, `_get_tree_rss_linux`, `_get_tree_cpu_jiffies_linux`, `_get_rss_darwin`, `_get_tree_rss_darwin`, and `_get_rss_windows`.
-    - On Linux, read `/proc/{target_pid}/statm` in `_get_rss_linux`, start tree walks from `target_pid` in `_get_tree_rss_linux` and `_get_tree_cpu_jiffies_linux`, and add `_get_process_cpu_jiffies_linux(pid: int) -> int` reading fields `utime + stime` from `/proc/{pid}/stat` so target-PID CPU% measures the wrapped process rather than the idle Python wrapper's `os.times()`.
-    - On macOS (`darwin`), pass `str(target_pid)` to `ps -o rss= -p` in `_get_rss_darwin`, start the `ps -eo pid,ppid,rss` tree walk from `target_pid` in `_get_tree_rss_darwin`, and add `_get_cpu_percent_darwin(pid: int) -> float` reading `ps -o %cpu= -p <pid>` when monitoring a foreign `root_pid`.
-    - On Windows (`win32`), when `pid is not None and pid != os.getpid()`, query the target PID via `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)` + `GetProcessMemoryInfo` (closing the handle in a `finally` block) with fallback to `wmic process where processid=<pid> get WorkingSetSize`, degrading cleanly to `-1` on permission or exit errors.
-    - Add optional `root_pid: Optional[int] = None` to `ResourceWatcher.__init__` (default `None`, meaning `os.getpid()`). When `root_pid` is set:
-      - Pass `pid=self._root_pid` to RSS, tree RSS, tree CPU, target CPU, and `system_metrics.get_proc_io(pid=self._root_pid)`.
-      - Add `record_rusage_floor(self, *, max_rss_bytes: Optional[int] = None) -> None` (thread-safe under `self._lock`) so a caller holding Portable Operating System Interface (POSIX) `os.wait4` `ru_maxrss` can raise `peak_rss_bytes` (and `peak_tree_rss_bytes` when `scope == "tree"`) when a short-lived child exits before a polling tick.
-      - Ensure that once at least one sample or `record_rusage_floor` reading has been recorded, unreadable polls caused by the target child exiting do not overwrite recorded peaks or flip `capture_state` to `"failed"`.
+    - Add optional `pid: Optional[int] = None` (defaulting to `os.getpid()`) to `_get_rss_linux`, `_get_tree_rss_linux`, `_get_tree_cpu_jiffies_linux`, `_get_rss_darwin`, `_get_tree_rss_darwin`, and `_get_rss_windows`. When a non-`None` `pid` is provided, validate `isinstance(pid, int) and not isinstance(pid, bool) and pid > 0` (and `pid <= 0xFFFFFFFF` on Windows), degrading cleanly (`-1` for RSS/jiffies helpers, `0` for tree RSS, `0.0` for CPU%) without spawning subprocesses or calling `OpenProcess`.
+    - On Linux, read `/proc/{target_pid}/statm` in `_get_rss_linux`, start tree walks from `target_pid` in `_get_tree_rss_linux` and `_get_tree_cpu_jiffies_linux`, and add `_get_process_cpu_jiffies_linux(pid: int) -> int` reading fields `utime` (`fields[11]`) and `stime` (`fields[12]`) after `data.rfind(")")` in `/proc/{pid}/stat` (matching `_get_tree_cpu_jiffies_linux` so `comm` values containing spaces or parentheses parse safely, returning `-1` on unreadable or malformed data).
+    - On macOS (`darwin`), pass `str(target_pid)` to `ps -o rss= -p` in `_get_rss_darwin`, start the `ps -eo pid,ppid,rss` tree walk from `target_pid` in `_get_tree_rss_darwin` (passing `pid=pid` when `pid is not None` to its `_get_rss_darwin` error fallback so failures never fall back to wrapper RSS), and add `_get_cpu_percent_darwin(pid: int) -> float` reading `ps -o %cpu= -p <pid>` under `_disable_spy_if_loaded()` with `timeout=_poll_timeout` (clamped to `[0.0, 100.0 * (os.cpu_count() or 1)]`, returning `0.0` on error).
+    - On Windows (`win32`), keep `_get_win32_rss_api()` unchanged for the self-PID path (`pid is None or pid == os.getpid()`) so existing `ctypes.windll`/`ctypes.WinDLL` test doubles without `OpenProcess`/`CloseHandle` in `tests/test_platform_capture_seams.py` and `tests/test_runtime_safety.py` remain unaffected. For a foreign `pid` (`pid is not None and pid != os.getpid()`), query via `OpenProcess` (`PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ`, falling back to `PROCESS_QUERY_LIMITED_INFORMATION`) + `GetProcessMemoryInfo` (closing the handle in a `finally` block), falling back to `wmic process where processid=<pid> get WorkingSetSize` under `_disable_spy_if_loaded()` and `timeout=_poll_timeout`, degrading cleanly to `-1` on permission or exit errors.
+    - Add optional `root_pid: Optional[int] = None` to `ResourceWatcher.__init__` (storing `self._root_pid: Optional[int] = None` when omitted, and logging a warning + falling back to `None` on invalid `bool`/non-`int`/`<= 0` values).
+      - **Zero-argument monkeypatch compatibility:** when `self._root_pid is None`, invoke `_get_rss_*()`, `_get_tree_*()`, and `_sm.get_proc_io()` with **zero arguments** (preserving existing zero-arg lambda monkeypatches in `tests/test_resources.py`, `tests/test_capture.py`, `tests/test_env_capture.py`, and `tests/test_platform_capture_seams.py`). Only pass `pid=self._root_pid` when `self._root_pid is not None`.
+      - In `_poll_cpu()`, when `self._root_pid is not None and self._root_pid != os.getpid()`: on Linux compute CPU% from `_get_process_cpu_jiffies_linux(self._root_pid)` deltas over `time.perf_counter()` using dedicated `_last_proc_jiffies` / `_last_proc_clock` state (clamped to `[0.0, 100.0 * (os.cpu_count() or 1)]`, rounded to 1 decimal place); on macOS call `_get_cpu_percent_darwin(self._root_pid)`; on Windows return `0.0` (never falling through to wrapper `os.times()`).
+      - Add `record_rusage_floor(self, *, max_rss_bytes: Optional[int] = None) -> None` validating positive non-`bool` `int` under `finalization_lock(self._lock, 0.25)` so a caller holding Portable Operating System Interface (POSIX) `os.wait4` `ru_maxrss` can raise `peak_rss_bytes` (and `peak_tree_rss_bytes` when `self._scope == "tree"`) and mark `self._rusage_floor_recorded = True` whether called before or after `stop()`.
+      - In `to_manifest_dict()`, when `self._root_pid is not None` and (`self._successful_samples > 0` or `self._rusage_floor_recorded`), ensure unreadable polls caused by the target child exiting never overwrite recorded peaks and never flip `capture_state` to `"failed"` (at worst `"partial"` if `_aborted_due_to_failures`, or `"complete"` otherwise).
   - Preserve 100% backward compatibility for all existing callers and test monkeypatches when `root_pid` is omitted.
   - Depends on: none
-  - Expected outcome: `ResourceWatcher(..., root_pid=child.pid, scope="tree")` accurately measures a child executable and its descendants' RSS, tree RSS, CPU%, tree CPU%, and `/proc/<child_pid>/io` without including the Python wrapper's own memory footprint, and `record_rusage_floor` captures short-lived child peak RSS.
+  - Expected outcome: `ResourceWatcher(..., root_pid=child.pid, scope="tree")` accurately measures a child executable and its descendants' RSS, tree RSS, CPU%, tree CPU%, and `/proc/<child_pid>/io` without including the Python wrapper's own memory footprint, `record_rusage_floor` captures short-lived child peak RSS even after `stop()`, and all existing zero-arg monkeypatch tests stay green.
   - Execution state: pending
 
 ### Task group 3: `PUBRUN_PARENT_RUN_ID` double-tracking guard and `parent_run_id` linkage
@@ -92,30 +106,30 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 - [ ] E-03 Implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `parent_run_id` linkage in `src/pubrun/tracker.py`:
   - In `src/pubrun/core.py`:
     - Add `_has_parent_run_guard() -> bool` that returns `True` when `os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip()` is non-empty and `os.environ.get("PUBRUN_ALLOW_NESTED", "").strip().lower()` is not in `{"1", "true", "yes", "on"}`.
-    - In `_execute_boot_sequence`, before calling `start()`, check `_has_parent_run_guard()`. When `True`, skip auto-start (covering `import pubrun`, `pubrun.auto`, `pubrun.full`, `pubrun.nopatch`, and `pubrun.noconsole`) and log a single `INFO` message via `logging.getLogger("pubrun")` naming the parent run ID and noting that explicit `pubrun.start()` or `PUBRUN_ALLOW_NESTED=1` opts into a linked child run.
-    - Do not block explicit `pubrun.start()` or `with pubrun.tracked_run():` calls; let them start a linked child run.
+    - In `_execute_boot_sequence`, inside `if _should_auto and not get_current_run():` before calling `start()`, check `_has_parent_run_guard()`. When `True`, skip auto-start (covering `import pubrun`, `pubrun.auto`, `pubrun.full`, `pubrun.nopatch`, and `pubrun.noconsole`) and log a single `INFO` message via `logging.getLogger("pubrun")` naming the parent run ID (formatted safely with `%r` or sanitized of control characters to avoid log injection) and noting that explicit `pubrun.start()` or `PUBRUN_ALLOW_NESTED=1` opts into a linked child run.
+    - Do not block explicit `pubrun.start()`, `with pubrun.tracked_run():`, or `@pubrun.audit_run` calls; let them start a linked child run.
   - In `src/pubrun/tracker.py`:
-    - In `Run.__init__`, capture `self.parent_run_id: Optional[str]` from `os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip() or None` (and never mutate `os.environ`).
-    - In `Run.to_manifest_dict`, emit `"parent_run_id": self.parent_run_id` inside `manifest["run"]` whenever `self.parent_run_id` is non-empty (already defined in `schemas/manifest.schema.json` under `$defs.run.properties.parent_run_id`).
-    - In `Run._write_lock_file`, include `"parent_run_id": self.parent_run_id` when set.
-  - Depends on: E-01
-  - Expected outcome: Child Python scripts importing `pubrun` under `PUBRUN_PARENT_RUN_ID=<id>` do not double-track by auto-starting a duplicate run, while explicit `pubrun.start()` or `PUBRUN_ALLOW_NESTED=1` creates a linked child run with `manifest["run"]["parent_run_id"] == <id>`.
+    - In `Run.__init__`, initialize `self.parent_run_id: Optional[str] = os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip() or None` before `run_dir` creation and the Ghost Mode early return (alongside `self.group_id`), never mutating `os.environ`.
+    - In `Run.to_manifest_dict`, read `getattr(self, "parent_run_id", None)` defensively and emit `"parent_run_id"` inside `manifest["run"]` whenever it is a non-empty string (already defined in `schemas/manifest.schema.json` under `$defs.run.properties.parent_run_id`).
+    - In `Run._write_lock_file`, read `getattr(self, "parent_run_id", None)` defensively and include `"parent_run_id"` when non-empty.
+  - Depends on: none
+  - Expected outcome: Child Python scripts importing `pubrun` under `PUBRUN_PARENT_RUN_ID=<id>` do not double-track by auto-starting a duplicate run, while explicit `pubrun.start()` or `PUBRUN_ALLOW_NESTED=1` creates a linked child run with `manifest["run"]["parent_run_id"] == <id>` and `"parent_run_id"` present in `.pubrun.lock`.
   - Execution state: pending
 
 ### Task group 4: Schema and foundation unit tests
 
 - [ ] E-04 Extend `tests/test_manifest_schema.py` to test the new `exec` manifest contract:
   - Validate manifests with `invocation.entrypoint_type == "exec"`, populated `invocation.executable` (native Executable and Linkable Format (ELF)/Mach-O/Portable Executable (PE) binary, script with shebang, and container invocation with `.sif`/image metadata), `run.parent_run_id`, suppressed `python` and `packages` sections, `resources` with tree metrics, and `data_files` inputs/outputs against `schemas/manifest.schema.json`.
-  - Assert that unknown keys inside `invocation.executable` or `invocation.executable.container` fail `jsonschema.validate` (`additionalProperties: false`).
+  - Assert that unknown keys (`additionalProperties: false`) and invalid field values (such as negative `size_bytes` or `image_size_bytes`) inside `invocation.executable` or `invocation.executable.container` fail `jsonschema.validate`.
   - Depends on: E-01
   - Expected outcome: All existing and new schema tests in `tests/test_manifest_schema.py` pass.
   - Execution state: pending
 
 - [ ] E-05 Create `tests/test_exec_foundation.py` testing observable behavior of target-PID `ResourceWatcher`, `get_proc_io(pid=...)`, and the `PUBRUN_PARENT_RUN_ID` double-tracking guard:
   - Test `ResourceWatcher` with `root_pid=child.pid` and `scope="tree"` against a real spawned subprocess (and a parent subprocess that spawns a worker child allocating memory), verifying `peak_rss_bytes > 0`, `peak_tree_rss_bytes >= peak_rss_bytes`, `resources` manifest dict schema validity, and clean handling when the target process exits mid-poll.
-  - Test `ResourceWatcher.record_rusage_floor(max_rss_bytes=...)` raises `peak_rss_bytes` and `peak_tree_rss_bytes` when polling missed a fast child, and does not lower an already higher observed peak.
-  - Test `system_metrics.get_proc_io(pid=...)` on Linux (or with a temporary synthetic `/proc/<pid>/io` fixture for cross-platform coverage).
-  - Test `PUBRUN_PARENT_RUN_ID` guard in fresh Python subprocesses across all auto-start import modes (`pubrun`, `pubrun.auto`, `pubrun.full`, `pubrun.nopatch`, `pubrun.noconsole`): verify zero run directories are created when `PUBRUN_PARENT_RUN_ID` is set; verify `PUBRUN_ALLOW_NESTED=1` allows auto-start and records `manifest["run"]["parent_run_id"]`; and verify explicit `pubrun.start()` under `PUBRUN_PARENT_RUN_ID` creates a child run whose `manifest["run"]["parent_run_id"]` matches the environment variable.
+  - Test `ResourceWatcher.record_rusage_floor(max_rss_bytes=...)` (both before and after `stop()`) raises `peak_rss_bytes` and `peak_tree_rss_bytes` when polling missed a fast child, prevents `capture_state.status == "failed"` even if earlier polls returned `-1`, ignores invalid/non-positive/`bool` inputs, and does not lower an already higher observed peak.
+  - Test `system_metrics.get_proc_io(pid=...)`: verify real `get_proc_io(pid=os.getpid())` on Linux, invalid `pid` (`0`, `-1`, `True`) returns `None`, and an explicit `path` argument (using a temporary synthetic file) takes precedence over `pid` on cross-platform runs.
+  - Test `PUBRUN_PARENT_RUN_ID` guard in fresh Python subprocesses (explicitly controlling `PUBRUN_PARENT_RUN_ID` and `PUBRUN_ALLOW_NESTED` in the child `env` dict for ambient isolation) across all auto-start import modes (`pubrun`, `pubrun.auto`, `pubrun.full`, `pubrun.nopatch`, `pubrun.noconsole`): verify zero run directories are created when `PUBRUN_PARENT_RUN_ID` is set; verify `PUBRUN_ALLOW_NESTED=1` allows auto-start and records `manifest["run"]["parent_run_id"]`; and verify explicit `pubrun.start()` under `PUBRUN_PARENT_RUN_ID` records `"parent_run_id"` in `.pubrun.lock` while active and in `manifest["run"]["parent_run_id"]` on stop.
   - Depends on: E-02, E-03
   - Expected outcome: All tests in `tests/test_exec_foundation.py` pass with exit `0`.
   - Execution state: pending
@@ -145,11 +159,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Deferred / out of scope (with reason)
 
-- Executable identity inspection, TTY-safe signal forwarding, and `pubrun exec` runner orchestration are owned by Order 02 (`0838pf`).
+- Executable identity inspection, Teletypewriter (TTY)-safe signal forwarding, and `pubrun exec` runner orchestration are owned by Order 02 (`0838pf`).
   - Carrier: 0838pf
 - Downstream `status`, `show`, `inspect`/reproducibility, and `methods` rendering of `entrypoint_type == "exec"` manifests is owned by Order 03 (`hnzvdb`).
   - Carrier: hnzvdb
-- CLI wiring (`pubrun exec` in `src/pubrun/__main__.py`), documentation updates, and whole-Set verification are owned by Order 04 (`bfzzgp`).
+- Command-Line Interface (CLI) wiring (`pubrun exec` in `src/pubrun/__main__.py`), documentation updates, and whole-Set verification are owned by Order 04 (`bfzzgp`).
   - Carrier: bfzzgp
 
 ## Scope check
@@ -159,7 +173,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Required tests / validation
 
-1. `python3 -m pytest tests/test_manifest_schema.py tests/test_exec_foundation.py tests/test_resources.py tests/test_import_modes.py tests/test_report_subpackage_integrity.py -v`
+1. `python3 -m pytest tests/test_manifest_schema.py tests/test_exec_foundation.py tests/test_resources.py tests/test_capture.py tests/test_env_capture.py tests/test_platform_capture_seams.py tests/test_runtime_safety.py tests/test_import_modes.py tests/test_report_subpackage_integrity.py -v`
 2. `python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`
 3. `python3 scripts/sanitize_paths.py --check --all`
 
@@ -169,34 +183,34 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Open questions
 
-None. All manifest fields (`run.parent_run_id`, `timing.cpu_time_seconds`, `resources.peak_tree_*`), boot-sequence hooks, and Python 3.8+ standard-library constraints are verified in the current repository.
+None. All manifest fields (`run.parent_run_id`, `timing.cpu_time_seconds`, `resources.peak_tree_*`, and `executable_identity.container` sub-properties), zero-argument test monkeypatch seams, boot-sequence hooks, and Python 3.8+ standard-library constraints are verified in the current repository.
 
 ## Validation and cross-check (verify before reporting done)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_manifest_schema.py -v` confirming Draft 2020-12 schema validity, existing manifest conformance, and acceptance of `entrypoint_type="exec"` + `invocation.executable` + `run.parent_run_id` with exit `0`.
+  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_manifest_schema.py -v` confirming Draft 2020-12 schema validity, existing manifest conformance, and acceptance of `entrypoint_type="exec"` + `invocation.executable` (including `container` sub-property types) + `run.parent_run_id` with exit `0`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_resources.py tests/test_exec_foundation.py -k "resource or rusage or proc_io" -v` and Command 2 (three-platform `mypy`: `linux`, `win32`, `darwin`) exiting `0`, demonstrating `ResourceWatcher(..., root_pid=...)` (`src/pubrun/capture/resources.py::ResourceWatcher` wired in `E-02`) captures target child and tree RSS/CPU and `record_rusage_floor` cleanly.
+  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_resources.py tests/test_platform_capture_seams.py tests/test_exec_foundation.py -v` and `python3 -m pytest tests/test_capture.py tests/test_env_capture.py tests/test_runtime_safety.py -k "tree_cpu or TreeCpu or rss" -v` plus Command 2 (three-platform `mypy`: `linux`, `win32`, `darwin`) exiting `0`, demonstrating `ResourceWatcher(..., root_pid=...)` (`src/pubrun/capture/resources.py::ResourceWatcher` wired in `E-02`) captures target child and tree RSS/CPU and `record_rusage_floor` cleanly while keeping all existing zero-argument monkeypatch and Win32 `_WIN_RSS_API` tests green.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_foundation.py tests/test_import_modes.py -k "parent_run or guard or nested or mode" -v` exiting `0`, demonstrating `src/pubrun/core.py::_execute_boot_sequence` (`E-03`) suppresses auto-start under `PUBRUN_PARENT_RUN_ID` across all auto-start import modes and `src/pubrun/tracker.py::Run` records `manifest["run"]["parent_run_id"]` on nested or explicit runs.
+  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_foundation.py tests/test_import_modes.py -v` exiting `0`, demonstrating `src/pubrun/core.py::_execute_boot_sequence` (`E-03`) suppresses auto-start under `PUBRUN_PARENT_RUN_ID` across all auto-start import modes and `src/pubrun/tracker.py::Run` records `parent_run_id` in `.pubrun.lock` and `manifest["run"]["parent_run_id"]` on nested or explicit runs.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_manifest_schema.py -v` showing all new `exec` manifest schema acceptance and `additionalProperties` rejection cases passing with exit `0`.
+  - Required evidence: Pasted runner output of `python3 -m pytest tests/test_manifest_schema.py -v` showing all new `exec` manifest schema acceptance, invalid-value rejection, and `additionalProperties` rejection cases passing with exit `0`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted runner output of Commands 1, 2, and 3 from `## Required tests / validation` showing `tests/test_exec_foundation.py`, existing resource/import/subpackage regression suites, three-platform `mypy`, and `scripts/sanitize_paths.py --check --all` all exiting `0`.
+  - Required evidence: Pasted runner output of Commands 1, 2, and 3 from `## Required tests / validation` showing `tests/test_exec_foundation.py`, existing resource/capture/platform-seam/runtime-safety/import/subpackage regression suites, three-platform `mypy`, and `scripts/sanitize_paths.py --check --all` all exiting `0`.
   - Observed evidence:
   - Result: pending
 
