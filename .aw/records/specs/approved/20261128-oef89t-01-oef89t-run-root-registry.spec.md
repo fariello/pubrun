@@ -1,13 +1,14 @@
 # Spec: User-Level Run-Root Registry and Cross-Root Discovery
 
 - Id: oef89t
-- Status: reviewed
+- Status: approved
 - Short-Description: Lock-free XDG state run-root registry with pubrun roots CLI and pubrun status --all-roots cross-root listing
 - Author: Antigravity
 
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-28 approved (aw set, --by-human): Human approved specs in chat ('3. Review, approve, exec')
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; Round 3 resolved SR-011 (OQ-03)
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; Round 2 resolved SR-001/SR-002 (OQ-01/OQ-02), opened SR-011 (OQ-03)
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-001..SR-010

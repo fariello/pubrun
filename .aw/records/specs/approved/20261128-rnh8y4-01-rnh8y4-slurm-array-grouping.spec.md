@@ -1,13 +1,14 @@
 # Spec: Slurm Array Grouping and Drill-Down in pubrun status
 
 - Id: rnh8y4
-- Status: reviewed
+- Status: approved
 - Short-Description: Capture compact Slurm job/array metadata and collapse array tasks into rollup rows with drill-down in pubrun status
 - Author: Antigravity
 
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-28 approved (aw set, --by-human): Human approved specs in chat ('3. Review, approve, exec')
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; Round 3 resolved SR-004 (OQ-01) and SR-011
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-004 (Round 2 UX analysis; OQ-01 recommendation updated to Option 2, strong)
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-001..SR-010

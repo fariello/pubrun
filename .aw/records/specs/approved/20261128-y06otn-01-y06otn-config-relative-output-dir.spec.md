@@ -1,13 +1,14 @@
 # Spec: Config-Relative Output Directory and Upward Project Config Discovery
 
 - Id: y06otn
-- Status: reviewed
+- Status: approved
 - Short-Description: Resolve relative [core].output_dir against its defining config directory and discover nearest ancestor .pubrun.toml
 - Author: Antigravity
 
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-28 approved (aw set, --by-human): Human approved specs in chat ('3. Review, approve, exec')
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; SR-001..SR-007
 - 2026-11-28 reviewed (aw set): APPROVE WITH REVISIONS APPLIED; SR-001..SR-007
 - 2026-11-28 to-review (aw specs): Authored complete review-ready spec
