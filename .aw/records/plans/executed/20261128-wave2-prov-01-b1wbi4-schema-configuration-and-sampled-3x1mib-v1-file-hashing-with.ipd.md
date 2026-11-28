@@ -6,7 +6,7 @@
 - Scope: Update `schemas/manifest.schema.json`, `src/pubrun/resources/default.toml`, `src/pubrun/core.py`, and `src/pubrun/capture/file_io.py` to add the schema fields, `[capture.file_io]` configuration keys, deterministic `sampled_3x1mib_v1` file hashing (`sample_hash_file_checked`), `level = "sample_hash"`, and `on_over_budget = "sample_hash"` downgrade across `pubrun.open()` and `register_file()`/`register_input()`/`register_output()`, verified by behavioral tests in `tests/test_sample_hash.py` and `tests/test_manifest_schema.py`. Does not implement directory walking (covered by `x7p3mx`), downstream report/preflight consumers (covered by `i31cy8`), or documentation updates (covered by `c80qz6`).
 - Scope-Paths: schemas/manifest.schema.json, src/pubrun/resources/default.toml, src/pubrun/core.py, src/pubrun/capture/file_io.py, tests/test_sample_hash.py, tests/test_manifest_schema.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Add manifest schema fields, capture.file_io config keys, sampled_3x1mib_v1 deterministic hashing, and on_over_budget sample_hash downgrade
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: b1wbi4
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: b1wbi4 verified (set wave2-prov, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
