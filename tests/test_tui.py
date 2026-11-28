@@ -61,7 +61,7 @@ def test_tui_missing_dependencies_prints_notice(capsys, monkeypatch):
             assert exc_info.value.code == 1
 
             captured = capsys.readouterr()
-            assert "pubrun is by default zero-dependency based" in captured.err
+            assert "pubrun is by default zero-dependency (Python 3.11+)" in captured.err
             assert "Run `pip install textual rich`" in captured.err
 
 
