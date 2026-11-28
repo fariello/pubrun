@@ -2,11 +2,13 @@
 
 - Date: 2026-11-28
 - Kind: child
-- Concern: Backlog item `r5ywsa` requires bounded directory and dataset fingerprinting for Hive-partitioned Parquet, Zarr, Apache Arrow, and general directories under `[capture.file_io]`, explicitly excluding `mtime_ns` (and other copy-volatile metadata) from the content digest so cross-machine matching survives file copies. Today, `src/pubrun/capture/file_io.py::_inspect_local_target` treats every directory target as `hash_status = "unavailable"` (`"cannot hash directory"`), providing no structural or content digest for directory-backed datasets registered with `pubrun.register_input()`, `pubrun.register_output()`, or `pubrun.register_file()`.
-- Scope: Create the standard-library-only (stdlib-only) module `src/pubrun/capture/dir_fingerprint.py` implementing `dir_fingerprint_v1` (bounded sorted breadth-first search (BFS) walk, Hive Parquet / Parquet / Zarr / Arrow / directory format detection, deterministic priority-plus-stride `sampled_3x1mib_v1` file content sampling, and mtime-free/inode-free/root-path-free SHA-256 canonical tree hashing), wire it lazily into `src/pubrun/capture/file_io.py` for directory targets at `level in ("sample_hash", "hash")`, add behavioral tests in `tests/test_dir_fingerprint.py`, and update directory expectations in `tests/test_file_registration.py`. Does not modify downstream report/preflight consumers (`i31cy8`) or user docs (`c80qz6`).
+- Concern: Backlog item `r5ywsa` requires bounded directory and dataset fingerprinting for Hive-partitioned Parquet, Zarr, Apache Arrow, and general directories under `[capture.file_io]`, explicitly excluding nanosecond modification time (`mtime_ns`) and other copy-volatile metadata from the content digest so cross-machine matching survives file copies. Today, `src/pubrun/capture/file_io.py::_inspect_local_target` treats every directory target as `hash_status = "unavailable"` (`"cannot hash directory"`), providing no structural or content digest for directory-backed datasets registered with `pubrun.register_input()`, `pubrun.register_output()`, or `pubrun.register_file()`.
+- Scope: Create the standard-library-only (stdlib-only) module `src/pubrun/capture/dir_fingerprint.py` implementing `dir_fingerprint_v1` (bounded sorted breadth-first search (BFS) walk, Hive Parquet / Parquet / Zarr / Arrow / directory format detection, deterministic priority-plus-stride `sampled_3x1mib_v1` file content sampling, and modification-time (`mtime`)-free, inode-free, root-path-free Secure Hash Algorithm 256-bit (SHA-256) canonical tree hashing), wire it lazily into `src/pubrun/capture/file_io.py` for directory targets at `level in ("sample_hash", "hash")` (and explicit `verify_digest=True` calls with `digest_algorithm="dir_fingerprint_v1"`), add behavioral tests in `tests/test_dir_fingerprint.py`, and update directory expectations in `tests/test_file_registration.py`. Does not modify downstream report/preflight consumers (`i31cy8`) or user docs (`c80qz6`).
 - Scope-Paths: src/pubrun/capture/dir_fingerprint.py, src/pubrun/capture/file_io.py, tests/test_dir_fingerprint.py, tests/test_file_registration.py
 - Item-Dependencies: executed:b1wbi4
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: complex
 - Short-Description: Implement bounded mtime-free dir_fingerprint_v1 for Hive Parquet, Zarr, Arrow, and general directories with file_io integration
 - Work-Kind: feature
 - Priority: high
@@ -21,6 +23,7 @@
 
 ## Workflow history
 
+- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
 - 2026-11-28 draft (Antigravity): created.
 
@@ -30,20 +33,25 @@ Implement bounded, deterministic, mtime-free directory and dataset fingerprintin
 
 ### Bounded mtime-free directory fingerprinting flow
 
+The flowchart below shows how `src/pubrun/capture/file_io.py` and `src/pubrun/capture/dir_fingerprint.py` gate directory traversal, enforce entry, depth, byte, and wall-clock bounds, sample selected files with `sampled_3x1mib_v1`, and emit a canonical `dir_fingerprint_v1` digest without `mtime_ns`, inode, or root paths.
+
 ```mermaid
 flowchart TD
-    ROOT["Directory target at level sample_hash or hash"] --> EN{"directory_fingerprint enabled and dir_max_entries > 0?"}
-    EN -->|"No"| UNAVAIL["Record hash_status=unavailable, evidence_strength=metadata_only"]
-    EN -->|"Yes"| WALK["Sorted BFS walk (bounded by dir_max_entries, dir_max_depth, dir_max_seconds)"]
-    WALK --> TIME1{"Wall-clock cap exceeded?"}
-    TIME1 -->|"Yes"| OVER["Record hash_status=over_budget, digest=null, sha256=null"]
-    TIME1 -->|"No"| FMT["Detect dataset_format (zarr, hive_parquet, parquet, arrow, directory)"]
+    ROOT["Directory target (level sample_hash/hash, or verify_digest=True with dir_fingerprint_v1)"] --> EN{"directory_fingerprint enabled and dir_max_entries > 0?"}
+    EN -->|"No"| UNAVAIL["Record hash_status=unavailable, evidence_strength=metadata_only (or asserted if caller digest)"]
+    EN -->|"Yes"| PREBUD{"Run-wide byte or time cap already exhausted?"}
+    PREBUD -->|"Yes"| OVER["Record hash_status=over_budget, digest=null, sha256=null"]
+    PREBUD -->|"No"| WALK["Sorted BFS walk (bounded by dir_max_entries, dir_max_depth, dir_max_seconds)"]
+    WALK --> WALKRES{"Walk outcome?"}
+    WALKRES -->|"Wall-clock cap exceeded"| OVER
+    WALKRES -->|"OSError / PermissionError"| CHG["Record hash_status=file_changed or failed, digest=null, sha256=null"]
+    WALKRES -->|"OK"| FMT["Detect dataset_format (zarr, hive_parquet, parquet, arrow, directory)"]
     FMT --> PICK["Select priority metadata files plus deterministic stride files (up to dir_max_content_files)"]
-    PICK --> SAMPLE["Compute sampled_3x1mib_v1 per selected file within dir_max_hash_bytes and run caps"]
-    SAMPLE --> RUNOK{"Run-wide cap or file change hit?"}
-    RUNOK -->|"Over budget"| OVER
-    RUNOK -->|"Changed or error"| CHG["Record hash_status=file_changed or failed, digest=null"]
-    RUNOK -->|"OK"| HASH["Hash canonical POSIX rel_path, kind, size_bytes, and sample digest (no mtime_ns, inode, root path)"]
+    PICK --> SAMPLE["Compute sampled_3x1mib_v1 per selected file within dir_max_hash_bytes, dir_max_seconds, and run caps"]
+    SAMPLE --> RUNOK{"Sampling outcome?"}
+    RUNOK -->|"Wall-clock or run-wide cap"| OVER
+    RUNOK -->|"Inner file changed or error"| CHG
+    RUNOK -->|"OK"| HASH["Hash length-prefixed canonical POSIX rel_path, kind, size_bytes, and sample digest (no mtime_ns, inode, root path)"]
     HASH --> DONE["Record hash_status=sampled, digest=dir_fingerprint_v1, sha256=null, directory_fingerprint summary"]
 ```
 
@@ -55,36 +63,44 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-01 Create `src/pubrun/capture/dir_fingerprint.py` using Python standard-library modules and `src/pubrun/capture/file_io.py` helpers only (Python `>=3.8`-compatible typing):
   - Define constants `DIR_FINGERPRINT_ALGORITHM = "dir_fingerprint_v1"`, `DATASET_FORMATS = ("hive_parquet", "parquet", "zarr", "arrow", "directory")`, `_ZARR_MARKERS = frozenset({".zgroup", ".zarray", ".zattrs", ".zmetadata", "zarr.json"})`, `_PARQUET_SUFFIXES = (".parquet", ".parq")`, `_PARQUET_META_NAMES = frozenset({"_metadata", "_common_metadata"})`, `_ARROW_SUFFIXES = (".arrow", ".ipc", ".feather")`, `_PRIORITY_META_NAMES = _ZARR_MARKERS | _PARQUET_META_NAMES | frozenset({"_SUCCESS", "dataset_info.json", "schema.json"})`, and `_HIVE_SEGMENT_RE = re.compile(r"^[^=./\\][^=/\\]*=[^/\\]+$")`.
-  - Define immutable dataclass `DirectoryFingerprintConfig(max_entries=10000, max_depth=16, max_content_files=64, max_hash_bytes=67108864, max_seconds=5.0)` with helper `from_file_io_config(cfg: Dict[str, Any]) -> DirectoryFingerprintConfig`.
+  - Define immutable dataclass `DirectoryFingerprintConfig(max_entries=10000, max_depth=16, max_content_files=64, max_hash_bytes=67108864, max_seconds=5.0)` with validated helpers:
+    - `from_file_io_config(cfg: Dict[str, Any]) -> DirectoryFingerprintConfig` reading `dir_max_entries`, `dir_max_depth`, `dir_max_content_files`, `dir_max_hash_bytes`, and `dir_max_seconds` via `validate_non_negative_int`/`validate_non_negative_float`.
+    - `from_bounds(bounds: Optional[Dict[str, Any]]) -> DirectoryFingerprintConfig` reading unprefixed `max_entries`, `max_depth`, `max_content_files`, `max_hash_bytes`, and `max_seconds` (falling back to defaults when missing or invalid, reused by downstream preflight in `i31cy8`).
+    - `to_bounds_dict() -> Dict[str, Any]` returning exact schema-valid keys `{"max_entries", "max_depth", "max_content_files", "max_hash_bytes", "max_seconds"}`.
   - Implement `detect_dataset_format(entries: Sequence[_WalkEntry]) -> str`:
     - Return `"zarr"` if any entry basename is in `_ZARR_MARKERS`.
-    - Else if any regular file ends with `_PARQUET_SUFFIXES` (case-insensitive) or any basename is in `_PARQUET_META_NAMES`: return `"hive_parquet"` when any entry's parent directory component matches `_HIVE_SEGMENT_RE`, otherwise `"parquet"`.
+    - Else if any regular file ends with `_PARQUET_SUFFIXES` (case-insensitive) or any basename is in `_PARQUET_META_NAMES`: return `"hive_parquet"` when any Parquet/metadata entry's parent directory component (`rel_path.split("/")[:-1]`) matches `_HIVE_SEGMENT_RE`, otherwise `"parquet"`.
     - Else if any regular file ends with `_ARROW_SUFFIXES` (case-insensitive): return `"arrow"`.
     - Else return `"directory"`.
   - Implement deterministic bounded sorted breadth-first traversal (`_walk_directory_bounded(root_path, config, deadline_mono)`):
     - Never include `root_path`'s basename or absolute prefix in relative paths; construct Portable Operating System Interface (POSIX) forward-slash relative paths (`"/".join(parts)`) so Windows and POSIX produce identical strings.
+    - Depth convention: `root_path` is at depth `0`, direct children are at depth `1` (`max_depth_observed = 0` for an empty directory). When encountering a subdirectory at depth `d >= config.max_depth`, record the subdirectory entry (if `d <= config.max_depth`) without descending into it and set `truncated = True`, `truncation_reason = "dir_max_depth"`.
     - Use `os.scandir()` sorted lexicographically by entry name (`name.encode("utf-8", "surrogateescape")`) at every directory level so walk order is independent of filesystem inode order.
     - Never follow symlinks (`entry.is_symlink()`): record symlinks as kind `"L"` with `_readlink_normalized(entry.path)` target and never recurse into symlinked directories (prevents symlink loops and root escapes).
-    - Classify entries via `entry.stat(follow_symlinks=False)`: regular files (`"F"`, `size_bytes`), subdirectories (`"D"`), symlinks (`"L"`), and special files such as named pipes (FIFOs), sockets, and devices (`"S"`, never opened).
-    - Enforce `max_entries` (setting `truncated = True`, `truncation_reason = "dir_max_entries"`), `max_depth` (setting `truncated = True`, `truncation_reason = "dir_max_depth"` when subdirectories exist beyond `max_depth`), and `max_seconds` (aborting immediately with `time_exceeded = True` because wall-clock truncation is machine-speed-dependent and must never produce a partial digest).
+    - Classify entries via `entry.stat(follow_symlinks=False)`: regular files (`"F"`, `size_bytes`), subdirectories (`"D"`), symlinks (`"L"`), and special files such as First-In, First-Out (FIFO) named pipes, sockets, and devices (`"S"`, never opened).
+    - Enforce `max_entries` (setting `truncated = True`, `truncation_reason = "dir_max_entries"` when additional entries remain beyond `config.max_entries`) and `deadline_mono` (`time.monotonic() + config.max_seconds` when `config.max_seconds > 0.0`, else `None`; aborting immediately with `time_exceeded = True` because wall-clock truncation is machine-speed-dependent and must never produce a partial digest).
+    - Handle `OSError` / `PermissionError` during `scandir`, `stat(follow_symlinks=False)`, or `readlink` by returning an error detail so `fingerprint_directory()` fails honestly (`hash_status = "failed"`, `digest = None`, `sha256 = None`) rather than raising into host code or silently omitting unreadable subtrees.
     - Sort all collected entries canonically by `rel_path.encode("utf-8", "surrogateescape")`.
   - Implement deterministic file selection (`_select_content_sample_files(regular_files, max_content_files)`):
     - Return `[]` when `max_content_files == 0` or `regular_files` is empty.
     - Select all entries whose basename is in `_PRIORITY_META_NAMES` first (in sorted `rel_path` order, capped at `max_content_files`).
     - Fill remaining slots `k` from remaining sorted regular files using evenly-spaced deterministic indices (`[others[(i * (n - 1)) // (k - 1)] for i in range(k)]` when `k > 1`, `[others[0]]` when `k == 1`, or all of `others` when `n <= k`).
-  - Implement `fingerprint_directory(path, *, config=None, budget=None) -> Dict[str, Any]`:
-    - Validate that `path` exists and is a directory before walking.
-    - Check run-wide `budget` time/byte exhaustion before sampling; abort with `hash_status = "over_budget"`, `digest = None`, `sha256 = None`, `evidence_strength = "metadata_only"` whenever `dir_max_seconds` or run-wide `max_total_hash_bytes` / `max_total_hash_seconds` is exceeded (still attaching `directory_fingerprint` metadata with `truncated = True` and the truncation reason).
+  - Implement `fingerprint_directory(path, *, config=None, budget=None, record_budget_outcome=True) -> Dict[str, Any]`:
+    - Validate that `path` exists and is a directory before walking (returning `hash_status = "unavailable"`, `digest = None`, `sha256 = None` without raising if missing or non-directory, or `hash_status = "failed"` on `OSError`).
+    - Compute `deadline_mono = (time.monotonic() + cfg.max_seconds) if cfg.max_seconds > 0.0 else None`. Check run-wide `budget.check_before_sample_hash(0)` BEFORE walking so an already-exhausted run-wide byte or time cap performs zero traversal and returns `hash_status = "over_budget"`, `digest = None`, `sha256 = None`, `evidence_strength = "metadata_only"`.
+    - Run `_walk_directory_bounded(...)`. If walk hits `time_exceeded`, abort with `hash_status = "over_budget"`, `digest = None`, `sha256 = None`, `evidence_strength = "metadata_only"` (attaching `directory_fingerprint` metadata with `truncated = True`, `truncation_reason = "dir_max_seconds"`). If walk hits `OSError`, abort with `hash_status = "failed"`, `digest = None`, `sha256 = None`, `evidence_strength = "metadata_only"`.
     - For each selected regular file (in canonical sorted `rel_path` order):
-      - Enforce deterministic `config.max_hash_bytes` (`dir_bytes_hashed + planned_sample_bytes > config.max_hash_bytes` sets `content_truncated = True` and stops further file content sampling cleanly without aborting the deterministic tree hash).
+      - Check `deadline_mono` (`deadline_mono is not None and time.monotonic() >= deadline_mono`) before sampling each file; if exceeded, abort with `hash_status = "over_budget"`, `digest = None`, `sha256 = None`, `evidence_strength = "metadata_only"` (`truncated = True`, `truncation_reason = "dir_max_seconds"`).
+      - Compute `planned_sample_bytes = sum(length for _, length in compute_sample_windows(entry.size_bytes))`. When `cfg.max_hash_bytes > 0` and `dir_bytes_hashed + planned_sample_bytes > cfg.max_hash_bytes`, set `content_truncated = True` and stop further file content sampling cleanly without aborting the deterministic tree hash (`cfg.max_hash_bytes == 0` means unlimited, matching `file_io.py`).
       - Call `sample_hash_file_checked(abs_path, budget=budget, record_budget_outcome=False)` so bytes and time charge the shared `FileIoBudgetTracker` without inflating `files_sampled`.
       - If a sampled inner file returns `file_changed`, abort with `hash_status = "file_changed"`, `change_detected = True`, `evidence_strength = "changed_unverified"`, `digest = None`, `sha256 = None`.
       - If a sampled inner file returns `over_budget`, abort with `hash_status = "over_budget"`, `evidence_strength = "metadata_only"`, `digest = None`, `sha256 = None`.
       - If a sampled inner file returns `failed` or `unavailable`, abort with `hash_status = "failed"`, `evidence_strength = "metadata_only"`, `digest = None`, `sha256 = None`.
-    - Compute the canonical SHA-256 digest over domain header (`pubrun:dir_fingerprint_v1\n`, `content_mode=...`, `truncated=...`, `truncation_reason=...`, `content_truncated=...`) and every sorted entry (`D\t{rel_path}\n`, `F\t{rel_path}\t{size_bytes}\t{sample_hex_or_dash}\n`, `L\t{rel_path}\t{target}\n`, `S\t{rel_path}\n`), strictly excluding `mtime_ns`, `mtime`, `ctime`, `inode`, `device`, `uid`, `gid`, mode bits, and absolute paths.
-    - On success, call `budget.record_outcome("directory_fingerprinted")` when `budget is not None` and return `hash_status = "sampled"`, `hash_algorithm = "dir_fingerprint_v1"`, `digest = {"algorithm": "dir_fingerprint_v1", "value": digest_hex}`, `sha256 = None`, `evidence_source = "observed"`, `evidence_strength = "sampled_content"`, `hash_stats`, and the complete `directory_fingerprint` summary dict (including `excludes_mtime: True` and `bounds`).
+    - Compute the canonical SHA-256 digest over domain header (`pubrun:dir_fingerprint_v1\n`, `content_mode={sampled_3x1mib_v1 if cfg.max_content_files > 0 else structure_only}\n`, `truncated={true|false}\n`, `truncation_reason={reason_or_none}\n`, `content_truncated={true|false}\n`) and every sorted entry using injective length-prefixed `utf-8`/`surrogateescape` encoding (`len(b):bytes`) for `rel_path` and symlink `target` (`D`, `F` with `size_bytes` and `sample_hex_or_dash`, `L` with `target`, `S`), strictly excluding `mtime_ns`, `mtime`, `ctime`, `inode`, `device`, `uid`, `gid`, mode bits, and absolute paths, and preventing delimiter-injection collisions or `UnicodeEncodeError` on filenames containing tabs, newlines, or surrogate bytes.
+    - Budget outcome recording: when `budget is not None and record_budget_outcome`: record `"directory_fingerprinted"` on `"sampled"`, and record the terminal status (`"over_budget"`, `"file_changed"`, or `"failed"`) on abort paths.
+    - Return `hash_status = "sampled"`, `hash_algorithm = "dir_fingerprint_v1"`, `digest = {"algorithm": "dir_fingerprint_v1", "value": digest_hex}`, `sha256 = None`, `evidence_source = "observed"`, `evidence_strength = "sampled_content"`, `hash_stats`, and the exact schema-conformant `directory_fingerprint` dict matching `schemas/manifest.schema.json` `$defs.directory_fingerprint_summary` (`additionalProperties: false`): `algorithm`, `dataset_format`, `excludes_mtime` (`True`), `file_count`, `dir_count`, `symlink_count`, `special_count`, `total_size_bytes`, `content_sampled_files`, `content_bytes_hashed`, `max_depth_observed`, `truncated`, `truncation_reason`, `content_truncated`, and `bounds` (`cfg.to_bounds_dict()`).
   - Depends on: none
-  - Expected outcome: `src/pubrun/capture/dir_fingerprint.py` produces deterministic, cross-machine, mtime-free `dir_fingerprint_v1` digests for Hive Parquet, Parquet, Zarr, Arrow, and general directories with strict bounds and safety against symlink loops and FIFOs.
+  - Expected outcome: `src/pubrun/capture/dir_fingerprint.py` produces deterministic, cross-machine, mtime-free `dir_fingerprint_v1` digests for Hive Parquet, Parquet, Zarr, Arrow, and general directories with strict bounds, schema-exact metadata, and safety against symlink loops, unreadable subdirectories, delimiter collisions, and FIFOs.
   - Execution state: pending
 
 ### Task group 2: Integrate directory fingerprinting into `file_io.py`
@@ -92,19 +108,23 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 - [ ] E-02 Wire lazy `fingerprint_directory()` dispatch into `src/pubrun/capture/file_io.py::_inspect_local_target`:
   - Keep `src/pubrun/capture/file_io.py::hash_file_checked` returning `unavailable` for directories (it remains the single-regular-file hashing primitive, preserving `tests/test_file_io_provenance.py::test_directory_and_missing_refuse_hashing_as_unavailable`).
   - In `_inspect_local_target()` when `entry_type == "directory"`:
-    - At `effective_level in ("name", "stat", "realpath")`: preserve existing non-walking behavior (zero directory traversal on Network File System (NFS) mounts; when no caller digest, record `hash_status = "disabled"`, `evidence_strength = "metadata_only"` or `"path_only"` as appropriate, or keep `_populate_non_file_digest_fields` for asserted caller digests).
-    - At `effective_level in ("sample_hash", "hash")`:
-      - If `digest_val is not None and not verify_digest`: preserve existing caller-asserted digest behavior (`hash_status = "asserted"`, `sha256 = None`).
-      - If `digest_val is not None and verify_digest`:
-        - If `alg == "dir_fingerprint_v1"`: lazily import `fingerprint_directory` and `DirectoryFingerprintConfig` from `pubrun.capture.dir_fingerprint`, compute the fingerprint, and compare hex digests case-insensitively (match -> `hash_status = "sampled"`, `caller_digest.verified = True`, `evidence_strength = "sampled_content"`, `sha256 = None`, plus `directory_fingerprint`; mismatch -> `hash_status = "failed"`, `hash_status_detail = "caller_digest_mismatch"`, `caller_digest.verified = False`, `evidence_strength = "changed_unverified"`).
-        - If `alg != "dir_fingerprint_v1"` (for example `sha256`): delegate to `_populate_non_file_digest_fields()` so single-file digest verification against a directory stays `hash_status = "unavailable"`.
-      - If no caller digest:
-        - Check `cfg["directory_fingerprint"]` and `cfg["dir_max_entries"] > 0`. When disabled, record `hash_status = "unavailable"`, `hash_status_detail = "directory fingerprinting disabled"`, `evidence_source = "observed"`, `evidence_strength = "metadata_only"`, `sha256 = None`, `digest = None`.
-        - When enabled, lazily import `fingerprint_directory` and `DirectoryFingerprintConfig`, run `fingerprint_directory(path_str, config=dir_cfg, budget=budget)`, and populate `record` (`hash_status`, `hash_status_detail`, `hash_algorithm`, `digest`, `sha256 = None`, `change_detected`, `change_details`, `evidence_source`, `evidence_strength`, `observation_time = obs_time`, `hash_stats`, `directory_fingerprint`).
-        - Do not skip re-fingerprinting a directory based solely on root-directory `mtime_ns` (because nested file edits do not update ancestor directory mtimes); let `append_or_deduplicate_record()` deduplicate identical results after fingerprinting.
-        - Ensure deferred `register_output()` directories created during the run are fingerprinted automatically during `finalize_pending_registrations()`.
+    - If `digest_val is not None and not verify_digest`: delegate to `_populate_non_file_digest_fields()` to preserve existing caller-asserted digest behavior (`hash_status = "asserted"`, `sha256 = None`, `evidence_strength = "asserted_content"`).
+    - If `digest_val is not None and verify_digest`:
+      - If `alg == "dir_fingerprint_v1"` (at ANY `effective_level`, matching regular-file `verify_digest=True` behavior even under default `level = "stat"`):
+        - Check `cfg = resolve_file_io_config(run_instance)` (`cfg["directory_fingerprint"]` and `cfg["dir_max_entries"] > 0`); when disabled, record `hash_status = "unavailable"`, `hash_status_detail = "directory fingerprinting disabled"`, `hash_algorithm = alg`, `caller_digest = {"algorithm": alg, "value": digest_val, "verified": None}`, `digest = {"algorithm": alg, "value": digest_val}`, `sha256 = None`, `observation_time = "not_observed"`, `evidence_source = "asserted"`, `evidence_strength = "asserted_content"`.
+        - When enabled, lazily import `fingerprint_directory` and `DirectoryFingerprintConfig` from `pubrun.capture.dir_fingerprint`, compute `res = fingerprint_directory(path_str, config=dir_cfg, budget=budget, record_budget_outcome=False)`, and compare hex digests case-insensitively:
+          - Match (`res["hash_status"] == "sampled"` and hex equals `digest_val.lower()`): call `budget.record_outcome("directory_fingerprinted")`, set `hash_status = "sampled"`, `hash_status_detail = None`, `hash_algorithm = alg`, `caller_digest = {"algorithm": alg, "value": digest_val, "verified": True}`, `digest = res["digest"]`, `sha256 = None`, `evidence_source = "observed"`, `evidence_strength = "sampled_content"`, `observation_time = obs_time`, plus `hash_stats` and `directory_fingerprint`.
+          - Mismatch (`res["hash_status"] == "sampled"` and hex differs): call `budget.record_outcome("failed")`, set `hash_status = "failed"`, `hash_status_detail = "caller_digest_mismatch"`, `hash_algorithm = alg`, `caller_digest = {"algorithm": alg, "value": digest_val, "verified": False}`, `digest = None`, `sha256 = None`, `evidence_source = "observed"`, `evidence_strength = "changed_unverified"`, `observation_time = obs_time`, plus `hash_stats` and `directory_fingerprint`.
+          - Non-sampled abort (`over_budget`, `file_changed`, `failed`, `unavailable`): call `budget.record_outcome(res["hash_status"])` and propagate `hash_status`, `hash_status_detail`, `caller_digest = {"algorithm": alg, "value": digest_val, "verified": None}`, `digest = None`, `sha256 = None`, `change_detected`, `change_details`, `evidence_source`, `evidence_strength`, `observation_time = obs_time`, `hash_stats`, and `directory_fingerprint`.
+      - If `alg != "dir_fingerprint_v1"` (for example `sha256`): delegate to `_populate_non_file_digest_fields()` so single-file digest verification against a directory stays `hash_status = "unavailable"`.
+    - If `digest_val is None` and `effective_level in ("stat", "realpath")`: record `hash_status = "disabled"`, `hash_status_detail = f"level is '{effective_level}'"`, `hash_algorithm = None`, `digest = None`, `sha256 = None`, `observation_time = obs_time`, `evidence_source = "observed"`, `evidence_strength = "metadata_only"` with zero directory traversal (matching regular files at `stat`/`realpath`; `level = "name"` already returns early before `os.lstat` with `evidence_strength = "path_only"`).
+    - If `digest_val is None` and `effective_level in ("sample_hash", "hash")`:
+      - Check `cfg = resolve_file_io_config(run_instance)` (`cfg["directory_fingerprint"]` and `cfg["dir_max_entries"] > 0`). When disabled, record `hash_status = "unavailable"`, `hash_status_detail = "directory fingerprinting disabled"`, `hash_algorithm = None`, `evidence_source = "observed"`, `evidence_strength = "metadata_only"`, `observation_time = obs_time`, `sha256 = None`, `digest = None`.
+      - When enabled, lazily import `fingerprint_directory` and `DirectoryFingerprintConfig`, run `fingerprint_directory(path_str, config=dir_cfg, budget=budget, record_budget_outcome=True)`, and populate `record` (`hash_status`, `hash_status_detail`, `hash_algorithm`, `digest`, `sha256 = None`, `change_detected`, `change_details`, `evidence_source`, `evidence_strength`, `observation_time = obs_time`, `hash_stats`, `directory_fingerprint`).
+      - Do not skip re-fingerprinting a directory based solely on root-directory `mtime_ns` (because nested file edits do not update ancestor directory mtimes); let `append_or_deduplicate_record()` deduplicate identical `(path, role, label, identity, hash_status, digest)` results after fingerprinting while preserving distinct records when nested content changes.
+      - Ensure deferred `register_output()` directories created during the run are fingerprinted automatically during `finalize_pending_registrations()`.
   - Depends on: E-01
-  - Expected outcome: Registering a directory via `register_input()`, `register_output()` (immediate or deferred), or `register_file()` at `level in ("sample_hash", "hash")` records a schema-valid `dir_fingerprint_v1` entry with `sha256 = None`, while keeping `dir_fingerprint.py` lazily imported and `stat`/`realpath` zero-walk.
+  - Expected outcome: Registering a directory via `register_input()`, `register_output()` (immediate or deferred), or `register_file()` at `level in ("sample_hash", "hash")` (or with `verify_digest=True` and `digest_algorithm="dir_fingerprint_v1"`) records a schema-valid `dir_fingerprint_v1` entry with `sha256 = None`, while keeping `dir_fingerprint.py` lazily imported and `name`/`stat`/`realpath` zero-walk.
   - Execution state: pending
 
 ### Task group 3: Behavioral tests and registration test update
@@ -129,10 +149,13 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - **Safety and lifecycle tests**:
     - Symlink loop (`a/loop -> ..`) terminates cleanly without infinite recursion and records `symlink_count >= 1`.
     - POSIX FIFO (`os.mkfifo`, when available) inside a directory never blocks or opens (`special_count == 1`).
+    - Unreadable inner subdirectory (`PermissionError` on `os.scandir`, simulated via `monkeypatch` for cross-platform reliability) records `hash_status == "failed"`, `digest is None`, and `sha256 is None` without raising into host code.
+    - Filenames containing spaces or tab characters and `dir_max_content_files == 0` (`structure_only`) hash cleanly without collisions; `DirectoryFingerprintConfig.from_bounds(res["directory_fingerprint"]["bounds"])` round-trips cleanly.
     - `directory_fingerprint = False` and `dir_max_entries = 0` return `hash_status == "unavailable"` with zero walk.
-    - `level = "stat"` and `level = "realpath"` perform zero directory traversal (`dir_fingerprint` module remains unimported).
+    - `level = "stat"` and `level = "realpath"` perform zero directory traversal (verified in a fresh subprocess so `pubrun.capture.dir_fingerprint` stays absent from `sys.modules` regardless of `pytest -p randomly` test order).
+    - Repeated registration of the same directory after modifying a nested file (keeping root `mtime_ns` unchanged) records two distinct entries with different `dir_fingerprint_v1` digests, while repeating with unchanged content deduplicates (`registration_count == 2`).
     - Deferred `pubrun.register_output(out_dir, level="sample_hash", defer=True)` created after registration is fingerprinted at `pubrun.stop()`.
-    - `verify_digest=True` with `digest_algorithm="dir_fingerprint_v1"` verifies match and mismatch cleanly; `hashing_summary["directories_fingerprinted"] == 1` and `files_sampled == 0` when fingerprinting a multi-file directory; real manifests validate against `schemas/manifest.schema.json`.
+    - `verify_digest=True` with `digest_algorithm="dir_fingerprint_v1"` verifies match and mismatch cleanly at both default `level="stat"` and `level="hash"` (asserting `directories_fingerprinted == 1, files_failed == 0` on match and `directories_fingerprinted == 0, files_failed == 1` on mismatch); `hashing_summary["directories_fingerprinted"] == 1` and `files_sampled == 0` when fingerprinting a multi-file directory; real manifests validate against `schemas/manifest.schema.json`.
   - Depends on: E-01, E-02
   - Expected outcome: All tests in `tests/test_dir_fingerprint.py` pass with exit `0`.
   - Execution state: pending
@@ -195,20 +218,20 @@ None. All traversal bounds, format markers, canonical mtime-free digest inputs, 
 
 ## Validation and cross-check (verify before reporting done)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted summary of `src/pubrun/capture/dir_fingerprint.py` exports (`DIR_FINGERPRINT_ALGORITHM`, `DATASET_FORMATS`, `DirectoryFingerprintConfig`, `detect_dataset_format`, `fingerprint_directory`) and pasted `pytest tests/test_dir_fingerprint.py -k "format or copy or mtime or mutation or stride or bound or symlink or fifo" -v` output exiting `0`.
+  - Required evidence: Pasted summary of `src/pubrun/capture/dir_fingerprint.py` exports (`DIR_FINGERPRINT_ALGORITHM`, `DATASET_FORMATS`, `DirectoryFingerprintConfig`, `detect_dataset_format`, `fingerprint_directory`) and pasted `pytest tests/test_dir_fingerprint.py -v` output exiting `0` with zero failures and zero skips.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted `git diff src/pubrun/capture/file_io.py` showing lazy `fingerprint_directory` dispatch in `_inspect_local_target`, untouched `hash_file_checked` directory guard, and `verify_digest=True` handling for `dir_fingerprint_v1` vs `sha256`, plus pasted `pytest tests/test_dir_fingerprint.py -k "deferred or disabled or stat or verify or summary" -v` output exiting `0`.
+  - Required evidence: Pasted `git diff src/pubrun/capture/file_io.py` showing lazy `fingerprint_directory` dispatch in `_inspect_local_target`, untouched `hash_file_checked` directory guard, and `verify_digest=True` handling for `dir_fingerprint_v1` vs `sha256`, plus pasted `pytest tests/test_dir_fingerprint.py tests/test_file_registration.py tests/test_file_io_provenance.py -v` output exiting `0`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted full `pytest tests/test_dir_fingerprint.py -v` output exiting `0`, confirming cross-machine mtime-shifted copy digest equality for Hive Parquet, Zarr (v2 and v3), and Arrow, `sha256 is None`, deterministic bounds, symlink/FIFO safety, and `schemas/manifest.schema.json` conformance.
+  - Required evidence: Pasted full `pytest tests/test_dir_fingerprint.py -v` output exiting `0`, confirming cross-machine mtime-shifted copy digest equality for Hive Parquet, Zarr (v2 and v3), and Arrow, `sha256 is None`, deterministic bounds, symlink/FIFO/permission safety, fresh-subprocess lazy-import isolation, and `schemas/manifest.schema.json` conformance.
   - Observed evidence:
   - Result: pending
 
@@ -223,6 +246,9 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Cohesion rationale: not required
 
 Execution contract (applies once approved by a human):
-1. Execute only after prerequisite `b1wbi4` reaches `executed`.
-2. Commit only the paths listed in `- Scope-Paths:` through `aw commit x7p3mx -- <paths>`.
-3. Verify all `V-01`..`V-04` items with pasted output before running `aw ipd set executed x7p3mx`.
+1. **Open questions gate:** All open questions are resolved (zero open questions). Execute only after prerequisite `b1wbi4` reaches `executed`.
+2. **Scope fence:** Declared scope covers the four paths listed in `- Scope-Paths:` (`src/pubrun/capture/dir_fingerprint.py`, `src/pubrun/capture/file_io.py`, `tests/test_dir_fingerprint.py`, `tests/test_file_registration.py`). If an additional path must be edited to complete the task correctly, make the edit and justify it via `--scope-reason` at finalization (and acknowledge any declared-but-unmodified path via `--scope-ack`); stop only for a genuinely unsafe condition such as an unresolvable concurrent-edit conflict.
+3. **Behavioral invariants:** Keep `pubrun.capture.dir_fingerprint` lazily imported, keep `hash_file_checked()` refusing directories as `unavailable`, never include `mtime_ns`/inode/root path in `dir_fingerprint_v1`, and keep `record["sha256"]` strictly `None` for every directory record.
+4. **Honesty rule:** Paste actual command outputs in every `V-*` `Observed evidence:` field. Never claim tests or type checks passed without running them.
+5. **Path-scoped commits:** Commit only this plan's changed files via `aw commit x7p3mx -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push.
+6. **Lifecycle transition:** After all `E-*` items are `performed`, all `V-*` items are `pass`, and `aw ipd lint --phase pre-transition` passes, in a managed lane report completed work and evidence so the runner finalizes the transition; in a direct execution outside a managed lane, run `aw ipd finalize x7p3mx`.
