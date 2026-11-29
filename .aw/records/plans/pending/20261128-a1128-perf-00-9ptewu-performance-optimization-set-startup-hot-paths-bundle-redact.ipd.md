@@ -45,17 +45,17 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Confirm child IPD execution
 
-- [ ] E-01 CONFIRM `8uh9hj` REACHED executed
+- [ ] E-01 CONFIRM 8uh9hj REACHED executed
   - Depends on: none
   - Expected outcome: Child IPD `8uh9hj` (Order 01) has completed all startup package indexing and runtime hot-path optimizations, passed its tests and benchmarks, and moved to `.aw/records/plans/executed/`.
   - Execution state: pending
 
-- [ ] E-02 CONFIRM `d30p1u` REACHED executed
+- [ ] E-02 CONFIRM d30p1u REACHED executed
   - Depends on: none
   - Expected outcome: Child IPD `d30p1u` (Order 02) has completed all bundle redaction, share-safety, and scaling benchmark additions, passed its tests and benchmarks, and moved to `.aw/records/plans/executed/`.
   - Execution state: pending
 
-- [ ] E-03 CONFIRM `6i97se` REACHED executed
+- [ ] E-03 CONFIRM 6i97se REACHED executed
   - Depends on: E-01, E-02
   - Expected outcome: Child IPD `6i97se` (Order 03) has completed all CLI cold-start, run scanning, reconciliation, TUI responsiveness fixes, and the whole-Set regression and scaling benchmark validation, and moved to `.aw/records/plans/executed/`.
   - Execution state: pending
