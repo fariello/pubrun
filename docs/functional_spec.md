@@ -569,16 +569,26 @@ pubrun cite [--style apa|mla|chicago|bibtex]
 Lists all runs with their current status or inspects a specific run in detail.
 
 ```
-pubrun status [RUN_ID] [--dir PATH] [-v|--verbose] [--utc] [--json] [FILTERS]
+pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [--reconcile] [-v|--verbose] [--utc] [--json] [FILTERS]
 ```
 
-- Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file PID liveness checks and signal analysis.
+- Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file Process Identifier (PID) liveness checks, signal analysis, and any existing `reconciliation.json` sidecar.
 - Shows script name with command-line arguments when terminal width permits.
-- Verbose mode (`-v`) includes PID, hostname, RSS, CPU, events, and signals.
-- `--utc` displays timestamps in UTC instead of local time.
-- `--json` emits strict JSON (`{"total_runs", "matched_runs", "runs"}` for listings, or `{"run": {...}}` for a single run).
-- Inspect mode (`pubrun status <id>`) shows full detail for a single run.
+- Supports Slurm array and `run.group_id` rollup grouping (`--group`/`--no-group`), per-job drilldown (`--job JOB_ID`), and cross-root scanning (`--all-roots`).
+- Verbose mode (`-v`) includes PID, hostname, scheduler details, RSS, CPU, events, signals, and reconciliation summary when reconciled.
+- `--utc` displays timestamps in Coordinated Universal Time (UTC) instead of local time.
+- `--json` emits strict JSON (`{"total_runs", "matched_runs", "runs", ["array_groups"], ["reconciliation_summary"]}` for single-root listings, adding `"roots"` with `--all-roots`, or `{"run": {...}, ["reconciliation_summary"]}` for a single run). Reconciled runs include an additive `"reconciliation"` object (`adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, `sidecar`).
+- Inspect mode (`pubrun status <id>`) shows full detail for a single run, including reconciliation metadata when `reconciliation.json` is present.
 - Supports shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`.
+
+#### Out-of-Band Reconciliation (`--reconcile`)
+
+- **CLI-only invocation:** Reconciliation runs only when the user passes `pubrun status --reconcile`. Neither `import pubrun` (across bare import and all six import modes) nor plain `pubrun status` loads `pubrun.reconcile` or invokes adapters.
+- **Fail-closed filter validation and scope:** Before running adapters or writing any sidecar, `--reconcile` validates all CLI filter and limit options fail-closed, exiting non-zero on invalid flags without side effects. It suppresses implicit empty-local `fallback_on_empty` (requiring explicit `--all-roots` to reconcile across registered roots), applies scope filters (`-f`, `-F`, `--older-than`, `--job`) before reconciliation, and applies outcome filters (`-s`, `-S`, `--exit-code`) and `-n` after reloading reconciled runs.
+- **Write-once sidecar immutability and zero `manifest.json` mutation:** Terminal verdicts are persisted once atomically to `reconciliation.json` conforming to `schemas/reconciliation.schema.json` (finite Portable Operating System Interface (POSIX) epoch float timestamps, 500-character ANSI-stripped redacted `detail`, symlink refusal, never overwriting existing valid or malformed sidecars). Reconciliation MUST NOT mutate `manifest.json`, and `pubrun status --reconcile` skips crashed-run `manifest.json` closeout; once a run carries `reconciliation.json`, subsequent `pubrun status` calls also skip crashed-run `manifest.json` closeout.
+- **Pluggable adapters and priority order:** Registered adapters execute in deterministic `(priority, name)` order via `AdapterRegistry` (with programmatic registration and `pubrun.reconcile_adapters` entry-point discovery), with built-in `slurm` (priority `10`) running ahead of `local` (priority `20`). Adapter warnings route to Standard Error (`stderr`).
+- **Local PID, `boot_id`, and Linux control group (cgroup) v1/v2 Out of Memory (OOM) rules:** The built-in `local` adapter inspects only same-host runs (refusing to guess about remote hostnames), checks Linux `boot_id` (from `.pubrun.lock`) and `/proc/stat` `btime` reboot signals before PID liveness to defeat post-reboot PID recycling, verifies live PID identity, and classifies dead or recycled local processes via path-confined Linux cgroup v1 (`memory.oom_control` exact `oom_kill`) and v2 (`memory.events` `oom_kill` and `oom_group_kill`, with `/proc/self/mountinfo` mount fallback) counters against `.pubrun.lock` startup baselines without leaking raw host Universally Unique Identifiers (UUIDs) or User Identifier (UID)-bearing cgroup paths.
+- **Batched Slurm `squeue`/`sacct` rules (`<= 200` IDs per call):** The built-in `slurm` adapter validates Slurm job and array task IDs strictly, executes two-phase batched `squeue` then `sacct` queries capped at `<= 200` IDs per subprocess call under `TZ=UTC` and `LC_ALL=C`, elevates step-level `OUT_OF_MEMORY` (excluding `.extern`) and aggregates peak `MaxRSS`, falls back to terminal `squeue` states with medium confidence when `sacct` is unavailable, strips trailing `by <uid|username>` suffixes on `CANCELLED`, and degrades non-fatally with bounded `stderr` warnings when Slurm tools are absent, fail, or time out.
 
 ### 11.12 Run Cleanup (`clean`)
 
@@ -785,7 +795,7 @@ Example:
 
 Required: `manifest.json`, `config.resolved.json`.
 
-Optional: `stdout.log`, `stderr.log`, `events.jsonl`, `methods.md`/`methods.tex`, `profile-<phase>.prof` (when `[capture.profiling].enabled = true`), files written by `pubrun.report()` and `pubrun.artifact()`, and transient `.pubrun.lock` during active execution.
+Optional: `reconciliation.json` (write-once immutable out-of-band reconciliation sidecar written by `pubrun status --reconcile`, conforming to `schemas/reconciliation.schema.json`; never mutates `manifest.json`), `stdout.log`, `stderr.log`, `events.jsonl`, `methods.md`/`methods.tex`, `profile-<phase>.prof` (when `[capture.profiling].enabled = true`), files written by `pubrun.report()` and `pubrun.artifact()`, and transient `.pubrun.lock` during active execution (which stores optional Linux-only `boot_id` and cgroup OOM baseline counters solely in the ephemeral lock file).
 
 ---
 

@@ -212,7 +212,8 @@ Example:
 Contents:
 - `manifest.json` (required)
 - `config.resolved.json` (required)
-- `.pubrun.lock` (present while the run is active; removed on normal finalization)
+- `.pubrun.lock` (present while the run is active; removed on normal finalization; stores optional Linux-only `boot_id` and control group (cgroup) Out of Memory (OOM) baseline fields solely in the ephemeral lock file)
+- `reconciliation.json` (optional immutable write-once sidecar written by Command-Line Interface (CLI)-only `pubrun status --reconcile` for unfinalized runs; never mutates `manifest.json`)
 - `stdout.log` (if console capture enabled)
 - `stderr.log` (if console capture enabled)
 - `events.jsonl` (if event stream enabled)
@@ -339,7 +340,8 @@ The execution engine is divided into these key systems:
 - **Artifact Writer** (`writer.py`): Creates the run directory, enforces atomic visibility via unique temporary files and `os.replace()`, applies `[core].artifact_durability`, coalesces unchanged `config.resolved.json` writes by SHA-256 digest and durability rank, and guards finalized artifacts with `_artifacts_written`.
 - **Import Mode Submodules** (`auto.py`, `full.py`, `minimal.py`, `noauto.py`, `noconsole.py`, `nopatch.py`): Namespaced entry points that select an import preset before loading `pubrun.core`.
 - **CLI Entry Point** (`__main__.py`): Parses command-line arguments and dispatches every `pubrun` subcommand.
-- **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files, closes out crashed runs, and renders single-root, multi-root, and run-root registry tables.
+- **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files, consumes optional immutable `reconciliation.json` sidecars read-only while guarding crashed-run `manifest.json` closeout against overwriting reconciled runs, and renders single-root, multi-root, and run-root registry tables.
+- **Out-of-Band Reconciliation Package** (`src/pubrun/reconcile/`): CLI-only, Python standard-library-only subpackage (`__init__.py`, `base.py`, `sidecar.py`, `engine.py`, `local.py`, `slurm.py`) with strict host-path import isolation (never imported by `import pubrun` or any of the six import modes, and never importing `pubrun.core`). Defines the pluggable `ReconciliationAdapter` protocol, thread-safe `AdapterRegistry` (with programmatic `register_adapter()` and `pubrun.reconcile_adapters` Python entry-point discovery), atomic write-once `reconciliation.json` sidecar I/O (`schemas/reconciliation.schema.json`, POSIX epoch floats, symlink refusal, zero `manifest.json` mutation), and the batch orchestration engine (`reconcile_runs()`). Built-in adapters run in deterministic `(priority, name)` order with `SlurmReconciliationAdapter` (`slurm`, priority `10`, batched `squeue`/`sacct` queries capped at `<= 200` job IDs per call) ahead of `LocalReconciliationAdapter` (`local`, priority `20`, same-host `boot_id`/`btime`, PID liveness/recycling, and path-confined Linux cgroup v1/v2 OOM detection).
 - **Run-Root Registry** (`roots.py`): Standard-library-only, lock-free per-root marker store under `<state_dir>/roots/<sha256[:16]>.json` with single-`stat()` steady-state checks, ephemeral/pytest exclusion, and symlink-safe marker curation (`pubrun roots`).
 - **Scheduler Metadata Capture** (`capture/scheduler.py`): Standard-library-only, zero-subprocess environment capture of Slurm job/array identifiers into `.pubrun.lock` and optional `manifest["scheduler"]`.
 - **File Provenance Engine** (`src/pubrun/capture/file_io.py`): Lazily loaded Python standard-library-only capture module (never loaded on `import pubrun`) implementing `pubrun.open()`, `register_file()` / `register_input()` / `register_output()`, `FileIoBudgetTracker`, full-file streaming/fallback hashing, and deterministic 3x1 MiB `sampled_3x1mib_v1` hashing with `on_over_budget = "sample_hash"` downgrade.

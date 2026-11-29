@@ -1031,21 +1031,22 @@ pubrun roots prune [--dry-run] [-y|--yes]
 
 ### `status`: Run Monitoring
 
-Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file PID liveness checks. When a crashed run still has a `.pubrun.lock` file (its process is no longer alive), `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so this command can modify run directories.
+Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file Process Identifier (PID) liveness checks and any existing `reconciliation.json` sidecar. When a crashed run still has a `.pubrun.lock` file (its process is no longer alive) and has no `reconciliation.json` sidecar, plain `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so plain `pubrun status` can modify run directories. By contrast, `pubrun status --reconcile` skips crashed-run `manifest.json` closeout and writes only immutable `reconciliation.json` sidecars; once a run directory carries `reconciliation.json`, subsequent `pubrun status` calls never auto-close or overwrite its `manifest.json`.
 
 ```bash
-pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
+pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [--reconcile] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
 ```
 
 **Modes:**
 
 | Usage | Description |
 |---|---|
-| `pubrun status` | Compact table listing local runs, automatically collapsing multi-task Slurm arrays (and runs sharing `run.group_id`) into one rollup row (`#` = `arr`, task status counts, `<N>!` non-zero exit count). In text mode with no `--dir` and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
-| `pubrun status --job <ID>` | Drill down into individual tasks matching `array_job_id`, `job_id`, or `run.group_id`, sorted numerically by `TASK` ID ascending. Composes with `-s`, `-f`, `-n`, `-v`, and `--json`. Rejects a positional `RUN_ID` with exit `2`. |
-| `pubrun status --all-roots` | Scan all existing registered roots (plus the local root if present, deduplicated canonically) and display runs grouped by root directory. Applies `-n N` globally across all roots combined. Rejects `--dir` or positional `RUN_ID` with exit `2`. |
-| `pubrun status -v` | Verbose listing with PID, hostname, scheduler details (when present), RSS, CPU, events, signals, and directory |
-| `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
+| `pubrun status` | Compact table listing local runs, automatically collapsing multi-task Slurm arrays (and runs sharing `run.group_id`) into one rollup row (`#` = `arr`, task status counts, `<N>!` non-zero exit count). In text mode with no `--dir`, no `--reconcile`, and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
+| `pubrun status --reconcile` | Command-Line Interface (CLI)-only out-of-band reconciliation for unfinalized runs using local PID/`boot_id`/Linux control group (cgroup) OOM checks and batched Slurm `squeue`/`sacct` queries (`<= 200` job IDs per call), writing immutable write-once `reconciliation.json` sidecars without mutating `manifest.json`. |
+| `pubrun status --job <ID>` | Drill down into individual tasks matching `array_job_id`, `job_id`, or `run.group_id`, sorted numerically by `TASK` ID ascending. Composes with `--reconcile`, `-s`, `-f`, `-n`, `-v`, and `--json`. Rejects a positional `RUN_ID` with exit `2`. |
+| `pubrun status --all-roots` | Scan all existing registered roots (plus the local root if present, deduplicated canonically) and display runs grouped by root directory. Applies `-n N` globally across all roots combined. Composes with `--reconcile` (batching across all scanned roots). Rejects `--dir` or positional `RUN_ID` with exit `2`. |
+| `pubrun status -v` | Verbose listing with PID, hostname, scheduler details (when present), RSS, CPU, events, signals, reconciliation summary (when reconciled), and directory. |
+| `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path), including reconciliation adapter, reason, confidence, timestamp, and detail when `reconciliation.json` is present. |
 
 **Options:**
 
@@ -1055,30 +1056,38 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no
 | `--all-roots` | List runs across all registered run roots grouped by canonical directory. Under `--json`, emits `{"total_runs", "matched_runs", "roots", "runs"}` with a `"root"` field on each run object. Bare `pubrun status --json` without `--all-roots` always stays strictly local. |
 | `--job JOB_ID` | Filter and drill down into individual runs matching Slurm `array_job_id`, `job_id`, or `run.group_id` (always ungrouped with a right-aligned `TASK` column). Cannot be combined with a positional `RUN_ID` (exits `2`). |
 | `--group`, `--no-group` | Force or disable Slurm array and `group_id` rollup grouping (last flag wins; overrides `PUBRUN_GROUP_ARRAYS` and `[display].group_arrays`). When grouping is active, `-n N` caps top-level grouped items (`array_groups` + standalone runs) in both text and `--json` mode, including all constituent tasks of selected groups in `runs`; pass `--no-group -n N` to cap individual runs strictly to `N`. |
+| `--reconcile` | Reconcile unfinalized runs out of band via pluggable adapters (built-in Slurm and local PID/`boot_id`/cgroup adapters) and persist immutable write-once `reconciliation.json` sidecars (Portable Operating System Interface (POSIX) epoch floats) without mutating `manifest.json`. CLI-only: never runs during `import pubrun` or plain `pubrun status`. Validates CLI filter and limit arguments fail-closed before running adapters or writing any sidecar, suppresses implicit empty-local `fallback_on_empty` (use `--all-roots` explicitly to reconcile across registered roots), routes adapter warnings to Standard Error (`stderr`), and composes with `<RUN_ID>`, `--dir`, `--all-roots`, `--job`, `--group`/`--no-group`, `-s`/`-S`, `-v`, and `--json`. |
 | `-v`, `--verbose` | Show detailed information for each run in the listing |
 | `--utc` | Display timestamps in UTC (`YYYY-MM-DD HH:MM` with a trailing `Z` suffix) instead of local time. Timestamps are always stored as UTC epochs; this only affects display. Also available on `pubrun show` (which omits the `Z` suffix), `pubrun roots`, and `pubrun res`/`cpu`/`mem`. |
-| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs", ["array_groups"]}` for a single-root listing, `{"total_runs", "matched_runs", "roots", "runs", ["array_groups"]}` with `--all-roots`, or `{"run": {...}}` when `RUN_ID` is given). Per-run `"scheduler"` and top-level `"array_groups"` are included only when present. |
-| `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters). |
+| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs", ["array_groups"], ["reconciliation_summary"]}` for a single-root listing, `{"total_runs", "matched_runs", "roots", "runs", ["array_groups"], ["reconciliation_summary"]}` with `--all-roots`, or `{"run": {...}, ["reconciliation_summary"]}` when `RUN_ID` is given). Per-run `"scheduler"`, per-run `"reconciliation"` (`adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, `sidecar`), top-level `"array_groups"`, and top-level `"reconciliation_summary"` (`inspected`, `reconciled`, `already_reconciled`, `still_running`, `unresolved`, `skipped_finalized`, `errors`, `adapters_used`, `warnings`) are included additively only when present. |
+| `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters). When combined with `--reconcile`, scope filters (`-f`, `-F`, `--older-than`, `--job`) narrow which unfinalized runs are reconciled, while outcome filters (`-s`, `-S`, `--exit-code`) and `-n` are applied after reconciliation so newly reconciled statuses match accurately. |
+
+**Out-of-band reconciliation (`--reconcile`):**
+
+`pubrun status --reconcile` runs strictly from the CLI; neither `import pubrun` nor plain `pubrun status` ever invokes reconciliation adapters. Before inspecting or querying any run, `--reconcile` validates all CLI filters and limits fail-closed so an invalid option exits non-zero without querying external schedulers or writing any sidecar. For each unfinalized run in scope that resolves to a terminal state, `pubrun` writes `reconciliation.json` once atomically (never overwriting an existing sidecar, refusing symlinks, storing timestamps as finite POSIX epoch floats, and never modifying `manifest.json`). Adapter warnings (such as missing Slurm binaries or timeouts) go to `stderr` so `--json` stdout stays valid JSON, while text mode appends a one-line `Reconciliation:` summary footer.
 
 **Status Values:**
 
 | Status | Meaning |
 |---|---|
-| `completed` | Run finished successfully (manifest exists, outcome is "completed") |
-| `failed` | Run finished with an error (manifest exists, outcome is "failed") |
-| `interrupted` | Run received a termination signal - SIGINT (Ctrl+C), SIGTERM, or SIGHUP |
+| `completed` | Run finished successfully (manifest exists with outcome `"completed"`, or `reconciliation.json` recorded `"completed"`) |
+| `failed` | Run finished with an error (manifest exists with outcome `"failed"`, or `reconciliation.json` recorded `"failed"`) |
+| `interrupted` | Run received a termination signal (SIGINT, SIGTERM, or SIGHUP), or `reconciliation.json` recorded `"interrupted"` (for example cancelled or preempted) |
 | `broken pipe` | Run completed but received SIGPIPE (downstream reader closed) |
 | `running` | Lock file exists and the process is still alive |
-| `crashed` | Lock file exists but the process is dead (killed without cleanup) |
+| `crashed` | Lock file exists and the process is dead (killed without cleanup), or `reconciliation.json` recorded `"crashed"` (for example OOM kill, timeout, node failure, or host reboot) |
 | `ghost` | Run entered ghost mode (filesystem write failure) |
 
 **Example:**
 ```bash
-pubrun status                    # List all runs
-pubrun status -v                 # Detailed listing
-pubrun status a3f9               # Inspect run by ID prefix
-pubrun status --dir /shared/runs # Scan a different directory
-pubrun status -n 10              # Show last 10, full summary
+pubrun status                           # List all runs
+pubrun status -v                        # Detailed listing
+pubrun status a3f9                      # Inspect run by ID prefix
+pubrun status --dir /shared/runs        # Scan a different directory
+pubrun status -n 10                     # Show last 10, full summary
+pubrun status --reconcile               # Reconcile unfinalized runs in the local root
+pubrun status --reconcile --job 42000 -s crashed  # Reconcile array tasks and show crashes
+pubrun status --reconcile --all-roots --json      # Reconcile across registered roots as JSON
 ```
 
 The listing ends with a colored summary line showing total run count, date range, status frequencies, and non-zero exit codes:

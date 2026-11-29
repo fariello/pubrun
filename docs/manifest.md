@@ -623,7 +623,7 @@ Run outcome.
 
 | Field | Type | Description |
 |---|---|---|
-| `outcome` | string | Values written by `pubrun`: `"running"` (startup and in-progress manifests), `"completed"`, `"failed"`, `"interrupted"`, `"crashed"`, and `"ghost"`. `pubrun status` and `pubrun show` write `"crashed"` into a run directory when they close out a confirmed dead local lock file. `"partial"` and `"unknown"` are in the schema enum, though `pubrun` does not write them directly; readers display `"unknown"` when the field is missing. See [`pubrun.stop()`](api.md#pubrunstop) for the outcome classification rules. |
+| `outcome` | string | Values written by `pubrun`: `"running"` (startup and in-progress manifests), `"completed"`, `"failed"`, `"interrupted"`, `"crashed"`, and `"ghost"`. Plain `pubrun status` and `pubrun show` write `"crashed"` into a run directory when they close out a confirmed dead local lock file, unless a `reconciliation.json` sidecar (or symlink) is already present. Once a run directory carries `reconciliation.json`, `pubrun status` never overwrites `manifest.json`. `"partial"` and `"unknown"` are in the schema enum, though `pubrun` does not write them directly; readers display `"unknown"` when the field is missing. See [`pubrun.stop()`](api.md#pubrunstop) for the outcome classification rules. |
 | `capture_state` | object | See [Capture State](#capture-state). |
 
 > [!NOTE]
@@ -698,6 +698,11 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 | `import_selected_by` | string \| null | Who selected the mode (e.g., `"pubrun"`, `"pubrun.noauto"`). |
 | `scheduler` | object | Optional compact scheduler subset (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, omitting absent keys) captured from `os.environ` before writing `.pubrun.lock` so live and crashed Slurm tasks group in `pubrun status`. Omitted outside a detected scheduler allocation. |
 | `group_id` | string | Optional user-supplied run group identifier (`PUBRUN_GROUP` / `pubrun.start(group=...)`), preserved on crash closeout. Omitted when unset. |
+| `boot_id` | string | Optional Linux-only kernel boot Universally Unique Identifier (UUID) read from `/proc/sys/kernel/random/boot_id` with zero subprocesses. Stored solely in ephemeral `.pubrun.lock` (never written into `manifest.json` or `reconciliation.json`) so local reconciliation can detect host reboots before checking Process Identifier (PID) liveness. |
+| `cgroup_version` | int | Optional Linux-only control group (cgroup) hierarchy version (`1` or `2`) read from `/proc/self/cgroup` with zero subprocesses. Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
+| `cgroup_path` | string | Optional Linux-only relative cgroup path validated against traversal. Stored solely in ephemeral `.pubrun.lock` (never written into `manifest.json` or `reconciliation.json`). |
+| `cgroup_oom_kill_start` | int | Optional Linux-only startup baseline `oom_kill` counter read from cgroup v2 `memory.events` or cgroup v1 `memory.oom_control` (with `/proc/self/mountinfo` mount lookup fallback). Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
+| `cgroup_oom_group_kill_start` | int | Optional Linux-only startup baseline `oom_group_kill` counter read from cgroup v2 `memory.events`. Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
 
 ---
 
@@ -732,6 +737,41 @@ Present only when a supported batch scheduler environment (currently Slurm, when
   "import_selected_by": "pubrun"
 }
 ```
+
+---
+
+## Reconciliation Sidecar (`reconciliation.json`)
+
+When a user runs Command-Line Interface (CLI)-only `pubrun status --reconcile`, terminal out-of-band verdicts for unfinalized runs are persisted to an optional, immutable, write-once `reconciliation.json` sidecar inside the run directory. Reconciliation **never** creates, modifies, or overwrites `manifest.json`.
+
+The formal JSON Schema is at [`schemas/reconciliation.schema.json`](../schemas/reconciliation.schema.json) (`additionalProperties: false`, strict RFC 8259 JSON with `allow_nan=False`).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `schema_version` | string | Yes | Always `"1.0"`. |
+| `record_type` | string | Yes | Always `"pubrun-reconciliation"`. |
+| `run_id` | string \| null | Yes | Identifier of the reconciled run, or `null` when unavailable from lock and manifest metadata. |
+| `reconciled_at_utc` | float | Yes | Coordinated Universal Time (UTC) timestamp when reconciliation produced this record, stored as a finite Portable Operating System Interface (POSIX) epoch float (never an ISO 8601 string). |
+| `adapter` | string | Yes | Registered reconciliation adapter name (`^[a-z][a-z0-9_-]{0,63}$`, for example `"slurm"` or `"local"`). |
+| `status` | string | Yes | Terminal run status determined out of band: `"completed"`, `"failed"`, `"interrupted"`, or `"crashed"`. |
+| `reason` | string | Yes | Machine-readable terminal reason token (`^[a-z][a-z0-9_]{0,63}$`). Canonical built-in tokens: `completed`, `oom_killed`, `timeout`, `cancelled`, `preempted`, `node_fail`, `host_rebooted`, `failed`, and `process_missing`. |
+| `confidence` | string | Yes | Adapter confidence level: `"high"`, `"medium"`, or `"low"`. |
+| `final` | bool | Yes | Always `true`; non-terminal states (such as still-running jobs) are never written to `reconciliation.json`. |
+| `detail` | string | Yes | Single-line, ANSI-stripped, heuristically redacted human-readable explanation capped at 500 characters. |
+| `exit_code` | int \| null | No | Observed process or scheduler exit code when known, otherwise `null`. |
+| `signal` | int \| null | No | Positive POSIX signal number (`>= 1`) when termination by signal is known, otherwise `null`. |
+| `signal_name` | string \| null | No | Symbolic signal name (for example `"SIGKILL"`) when termination by signal is known, otherwise `null`. |
+| `started_at_utc` | float \| null | No | Run start time as a finite POSIX epoch float, or `null` when unavailable. |
+| `ended_at_utc` | float \| null | No | Observed terminal end time as a finite POSIX epoch float, or `null` when not reliably known. |
+| `elapsed_seconds` | float \| null | No | Observed non-negative elapsed duration in seconds, or `null` when unavailable. |
+| `evidence` | object | Yes | Adapter-specific structured evidence supporting the classification. Built-in adapters omit raw host `boot_id` UUIDs, omit User Identifier (UID)-bearing cgroup paths, and strip trailing `by <uid|username>` suffixes from Slurm `CANCELLED` states. |
+
+**Sidecar invariants:**
+
+- **POSIX epoch floats only:** `reconciled_at_utc`, `started_at_utc`, and `ended_at_utc` follow the repository timestamp rule (finite POSIX epoch floats from `time.time()` or UTC-parsed scheduler timestamps, never ISO 8601 strings).
+- **Write-once immutability:** `write_reconciliation()` writes to a temporary file with `os.fsync()` and publishes it race-free via `os.link()` (falling back to `os.open()` with `O_CREAT | O_EXCL | O_NOFOLLOW` when the filesystem rejects hard links) followed by parent-directory `fsync`. Existing valid or malformed `reconciliation.json` files are never overwritten.
+- **Symlink refusal:** Both `load_reconciliation()` and `write_reconciliation()` refuse symlinked run directories and symlinked `reconciliation.json` targets.
+- **Zero `manifest.json` mutation:** Reconciliation never touches `manifest.json`, and once `reconciliation.json` exists in a run directory, subsequent `pubrun status` calls skip crashed-run `manifest.json` closeout for that run.
 
 ---
 

@@ -362,13 +362,14 @@ pubrun run --mode nopatch -- python train.py
 ```
 
 ### `pubrun status`
-Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks.
+Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local or Slurm runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`.
 ```bash
 pubrun status              # Compact table of all runs (with a leading # recency index)
 pubrun status -v           # Verbose listing with PID, RSS, CPU, events
 pubrun status 1            # Inspect the most recent run (recency index)
 pubrun status a3f9         # Inspect a specific run by ID prefix
 pubrun status --dir /path  # Scan a non-default output directory
+pubrun status --reconcile  # Reconcile unfinalized local/Slurm runs into reconciliation.json
 ```
 
 ### `pubrun ui`
@@ -413,6 +414,8 @@ If a process is killed (`SIGKILL`, OOM, power loss), the lock file persists. `pu
 | **running** | Lock file present, process is alive |
 | **crashed** | Lock file present, process is dead |
 | **ghost** | Run entered ghost mode (filesystem write failure at init) |
+
+For unfinalized runs that died silently (such as Linux OOM kills, host reboots, or Slurm compute-node timeouts and preemptions), run `pubrun status --reconcile` to classify terminal status out of band and persist an optional immutable `reconciliation.json` sidecar without mutating `manifest.json`.
 
 ### Signal and Exit Code Capture
 

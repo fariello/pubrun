@@ -50,7 +50,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: User-facing CLI, High-Performance Computing (HPC), and README documentation
 
-- [ ] E-01 Update `docs/cli.md`, `docs/hpc.md`, and `README.md` with zero added Unicode em or en dashes (`\u2014` or `\u2013`):
+- [x] E-01 Update `docs/cli.md`, `docs/hpc.md`, and `README.md` with zero added Unicode em or en dashes (`\u2014` or `\u2013`):
   - In `docs/cli.md` (`### status: Run Monitoring`):
     - Add `[--reconcile]` to the `pubrun status` usage syntax and options table.
     - Update the intro paragraph's crashed-run closeout note to clarify that `pubrun status --reconcile` skips crashed-run `manifest.json` closeout and that runs already carrying `reconciliation.json` are never auto-closed into `manifest.json` by subsequent `pubrun status` calls.
@@ -60,11 +60,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - In `README.md` (under `### pubrun status` and `## Monitoring Runs`): add one concise mention of `pubrun status --reconcile` and the optional immutable `reconciliation.json` sidecar without bloating the top-level overview.
   - Depends on: none
   - Expected outcome: `docs/cli.md`, `docs/hpc.md`, and `README.md` accurately describe `pubrun status --reconcile` and `reconciliation.json` with zero added em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Manifest, architecture, and functional specification documentation
 
-- [ ] E-02 Update `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` with zero added Unicode em or en dashes (`\u2014` or `\u2013`):
+- [x] E-02 Update `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` with zero added Unicode em or en dashes (`\u2014` or `\u2013`):
   - In `docs/manifest.md`:
     - Update `## status` (`outcome` row) to note that once a run directory carries `reconciliation.json`, `pubrun status` does not overwrite `manifest.json`.
     - Document the optional `reconciliation.json` sidecar file and its formal schema (`schemas/reconciliation.schema.json`), listing every field (`schema_version`, `record_type`, `run_id`, `reconciled_at_utc`, `adapter`, `status`, `reason`, `confidence`, `final`, `exit_code`, `signal`, `signal_name`, `started_at_utc`, `ended_at_utc`, `elapsed_seconds`, `detail` capped at 500 redacted characters, `evidence`), canonical built-in `reason` tokens (`completed`, `oom_killed`, `timeout`, `cancelled`, `preempted`, `node_fail`, `host_rebooted`, `failed`, `process_missing`), the POSIX epoch float timestamp rule, symlink refusal, the write-once immutability contract, and the guarantee that `manifest.json` is never mutated by reconciliation. Also note the optional Linux-only `boot_id` and cgroup baseline fields stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`).
@@ -75,18 +75,18 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Update `### 11.11 Run Monitoring (status)` and `## 12. Run Directory` to document the behavioral specification for `pubrun status --reconcile` (including fail-closed filter validation before writes and suppressed empty-local fallback), write-once sidecar immutability, non-mutation of `manifest.json`, local PID/`boot_id`/cgroup v1+v2 OOM rules, and batched Slurm `squeue`/`sacct` (`<= 200` IDs/call) reconciliation.
   - Depends on: none
   - Expected outcome: `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` accurately reflect the shipped reconciliation implementation and schema with zero added em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Documentation hygiene and whole-Set verification
 
-- [ ] E-03 Run diff-scoped Unicode em/en dash verification across all six modified documentation files and run `python3 scripts/sanitize_paths.py --check --all`:
+- [x] E-03 Run diff-scoped Unicode em/en dash verification across all six modified documentation files and run `python3 scripts/sanitize_paths.py --check --all`:
   - Run Command 1 in `## Required tests / validation` checking added lines (`+`) of `git diff -U0 -- docs/cli.md docs/hpc.md docs/manifest.md docs/architecture.md docs/functional_spec.md README.md` for `\u2014` or `\u2013` characters; fix any hit until `DASH_CHECK_OK` prints.
   - Run `python3 scripts/sanitize_paths.py --check --all` and confirm exit `0` with zero machine-local path leaks across the entire repository.
   - Depends on: E-01, E-02
   - Expected outcome: Zero added Unicode em or en dashes in modified user-facing documentation and zero local-path leaks reported by `scripts/sanitize_paths.py --check --all`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Execute the whole-Set acceptance, regression, static-typing, host-path import-isolation, and packaging-path verification matrix across Set `wave2-recon` (`dw6l1p`, `tchbgo`, `9w4aqx`, `rn56i7`, `xjcuxd`):
+- [x] E-04 Execute the whole-Set acceptance, regression, static-typing, host-path import-isolation, and packaging-path verification matrix across Set `wave2-recon` (`dw6l1p`, `tchbgo`, `9w4aqx`, `rn56i7`, `xjcuxd`):
   - Run Command 3 (targeted reconciliation, status, Slurm grouping, roots, negative-path, import-mode, subpackage-integrity, and schema suites).
   - Run Command 4 (full non-slow test suite with Continuous Integration (CI) coverage gate `--cov=src --cov-fail-under=78`, plus `-p randomly` when `pytest-randomly` is installed).
   - Run Command 5 (three-platform `mypy` on `linux`, `win32`, and `darwin` across `src/pubrun`).
@@ -94,7 +94,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Run Command 7 (offline `pyproject.toml` wheel and sdist packaging-path verification confirming `src/pubrun/reconcile/` modules and `schemas/reconciliation.schema.json` reside inside configured packaging paths).
   - Depends on: E-03
   - Expected outcome: Every test suite, coverage threshold (`>= 78%`), three-platform `mypy` check, path-sanitization check, host-path import-isolation check, and packaging-path check passes with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -154,25 +154,88 @@ None. All documentation sections, schema paths, and verification commands are ve
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff --stat -- docs/cli.md docs/hpc.md README.md` plus pasted confirmation that `docs/cli.md` (`### status: Run Monitoring`, including skipped closeout and fail-closed filter validation), `docs/hpc.md` (batched Slurm `<= 200` IDs/call, step OOM elevation, `squeue` fallback, privacy hygiene, local PID/`boot_id`/cgroup OOM), and `README.md` (`### pubrun status` / `## Monitoring Runs`) document `pubrun status --reconcile` and immutable `reconciliation.json` sidecars accurately.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ git diff --stat -- docs/cli.md docs/hpc.md README.md
+     README.md   |  5 ++++-
+     docs/cli.md | 45 +++++++++++++++++++++++++++------------------
+     docs/hpc.md | 15 +++++++++++++++
+     3 files changed, 46 insertions(+), 19 deletions(-)
 
-- [ ] V-02 validates E-02
+    Confirmed directly in diff:
+    - docs/cli.md (### `status`: Run Monitoring): added `[--reconcile]` to usage syntax, Modes, Options, and examples; clarified skipped crashed-run `manifest.json` closeout and protection for runs carrying `reconciliation.json`; documented CLI-only invocation, fail-closed filter validation before sidecar writes, write-once POSIX epoch float sidecar, suppressed empty-local `fallback_on_empty`, `stderr` warning routing, composition with `<RUN_ID>`, `--dir`, `--all-roots`, `--job`, `--group`/`--no-group`, `-s`/`-S`, `-v`, and `--json`, and additive `"reconciliation"` / `"reconciliation_summary"` JSON fields.
+    - docs/hpc.md (### Out-of-band reconciliation (`pubrun status --reconcile`) under ## Monitoring Slurm job arrays and sweeps (`pubrun status`)): documented batched Slurm `squeue`/`sacct` queries (`<= 200` IDs/call, `TZ=UTC`, step `OUT_OF_MEMORY` elevation, `squeue` terminal fallback, `CANCELLED` UID/username stripping, non-fatal degradation), local PID/`boot_id`/Linux cgroup v1+v2 OOM detection omitting raw host UUIDs and UID-bearing cgroup paths, immutable `reconciliation.json`, and composition with `--job <ID> -s crashed`, `--group`, and `--all-roots`.
+    - README.md (### `pubrun status` and ## Monitoring Runs): added concise mentions and example for `pubrun status --reconcile` and optional immutable `reconciliation.json`.
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff --stat -- docs/manifest.md docs/architecture.md docs/functional_spec.md` plus pasted confirmation that `docs/manifest.md` documents `## status` non-mutation, `schemas/reconciliation.schema.json`, canonical reasons, 500-char redacted `detail`, symlink refusal, POSIX epoch floats, and `.pubrun.lock` Linux fields, `docs/architecture.md` updates `## 13. Run Directory Model` and `## 21. System Components` (`src/pubrun/reconcile/`, `AdapterRegistry`, `pubrun.reconcile_adapters`, priority order), and `docs/functional_spec.md` updates `### 11.11 Run Monitoring (status)` and `## 12. Run Directory`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ git diff --stat -- docs/manifest.md docs/architecture.md docs/functional_spec.md
+     docs/architecture.md    |  6 ++++--
+     docs/functional_spec.md | 24 +++++++++++++++++-------
+     docs/manifest.md        | 42 +++++++++++++++++++++++++++++++++++++++++-
+     3 files changed, 62 insertions(+), 10 deletions(-)
 
-- [ ] V-03 validates E-03
+    Confirmed directly in diff:
+    - docs/manifest.md: updated `## status` (`outcome` row) for `reconciliation.json` non-mutation; added optional Linux-only ephemeral `.pubrun.lock` fields (`boot_id`, `cgroup_version`, `cgroup_path`, `cgroup_oom_kill_start`, `cgroup_oom_group_kill_start`); added `## Reconciliation Sidecar (reconciliation.json)` documenting `schemas/reconciliation.schema.json`, all 17 fields, all 9 canonical built-in reason tokens, 500-char ANSI-stripped redacted `detail`, finite POSIX epoch floats, write-once immutability, symlink refusal, and zero `manifest.json` mutation.
+    - docs/architecture.md: updated `## 13. Run Directory Model` for `.pubrun.lock` Linux identity fields and optional `reconciliation.json`; updated `## 21. System Components` (`status.py` and CLI-only stdlib-only `src/pubrun/reconcile/` subpackage, host-path import isolation, `ReconciliationAdapter` / `AdapterRegistry` / `pubrun.reconcile_adapters`, and `slurm` priority `10` ahead of `local` priority `20`).
+    - docs/functional_spec.md: updated `### 11.11 Run Monitoring (status)` (adding `#### Out-of-Band Reconciliation (--reconcile)`) and `## 12. Run Directory` (`### 12.3 Contents`) with CLI-only invocation, fail-closed filter validation, suppressed `fallback_on_empty`, write-once sidecar immutability, zero `manifest.json` mutation, local PID/`boot_id`/cgroup v1+v2 OOM rules, and batched Slurm `squeue`/`sacct` (`<= 200` IDs/call).
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of Command 1 (`DASH_CHECK_OK`) showing zero added `\u2014`/`\u2013` hits across all six modified documentation files, plus pasted output of Command 2 (`python3 scripts/sanitize_paths.py --check --all`) with exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -c "import subprocess; diff = subprocess.check_output(['git', 'diff', '-U0', '--', 'docs/cli.md', 'docs/hpc.md', 'docs/manifest.md', 'docs/architecture.md', 'docs/functional_spec.md', 'README.md'], text=True); bad = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++') and ('\u2014' in l or '\u2013' in l)]; assert not bad, f'Found em/en dashes: {bad}'; print('DASH_CHECK_OK')"
+    DASH_CHECK_OK
 
-- [ ] V-04 validates E-04
+    $ python3 scripts/sanitize_paths.py --check --all && echo "SANITIZE_EXIT=$?"
+    SANITIZE_EXIT=0
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner outputs showing exit `0` for: (a) Command 3 (all 13 targeted reconciliation/status/negative-path/import-mode/integrity/schema suites), (b) Command 4 (full `pytest tests/ -m "not slow" --cov=src --cov-fail-under=78` with coverage `>= 78%`, plus `-p randomly` when installed), (c) Command 5 (three-platform `mypy` on `linux`, `win32`, and `darwin` with 0 errors), (d) Command 6 (`ISOLATED_OK` across bare `import pubrun` and all six import modes), and (e) Command 7 (`PACKAGING_PATHS_OK`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    (a) Command 3 (13 targeted suites):
+    $ python3 -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py tests/test_slurm_grouping.py tests/test_roots.py tests/test_cli_negative_paths.py tests/test_import_modes.py tests/test_report_subpackage_integrity.py tests/test_manifest_schema.py -v
+    collected 600 items
+    ======================== 600 passed in 84.92s (0:01:24) ========================
+
+    (b) Command 4 (full non-slow suite with coverage >= 78% and -p randomly):
+    $ python3 -m pytest tests/ -m "not slow" --cov=src --cov-fail-under=78 -p randomly -n 4
+    Using --randomly-seed=3566762391
+    4 workers [3359 items]
+    src/pubrun/reconcile/__init__.py                7      0   100%
+    src/pubrun/reconcile/base.py                  136     23    83%
+    src/pubrun/reconcile/engine.py                349     37    89%
+    src/pubrun/reconcile/local.py                 262     26    90%
+    src/pubrun/reconcile/sidecar.py               181     22    88%
+    src/pubrun/reconcile/slurm.py                 522     50    90%
+    TOTAL                                       32325   5244    84%
+    Required test coverage of 78% reached. Total coverage: 83.78%
+    ======================= 3359 passed in 242.74s (0:04:02) =======================
+
+    (c) Command 5 (3-platform mypy):
+    $ python3 -m mypy --platform linux src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun
+    Success: no issues found in 92 source files
+    Success: no issues found in 92 source files
+    Success: no issues found in 92 source files
+
+    (d) Command 6 (isolated bare + 6-mode host-path import isolation):
+    ISOLATED_OK
+
+    (e) Command 7 (wheel/sdist packaging paths):
+    PACKAGING_PATHS_OK
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
