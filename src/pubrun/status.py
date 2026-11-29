@@ -145,8 +145,19 @@ def _display_script_name(
     entrypoint_type: Optional[str] = None,
     module_name: Optional[str] = None,
     rerun_command: Optional[str] = None,
+    executable_data: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """Derive a readable script/entrypoint label for status tables and summaries."""
+    if entrypoint_type == "exec":
+        if isinstance(executable_data, dict):
+            raw_exec_base = executable_data.get("basename")
+            if isinstance(raw_exec_base, str) and raw_exec_base.strip():
+                return raw_exec_base.strip()
+        if isinstance(argv, list) and argv and isinstance(argv[0], str) and argv[0].strip():
+            fallback_name = Path(argv[0]).name.strip()
+            if fallback_name:
+                return fallback_name
+        return None
     script_path = (
         script_data.get("path")
         or script_data.get("real_path")
@@ -399,6 +410,8 @@ class RunInfo:
         self.run_dir = run_dir
         self._keep_manifest = keep_manifest
         self.run_id: Optional[str] = None
+        self.parent_run_id: Optional[str] = None
+        self.entrypoint_type: Optional[str] = None
         self.script: Optional[str] = None
         self.args: Optional[str] = None  # Command-line arguments (after script name)
         self.status: str = STATUS_CRASHED  # default until proven otherwise
@@ -529,6 +542,14 @@ class RunInfo:
                 raw_gid = run_sec.get("group_id")
                 if isinstance(raw_gid, str) and raw_gid.strip():
                     self.group_id = raw_gid.strip()
+            if not self.parent_run_id:
+                raw_parent_id = run_sec.get("parent_run_id")
+                if isinstance(raw_parent_id, str) and raw_parent_id.strip():
+                    self.parent_run_id = raw_parent_id.strip()
+            if not self.entrypoint_type:
+                raw_ep = _section(data, "invocation").get("entrypoint_type")
+                if isinstance(raw_ep, str) and raw_ep.strip():
+                    self.entrypoint_type = raw_ep.strip()
             self._apply_scheduler_from_manifest(data, only_if_missing=True)
         except Exception:
             pass
@@ -635,6 +656,9 @@ class RunInfo:
             raw_gid = run_sec.get("group_id")
             if isinstance(raw_gid, str) and raw_gid.strip():
                 self.group_id = raw_gid.strip()
+            raw_parent_id = run_sec.get("parent_run_id")
+            if isinstance(raw_parent_id, str) and raw_parent_id.strip():
+                self.parent_run_id = raw_parent_id.strip()
             self._apply_scheduler_from_manifest(data, only_if_missing=False)
             self.outcome = _section(data, "status").get("outcome", "unknown")
 
@@ -668,8 +692,11 @@ class RunInfo:
             # Invocation
             invocation = _section(data, "invocation")
             script_data = _section(invocation, "script")
+            executable_data = _section(invocation, "executable")
             argv = invocation.get("argv")
             entrypoint_type = invocation.get("entrypoint_type")
+            if isinstance(entrypoint_type, str) and entrypoint_type.strip():
+                self.entrypoint_type = entrypoint_type.strip()
             module_name = invocation.get("module_name") or invocation.get("module")
             rerun_command = invocation.get("rerun_command")
             self.script = _display_script_name(
@@ -678,6 +705,7 @@ class RunInfo:
                 entrypoint_type=entrypoint_type if isinstance(entrypoint_type, str) else None,
                 module_name=module_name if isinstance(module_name, str) else None,
                 rerun_command=rerun_command if isinstance(rerun_command, str) else None,
+                executable_data=executable_data,
             )
 
             # Command-line arguments (and redacted inline code preview for `python -c`).
@@ -698,8 +726,11 @@ class RunInfo:
             # Raw script name for live PID liveness verification (never the synthetic display label).
             raw_script_for_liveness: Optional[str] = None
             raw_basename = script_data.get("basename")
+            exec_basename = executable_data.get("basename")
             if isinstance(raw_basename, str) and raw_basename:
                 raw_script_for_liveness = raw_basename
+            elif isinstance(exec_basename, str) and exec_basename.strip():
+                raw_script_for_liveness = exec_basename.strip()
             elif isinstance(argv, list) and argv and isinstance(argv[0], str) and argv[0]:
                 raw_script_for_liveness = argv[0]
 
@@ -793,6 +824,11 @@ class RunInfo:
             raw_gid = data.get("group_id")
             if isinstance(raw_gid, str) and raw_gid.strip():
                 self.group_id = raw_gid.strip()
+            raw_parent_id = data.get("parent_run_id")
+            if isinstance(raw_parent_id, str) and raw_parent_id.strip():
+                self.parent_run_id = raw_parent_id.strip()
+            if data.get("exec_wrapper") is True:
+                self.entrypoint_type = "exec"
             self._apply_scheduler_dict(data.get("scheduler"), only_if_missing=False)
 
             # Command-line arguments (and redacted inline code preview) from lock file.
@@ -1170,6 +1206,39 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
         raw_lock_gid = lock_data.get("group_id")
         if isinstance(raw_lock_gid, str) and raw_lock_gid.strip():
             fallback_run_sec["group_id"] = raw_lock_gid.strip()
+        raw_lock_parent = lock_data.get("parent_run_id")
+        if isinstance(raw_lock_parent, str) and raw_lock_parent.strip():
+            fallback_run_sec["parent_run_id"] = raw_lock_parent.strip()
+        fallback_argv = _crash_invocation_argv(lock_data)
+        raw_lock_script = lock_data.get("script")
+        if lock_data.get("exec_wrapper"):
+            exec_base = (
+                Path(raw_lock_script).name
+                if isinstance(raw_lock_script, str) and raw_lock_script.strip()
+                else (
+                    Path(fallback_argv[0]).name
+                    if fallback_argv and isinstance(fallback_argv[0], str) and fallback_argv[0].strip()
+                    else None
+                )
+            )
+            fallback_invocation: Dict[str, Any] = {
+                "entrypoint_type": "exec",
+                "script": {},
+                "executable": {
+                    "basename": exec_base or None,
+                    "capture_state": {"status": "partial"},
+                },
+                "argv": fallback_argv,
+                "capture_state": {"status": "partial"},
+            }
+        else:
+            fallback_invocation = {
+                "script": {
+                    "basename": Path(str(raw_lock_script)).name if isinstance(raw_lock_script, str) else None,
+                } if isinstance(raw_lock_script, str) else {},
+                "argv": fallback_argv,
+                "capture_state": {"status": "partial"},
+            }
         manifest = {
             "schema_version": "1.0",
             "manifest_type": "pubrun-manifest",
@@ -1200,13 +1269,7 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                 "hostname": fallback_hostname,
                 "capture_state": {"status": "partial"},
             },
-            "invocation": {
-                "script": {
-                    "basename": Path(str(lock_data.get("script"))).name if isinstance(lock_data.get("script"), str) else None,
-                } if isinstance(lock_data.get("script"), str) else {},
-                "argv": _crash_invocation_argv(lock_data),
-                "capture_state": {"status": "partial"},
-            },
+            "invocation": fallback_invocation,
             "git": {
                 "commit": lock_data.get("git_commit"),
                 "capture_state": {"status": "partial"},
@@ -2574,7 +2637,10 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
     lines = []
     for r in runs:
         run_id = _style((r.run_id or "-")[:8], "\033[1;36m", use_ansi)
-        script = r.script or "-"
+        if r.entrypoint_type == "exec":
+            script = _sanitize_terminal_text(r.script) or "-"
+        else:
+            script = r.script or "-"
         commit = _style((r.git_commit or "-")[:7], "\033[94m", use_ansi)
         started = _format_timestamp(r.started_at_utc)
         status = _status_marker(r.status, color=use_ansi, icons=show_icons)
@@ -2590,11 +2656,14 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
         events = f"~{r.event_count} (est.)" if r.event_count else ("0" if r.event_count == 0 else "-")
 
         args = r.args or "-"
+        sanitized_parent = _sanitize_terminal_text(r.parent_run_id) if r.parent_run_id else ""
+        parent_line = f"  {_lbl('Parent Run:')} {sanitized_parent}\n" if sanitized_parent else ""
         sched_detail = _format_scheduler_detail(r)
         sched_line = f"  {_lbl('Scheduler:')} {sched_detail}\n" if sched_detail else ""
 
         lines.append(
             f"  {_lbl('Run ID:')}    {run_id}\n"
+            f"{parent_line}"
             f"  {_lbl('Script:')}    {script}\n"
             f"  {_lbl('Args:')}      {args}\n"
             f"  {_lbl('Commit:')}    {commit}\n"
@@ -2631,7 +2700,14 @@ def render_inspect(run_info: RunInfo) -> str:
     lines.append("")
 
     # Core info
-    lines.append(f"  {_lbl('Script:')}        {run_info.script or '-'}")
+    if run_info.entrypoint_type == "exec":
+        exec_label_val = _sanitize_terminal_text(run_info.script) if run_info.script else ""
+        lines.append(f"  {_lbl('Executable:')}    {exec_label_val or '-'}")
+    else:
+        lines.append(f"  {_lbl('Script:')}        {run_info.script or '-'}")
+    sanitized_parent = _sanitize_terminal_text(run_info.parent_run_id) if run_info.parent_run_id else ""
+    if sanitized_parent:
+        lines.append(f"  {_lbl('Parent Run:')}    {sanitized_parent}")
     if run_info.args:
         lines.append(f"  {_lbl('Arguments:')}     {run_info.args}")
     lines.append(f"  {_lbl('Status:')}        {_status_marker(run_info.status, color=use_ansi, icons=show_icons)}")
