@@ -68,6 +68,7 @@ See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the
 - **Secret Redaction**: Automatically detects and redacts passwords, tokens, and API keys in environment variables and CLI arguments *before* the manifest is written.
 - **Scales from Laptop to Cluster**: Keeps provenance cheap across thousands of jobs on an HPC cluster: instead of each job re-recording the shared environment, jobs reference one parent snapshot. (See [HPC](https://github.com/fariello/pubrun/blob/main/docs/hpc.md) for `PUBRUN_META_REF` and the mechanics.)
 - **Publication-Ready Methods**: Optionally generates LaTeX/Markdown methodology blocks from a run (`pubrun methods`), handy when a run needs to become a paper's Methods section.
+- **Portable Share-Safe Provenance Bundles**: Exports one or more runs into self-contained `.zip` or `.tar.gz` archives (`pubrun bundle`) with optional Research Object Crate (RO-Crate) 1.1 JSON-LD metadata, guarded by a fail-closed share-safety gate that redacts secrets, home paths, usernames, and hostnames and supports standalone in-memory verification (`--verify`).
 
 ## The Problem
 
@@ -267,6 +268,15 @@ file in a browser instead. On an HPC login node it offers to submit the job to S
 waits for the job and then contributes from the login node. A validate-only check on the issue posts a
 pass/fail receipt. Use `--no-contribute` to never offer publishing, or `--prepare-submission` to stage
 the safe file in a clean `pubrun-share/` folder for a manual browser attach.
+
+### `pubrun bundle`
+Exports one or more tracked runs into a portable, share-safe `.zip` or `.tar.gz` provenance bundle with a SHA-256 inventory (`bundle_manifest.json`) and optional Research Object Crate (RO-Crate) 1.1 JSON-LD metadata (`ro-crate-metadata.json`). A fail-closed share-safety gate redacts secrets, home paths, usernames, hostnames, and custom `--redact-literal`/`--redact-pattern` needles and writes zero archive files if any leak survives. Pass `--verify ARCHIVE` to verify an existing bundle archive in memory without extracting it to disk.
+```bash
+pubrun bundle                                                      # Latest run to .zip
+pubrun bundle 1 2 -o study.tar.gz --ro-crate --license CC-BY-4.0   # Multi-run tar.gz with RO-Crate 1.1
+pubrun bundle --all -s completed -n 5 -o batch.zip --include-logs  # Filtered batch with redacted logs
+pubrun bundle --verify study.tar.gz --json                         # In-memory integrity + share-safety check
+```
 
 ### `pubrun clean`
 Interactively delete old run directories. Lists candidates with age and size, then prompts for confirmation.

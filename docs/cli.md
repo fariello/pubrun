@@ -38,7 +38,7 @@ you parse pubrun output in a script, match on the status or level word (for exam
 
 ### Selecting a run
 
-Every command that takes a run (`show`/`report`, `res`/`cpu`/`mem`, `methods`, `inspect`,
+Every command that takes a run (`show`/`report`, `res`/`cpu`/`mem`, `methods`, `bundle`, `inspect`,
 `rerun`, `diff`, `status`, and `combined`) accepts run selectors from the forms below:
 
 | Form | Example | Meaning |
@@ -76,7 +76,7 @@ Commands that scan or select runs share a common set of run-filter flags:
 | `--exit-code CODE` | Include only runs whose exit code equals the integer `CODE`. |
 | `-n N`, `--limit N` | Limit selection to the `N` most recent matching runs. |
 
-`-n`/`--limit` is accepted only by `clean`, `combined`, `methods`, `show`/`report`, and `status`.
+`-n`/`--limit` is accepted only by `bundle` (with `--all`), `clean`, `combined`, `methods`, `show`/`report`, and `status`.
 It is not accepted by `inspect`, `diff`, `rerun`, or `res`/`cpu`/`mem`.
 
 ---
@@ -445,6 +445,81 @@ pubrun bench --quick --local                           # quick local run, then o
 pubrun bench --quick --contribute                      # run and publish via gh without prompting
 pubrun bench --prepare-submission                      # stage redacted file in pubrun-share/ for browser attach
 pubrun bench --submit-file res.redacted.json           # contribute a previously produced redacted file
+```
+
+---
+
+### `bundle`: Portable Provenance Bundle Export
+
+Exports one or more tracked runs into a self-contained, share-safe `.zip` or `.tar.gz` provenance bundle, or verifies an existing bundle archive in memory without extracting files to disk.
+
+```bash
+pubrun bundle [RUN ...] [--dir PATH] [-o|--output PATH] [--format zip|tar.gz]
+              [--ro-crate] [--license ID] [--include-logs] [--no-events]
+              [--all] [--redact-literal TEXT ...] [--redact-pattern REGEX ...]
+              [--force] [--json]
+              [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS]
+              [--older-than AGE] [--exit-code CODE] [-n N]
+
+pubrun bundle --verify ARCHIVE [--json]
+```
+
+**Options:**
+
+| Flag | Description |
+|---|---|
+| `RUN ...` | Zero (single latest matching run), one, or multiple run selectors (recency index, run ID/prefix, directory-name substring, or run directory / `manifest.json` path). Duplicate selectors pointing to the same run directory are deduplicated with a stderr warning. Cannot be combined with `--all` or run-filter flags |
+| `--dir PATH` | Override the output directory to scan |
+| `-o`, `--output PATH` | Destination archive path (expands `~` and environment variables). Defaults to `pubrun-bundle-<safe_run_id>.<ext>` for a single run or `pubrun-bundle-<N>runs-<timestamp>.<ext>` for multiple runs in the current working directory |
+| `--format {zip,tar.gz}` | Archive format. Defaults to inference from `--output` suffix (`.tar.gz`/`.tgz` or `.zip`), otherwise `zip` |
+| `--ro-crate` | Emit a Research Object Crate (RO-Crate) 1.1 JavaScript Object Notation for Linking Data (JSON-LD) descriptor (`ro-crate-metadata.json`) at the archive root |
+| `--license ID` | Optional Software Package Data Exchange (SPDX) license identifier or Uniform Resource Locator (URL) for the RO-Crate Root Data Entity (requires `--ro-crate` and a non-empty value) |
+| `--include-logs` | Include redacted console logs (`stdout.log`, `stderr.log`, `console.log`), gated by the fail-closed share-safety validator |
+| `--no-events` | Omit `events.jsonl` from the bundle |
+| `--all` | Export all runs matching the standard filter flags (cannot be combined with explicit `RUN` selectors) |
+| `--redact-literal TEXT` | Additional non-empty exact string to redact before share-safety gating (repeatable) |
+| `--redact-pattern REGEX` | Additional regular expression to redact before share-safety gating (repeatable; must compile cleanly and must not match the empty string) |
+| `--verify ARCHIVE` | Verify an existing `.zip` or `.tar.gz` bundle archive purely in memory (read-only). Cannot be combined with `RUN` selectors or export flags |
+| `--force` | Overwrite an existing destination archive |
+| `--json` | Emit strict Request for Comments (RFC) 8259 JSON to stdout (`schema_version`, `pubrun_version`, `mode`, plus export or verification fields) while routing notices, warnings, and errors to stderr |
+| `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters). `-n`/`--limit` requires `--all` |
+
+**Allowlisted bundle layout:**
+
+Every exported archive contains only regular files from a strict allowlist:
+
+- `bundle_manifest.json`: Bundle metadata and Secure Hash Algorithm 256 (SHA-256) integrity inventory of all bundled run files.
+- `ro-crate-metadata.json` (optional, when `--ro-crate` is passed): RO-Crate 1.1 JSON-LD graph describing the bundle, runs, and files.
+- `runs/<safe_run_id>/manifest.json`: Schema-valid (`schemas/manifest.schema.json`), parent-hydrated (with transient `is_hydrated` markers stripped), redacted run manifest.
+- `runs/<safe_run_id>/config.resolved.json`: Redacted resolved configuration (when present).
+- `runs/<safe_run_id>/reconciliation.json`: Redacted reconciliation record (when present).
+- `runs/<safe_run_id>/events.jsonl`: Redacted event stream (when present and `--no-events` is not set).
+- `runs/<safe_run_id>/methods.md` / `methods.tex`: Redacted methodology report (auto-generated as `methods.md` when absent).
+- `runs/<safe_run_id>/stdout.log`, `stderr.log`, `console.log`: Redacted console logs (only when `--include-logs` is set).
+
+Raw external datasets and large model files are not archived; provenance bundles record metadata, cryptographic digests, and optional redacted console logs.
+
+**Fail-closed share-safety gate:**
+
+Before writing any archive bytes, `pubrun bundle` redacts every member using union-normalized secret rules (never weaker than defaults), strips home/user-profile paths, masks observed and live usernames and hostnames, applies custom `--redact-literal` and `--redact-pattern` rules, and scrubs `.tar.gz` gzip filename and tar owner/group headers (`uid=0`, `gid=0`, `uname=""`, `gname=""`). The structural share-safety validator then inspects every member in memory. If any finding fails, `pubrun bundle` refuses the export, writes zero archive files to disk, reports non-echoing finding locations and rule IDs to stderr without printing raw leaked values, and exits `1`. Archives are written via temporary files and atomic `os.replace()`.
+
+**Standalone verification (`--verify`):**
+
+`pubrun bundle --verify ARCHIVE` inspects `.zip` and `.tar.gz` archives purely in memory with bounded decompression limits, rejecting path traversal, symlinks, hardlinks, encrypted zip members, duplicate members, embedded gzip filenames, non-zero tar identity headers, SHA-256 or size mismatches, undeclared members, invalid RO-Crate graphs, and share-safety findings. Under `--json`, both valid (`exit 0`) and invalid (`exit 1`) verification results emit pure JSON to stdout.
+
+**Exit codes:**
+
+- `0`: Export succeeded or verified archive passed all integrity, RO-Crate, and share-safety checks.
+- `1`: Runtime failure (missing or ambiguous run, run without `manifest.json`, destination exists without `--force`, fail-closed share-safety refusal, or failed `--verify` check).
+- `2`: Invalid CLI arguments, invalid or empty-matching `--redact-pattern`, blank `--redact-literal`/`--license`/`--output`, or incompatible flag combinations.
+
+**Examples:**
+```bash
+pubrun bundle                                                           # Latest run to ./pubrun-bundle-<id>.zip
+pubrun bundle 1 2 -o study.tar.gz --ro-crate --license CC-BY-4.0        # Multi-run tar.gz with RO-Crate 1.1
+pubrun bundle --all -s completed -n 5 -o batch.zip --include-logs       # Filtered batch with redacted logs
+pubrun bundle 1 --redact-literal ACME-INTERNAL --redact-pattern 'ID-\d+'
+pubrun bundle --verify study.tar.gz --json                              # In-memory integrity + share-safety check
 ```
 
 ---

@@ -4002,6 +4002,337 @@ def _run_combined(
         pass
 
 
+def _run_bundle(
+    run_ids: Optional[List[str]] = None,
+    output_dir: Optional[str] = None,
+    output_path: Optional[str] = None,
+    archive_format: Optional[str] = None,
+    *,
+    ro_crate: bool = False,
+    license_id: Optional[str] = None,
+    include_logs: bool = False,
+    no_events: bool = False,
+    all_runs_flag: bool = False,
+    redact_literals: Optional[List[str]] = None,
+    redact_patterns: Optional[List[str]] = None,
+    verify: Optional[str] = None,
+    force: bool = False,
+    as_json: bool = False,
+    filter_str: Optional[str] = None,
+    not_filter_str: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    not_status_filter: Optional[str] = None,
+    older_than: Optional[str] = None,
+    exit_code: Optional[int] = None,
+    limit: Optional[int] = None,
+) -> None:
+    """Export one or more runs into a share-safe bundle or verify an existing archive."""
+    selectors = list(run_ids) if run_ids else []
+    has_filters = any(
+        v is not None
+        for v in (
+            filter_str,
+            not_filter_str,
+            status_filter,
+            not_status_filter,
+            older_than,
+            exit_code,
+            limit,
+        )
+    )
+
+    if verify is not None:
+        if not isinstance(verify, str) or not verify.strip():
+            _print_error("--verify requires a non-empty archive path.")
+            sys.exit(2)
+
+        incompatible: List[str] = []
+        if selectors:
+            incompatible.append("RUN")
+        if all_runs_flag:
+            incompatible.append("--all")
+        if output_dir is not None:
+            incompatible.append("--dir")
+        if output_path is not None:
+            incompatible.append("-o/--output")
+        if archive_format is not None:
+            incompatible.append("--format")
+        if ro_crate:
+            incompatible.append("--ro-crate")
+        if license_id is not None:
+            incompatible.append("--license")
+        if include_logs:
+            incompatible.append("--include-logs")
+        if no_events:
+            incompatible.append("--no-events")
+        if force:
+            incompatible.append("--force")
+        if redact_literals:
+            incompatible.append("--redact-literal")
+        if redact_patterns:
+            incompatible.append("--redact-pattern")
+        if filter_str is not None:
+            incompatible.append("-f/--filter")
+        if not_filter_str is not None:
+            incompatible.append("-F/--not-filter")
+        if status_filter is not None:
+            incompatible.append("-s/--status")
+        if not_status_filter is not None:
+            incompatible.append("-S/--not-status")
+        if older_than is not None:
+            incompatible.append("--older-than")
+        if exit_code is not None:
+            incompatible.append("--exit-code")
+        if limit is not None:
+            incompatible.append("-n/--limit")
+
+        if incompatible:
+            _print_error(
+                f"--verify cannot be combined with: {', '.join(incompatible)}."
+            )
+            sys.exit(2)
+
+        expanded_verify = os.path.expanduser(os.path.expandvars(verify))
+        if not expanded_verify.strip():
+            _print_error("--verify resolved to an empty archive path.")
+            sys.exit(2)
+
+        from pubrun.bundle.export import verify_bundle
+
+        vresult = verify_bundle(Path(expanded_verify))
+        if as_json:
+            payload: Dict[str, Any] = {
+                "schema_version": "1.0",
+                "pubrun_version": __version__,
+                "mode": "verify",
+                **vresult.to_dict(),
+            }
+            print(_dump_strict_json(payload, indent=2))
+            if not vresult.valid:
+                sys.exit(1)
+            return
+
+        if vresult.valid:
+            if vresult.ro_crate_present:
+                roc_note = "ro-crate=valid" if vresult.ro_crate_valid else "ro-crate=invalid"
+            else:
+                roc_note = "ro-crate=absent"
+            _out.ok(
+                f"Verified bundle '{vresult.archive_path}' "
+                f"(format={vresult.format}, runs={len(vresult.run_ids)}, "
+                f"files={vresult.file_count}, {roc_note}, share_safe=true)."
+            )
+            return
+
+        _print_error(
+            f"Bundle verification failed for '{vresult.archive_path}' "
+            f"(errors={len(vresult.errors)}, "
+            f"share_safety_findings={len(vresult.share_safety_findings)})."
+        )
+        for err_line in vresult.errors:
+            print(f"  - {err_line}", file=sys.stderr)
+        for finding in vresult.share_safety_findings:
+            print(
+                f"  - [{finding.rule_id}] {finding.member} ({finding.location}): {finding.message}",
+                file=sys.stderr,
+            )
+        sys.exit(1)
+
+    # Export mode flag validation (exit 2 before touching disk).
+    if all_runs_flag and selectors:
+        _print_error("--all cannot be combined with explicit RUN selectors.")
+        sys.exit(2)
+
+    if selectors and has_filters:
+        _print_error(
+            "Run filter flags (-f, -F, -s, -S, --older-than, --exit-code, -n/--limit) "
+            "cannot be combined with explicit RUN selectors."
+        )
+        sys.exit(2)
+
+    if limit is not None and not all_runs_flag:
+        _print_error(
+            f"-n/--limit requires --all (for example: pubrun bundle --all -n {limit})."
+        )
+        sys.exit(2)
+
+    normalized_license: Optional[str] = None
+    if license_id is not None:
+        if not ro_crate:
+            _print_error("--license requires --ro-crate.")
+            sys.exit(2)
+        if not isinstance(license_id, str) or not license_id.strip():
+            _print_error("--license must be a non-empty SPDX identifier or URL.")
+            sys.exit(2)
+        normalized_license = license_id.strip()
+
+    resolved_output_path: Optional[Path] = None
+    if output_path is not None:
+        if not isinstance(output_path, str) or not output_path.strip():
+            _print_error("-o/--output must be a non-empty path.")
+            sys.exit(2)
+        expanded_out = os.path.expanduser(os.path.expandvars(output_path))
+        if not expanded_out.strip():
+            _print_error("-o/--output resolved to an empty path.")
+            sys.exit(2)
+        resolved_output_path = Path(expanded_out)
+
+    validated_literals: List[str] = []
+    if redact_literals:
+        for lit in redact_literals:
+            if not isinstance(lit, str) or lit == "":
+                _print_error("--redact-literal must be a non-empty string.")
+                sys.exit(2)
+            validated_literals.append(lit)
+
+    validated_patterns: List[str] = []
+    if redact_patterns:
+        for pat in redact_patterns:
+            if not isinstance(pat, str) or pat == "":
+                _print_error(
+                    "Invalid --redact-pattern regex: pattern must be a non-empty regex "
+                    "that does not match the empty string."
+                )
+                sys.exit(2)
+            try:
+                compiled_pat = re.compile(pat)
+            except re.error as exc:
+                _print_error(f"Invalid --redact-pattern regex: {exc}")
+                sys.exit(2)
+            if compiled_pat.search("") is not None:
+                _print_error(
+                    "Invalid --redact-pattern regex: pattern must not match the empty string."
+                )
+                sys.exit(2)
+            validated_patterns.append(pat)
+
+    from pubrun.bundle.export import (
+        BundleError,
+        BundleExportOptions,
+        BundleShareSafetyError,
+        export_bundle,
+    )
+    from pubrun.status import AmbiguousRunSelectorError, filter_runs, scan_runs
+
+    all_runs = scan_runs(output_dir, keep_manifest=False)
+    if not selectors:
+        run_limit = limit if all_runs_flag else 1
+        try:
+            target_runs = filter_runs(
+                all_runs,
+                filter_str=filter_str,
+                status_filter=status_filter,
+                limit=run_limit,
+                older_than=older_than,
+                exit_code=exit_code,
+                not_filter_str=not_filter_str,
+                not_status_filter=not_status_filter,
+            )
+        except ValueError as exc:
+            _print_error(str(exc))
+            sys.exit(1)
+        if not target_runs:
+            _print_error(_format_no_runs_error(len(all_runs), output_dir))
+            sys.exit(1)
+    else:
+        target_runs = []
+        seen_dirs: Set[Path] = set()
+        for rid in selectors:
+            try:
+                run_info = _resolve_run_selector_or_path(rid, output_dir, runs=all_runs)
+            except AmbiguousRunSelectorError as exc:
+                _emit_ambiguous_selector(exc)
+                sys.exit(1)
+            if run_info is None:
+                _print_error(f"Run selector '{rid}' not found.")
+                sys.exit(1)
+            canonical = _safe_resolve_path(run_info.run_dir)
+            if canonical in seen_dirs:
+                _print_warn(
+                    f"Duplicate run selector '{rid}' resolves to already-selected run "
+                    f"'{run_info.run_dir.name}'; skipping duplicate."
+                )
+                continue
+            seen_dirs.add(canonical)
+            target_runs.append(run_info)
+
+    for run_entry in target_runs:
+        manifest_file = run_entry.run_dir / "manifest.json"
+        if not manifest_file.is_file():
+            lock_file = run_entry.run_dir / ".pubrun.lock"
+            if lock_file.exists():
+                status_label = getattr(run_entry, "status", None) or "crashed/running"
+                hint = (
+                    " Use -s completed with --all to exclude unfinished runs."
+                    if all_runs_flag
+                    else ""
+                )
+                _print_error(
+                    f"Run '{run_entry.run_dir.name}' is currently {status_label} "
+                    f"and does not have a manifest.json.{hint}"
+                )
+            else:
+                _print_error(
+                    f"Run directory '{run_entry.run_dir}' does not contain a manifest.json."
+                )
+            sys.exit(1)
+
+    options = BundleExportOptions(
+        output_path=resolved_output_path,
+        format=archive_format,
+        ro_crate=bool(ro_crate),
+        license_id=normalized_license,
+        include_logs=bool(include_logs),
+        include_events=not bool(no_events),
+        redact_literals=tuple(validated_literals),
+        redact_patterns=tuple(validated_patterns),
+        force=bool(force),
+    )
+
+    try:
+        result = export_bundle([r.run_dir for r in target_runs], options)
+    except BundleShareSafetyError as exc:
+        _print_error(
+            f"Bundle export refused by fail-closed share-safety gate "
+            f"({len(exc.report.findings)} finding(s)); zero archive files were written."
+        )
+        for finding in exc.report.findings:
+            print(
+                f"  - [{finding.rule_id}] {finding.member} ({finding.location}): {finding.message}",
+                file=sys.stderr,
+            )
+        sys.exit(1)
+    except FileExistsError as exc:
+        msg = str(exc).replace("use force=True to overwrite", "pass --force to overwrite")
+        if "--force" not in msg:
+            msg = f"{msg} Pass --force to overwrite."
+        _print_error(msg)
+        sys.exit(1)
+    except (BundleError, ValueError, OSError) as exc:
+        _print_error(f"Bundle export failed: {exc}")
+        sys.exit(1)
+
+    for warning in result.warnings:
+        _print_warn(warning)
+
+    if as_json:
+        export_payload: Dict[str, Any] = {
+            "schema_version": "1.0",
+            "pubrun_version": __version__,
+            "mode": "export",
+            **result.to_dict(),
+        }
+        print(_dump_strict_json(export_payload, indent=2))
+        return
+
+    roc_note = "ro-crate=included" if result.ro_crate else "ro-crate=none"
+    _out.ok(
+        f"Exported share-safe bundle to '{result.output_path}' "
+        f"(format={result.format}, runs={len(result.run_ids)}, "
+        f"files={result.file_count}, archive_bytes={result.archive_bytes}, {roc_note})."
+    )
+
+
 def _show_info() -> None:
     """Print hardware, invocation, and import-mode diagnostics for debugging."""
     from pubrun.capture.hardware import get_hardware
@@ -4363,7 +4694,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             "  Setup & run:    init, run, meta, self-check\n"
             "  Inspect runs:   status, show, diff, inspect, rerun, combined\n"
             "  Resources:      res (resources), cpu, mem\n"
-            "  Publish & UI:   methods, cite, ui (tui/gui), bench\n"
+            "  Publish & UI:   methods, bundle, cite, ui (tui/gui), bench\n"
             "  Maintenance:    roots, clean, report-bug"
         ),
         epilog=(
@@ -4559,6 +4890,116 @@ def main(argv: Optional[List[str]] = None) -> None:
     gh_group.add_argument("--no-submit", action="store_true", help="Skip the end-of-run contribution offer entirely.")
     gh_group.add_argument("--gh-repo", metavar="OWNER/NAME", default=None,
                           help=f"Target GitHub repo for the contribution (default {_DEFAULT_BENCH_REPO}).")
+
+    # ---------------- Bundle Subparser ----------------
+    bundle_parser = subparsers.add_parser(
+        "bundle",
+        help="Export or verify a portable, fail-closed share-safe provenance bundle (.zip or .tar.gz).",
+        description=(
+            "Export one or more tracked runs into a portable .zip or .tar.gz provenance bundle "
+            "guarded by a fail-closed share-safety validator, with optional RO-Crate 1.1 JSON-LD "
+            "metadata. Pass --verify ARCHIVE to verify an existing bundle archive in memory "
+            "without extracting files to disk."
+        ),
+        epilog=(
+            "Examples:\n"
+            f"  {prog_name} bundle\n"
+            f"  {prog_name} bundle 1 -o run1.zip\n"
+            f"  {prog_name} bundle 1 2 --format tar.gz --ro-crate --license CC-BY-4.0\n"
+            f"  {prog_name} bundle --all -s completed -n 5 -o study.tar.gz --include-logs\n"
+            f"  {prog_name} bundle --verify study.tar.gz --json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    bundle_parser.add_argument(
+        "run_ids",
+        type=str,
+        nargs="*",
+        metavar="RUN",
+        help=(
+            "Zero (single latest matching run), one, or multiple run selectors "
+            "(recency index #1/#2 as 1/2, run ID/prefix, directory-name substring, "
+            "or run directory / manifest.json path)."
+        ),
+    )
+    bundle_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
+    bundle_parser.add_argument(
+        "-o",
+        "--output",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Destination archive path (defaults to a deterministic filename in the current working directory).",
+    )
+    bundle_parser.add_argument(
+        "--format",
+        type=str,
+        choices=["zip", "tar.gz"],
+        default=None,
+        help="Archive format: zip or tar.gz (default: inferred from --output suffix, else zip).",
+    )
+    bundle_parser.add_argument(
+        "--ro-crate",
+        action="store_true",
+        help="Emit RO-Crate 1.1 JSON-LD metadata (ro-crate-metadata.json) at the archive root.",
+    )
+    bundle_parser.add_argument(
+        "--license",
+        type=str,
+        default=None,
+        metavar="ID",
+        help="Optional SPDX identifier or URL license for the RO-Crate Root Data Entity (requires --ro-crate).",
+    )
+    bundle_parser.add_argument(
+        "--include-logs",
+        action="store_true",
+        help="Include redacted console logs (stdout.log, stderr.log, console.log) gated by the fail-closed share-safety validator.",
+    )
+    bundle_parser.add_argument(
+        "--no-events",
+        action="store_true",
+        help="Omit events.jsonl from the bundle.",
+    )
+    bundle_parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Bundle all runs matching the standard filter flags (cannot be combined with explicit RUN selectors).",
+    )
+    bundle_parser.add_argument(
+        "--redact-literal",
+        type=str,
+        action="append",
+        default=None,
+        metavar="TEXT",
+        help="Additional exact non-empty literal string to redact before share-safety gating (repeatable).",
+    )
+    bundle_parser.add_argument(
+        "--redact-pattern",
+        type=str,
+        action="append",
+        default=None,
+        metavar="REGEX",
+        help="Additional regular expression to redact before share-safety gating (repeatable; must not match the empty string).",
+    )
+    bundle_parser.add_argument(
+        "--verify",
+        type=str,
+        default=None,
+        metavar="ARCHIVE",
+        help="Verify an existing .zip or .tar.gz bundle archive in memory for integrity, RO-Crate validity, and share safety (read-only).",
+    )
+    bundle_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite an existing destination archive.",
+    )
+    bundle_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit strict RFC 8259 JSON to stdout while routing notices, warnings, and errors to stderr.",
+    )
+    _add_run_filter_args(bundle_parser)
 
     # ---------------- Clean Subparser ----------------
     clean_parser = subparsers.add_parser(
@@ -5334,6 +5775,32 @@ def main(argv: Optional[List[str]] = None) -> None:
             not_filter_str=getattr(args, "not_filter", None),
             not_status_filter=getattr(args, "not_status", None),
             force_remote_locks=getattr(args, "force_remote_locks", False),
+        )
+        executed = True
+
+    elif args.command == "bundle":
+        _run_bundle(
+            getattr(args, "run_ids", None),
+            output_dir=getattr(args, "dir", None),
+            output_path=getattr(args, "output", None),
+            archive_format=getattr(args, "format", None),
+            ro_crate=getattr(args, "ro_crate", False),
+            license_id=getattr(args, "license", None),
+            include_logs=getattr(args, "include_logs", False),
+            no_events=getattr(args, "no_events", False),
+            all_runs_flag=getattr(args, "all", False),
+            redact_literals=getattr(args, "redact_literal", None),
+            redact_patterns=getattr(args, "redact_pattern", None),
+            verify=getattr(args, "verify", None),
+            force=getattr(args, "force", False),
+            as_json=getattr(args, "as_json", False),
+            filter_str=getattr(args, "filter", None),
+            not_filter_str=getattr(args, "not_filter", None),
+            status_filter=getattr(args, "status", None),
+            not_status_filter=getattr(args, "not_status", None),
+            older_than=getattr(args, "older_than", None),
+            exit_code=getattr(args, "exit_code", None),
+            limit=getattr(args, "limit", None),
         )
         executed = True
 
