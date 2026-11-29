@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Sync bundle schema keys, schema-enum values, identity extraction, and structural redaction with invocation.executable and directory_fingerprint.
 - Work-Kind: bug
@@ -21,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203, PR-204
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-28 /plan-review (Antigravity / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010
 - 2026-11-28 /assess compatibility (Antigravity): assessed; proposed 1 finding (`COMPAT-01`) with 4 execution items
@@ -72,18 +74,18 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-02 Redact `invocation.executable` in `redact_manifest_for_bundle` in `src/pubrun/bundle/redact.py`
   - Depends on: E-05
-  - Expected outcome: In the `# 5. Invocation` block of `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`, when `invocation.executable` is a dict: (a) `path` and `real_path`, and `container.image_path` when `container` is a dict, become `REDACTED` when non-null, bumping the `structural` count as the existing fields do; (b) `invoked` and `container.image` become `REDACTED` when the value is an absolute local path, defined as a value that starts with `/`, `\`, or `~`, starts with `file:` (case-insensitive), or matches `share_safety._WINDOWS_DRIVE_RE`; otherwise they are scrubbed with `_scrub_string(_redact_value_string_heuristics(value, norm_cfg), ...)`, the treatment `invocation.script` fields already get; (c) `shebang` is scrubbed the same way and never replaced wholesale; (d) `basename`, `format`, `sha256`, `sha256_skipped`, `size_bytes`, `mtime`, `ctime`, `version`, `capture_state`, `container.runtime`, `container.subcommand`, `container.image_size_bytes`, `container.image_mtime`, `container.image_sha256`, and `container.image_sha256_skipped` are left for the existing whole-manifest scrub pass (`# 19.`) only. Under this rule, `python3`, `./run.sh`, `img.sif`, `alpine:3.20`, `ghcr.io/org/img:1.0`, `docker://alpine:3.20`, and `library://lab/col/img:1` are kept. `/opt/site/bin/solver`, `~/bin/x`, `C:\tools\x.exe`, `C:/tools/x.exe`, and `file:///scratch/img.sif` are replaced.
+  - Expected outcome: In the `# 5. Invocation` block of `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`, when `invocation.executable` is a dict: (a) `path` and `real_path`, and `container.image_path` when `container` is a dict, become `REDACTED` when non-null and not already `REDACTED`, bumping the `structural` count as the existing fields do; (b) when `invoked` or `container.image` is a `str` (`isinstance(value, str)`), it becomes `REDACTED` (bumping `structural` when `value != REDACTED`) if the value is an absolute local path, defined as a value that starts with `/`, `\`, or `~`, starts with `file:` (case-insensitive), or matches `share_safety._WINDOWS_DRIVE_RE`; otherwise it is scrubbed with `_scrub_string(_redact_value_string_heuristics(value, norm_cfg), ...)`, the treatment `invocation.script` fields already get; (c) `shebang` (when `isinstance(..., str)`) is scrubbed the same way and never replaced wholesale; (d) `basename`, `format`, `sha256`, `sha256_skipped`, `size_bytes`, `mtime`, `ctime`, `version`, `capture_state`, `container.runtime`, `container.subcommand`, `container.image_size_bytes`, `container.image_mtime`, `container.image_sha256`, and `container.image_sha256_skipped` are left for the existing whole-manifest scrub pass (`# 19.`) only. Under this rule, `python3`, `./run.sh`, `img.sif`, `alpine:3.20`, `ghcr.io/org/img:1.0`, `docker://alpine:3.20`, and `library://lab/col/img:1` are kept. `/opt/site/bin/solver`, `~/bin/x`, `C:\tools\x.exe`, `C:/tools/x.exe`, and `file:///scratch/img.sif` are replaced.
   - Execution state: pending
 
 ### Task group 3: Behavioral tests for bundled `invocation.executable` and `directory_fingerprint` schema conformance
 
 - [ ] E-03 Add behavioral share-safety tests in `tests/test_bundle_share_safety.py`
   - Depends on: E-01, E-05
-  - Expected outcome: Tests drive the public functions and assert on their results, without reading production source. They show that: (1) `IdentityContext.from_manifest_and_runtime` returns the home prefix found in each of `invocation.executable.path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path`; (2) `check_manifest_share_safe` reports `unredacted_manifest_field` at each of `invocation.executable.path`, `invocation.executable.real_path`, and `invocation.executable.container.image_path` when it holds a non-home host path such as `/opt/site/bin/tool`; (3) it reports no such finding when `invocation.executable` is absent, when `container` is `null`, or when the three fields are `REDACTED`; (4) it reports no `key_identity_username` or `key_identity_hostname` finding on a share-safe manifest when the username or hostname equals a schema key in these areas (at least `container`, `runtime`, `image`, `bounds`, `truncated`); (5) it reports no `identity_username` finding on `dataset_format` when the username equals that field's value (`parquet`).
+  - Expected outcome: Tests drive the public functions and assert on their results, without reading production source, and build synthetic home paths with the file's `_linux_home`/`_win_home`/`_mac_home` helpers (no static `/home/...` or `C:\Users\...` literals). They show that: (1) `IdentityContext.from_manifest_and_runtime` returns the home prefix found in each of `invocation.executable.path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path`; (2) `check_manifest_share_safe` reports `unredacted_manifest_field` at each of `invocation.executable.path`, `invocation.executable.real_path`, and `invocation.executable.container.image_path` when it holds a non-home host path such as `/opt/site/bin/tool`; (3) it reports no such finding when `invocation.executable` is absent, when `container` is `null`, or when the three fields are `REDACTED`; (4) it reports no `key_identity_username` or `key_identity_hostname` finding on a share-safe manifest when the username or hostname equals a schema key in these areas (at least `container`, `runtime`, `image`, `bounds`, `truncated`); (5) it reports no `identity_username` finding on `dataset_format` when the username equals that field's value (`parquet`) or on `data_files.hashing_summary.on_over_budget` when the username equals that field's value (`sample_hash` or `skip`).
   - Execution state: pending
 - [ ] E-04 Add behavioral redaction and JSON-Schema validation tests in `tests/test_bundle_redact.py`
   - Depends on: E-01, E-02, E-05
-  - Expected outcome: Tests start from a schema-valid unredacted manifest that holds `invocation.executable` (with a container object whose `image` and `image_path` are an absolute non-home path) and a `data_files` record with a `directory_fingerprint` object. Each test runs `redact_manifest_for_bundle`, then `check_manifest_share_safe`, then `jsonschema.validate` against `schemas/manifest.schema.json`. With the username or hostname set to each of `container`, `runtime`, `bounds`, `truncated`, and `parquet`, each test asserts that: no key in `invocation.executable` or `directory_fingerprint` equals `"<redacted>"`; `dataset_format` keeps its original value; the share-safety report is safe; and schema validation passes. A further test asserts that `path`, `real_path`, `container.image_path`, and an absolute `invoked` or `container.image` become `"<redacted>"`; that a bare `invoked` such as `apptainer` and a registry `image` such as `alpine:3.20` or `ghcr.io/org/img:1.0` are kept; and that `basename` and `sha256` are unchanged.
+  - Expected outcome: Tests start from a schema-valid unredacted manifest (using `_linux_home`/`_win_home` for synthetic home paths) that holds `invocation.executable` (with a `shebang` and a container object whose `image` and `image_path` are an absolute non-home path), a `data_files` record with a `directory_fingerprint` object, and `data_files.hashing_summary.on_over_budget`. Each test runs `redact_manifest_for_bundle`, then `check_manifest_share_safe`, then `jsonschema.validate` against `schemas/manifest.schema.json`. With the username or hostname set to each of `container`, `runtime`, `bounds`, `truncated`, `parquet`, and `sample_hash`, each test asserts that: no key in `invocation.executable`, `directory_fingerprint`, or `hashing_summary` equals `"<redacted>"`; `dataset_format` and `on_over_budget` keep their original values; the share-safety report is safe; and schema validation passes. Further tests assert that: `path`, `real_path`, `container.image_path`, and absolute local `invoked`/`container.image` forms (`/opt/site/bin/solver`, `~/bin/x`, `C:\tools\x.exe`, `file:///scratch/img.sif`) become `"<redacted>"`; a bare `invoked` such as `apptainer`, a relative `./run.sh`, and registry references (`alpine:3.20`, `ghcr.io/org/img:1.0`, `docker://alpine:3.20`) are kept; `shebang` keeps `#!/usr/bin/env python3` verbatim and scrubs a home-embedded shebang (`#!<home>/venv/bin/python` -> `#!<redacted>/venv/bin/python`) without replacing it wholesale; and `basename` and `sha256` are unchanged.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -94,6 +96,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 - `schemas/manifest.schema.json` sets `"additionalProperties": false` on `$defs.executable_identity`, on its `container` object, on `$defs.directory_fingerprint_summary`, on `$defs.file_provenance_record`, and on `data_files.hashing_summary`. Rewriting any of their property keys to `"<redacted>"` therefore fails schema validation. `dataset_format` is an enum, so rewriting its value fails as well.
 - `pubrun exec` and directory fingerprints are unreleased. Commits `18b0b5b` (`pubrun.exec_wrapper` identity) and `81fc492` (`dir_fingerprint_v1` schema) are not ancestors of tag `v1.4.0`. No released bundle carries these sections.
 - All behavioral tests must test observable inputs and outputs, without AST or regex inspection of production source files.
+- `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py` build synthetic home paths and tokens at runtime via `_linux_home`, `_win_home`, `_mac_home`, and `_fake_tok` so the repository's pre-commit path sanitizer never rejects static `/home/...` or `C:\Users\...` literals.
 
 ## Findings
 
@@ -126,7 +129,7 @@ None in this child plan; `COMPAT-10` is documented in the orchestrator (`d6gyw9`
 
 ## Required tests / validation
 
-Run `pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v` and `mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, and paste the exact runner output.
+Run `python -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v -p randomly` and three-platform `mypy` (`python -m mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, `python -m mypy --platform win32 src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, and `python -m mypy --platform darwin src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`), and paste the exact runner output.
 
 ## Spec / documentation sync
 
@@ -145,19 +148,19 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Observed evidence:
   - Result: pending
 - [ ] V-02 validates E-02
-  - Required evidence: Paste `git diff src/pubrun/bundle/redact.py` showing the `invocation.executable` handling in the `# 5. Invocation` block of `redact_manifest_for_bundle`, including the absolute-path rule. Also paste the passing `pytest tests/test_bundle_redact.py tests/test_bundle_export.py -v` output.
+  - Required evidence: Paste `git diff src/pubrun/bundle/redact.py` showing the `invocation.executable` handling in the `# 5. Invocation` block of `redact_manifest_for_bundle`, including the `isinstance(..., str)` guard, conditional `structural` bump, and absolute-path rule. Also paste the passing `python -m pytest tests/test_bundle_redact.py tests/test_bundle_export.py -v -p randomly` output.
   - Observed evidence:
   - Result: pending
 - [ ] V-03 validates E-03
-  - Required evidence: Paste the `pytest tests/test_bundle_share_safety.py -v` output. For each of the five behaviors listed in E-03, name the passing test that pins it. Test names are pointers only; the behavior is the bar.
+  - Required evidence: Paste the `python -m pytest tests/test_bundle_share_safety.py -v -p randomly` output. For each of the five behaviors listed in E-03 (including both `dataset_format` and `on_over_budget` in behavior (5)), name the passing test that pins it. Test names are pointers only; the behavior is the bar.
   - Observed evidence:
   - Result: pending
 - [ ] V-04 validates E-04
-  - Required evidence: Paste the `pytest tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v` output, and for each collision value (`container`, `runtime`, `bounds`, `truncated`, `parquet`) and the absolute-path, bare-name, and registry-reference cases in E-04, name the passing test that pins it. Also paste the `mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py` output showing exit 0.
+  - Required evidence: Paste the `python -m pytest tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v -p randomly` output, and for each collision value (`container`, `runtime`, `bounds`, `truncated`, `parquet`, `sample_hash`), each absolute-path form (`/`, `~`, Windows drive, `file:`), bare/relative/registry preservation, and `shebang` preservation plus home-path scrubbing in E-04, name the passing test that pins it. Also paste the output of `python -m mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, `python -m mypy --platform win32 src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, and `python -m mypy --platform darwin src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py` showing exit 0.
   - Observed evidence:
   - Result: pending
 - [ ] V-05 validates E-05
-  - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the `invocation.executable` collection in `IdentityContext.from_manifest_and_runtime` and the three new `_REQUIRED_REDACTED_MANIFEST_FIELDS` entries. Also paste the passing `pytest tests/test_bundle_share_safety.py -v` lines for E-03 behaviors (1), (2), and (3).
+  - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the `invocation.executable` collection in `IdentityContext.from_manifest_and_runtime` and the three new `_REQUIRED_REDACTED_MANIFEST_FIELDS` entries. Also paste the passing `python -m pytest tests/test_bundle_share_safety.py -v -p randomly` lines for E-03 behaviors (1), (2), and (3).
   - Observed evidence:
   - Result: pending
 

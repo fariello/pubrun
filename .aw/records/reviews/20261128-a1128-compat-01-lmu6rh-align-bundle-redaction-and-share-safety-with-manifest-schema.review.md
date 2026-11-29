@@ -2,8 +2,8 @@
 
 - Subject-Id: lmu6rh
 - Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity (Claude Opus 5.5)
+- Reviewed-At: 2026-11-29
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -104,5 +104,91 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. E-05 and V-05 were added, so rule 1 required one. I re-read the full revised plan against R1 through R4 and swept for stale wording (`[REDACTED]`, `container_image_identity`, `separator`, every `E-0n` reference in dependencies, Proposed changes, and V-items). The sweep found one more wording gap: Goal point 2 said the gate rejects the fields "when they are not" redacted, without the non-null condition. I fixed it in the same pass. No further findings. `aw ipd lint --phase review-finalize --agent` and `--phase author --agent` both exit `0` (`outcome: clean`).
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete revised text of `.aw/records/plans/pending/20261128-a1128-compat-01-lmu6rh-align-bundle-redaction-and-share-safety-with-manifest-schema.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 0 findings). Both Mermaid diagrams match the text (requirement 12(d), (e)). Writing and precision updates: clarified E-02 string/already-redacted guards and `structural` count bump, aligned E-03/E-04 with V-03/V-04 on `on_over_budget`, `shebang`, and absolute-path forms, documented the test-helper path convention, and aligned validation commands with CI.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| E-02, V-02 | Did not explicitly state `isinstance(value, str)` guard or `structural` bump on `(b)` | Added `isinstance(..., str)` guard and `value != REDACTED` `structural` bump on `(a)` and `(b)` | PR-202 |
+| E-03, E-04, V-03, V-04 | Tested only `dataset_format` (`parquet`) and leading-`/` path; omitted `on_over_budget`, `shebang`, and other absolute-path forms | Added `on_over_budget` (`sample_hash`), `shebang` preservation and home scrubbing, and `~`, Windows-drive, `file:`, `./run.sh`, and `docker://` cases | PR-201 |
+| E-03, E-04, Project conventions | Did not mention `_linux_home`/`_win_home`/`_fake_tok` helpers | Noted the synthetic-path test helpers so pre-commit path sanitization passes | PR-203 |
+| Required tests, V-02..V-05 | Bare `pytest` and default `mypy` only | Updated to `python -m pytest ... -p randomly` and three-platform `mypy` (`mypy`, `--platform win32`, `--platform darwin`) | PR-204 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-compat`, `- Order: 1`, `- Item-Dependencies: none`), `- Scope-Paths:` (4 files), 5 E-items in 3 task groups, and orchestrator `d6gyw9` (now present in workspace).
+
+1. Yes: changes bundled `manifest.json` redaction and share-safety verdicts for `invocation.executable` and directory fingerprints.
+2. Yes: `src/pubrun/bundle/share_safety.py` and `src/pubrun/bundle/redact.py` guard private data (host paths, usernames, hostnames) in shared bundles.
+3. No: two source modules in one package plus their two test modules.
+4. Yes: `- Scope-Paths:` lists all four files.
+5. Yes: a mistake can leak host paths into a shared bundle or break `schemas/manifest.schema.json` conformance.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: `src/pubrun/bundle/share_safety.py` (`_SCRUB_SKIP_KEYS`:109-154, `_SCHEMA_STRUCTURAL_KEYS`:160-544, `_WINDOWS_DRIVE_RE`:591, `IdentityContext.from_manifest_and_runtime`:820-964, `_REQUIRED_REDACTED_MANIFEST_FIELDS`:1324-1339, `_check_manifest_structural`:1342-1370); `src/pubrun/bundle/redact.py` (imports:15-43, `# 5. Invocation`:462-504, `# 19.`:748-773); `schemas/manifest.schema.json` (`$defs.executable_identity`, `$defs.directory_fingerprint_summary`, all `properties` and `enum` keys); `tests/test_bundle_share_safety.py`:1-60; `tests/test_bundle_redact.py`:1-60; `.aw/records/plans/pending/20261128-a1128-compat-00-d6gyw9-compatibility-assessment-remediation-set.ipd.md`.
+- Verified with targeted check: walking every `properties` map and `enum` in `schemas/manifest.schema.json` against `share_safety` confirmed exactly 33 missing property keys and 2 missing enum keys (`dataset_format`, `on_over_budget`), matching E-01 character for character.
+- Verified with targeted check: `python -m mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, `--platform win32`, and `--platform darwin` all exited `0` (`Success: no issues found in 2 source files`).
+- Verified: orchestrator `d6gyw9` is now present in this workspace (lines 71, 77, 89-90) and matches `lmu6rh` completely (`COMPAT-10` deferred with `Carrier-Declined` in `d6gyw9`).
+
+### Step R2
+
+- Checked: E/V bijection (E-01..E-05 to V-01..V-05), `- Scope-Paths:` completeness, dependencies (`E-02` on `E-05`, `E-03` on `E-01, E-05`, `E-04` on `E-01, E-02, E-05`), five-point execution contract, and runtime-demonstration reachability (all V-items demand diffs, one-off schema-walk output, pytest, or mypy; reachable by construction).
+- Found: E-02 needed explicit `isinstance(..., str)` guard and conditional `structural` bump on `(b)` (PR-202), and E-03/E-04 needed the `_linux_home`/`_win_home` pre-commit helper convention (PR-203).
+
+### Step R3
+
+- Checked: B. Security and privacy, full form.
+- Confirmed `_WINDOWS_DRIVE_RE` (`^[A-Za-z]:[/\\]`) safely distinguishes Windows drive paths (`C:\tools\x.exe`, `C:/tools/x.exe`) from single-letter container image tags (such as `r:4.3`), and `file:`/`~`/`/`/`\` catch local paths without corrupting registry references (`docker://`, `ghcr.io/...`, `library://`).
+- Confirmed E-03/E-04 synthetic path helper convention avoids committing literal home paths (PR-203).
+
+### Step R4
+
+- Checked: A, C, D, E, F, right-sizing (5 focused E-items, 4 Scope-Paths), and spec/doc sync (`docs/architecture.md#19. Redaction Model`, `docs/cli.md`, unreleased status confirmed).
+- Found: E-03/E-04 left `on_over_budget`, `shebang`, and non-`/` absolute-path forms untested (PR-201); Required tests and V-04 omitted `-p randomly` and `--platform win32`/`--platform darwin` `mypy` checks (PR-204).
+
+### Step R7
+
+- Checked: Set `a1128-compat` orchestrator `d6gyw9` and sibling `hs7ist` (depends on `executed:lmu6rh`, `executed:mcm1er`), plus cross-Set plans touching `bundle/share_safety.py` and `bundle/redact.py` (`gjtlc8`, `wr3nlm`, `d30p1u`).
+- Confirmed all changes are disjoint and compatible (`d30p1u` explicitly computes cached matchers from `IdentityContext` fields populated by `lmu6rh`, and `gjtlc8`/`wr3nlm` touch PEM blocks, `_is_safe_redacted_value`, `environment.variables`, and JSONL).
+
+### Step S5
+
+- Checked: all 4 Round 2 findings have Low Remediation Risk and were fixed directly from repository evidence. Zero open questions remain and no human decision is needed.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | MEDIUM | UNDER-SCOPE | R4 E test coverage | `.aw/records/plans/pending/20261128-a1128-compat-01-lmu6rh-align-bundle-redaction-and-share-safety-with-manifest-schema.ipd.md:64,75,82,86,152,156` | E-01 adds `on_over_budget` to `_SCRUB_SKIP_KEYS`, E-02 (c) requires scrub-only `shebang`, and E-02 (b) defines five absolute-local-path forms, but E-03/E-04 omitted assertions on `on_over_budget`, `shebang`, and `~`/Windows-drive/`file:` forms. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `on_over_budget` (`sample_hash`) to E-03 (5), E-04, V-03, V-04; added `shebang` preservation/home-scrubbing and `~`, Windows-drive, `file:`, `./run.sh`, and `docker://` cases to E-04 and V-04. Recommendation strength: strong. |
+| PR-202 | LOW | IN-SCOPE | R2 / R4 executability | `.aw/records/plans/pending/20261128-a1128-compat-01-lmu6rh-align-bundle-redaction-and-share-safety-with-manifest-schema.ipd.md:75`; `src/pubrun/bundle/redact.py:467-470,488-493` | E-02 (b) did not explicitly specify `isinstance(value, str)` before string prefix/regex checks or the `value != REDACTED` `structural` count bump matching `(a)`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `isinstance(..., str)` guard and `value != REDACTED` `structural` bump in E-02 and V-02. Recommendation strength: medium. |
+| PR-203 | LOW | IN-SCOPE | R2 / R3 test conventions | `tests/test_bundle_share_safety.py:23-42`; `tests/test_bundle_redact.py:31-42`; `.aw/records/plans/pending/20261128-a1128-compat-01-lmu6rh-align-bundle-redaction-and-share-safety-with-manifest-schema.ipd.md:82,86,96` | Both bundle test files construct synthetic home paths via `_linux_home`/`_win_home`/`_mac_home` to satisfy the pre-commit path sanitizer, but `lmu6rh` did not note this convention for E-03/E-04. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Documented the test-helper convention in Project conventions, E-03, and E-04. Recommendation strength: medium. |
+| PR-204 | LOW | UNDER-SCOPE | R4 E CI parity | `.aw/records/plans/pending/20261128-a1128-compat-01-lmu6rh-align-bundle-redaction-and-share-safety-with-manifest-schema.ipd.md:129,156`; `.github/workflows/ci.yml:257-262`; `pyproject.toml:103` | Required tests and V-items ran bare `pytest` without `-p randomly` and bare `mypy` without `--platform win32` and `--platform darwin`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated Required tests and V-02..V-05 to `python -m pytest ... -p randomly` and three-platform `mypy` (verified clean at review). Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | Keep `container.runtime` and `container.subcommand` out of `_SCRUB_SKIP_KEYS`? | Yes | Add `runtime` and `subcommand` to `_SCRUB_SKIP_KEYS` | Schema types them `["string", "null"]` (not `enum`), so scrubbing them cannot fail JSON Schema validation | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits need another pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read all edited sections (front matter, Workflow history, E-02..E-04, Project conventions, Required tests, V-02..V-05) to confirm full consistency. No new ambiguities or stale tokens remain.
 
 AW-REVIEW: DONE
