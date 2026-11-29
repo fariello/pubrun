@@ -7,6 +7,9 @@
 - Scope-Paths: src/pubrun/, tests/, benchmarks/, scripts/
 - Item-Dependencies: none
 - Status: to-review
+- Coverage: pass
+- Coverage-Fingerprint: 575ac7b588294b78b80d2d857509d62892b31414b57f991fbd755b54e7c48c0a
+- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-edge
@@ -19,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint 575ac7b58829, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 9 child plans (44 execution steps) addressing 70 edge-case findings across pubrun (3 findings deferred on Remediation Risk).
 
 ## Goal
