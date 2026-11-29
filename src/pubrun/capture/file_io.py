@@ -2226,6 +2226,190 @@ def _inspect_local_target(
         if is_symlink:
             record["symlink_target"] = symlink_target
 
+    if entry_type == "directory":
+        if digest_val is not None and not verify_digest:
+            _populate_non_file_digest_fields(
+                record,
+                entry_type="directory",
+                effective_level=effective_level,
+                digest_val=digest_val,
+                alg=alg,
+                verify_digest=verify_digest,
+                obs_time=obs_time,
+                is_finalization=is_finalization,
+                broken_symlink=False,
+            )
+            return None
+
+        if digest_val is not None and verify_digest:
+            if alg == "dir_fingerprint_v1":
+                cfg = resolve_file_io_config(run_instance)
+                if not cfg["directory_fingerprint"] or cfg["dir_max_entries"] <= 0:
+                    record["hash_status"] = "unavailable"
+                    record["hash_status_detail"] = "directory fingerprinting disabled"
+                    record["hash_algorithm"] = alg
+                    record["caller_digest"] = {
+                        "algorithm": alg,
+                        "value": digest_val,
+                        "verified": None,
+                    }
+                    record["digest"] = {"algorithm": alg, "value": digest_val}
+                    record["sha256"] = None
+                    record["observation_time"] = "not_observed"
+                    record["evidence_source"] = "asserted"
+                    record["evidence_strength"] = "asserted_content"
+                    return None
+
+                from pubrun.capture.dir_fingerprint import (
+                    DirectoryFingerprintConfig,
+                    fingerprint_directory,
+                )
+
+                budget = get_or_create_budget_tracker(run_instance)
+                dir_cfg = DirectoryFingerprintConfig.from_file_io_config(cfg)
+                res = fingerprint_directory(
+                    path_str,
+                    config=dir_cfg,
+                    budget=budget,
+                    record_budget_outcome=False,
+                )
+                if res.get("hash_stats") is not None:
+                    record["hash_stats"] = res["hash_stats"]
+                if res.get("directory_fingerprint") is not None:
+                    record["directory_fingerprint"] = res["directory_fingerprint"]
+
+                if res["hash_status"] == "sampled" and isinstance(res.get("digest"), dict):
+                    computed = res["digest"]["value"]
+                    if computed.lower() == digest_val.lower():
+                        budget.record_outcome("directory_fingerprinted")
+                        record["hash_status"] = "sampled"
+                        record["hash_status_detail"] = None
+                        record["hash_algorithm"] = alg
+                        record["caller_digest"] = {
+                            "algorithm": alg,
+                            "value": digest_val,
+                            "verified": True,
+                        }
+                        record["digest"] = res["digest"]
+                        record["sha256"] = None
+                        record["evidence_source"] = "observed"
+                        record["evidence_strength"] = "sampled_content"
+                        record["observation_time"] = obs_time
+                    else:
+                        budget.record_outcome("failed")
+                        record["hash_status"] = "failed"
+                        record["hash_status_detail"] = "caller_digest_mismatch"
+                        record["hash_algorithm"] = alg
+                        record["caller_digest"] = {
+                            "algorithm": alg,
+                            "value": digest_val,
+                            "verified": False,
+                        }
+                        record["digest"] = None
+                        record["sha256"] = None
+                        record["evidence_source"] = "observed"
+                        record["evidence_strength"] = "changed_unverified"
+                        record["observation_time"] = obs_time
+                else:
+                    budget.record_outcome(res["hash_status"])
+                    record["hash_status"] = res["hash_status"]
+                    record["hash_status_detail"] = res["hash_status_detail"]
+                    record["hash_algorithm"] = alg
+                    record["caller_digest"] = {
+                        "algorithm": alg,
+                        "value": digest_val,
+                        "verified": None,
+                    }
+                    record["digest"] = None
+                    record["sha256"] = None
+                    record["change_detected"] = bool(res.get("change_detected", False))
+                    if res.get("change_details") is not None:
+                        record["change_details"] = res["change_details"]
+                    record["evidence_source"] = res["evidence_source"]
+                    record["evidence_strength"] = res["evidence_strength"]
+                    record["observation_time"] = obs_time
+                return None
+
+            _populate_non_file_digest_fields(
+                record,
+                entry_type="directory",
+                effective_level=effective_level,
+                digest_val=digest_val,
+                alg=alg,
+                verify_digest=verify_digest,
+                obs_time=obs_time,
+                is_finalization=is_finalization,
+                broken_symlink=False,
+            )
+            return None
+
+        if effective_level in ("stat", "realpath"):
+            record["hash_status"] = "disabled"
+            record["hash_status_detail"] = f"level is '{effective_level}'"
+            record["hash_algorithm"] = None
+            record["digest"] = None
+            record["sha256"] = None
+            record["observation_time"] = obs_time
+            record["evidence_source"] = "observed"
+            record["evidence_strength"] = "metadata_only"
+            return None
+
+        if effective_level in ("sample_hash", "hash"):
+            cfg = resolve_file_io_config(run_instance)
+            if not cfg["directory_fingerprint"] or cfg["dir_max_entries"] <= 0:
+                record["hash_status"] = "unavailable"
+                record["hash_status_detail"] = "directory fingerprinting disabled"
+                record["hash_algorithm"] = None
+                record["digest"] = None
+                record["sha256"] = None
+                record["observation_time"] = obs_time
+                record["evidence_source"] = "observed"
+                record["evidence_strength"] = "metadata_only"
+                return None
+
+            from pubrun.capture.dir_fingerprint import (
+                DirectoryFingerprintConfig,
+                fingerprint_directory,
+            )
+
+            budget = get_or_create_budget_tracker(run_instance)
+            dir_cfg = DirectoryFingerprintConfig.from_file_io_config(cfg)
+            res = fingerprint_directory(
+                path_str,
+                config=dir_cfg,
+                budget=budget,
+                record_budget_outcome=True,
+            )
+            record["hash_status"] = res["hash_status"]
+            record["hash_status_detail"] = res["hash_status_detail"]
+            record["hash_algorithm"] = res["hash_algorithm"]
+            record["digest"] = res["digest"]
+            record["sha256"] = None
+            record["change_detected"] = bool(res.get("change_detected", False))
+            if res.get("change_details") is not None:
+                record["change_details"] = res["change_details"]
+            record["evidence_source"] = res["evidence_source"]
+            record["evidence_strength"] = res["evidence_strength"]
+            record["observation_time"] = obs_time
+            if res.get("hash_stats") is not None:
+                record["hash_stats"] = res["hash_stats"]
+            if res.get("directory_fingerprint") is not None:
+                record["directory_fingerprint"] = res["directory_fingerprint"]
+            return None
+
+        _populate_non_file_digest_fields(
+            record,
+            entry_type="directory",
+            effective_level=effective_level,
+            digest_val=digest_val,
+            alg=alg,
+            verify_digest=verify_digest,
+            obs_time=obs_time,
+            is_finalization=is_finalization,
+            broken_symlink=False,
+        )
+        return None
+
     if entry_type != "file":
         _populate_non_file_digest_fields(
             record,
