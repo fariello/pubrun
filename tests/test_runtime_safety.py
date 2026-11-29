@@ -375,6 +375,162 @@ def test_write_lock_file_survives_deleted_cwd(
         run.stop()
 
 
+def _make_minimal_run(run_dir: Path, run_id: str = "min00001") -> object:
+    """Create a minimal Run instance with only required lock-file identity fields."""
+    from pubrun.tracker import Run
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    run = Run.__new__(Run)
+    run.run_dir = run_dir
+    run.run_id = run_id
+    run.pid = os.getpid()
+    run.started_at_utc = 1700000000.0
+    return run
+
+
+def test_write_lock_file_handles_unset_optional_attributes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run._write_lock_file writes a redacted lock file when all optional attributes are unset."""
+    from pubrun.tracker import Run
+
+    run_dir = tmp_path / "unset_optional"
+    run = _make_minimal_run(run_dir)
+    assert isinstance(run, Run)
+    run._lock_script_name = "train_custom"
+    monkeypatch.setattr(sys, "argv", ["train.py", "--token", "SecretLockVal123"])
+
+    run._write_lock_file()
+
+    lock_path = run_dir / Run.LOCK_FILENAME
+    assert lock_path.exists()
+    raw_text = lock_path.read_text(encoding="utf-8")
+    lock_data = json.loads(raw_text)
+    assert lock_data["script"] == "train_custom"
+    assert lock_data["git_commit"] is None
+    assert "SecretLockVal123" not in raw_text
+    assert lock_data["argv"] == ["--token", "[REDACTED]"]
+    assert lock_data["sys_argv"] == ["train.py", "--token", "[REDACTED]"]
+    for optional_key in ("module_name", "inline_code", "scheduler", "group_id", "parent_run_id"):
+        assert optional_key not in lock_data
+
+
+def test_write_lock_file_script_name_fallback_matrix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run._write_lock_file falls back from _lock_script_name to script_name and then to None."""
+    from pubrun.tracker import Run
+
+    monkeypatch.setattr(sys, "argv", ["train.py"])
+
+    fallback_dir = tmp_path / "script_name_only"
+    run_with_script = _make_minimal_run(fallback_dir, run_id="scr00001")
+    assert isinstance(run_with_script, Run)
+    run_with_script.script_name = "fallback_script"
+    run_with_script._write_lock_file()
+    lock_with_script = json.loads((fallback_dir / Run.LOCK_FILENAME).read_text(encoding="utf-8"))
+    assert lock_with_script["script"] == "fallback_script"
+
+    unset_dir = tmp_path / "no_script_name"
+    run_without_script = _make_minimal_run(unset_dir, run_id="scr00002")
+    assert isinstance(run_without_script, Run)
+    run_without_script._write_lock_file()
+    lock_without_script = json.loads((unset_dir / Run.LOCK_FILENAME).read_text(encoding="utf-8"))
+    assert lock_without_script["script"] is None
+
+
+def test_write_lock_file_handles_malformed_optional_attributes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run._write_lock_file ignores malformed optional attribute values and raising config reads."""
+    from pubrun.tracker import Run
+
+    run_dir = tmp_path / "malformed_optional"
+    run = _make_minimal_run(run_dir, run_id="mal00001")
+    assert isinstance(run, Run)
+    run.git_data = "not-a-dict"  # type: ignore[assignment]
+    run.config = "not-a-dict"  # type: ignore[assignment]
+    run.invocation_data = ["not-a-dict"]  # type: ignore[assignment]
+    run.scheduler_data = 123  # type: ignore[assignment]
+    run.group_id = 42  # type: ignore[assignment]
+    run.parent_run_id = ""
+    monkeypatch.setattr(sys, "argv", ["train.py", "--token", "SecretLockVal123"])
+
+    run._write_lock_file()
+
+    lock_path = run_dir / Run.LOCK_FILENAME
+    assert lock_path.exists()
+    raw_text = lock_path.read_text(encoding="utf-8")
+    lock_data = json.loads(raw_text)
+    assert lock_data["git_commit"] is None
+    assert "SecretLockVal123" not in raw_text
+    assert lock_data["argv"] == ["--token", "[REDACTED]"]
+    assert lock_data["sys_argv"] == ["train.py", "--token", "[REDACTED]"]
+    for optional_key in ("module_name", "inline_code", "scheduler", "group_id", "parent_run_id"):
+        assert optional_key not in lock_data
+
+    class _RaisingConfigRun(Run):
+        @property
+        def config(self):  # type: ignore[override]
+            raise RuntimeError("broken config descriptor")
+
+    raising_dir = tmp_path / "raising_config"
+    raising_dir.mkdir(parents=True, exist_ok=True)
+    raising_run = _RaisingConfigRun.__new__(_RaisingConfigRun)
+    raising_run.run_dir = raising_dir
+    raising_run.run_id = "mal00002"
+    raising_run.pid = os.getpid()
+    raising_run.started_at_utc = 1700000000.0
+    raising_run._write_lock_file()
+
+    raising_path = raising_dir / Run.LOCK_FILENAME
+    assert raising_path.exists()
+    raising_raw = raising_path.read_text(encoding="utf-8")
+    raising_lock = json.loads(raising_raw)
+    assert "SecretLockVal123" not in raising_raw
+    assert raising_lock["argv"] == ["--token", "[REDACTED]"]
+    assert raising_lock["sys_argv"] == ["train.py", "--token", "[REDACTED]"]
+
+
+def test_write_lock_file_records_populated_optional_attributes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run._write_lock_file forwards populated optional attributes and custom config redaction."""
+    from pubrun.tracker import Run
+
+    run_dir = tmp_path / "populated_optional"
+    run = _make_minimal_run(run_dir, run_id="pop00001")
+    assert isinstance(run, Run)
+    run.git_data = {"commit": "deadbeef"}
+    run.config = {"redaction": {"sensitive_keys_regex": "(?i)(my_custom_flag)"}}
+    run.invocation_data = {"module_name": "pkg.worker", "inline_code": "print(1)"}
+    run.scheduler_data = {
+        "kind": "slurm",
+        "job_id": "9001",
+        "array_job_id": "",
+        "job_name": 99,
+    }
+    run.group_id = "grp-alpha"
+    run.parent_run_id = "parent01"
+    monkeypatch.setattr(sys, "argv", ["train.py", "--my_custom_flag", "CustomSecretVal456"])
+
+    run._write_lock_file()
+
+    lock_path = run_dir / Run.LOCK_FILENAME
+    assert lock_path.exists()
+    raw_text = lock_path.read_text(encoding="utf-8")
+    lock_data = json.loads(raw_text)
+    assert lock_data["git_commit"] == "deadbeef"
+    assert "CustomSecretVal456" not in raw_text
+    assert lock_data["argv"] == ["--my_custom_flag", "[REDACTED]"]
+    assert lock_data["sys_argv"] == ["train.py", "--my_custom_flag", "[REDACTED]"]
+    assert lock_data["module_name"] == "pkg.worker"
+    assert lock_data["inline_code"] == "print(1)"
+    assert lock_data["scheduler"] == {"kind": "slurm", "job_id": "9001"}
+    assert lock_data["group_id"] == "grp-alpha"
+    assert lock_data["parent_run_id"] == "parent01"
+
+
 def test_script_name_normalization_cap_and_unhashed_lock_matching(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

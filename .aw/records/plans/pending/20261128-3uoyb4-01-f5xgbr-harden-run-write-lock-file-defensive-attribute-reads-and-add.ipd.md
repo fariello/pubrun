@@ -63,7 +63,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Complete defensive attribute reads in `Run._write_lock_file`
 
-- [ ] E-01 Replace the remaining direct optional-attribute reads in `src/pubrun/tracker.py::Run._write_lock_file` with `getattr(self, ..., None)` lookups:
+- [x] E-01 Replace the remaining direct optional-attribute reads in `src/pubrun/tracker.py::Run._write_lock_file` with `getattr(self, ..., None)` lookups:
   - Keep the existing defensive reads for `invocation_data`, `scheduler_data`, and `parent_run_id` unchanged:
     - `invocation_data = getattr(self, "invocation_data", None)`
     - `scheduler_data = getattr(self, "scheduler_data", None)`
@@ -78,11 +78,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Keep the required identity reads (`self.pid`, `self.started_at_utc`, `self.run_id`, `self.run_dir`, `self.LOCK_FILENAME`), fail-closed `redact_argv` fallback, Linux lock identity capture via `_read_linux_lock_identity()`, atomic write via `_atomic_json_write(..., durability="atomic")`, and outer best-effort `try/except` guard unchanged.
   - Depends on: none
   - Expected outcome: `Run._write_lock_file` writes `.pubrun.lock` without raising `AttributeError` when any optional attribute (`invocation_data`, `scheduler_data`, `git_data`, `config`, `_lock_script_name`, `script_name`, `group_id`, or `parent_run_id`) is unset on a `Run` instance, while preserving identical `.pubrun.lock` output for fully initialized `Run` instances.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Behavioral regression tests and validation
 
-- [ ] E-02 Add behavioral regression tests for `Run._write_lock_file` defensive attribute reads in `tests/test_runtime_safety.py` and run all required validation commands:
+- [x] E-02 Add behavioral regression tests for `Run._write_lock_file` defensive attribute reads in `tests/test_runtime_safety.py` and run all required validation commands:
   - Add unit tests in `tests/test_runtime_safety.py` (alongside `test_write_lock_file_survives_deleted_cwd`) that exercise `Run._write_lock_file` directly on minimal `Run.__new__(Run)` instances and assert observable `.pubrun.lock` file contents (do not inspect production source code with `ast`, `inspect`, regex, or substring matching):
     1. **Unset optional attributes:** Construct a minimal `Run.__new__(Run)` instance with only `run_dir`, `run_id`, `pid`, `started_at_utc`, and `_lock_script_name` (omitting `script_name`, `invocation_data`, `scheduler_data`, `git_data`, `config`, `group_id`, and `parent_run_id`). Set `sys.argv` via `monkeypatch.setattr` to `["train.py", "--token", "SecretLockVal123"]`, call `_write_lock_file()`, and assert `.pubrun.lock` exists, parses as valid JavaScript Object Notation (JSON), records `script` equal to the assigned `_lock_script_name`, sets `git_commit` to `None`, omits `"SecretLockVal123"` from the serialized file while recording `argv == ["--token", "[REDACTED]"]` and `sys_argv == ["train.py", "--token", "[REDACTED]"]` (proving default redaction ran rather than failing closed to `[]`), and omits `module_name`, `inline_code`, `scheduler`, `group_id`, and `parent_run_id`.
     2. **Script-name fallback matrix:** Verify that a minimal `Run.__new__(Run)` instance with `script_name` set and `_lock_script_name` unset writes `"script": script_name`, and that a minimal instance with both `_lock_script_name` and `script_name` unset still writes `.pubrun.lock` with `"script": None`.
@@ -91,7 +91,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Run all commands in `## Required tests / validation`.
   - Depends on: E-01
   - Expected outcome: The new regression tests in `tests/test_runtime_safety.py`, `tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed`, related lock-file suites, randomized `-p randomly` runs, and three-platform `mypy` all pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -139,15 +139,126 @@ None. Backlog item `3uoyb4` specifies the exact method (`src/pubrun/tracker.py::
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of (1) `git diff -- src/pubrun/tracker.py` showing `git_data`, `config`, `_lock_script_name` / `script_name`, and `group_id` read defensively via `getattr(self, ..., None)` in `Run._write_lock_file` alongside the retained `invocation_data`, `scheduler_data`, and `parent_run_id` guards, (2) `python3 -m pytest tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed -v` exiting `0` with `PASSED`, and (3) Command 3 (`mypy` on Linux, `win32`, and `darwin`) exiting `0` with zero issues.
   - Observed evidence:
-  - Result: pending
+    1. `git diff -- src/pubrun/tracker.py` (exit `0`):
+       ```diff
+       diff --git a/src/pubrun/tracker.py b/src/pubrun/tracker.py
+       index 946b70b..5d17d89 100644
+       --- a/src/pubrun/tracker.py
+       +++ b/src/pubrun/tracker.py
+       @@ -997,8 +997,9 @@ class Run:
+                for status queries.  Best-effort -- never crashes the host script."""
+                try:
+                    git_commit = None
+       -            if isinstance(self.git_data, dict):
+       -                git_commit = self.git_data.get("commit")
+       +            git_data = getattr(self, "git_data", None)
+       +            if isinstance(git_data, dict):
+       +                git_commit = git_data.get("commit")
+                    # Get compact import provenance
+                    _import_mode = None
+                    _import_selected_by = None
+       @@ -1017,8 +1018,9 @@ class Run:
+                    try:
+                        from pubrun.capture.redaction import redact_argv
+                        try:
+       -                    _lock_argv = redact_argv(_raw_lock_argv, self.config)
+       -                    _sys_argv = redact_argv(_raw_sys_argv, self.config)
+       +                    config = getattr(self, "config", None)
+       +                    _lock_argv = redact_argv(_raw_lock_argv, config)
+       +                    _sys_argv = redact_argv(_raw_sys_argv, config)
+                        except Exception:
+                            _lock_argv = redact_argv(_raw_lock_argv, None)
+                            _sys_argv = redact_argv(_raw_sys_argv, None)
+       @@ -1031,10 +1033,14 @@ class Run:
+                    except OSError:
+                        cwd_str = ""
 
-- [ ] V-02 validates E-02
+       +            script_name = getattr(self, "_lock_script_name", None)
+       +            if script_name is None:
+       +                script_name = getattr(self, "script_name", None)
+       +
+                    lock_data: Dict[str, Any] = {
+                        "pid": self.pid,
+                        "started_at_utc": self.started_at_utc,
+       -                "script": getattr(self, "_lock_script_name", self.script_name),
+       +                "script": script_name,
+                        "run_id": self.run_id,
+                        "hostname": platform.node(),
+                        "git_commit": git_commit,
+       @@ -1059,8 +1065,9 @@ class Run:
+                                sched_subset[skey] = sval
+                        if sched_subset:
+                            lock_data["scheduler"] = sched_subset
+       -            if isinstance(getattr(self, "group_id", None), str) and self.group_id:
+       -                lock_data["group_id"] = self.group_id
+       +            raw_group_id = getattr(self, "group_id", None)
+       +            if isinstance(raw_group_id, str) and raw_group_id:
+       +                lock_data["group_id"] = raw_group_id
+                    raw_parent_run_id = getattr(self, "parent_run_id", None)
+                    if isinstance(raw_parent_run_id, str) and raw_parent_run_id:
+                        lock_data["parent_run_id"] = raw_parent_run_id
+       ```
+       Existing `invocation_data = getattr(self, "invocation_data", None)`, `scheduler_data = getattr(self, "scheduler_data", None)`, and `raw_parent_run_id = getattr(self, "parent_run_id", None)` guards remain intact.
+    2. `python3 -m pytest tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed -v` (exit `0`):
+       ```text
+       collected 1 item
+
+       tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed PASSED [100%]
+
+       ============================== 1 passed in 0.13s ===============================
+       ```
+    3. `python3 -m mypy && python3 -m mypy --platform win32 && python3 -m mypy --platform darwin` (exit `0`):
+       ```text
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted output of Commands 1, 2, and 3 from `## Required tests / validation` all exiting `0`, with the new `Run._write_lock_file` defensive-attribute regression tests in `tests/test_runtime_safety.py` (exercising unset optional attributes with exact `argv`/`sys_argv` redaction, `_lock_script_name` / `script_name` fallback cases, malformed optional attribute types including non-dict `config`, and populated optional attributes including custom `config` redaction through `src/pubrun/tracker.py::Run._write_lock_file` updated in `E-01`) and `tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed` visibly listed as `PASSED`.
   - Observed evidence:
-  - Result: pending
+    1. Command 1: `python3 -m pytest tests/test_redaction.py tests/test_runtime_safety.py tests/test_status.py tests/test_reconcile_core.py -v` (exit `0`, relevant lines and summary):
+       ```text
+       collected 226 items
+       ...
+       tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed PASSED [ 21%]
+       ...
+       tests/test_runtime_safety.py::test_write_lock_file_survives_deleted_cwd PASSED [ 28%]
+       tests/test_runtime_safety.py::test_write_lock_file_handles_unset_optional_attributes PASSED [ 28%]
+       tests/test_runtime_safety.py::test_write_lock_file_script_name_fallback_matrix PASSED [ 29%]
+       tests/test_runtime_safety.py::test_write_lock_file_handles_malformed_optional_attributes PASSED [ 29%]
+       tests/test_runtime_safety.py::test_write_lock_file_records_populated_optional_attributes PASSED [ 30%]
+       ...
+       ============================= 226 passed in 13.71s =============================
+       ```
+    2. Command 2: `python3 -m pytest tests/test_redaction.py tests/test_runtime_safety.py -v -p randomly` (exit `0`, seed `2425676109`, relevant lines and summary):
+       ```text
+       Using --randomly-seed=2425676109
+       collected 77 items
+       ...
+       tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed PASSED [ 58%]
+       ...
+       tests/test_runtime_safety.py::test_write_lock_file_records_populated_optional_attributes PASSED [ 68%]
+       ...
+       tests/test_runtime_safety.py::test_write_lock_file_script_name_fallback_matrix PASSED [ 80%]
+       ...
+       tests/test_runtime_safety.py::test_write_lock_file_handles_malformed_optional_attributes PASSED [ 87%]
+       tests/test_runtime_safety.py::test_write_lock_file_handles_unset_optional_attributes PASSED [ 88%]
+       tests/test_runtime_safety.py::test_write_lock_file_survives_deleted_cwd PASSED [ 89%]
+       ...
+       ============================== 77 passed in 6.95s ==============================
+       ```
+    3. Command 3: `python3 -m mypy && python3 -m mypy --platform win32 && python3 -m mypy --platform darwin` (exit `0`):
+       ```text
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       ```
+  - Result: pass
 
 ## Approval and execution gate
 

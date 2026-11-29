@@ -997,8 +997,9 @@ class Run:
         for status queries.  Best-effort -- never crashes the host script."""
         try:
             git_commit = None
-            if isinstance(self.git_data, dict):
-                git_commit = self.git_data.get("commit")
+            git_data = getattr(self, "git_data", None)
+            if isinstance(git_data, dict):
+                git_commit = git_data.get("commit")
             # Get compact import provenance
             _import_mode = None
             _import_selected_by = None
@@ -1017,8 +1018,9 @@ class Run:
             try:
                 from pubrun.capture.redaction import redact_argv
                 try:
-                    _lock_argv = redact_argv(_raw_lock_argv, self.config)
-                    _sys_argv = redact_argv(_raw_sys_argv, self.config)
+                    config = getattr(self, "config", None)
+                    _lock_argv = redact_argv(_raw_lock_argv, config)
+                    _sys_argv = redact_argv(_raw_sys_argv, config)
                 except Exception:
                     _lock_argv = redact_argv(_raw_lock_argv, None)
                     _sys_argv = redact_argv(_raw_sys_argv, None)
@@ -1031,10 +1033,14 @@ class Run:
             except OSError:
                 cwd_str = ""
 
+            script_name = getattr(self, "_lock_script_name", None)
+            if script_name is None:
+                script_name = getattr(self, "script_name", None)
+
             lock_data: Dict[str, Any] = {
                 "pid": self.pid,
                 "started_at_utc": self.started_at_utc,
-                "script": getattr(self, "_lock_script_name", self.script_name),
+                "script": script_name,
                 "run_id": self.run_id,
                 "hostname": platform.node(),
                 "git_commit": git_commit,
@@ -1059,8 +1065,9 @@ class Run:
                         sched_subset[skey] = sval
                 if sched_subset:
                     lock_data["scheduler"] = sched_subset
-            if isinstance(getattr(self, "group_id", None), str) and self.group_id:
-                lock_data["group_id"] = self.group_id
+            raw_group_id = getattr(self, "group_id", None)
+            if isinstance(raw_group_id, str) and raw_group_id:
+                lock_data["group_id"] = raw_group_id
             raw_parent_run_id = getattr(self, "parent_run_id", None)
             if isinstance(raw_parent_run_id, str) and raw_parent_run_id:
                 lock_data["parent_run_id"] = raw_parent_run_id
