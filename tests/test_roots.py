@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from pubrun import roots
+from pubrun import __version__, roots
 from pubrun.__main__ import main as cli_main
 from pubrun.config import resolve_config, resolve_config_with_provenance
 from pubrun.status import render_multi_root_short_list, render_roots_table, scan_runs
@@ -484,7 +484,12 @@ class TestRootsCLIAndCrossRootStatus:
         # Bare `pubrun status --json` NEVER falls back (stays strictly local)
         cli_main(["pubrun", "status", "--json"])
         local_json = json.loads(capsys.readouterr().out)
-        assert local_json == {"total_runs": 0, "matched_runs": 0, "runs": []}
+        assert local_json["schema_version"] == "1.0"
+        assert local_json["pubrun_version"] == __version__
+        assert local_json["total_runs"] == 0
+        assert local_json["matched_runs"] == 0
+        assert local_json["runs"] == []
+        assert "roots" not in local_json
 
         # Explicit --dir suppresses fallback
         empty_local = tmp_path / "empty_dir"

@@ -19,6 +19,7 @@ from typing import Dict, List, Optional
 
 import pytest
 
+from pubrun import __version__
 from pubrun.report.checks import assess_run
 from pubrun.report.reproducibility import NON_GUARANTEE_DISCLAIMER
 from pubrun.report.utils import hydrate_manifest_with_report
@@ -144,7 +145,9 @@ def test_adequate_evidence_still_carries_non_guarantee_disclaimer(repo: Path, tm
     run = _track(repo, "train.py")
 
     a = _cli_json(repo, "inspect", str(run), "--json")
-    assert set(a) == _EXPECTED_KEYS
+    assert _EXPECTED_KEYS.issubset(set(a))
+    assert a["schema_version"] == "1.0"
+    assert a["pubrun_version"] == __version__
     assert a["mode"] == "manifest"
     assert a["disclaimer"] == NON_GUARANTEE_DISCLAIMER
     assert _cat(a, "source")["status"] == "adequate"

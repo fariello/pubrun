@@ -57,7 +57,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Wire `status`, `roots`, `diff`, and `inspect` in `src/pubrun/__main__.py`
 
-- [ ] E-01 Standardize `--json` and add `--jsonl` on `status`, `roots`, `diff`, and `inspect` in `src/pubrun/__main__.py` using lazy imports of `pubrun.report.json_output` (`resolve_output_format`, `emit_json`, `emit_jsonl`, `iter_diff_jsonl_records`) while preserving `_dump_strict_json` untouched for out-of-scope commands (`rerun`, `self-check`, `bench`, `--info`):
+- [x] E-01 Standardize `--json` and add `--jsonl` on `status`, `roots`, `diff`, and `inspect` in `src/pubrun/__main__.py` using lazy imports of `pubrun.report.json_output` (`resolve_output_format`, `emit_json`, `emit_jsonl`, `iter_diff_jsonl_records`) while preserving `_dump_strict_json` untouched for out-of-scope commands (`rerun`, `self-check`, `bench`, `--info`):
   - Add a shared CLI helper `_resolve_json_mode(as_json: bool, as_jsonl: bool) -> Optional[str]` in `src/pubrun/__main__.py` that delegates to `pubrun.report.json_output.resolve_output_format` and on `ValueError` prints the error to `stderr` via `_print_error` and exits `2`.
   - **`pubrun status`**:
     - Add `--jsonl` (`action="store_true"`, `dest="as_jsonl"`) to `status_parser`, add trailing default parameter `as_jsonl: bool = False` to `_run_status` and `_run_status_cross_root`, pass `as_jsonl=getattr(args, "as_jsonl", False)` into both, and call `out_fmt = _resolve_json_mode(as_json, as_jsonl)` at the top of both `_run_status` (before `--job`/`--all-roots` checks and scanning) and `_run_status_cross_root` so `--json --jsonl` always exits `2`.
@@ -80,11 +80,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Preserve `--strict` and `--fail-on` exit `1` behavior after emitting JSON/JSONL on `stdout`.
   - Depends on: none
   - Expected outcome: `status`, `roots`, `diff`, and `inspect` emit strict versioned RFC 8259 JSON and JSONL on `stdout`, route warnings/notices to `stderr`, and exit `0`/`1`/`2` deterministically without altering out-of-scope `_dump_strict_json` callers.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Wire `show`/`report`, `methods`, and `res`/`resources`/`cpu`/`mem` in `src/pubrun/__main__.py`
 
-- [ ] E-02 Add `--json` and `--jsonl` support and `stderr` warning routing to `show` (plus hidden alias `report`), `methods`, and `res` (plus aliases `resources`, `cpu`, `mem`) in `src/pubrun/__main__.py`:
+- [x] E-02 Add `--json` and `--jsonl` support and `stderr` warning routing to `show` (plus hidden alias `report`), `methods`, and `res` (plus aliases `resources`, `cpu`, `mem`) in `src/pubrun/__main__.py`:
   - **`pubrun show` and hidden alias `pubrun report`**:
     - Add `--json` (`action="store_true"`, `dest="as_json"`) and `--jsonl` (`action="store_true"`, `dest="as_jsonl"`) to both `show_parser` and `report_parser`.
     - Validate `show_out_fmt = _resolve_json_mode(getattr(args, "as_json", False), getattr(args, "as_jsonl", False))` immediately upon entering `show`/`report` dispatch (before config-keyword interception and section-swapping) so `--json --jsonl` always exits `2` on `stderr` with empty `stdout`.
@@ -112,11 +112,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Keep `DiagnosticsError` exit codes (`1` for corrupt manifest or invalid `--last`, preserving existing tests) and `RunInProgressOrCrashedError` exit `1` on `stderr` with empty `stdout`.
   - Depends on: E-01
   - Expected outcome: `show`/`report`, `methods`, and `res`/`resources`/`cpu`/`mem` all emit strict versioned RFC 8259 JSON and JSONL on `stdout`, route all warnings/notices to `stderr`, preserve `tests/test_cli.py` `_run_resources` mock expectations, and follow deterministic `0`/`1`/`2` exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Update exact-key assertions and add end-to-end CLI test matrix
 
-- [ ] E-03 Update the two existing exact-key assertions that pin pre-versioned JSON shapes and create `tests/test_json_cli_output.py`:
+- [x] E-03 Update the two existing exact-key assertions that pin pre-versioned JSON shapes and create `tests/test_json_cli_output.py`:
   - Update `tests/test_roots.py::TestRootsCLIAndCrossRootStatus.test_status_all_roots_global_limit_json_and_fallback` (importing `__version__` from `pubrun`) where bare `pubrun status --json` checked `assert local_json == {"total_runs": 0, "matched_runs": 0, "runs": []}`: assert `local_json["schema_version"] == "1.0"`, `local_json["pubrun_version"] == __version__`, `local_json["total_runs"] == 0`, `local_json["matched_runs"] == 0`, `local_json["runs"] == []`, and `"roots" not in local_json`.
   - Update `tests/test_reproducibility_e2e.py::test_adequate_evidence_still_carries_non_guarantee_disclaimer` (importing `__version__` from `pubrun`) where `inspect --json` checked `assert set(a) == _EXPECTED_KEYS`: assert `_EXPECTED_KEYS.issubset(set(a))`, `a["schema_version"] == "1.0"`, and `a["pubrun_version"] == __version__` (leaving `rerun --preflight --json`'s `j["assessment"]` check unchanged because `assess_run()` is not mutated).
   - Create `tests/test_json_cli_output.py` executing fresh subprocesses (`sys.executable -m pubrun ...`) across all seven read commands plus aliases (`status`, `show`, `report`, `inspect`, `diff`, `methods`, `roots`, `res`, `resources`, `cpu`, `mem`):
@@ -136,12 +136,12 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Exit `2`: `--json --jsonl` on EVERY one of the 7 read commands (+ `report`, `resources`, `cpu`, `mem`, plus `show config` and `methods --all <run_dir>`), `diff --jsonl --export`, `diff --json --export`, `roots --json add <dir>`, `roots --jsonl remove <dir>`, `roots --json prune`, `show <run> bogus_section`, `status --all-roots --dir <dir>`, `status --job 1 1`, confirming error on `stderr` and empty `stdout`.
   - Depends on: E-01, E-02
   - Expected outcome: Updated tests and new end-to-end `tests/test_json_cli_output.py` pass with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Run targeted pytest suites across all affected CLI test files and three-platform `mypy` (`linux`, `win32`, `darwin`) on `src/pubrun/__main__.py`.
+- [x] E-04 Run targeted pytest suites across all affected CLI test files and three-platform `mypy` (`linux`, `win32`, `darwin`) on `src/pubrun/__main__.py`.
   - Depends on: E-03
   - Expected outcome: All targeted CLI test suites and three-platform `mypy` checks pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -195,25 +195,25 @@ None. Every CLI parser definition, existing JSON key contract, exact-equality te
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_json_cli_output.py tests/test_roots.py tests/test_reproducibility_e2e.py tests/test_checks_commands.py tests/test_cli_diff_bugs.py tests/test_slurm_grouping.py -v` output confirming strict versioned `--json`/`--jsonl`, `stderr` warning routing, and `0`/`1`/`2` exit codes across `status`, `roots`, `diff`, and `inspect` with zero regressions.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_json_cli_output.py tests/test_roots.py tests/test_reproducibility_e2e.py tests/test_checks_commands.py tests/test_cli_diff_bugs.py tests/test_slurm_grouping.py -v` -> `collected 154 items ... 154 passed in 57.06s` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_json_cli_output.py tests/test_cli.py tests/test_cli_negative_paths.py tests/test_show_config.py tests/test_show_sections.py tests/test_methods_multi.py -v` output confirming strict versioned `--json`/`--jsonl`, `stderr` warning routing, and `0`/`1`/`2` exit codes across `show`/`report`, `methods`, and `res`/`resources`/`cpu`/`mem` with zero regressions.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_json_cli_output.py tests/test_cli.py tests/test_cli_negative_paths.py tests/test_show_config.py tests/test_show_sections.py tests/test_methods_multi.py -v` -> `collected 226 items ... 226 passed in 93.84s (0:01:33)` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_json_cli_output.py tests/test_roots.py tests/test_reproducibility_e2e.py -v` output showing zero failures and zero skips.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_json_cli_output.py tests/test_roots.py tests/test_reproducibility_e2e.py -v` -> `collected 33 items ... 33 passed in 43.40s` (exit `0`, 0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted outputs from both commands in `## Required tests / validation` (all 12 CLI test suites and three-platform `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/__main__.py` with 0 errors) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`python3 -m pytest tests/test_json_cli_output.py tests/test_roots.py tests/test_reproducibility_e2e.py tests/test_checks_commands.py tests/test_cli.py tests/test_cli_negative_paths.py tests/test_cli_diff_bugs.py tests/test_cli_seams.py tests/test_slurm_grouping.py tests/test_show_config.py tests/test_show_sections.py tests/test_methods_multi.py -v`) -> `collected 396 items ... 396 passed in 193.59s (0:03:13)` (exit `0`, 0 failed, 0 skipped); Command 2 (`python3 -m mypy src/pubrun/__main__.py && python3 -m mypy --platform win32 src/pubrun/__main__.py && python3 -m mypy --platform darwin src/pubrun/__main__.py`) -> `Success: no issues found in 1 source file` x3 (exit `0`); full suite (`aw suite`) -> `3087 passed in 250.28s (0:04:10)` (exit `0`); host-path import-isolation check (`python3 -m pytest tests/test_report_subpackage_integrity.py -v`) -> `14 passed` (exit `0`).
+  - Result: pass
 
 ## Approval and execution gate
 

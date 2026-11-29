@@ -59,6 +59,17 @@ def _dump_strict_json(payload: Any, *, indent: Optional[int] = 2) -> str:
     )
 
 
+def _resolve_json_mode(as_json: bool, as_jsonl: bool) -> Optional[str]:
+    """Validate and resolve CLI ``--json``/``--jsonl`` flags, exiting 2 on conflict."""
+    from pubrun.report.json_output import resolve_output_format
+
+    try:
+        return resolve_output_format(bool(as_json), bool(as_jsonl))
+    except ValueError as e:
+        _print_error(str(e))
+        sys.exit(2)
+
+
 def _serialize_run_info(run_info: Any, *, index: Optional[int]) -> Dict[str, Any]:
     """Serialize a RunInfo object into the stable ``status --json`` schema."""
     obj: Dict[str, Any] = {
@@ -263,6 +274,8 @@ def _run_methods(
     aggregate: bool = False,
     limit: Optional[int] = None,
     output_dir: Optional[str] = None,
+    as_json: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
     """Generate and print an academic 'Computational Methods' paragraph.
 
@@ -270,6 +283,7 @@ def _run_methods(
     ``aggregate=True`` (the ``--all`` flag): aggregate ALL matching runs into one
     representative paragraph plus a variance note (IPD 20260706-methods-multi-run).
     """
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
     resolved_format = _resolve_methods_format(format_type)
     if aggregate:
         _run_methods_aggregate(
@@ -278,10 +292,11 @@ def _run_methods(
             older_than=older_than, exit_code=exit_code,
             not_filter_str=not_filter_str, not_status_filter=not_status_filter,
             limit=limit, output_dir=output_dir,
+            as_json=as_json, as_jsonl=as_jsonl,
         )
         return
     try:
-        from pubrun.report.methods import generate_report
+        from pubrun.report.methods import build_methods_payload, generate_report
         from pubrun.report.utils import hydrate_manifest
 
         manifest_path = _get_manifest_path(
@@ -303,6 +318,26 @@ def _run_methods(
         if warnings:
             for w in warnings:
                 _out.warn(w)
+
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl
+
+            run_meta = manifest.get("run") if isinstance(manifest, dict) else None
+            resolved_run_id = run_meta.get("run_id") if isinstance(run_meta, dict) else None
+            run_refs = [{"run_id": resolved_run_id, "run_dir": str(Path(manifest_path).parent)}]
+            payload = build_methods_payload(
+                [manifest],
+                resolved_format,
+                run_refs=run_refs,
+                aggregate=False,
+                skipped_count=0,
+                warnings=list(warnings or []),
+            )
+            if out_fmt == "json":
+                emit_json(payload)
+            else:
+                emit_jsonl([payload])
+            return
 
         # Dispatch to structural compilers; decorative banners go to stderr so stdout is pipe-clean.
         text = generate_report(manifest, resolved_format)
@@ -336,6 +371,8 @@ def _run_methods_aggregate(
     not_status_filter: Optional[str] = None,
     limit: Optional[int] = None,
     output_dir: Optional[str] = None,
+    as_json: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
     """`pubrun methods --all`: aggregate the matching run set into one paragraph.
 
@@ -345,7 +382,9 @@ def _run_methods_aggregate(
     methods text (authoritative textual marker; optional non-DIM color; safe
     under NO_COLOR).
     """
-    from pubrun.report.methods import generate_report_multi
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+
+    from pubrun.report.methods import build_methods_payload, generate_report_multi
     from pubrun.report.utils import hydrate_manifest
     from pubrun.status import scan_runs, filter_runs
 
@@ -376,7 +415,10 @@ def _run_methods_aggregate(
         _print_error(_format_no_runs_error(len(all_runs), output_dir))
         sys.exit(1)
 
-    manifests: list = []
+    manifests: List[Dict[str, Any]] = []
+    run_refs: List[Dict[str, Any]] = []
+    collected_warnings: List[str] = []
+    seen_warnings: Set[str] = set()
     skipped = 0
     for r in matched:
         mp = r.run_dir / "manifest.json"
@@ -385,8 +427,20 @@ def _run_methods_aggregate(
             skipped += 1
             continue
         try:
-            m, _warnings = hydrate_manifest(str(mp), m)
+            m, h_warnings = hydrate_manifest(str(mp), m)
+            for w in h_warnings or []:
+                _out.warn(w)
+                if w not in seen_warnings:
+                    seen_warnings.add(w)
+                    collected_warnings.append(w)
+            run_meta = m.get("run") if isinstance(m, dict) else None
+            resolved_run_id = (
+                run_meta.get("run_id")
+                if isinstance(run_meta, dict) and run_meta.get("run_id")
+                else getattr(r, "run_id", None)
+            )
             manifests.append(m)
+            run_refs.append({"run_id": resolved_run_id, "run_dir": str(r.run_dir)})
         except Exception:
             skipped += 1  # malformed/unreadable manifest - skip, don't abort
 
@@ -394,10 +448,26 @@ def _run_methods_aggregate(
         _print_error("No readable manifests among the matching runs.")
         sys.exit(1)
 
-    text = generate_report_multi(manifests, resolved_format)
-    print("--- Generated Computational Methods Section ---", file=sys.stderr)
-    print(text)
-    print("-----------------------------------------------\n", file=sys.stderr)
+    if out_fmt in ("json", "jsonl"):
+        from pubrun.report.json_output import emit_json, emit_jsonl
+
+        payload = build_methods_payload(
+            manifests,
+            resolved_format,
+            run_refs=run_refs,
+            aggregate=True,
+            skipped_count=skipped,
+            warnings=collected_warnings,
+        )
+        if out_fmt == "json":
+            emit_json(payload)
+        else:
+            emit_jsonl([payload])
+    else:
+        text = generate_report_multi(manifests, resolved_format)
+        print("--- Generated Computational Methods Section ---", file=sys.stderr)
+        print(text)
+        print("-----------------------------------------------\n", file=sys.stderr)
 
     # Non-methods suggestion: authoritative textual marker (works under NO_COLOR,
     # pipes, screen readers), optional full-strength color reinforcement (never
@@ -845,6 +915,7 @@ def _run_diff(
     table: bool = False,
     output_dir: Optional[str] = None,
     as_json: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
     """Run the semantic diff engine comparing two execution traces.
 
@@ -852,11 +923,12 @@ def _run_diff(
     the runs matching the shared filter options (``-f/-F/-s/-S/--older-than/--exit-code``);
     with no filters this is every run with a manifest (the historical behavior).
     """
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
     if len(run_dirs) > 2:
         _print_error(f"diff accepts at most 2 runs, got {len(run_dirs)}.")
         sys.exit(2)
-    if as_json and export_format:
-        _print_error("--json cannot be combined with --export.")
+    if out_fmt and export_format:
+        _print_error(f"--{out_fmt} cannot be combined with --export.")
         sys.exit(2)
 
     try:
@@ -966,17 +1038,30 @@ def _run_diff(
 
             _out.ok(f"Successfully exported semantic baseline A to: {out_a}")
             _out.ok(f"Successfully exported semantic target B to: {out_b}")
-        elif as_json:
+        elif out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl, iter_diff_jsonl_records
+
             diff_report = compare_manifests(manifest_a, manifest_b, ignores, show_same=ss_target, depth=depth)
             name_a = Path(manifest_path_a).parent.name
             name_b = Path(manifest_path_b).parent.name
-            payload = {
-                "run_a": name_a,
-                "run_b": name_b,
-                "depth": depth,
-                "diff": diff_report,
-            }
-            print(_dump_strict_json(payload, indent=2))
+            if out_fmt == "json":
+                payload = {
+                    "run_a": name_a,
+                    "run_b": name_b,
+                    "depth": depth,
+                    "diff": diff_report,
+                }
+                emit_json(payload)
+            else:
+                emit_jsonl(
+                    iter_diff_jsonl_records(
+                        diff_report,
+                        run_a=name_a,
+                        run_b=name_b,
+                        depth=depth,
+                        show_same=bool(ss_target),
+                    )
+                )
         else:
             diff_report = compare_manifests(manifest_a, manifest_b, ignores, show_same=ss_target, depth=depth)
             wrap_target = wrap_config if wrap_config is not None else conf.get("wrap", True)
@@ -1009,9 +1094,18 @@ def _run_resources(
     width: Optional[int] = None,
     output_dir: Optional[str] = None,
     utc: bool = False,
+    as_json: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
-    """Print resource monitoring graphs for a recorded run."""
-    from pubrun.report.diagnostics import DiagnosticsError, print_resources_report
+    """Print resource monitoring graphs or structured JSON/JSONL for a recorded run."""
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+
+    from pubrun.report.diagnostics import (
+        DiagnosticsError,
+        build_resources_payload,
+        iter_resources_jsonl,
+        print_resources_report,
+    )
     try:
         manifest_path = _get_manifest_path(
             run_dir,
@@ -1023,6 +1117,22 @@ def _run_resources(
             not_status_filter=not_status_filter,
             output_dir=output_dir,
         )
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl
+
+            payload, warnings = build_resources_payload(
+                manifest_path,
+                last=last,
+                metric=metric,
+            )
+            for w in warnings:
+                _out.warn(w)
+            if out_fmt == "json":
+                emit_json(payload)
+            else:
+                emit_jsonl(iter_resources_jsonl(payload))
+            return
+
         print_resources_report(
             manifest_path,
             average=average,
@@ -1086,6 +1196,8 @@ def _run_show_config(
     run_selector: Optional[str] = None,
     show_all: bool = False,
     output_dir: Optional[str] = None,
+    as_json: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
     """Show resolved configuration for one of three contexts.
 
@@ -1093,15 +1205,62 @@ def _run_show_config(
           "run"      -> the resolved config a past run actually used (config.resolved.json)
           "default"  -> the shipped built-in defaults (raw default.toml)
     """
-    from pubrun.config import resolve_config_with_provenance, _read_package_resource
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+
+    from pubrun.config import (
+        load_default_config,
+        resolve_config_with_provenance,
+        _read_package_resource,
+    )
 
     if mode == "default":
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl, flatten_config_records
+
+            cfg = load_default_config()
+            if out_fmt == "json":
+                emit_json(
+                    {
+                        "mode": "config",
+                        "config_source": "default",
+                        "config": cfg,
+                        "provenance": None,
+                        "run_dir": None,
+                        "finalized": None,
+                    }
+                )
+            else:
+                emit_jsonl(flatten_config_records(cfg, config_source="default"))
+            return
         # Raw packaged defaults, verbatim (same source as the legacy --show-config).
         print(_read_package_resource("pubrun.resources", "default.toml"), end="")
         return
 
     if mode == "current":
         resolved, provenance = resolve_config_with_provenance()
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl, flatten_config_records
+
+            if out_fmt == "json":
+                emit_json(
+                    {
+                        "mode": "config",
+                        "config_source": "current",
+                        "config": resolved,
+                        "provenance": provenance,
+                        "run_dir": None,
+                        "finalized": None,
+                    }
+                )
+            else:
+                emit_jsonl(
+                    flatten_config_records(
+                        resolved,
+                        config_source="current",
+                        provenance=provenance,
+                    )
+                )
+            return
         _render_config_toml(
             resolved,
             title="pubrun resolved configuration (current, as of now, in this directory)",
@@ -1167,6 +1326,10 @@ def _run_show_config(
             _print_error(f"Failed to read {cfg_path}: {e}")
             sys.exit(1)
 
+        if not isinstance(resolved, dict):
+            _print_error(f"Config file {cfg_path} does not contain a JSON object.")
+            sys.exit(1)
+
         # Distinguish a finalized run from a crashed/unfinalized one (startup snapshot).
         note = None
         manifest_path = Path(run_path) / "manifest.json"
@@ -1174,12 +1337,43 @@ def _run_show_config(
         if manifest_path.exists():
             try:
                 mdata = json.loads(manifest_path.read_text(encoding="utf-8"))
-                outcome = mdata.get("status", {}).get("outcome") or mdata.get("run", {}).get("outcome")
-                finalized = outcome not in (None, "running")
+                if isinstance(mdata, dict):
+                    status_sec = mdata.get("status")
+                    run_sec = mdata.get("run")
+                    outcome = (
+                        (status_sec.get("outcome") if isinstance(status_sec, dict) else None)
+                        or (run_sec.get("outcome") if isinstance(run_sec, dict) else None)
+                    )
+                    finalized = outcome not in (None, "running")
             except Exception:
                 finalized = False
         if not finalized:
             note = "from startup snapshot (run did not finalize; this is the config it started with)."
+
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl, flatten_config_records
+
+            if out_fmt == "json":
+                emit_json(
+                    {
+                        "mode": "config",
+                        "config_source": "run",
+                        "config": resolved,
+                        "provenance": None,
+                        "run_dir": str(run_path_obj),
+                        "finalized": finalized,
+                    }
+                )
+            else:
+                emit_jsonl(
+                    flatten_config_records(
+                        resolved,
+                        config_source="run",
+                        run_dir=str(run_path_obj),
+                        finalized=finalized,
+                    )
+                )
+            return
 
         _render_config_toml(
             resolved,
@@ -1199,15 +1393,84 @@ def _run_report(
     utc: bool = False,
     output_dir: Optional[str] = None,
     runs: Optional[List[Any]] = None,
+    as_json: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
-    """Print a human-readable diagnostic report for a recorded run."""
-    from pubrun.report.diagnostics import DiagnosticsError, print_report
+    """Print a diagnostic report or structured JSON/JSONL for a recorded run."""
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+
+    from pubrun.report.diagnostics import (
+        DiagnosticsError,
+        SHOW_SECTIONS,
+        build_lock_only_logs_payload,
+        build_show_payload,
+        iter_show_section_jsonl,
+        print_report,
+    )
     try:
+        if out_fmt in ("json", "jsonl") and section is not None and section not in SHOW_SECTIONS:
+            valid_list = ", ".join(SHOW_SECTIONS)
+            raise DiagnosticsError(
+                f"Unknown section '{section}'. Valid sections: {valid_list}.",
+                exit_code=2,
+            )
+
         try:
             manifest_path = _get_manifest_path(run_dir, output_dir=output_dir, runs=runs)
-            print_report(manifest_path, depth, section, utc=utc)
+            if out_fmt in ("json", "jsonl"):
+                from pubrun.report.json_output import emit_json, emit_jsonl
+
+                if out_fmt == "json":
+                    payload, warnings = build_show_payload(
+                        manifest_path,
+                        depth=depth,
+                        section=section,
+                    )
+                    for w in warnings:
+                        _out.warn(w)
+                    emit_json(payload)
+                elif section is None:
+                    payload, warnings = build_show_payload(
+                        manifest_path,
+                        depth=depth,
+                        section=None,
+                    )
+                    for w in warnings:
+                        _out.warn(w)
+                    emit_jsonl([payload])
+                else:
+                    records, warnings = iter_show_section_jsonl(manifest_path, section)
+                    for w in warnings:
+                        _out.warn(w)
+                    emit_jsonl(records)
+            else:
+                print_report(manifest_path, depth, section, utc=utc)
         except RunInProgressOrCrashedError as e:
             if section == "logs":
+                if out_fmt in ("json", "jsonl"):
+                    from pubrun.report.json_output import emit_json, emit_jsonl
+
+                    lock_run_id = e.run_info.run_id if e.run_info else None
+                    if out_fmt == "json":
+                        payload, warnings = build_lock_only_logs_payload(
+                            e.run_dir,
+                            run_id=lock_run_id,
+                        )
+                        for w in warnings:
+                            _out.warn(w)
+                        emit_json(payload)
+                    else:
+                        records, warnings = iter_show_section_jsonl(
+                            None,
+                            "logs",
+                            run_dir=e.run_dir,
+                            run_id=lock_run_id,
+                        )
+                        for w in warnings:
+                            _out.warn(w)
+                        emit_jsonl(records)
+                    return
+
                 run_dir_path = e.run_dir
                 stdout_path = run_dir_path / "stdout.log"
                 stderr_path = run_dir_path / "stderr.log"
@@ -1362,6 +1625,112 @@ def _run_report(
         _print_error(e.message)
         sys.exit(e.exit_code)
 
+    except Exception as e:
+        _print_error(f"Failed to generate diagnostic report: {e}")
+        sys.exit(1)
+
+
+def _run_report_multi(
+    matched: List[Any],
+    depth: str,
+    section: Optional[str],
+    out_fmt: str,
+    *,
+    output_dir: Optional[str] = None,
+    runs: Optional[List[Any]] = None,
+) -> None:
+    """Emit structured JSON or JSONL for multi-run ``pubrun show`` without partial stdout on error."""
+    from pubrun.report.diagnostics import (
+        DiagnosticsError,
+        SHOW_SECTIONS,
+        build_lock_only_logs_payload,
+        build_show_payload,
+        iter_show_section_jsonl,
+    )
+    from pubrun.report.json_output import emit_json, emit_jsonl
+
+    if section is not None and section not in SHOW_SECTIONS:
+        valid_list = ", ".join(SHOW_SECTIONS)
+        _print_error(f"Unknown section '{section}'. Valid sections: {valid_list}.")
+        sys.exit(2)
+
+    items: List[Dict[str, Any]] = []
+    iterators: List[Iterator[Dict[str, Any]]] = []
+    collected_warnings: List[str] = []
+
+    try:
+        for r in matched:
+            try:
+                manifest_path = _get_manifest_path(
+                    str(r.run_dir),
+                    output_dir=output_dir,
+                    runs=runs,
+                )
+            except RunInProgressOrCrashedError as e:
+                if section == "logs":
+                    lock_run_id = e.run_info.run_id if e.run_info else None
+                    if out_fmt == "json":
+                        payload, warns = build_lock_only_logs_payload(
+                            e.run_dir,
+                            run_id=lock_run_id,
+                        )
+                        items.append(payload)
+                        collected_warnings.extend(warns)
+                    else:
+                        rec_iter, warns = iter_show_section_jsonl(
+                            None,
+                            "logs",
+                            run_dir=e.run_dir,
+                            run_id=lock_run_id,
+                        )
+                        iterators.append(rec_iter)
+                        collected_warnings.extend(warns)
+                    continue
+                status = e.run_info.status if e.run_info else "crashed/running"
+                _print_error(
+                    f"Run directory '{e.run_dir.name}' is currently {status} "
+                    "and does not contain a manifest.json."
+                )
+                sys.exit(1)
+
+            if out_fmt == "json" or section is None:
+                payload, warns = build_show_payload(
+                    manifest_path,
+                    depth=depth,
+                    section=section,
+                )
+                items.append(payload)
+                collected_warnings.extend(warns)
+            else:
+                rec_iter, warns = iter_show_section_jsonl(manifest_path, section)
+                iterators.append(rec_iter)
+                collected_warnings.extend(warns)
+
+        for w in collected_warnings:
+            _out.warn(w)
+
+        if out_fmt == "json":
+            emit_json(
+                {
+                    "mode": "runs",
+                    "depth": depth,
+                    "section": section,
+                    "matched_runs": len(items),
+                    "runs": items,
+                }
+            )
+        elif section is None:
+            emit_jsonl(items)
+        else:
+            emit_jsonl(rec for it in iterators for rec in it)
+    except DiagnosticsError as e:
+        _print_error(e.message)
+        sys.exit(e.exit_code)
+    except FileNotFoundError as e:
+        _print_error(str(e))
+        sys.exit(1)
+    except SystemExit:
+        raise
     except Exception as e:
         _print_error(f"Failed to generate diagnostic report: {e}")
         sys.exit(1)
@@ -1526,13 +1895,15 @@ def _run_inspect(
     preflight: bool = False,
     fail_on: Optional[str] = None,
     output_dir: Optional[str] = None,
+    as_jsonl: bool = False,
 ) -> None:
     """Assess a completed run's reproducibility evidence and optional offline preflight.
 
     Hydrates parent ``meta_ref`` context via ``hydrate_manifest_with_report``, delegates
     to the shared reproducibility assessment engine, and renders terse summary, detailed
-    category/finding output, or structured JSON preserving top-level ``findings``.
+    category/finding output, or structured JSON/JSONL preserving top-level ``findings``.
     """
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
     try:
         manifest_path = _get_manifest_path(
             run_dir or "", filter_str=filter_str, status_filter=status_filter,
@@ -1577,8 +1948,15 @@ def _run_inspect(
         preflight=preflight,
     )
 
-    if as_json:
-        print(_dump_strict_json(assessment, indent=2))
+    if out_fmt in ("json", "jsonl"):
+        from pubrun.report.json_output import emit_json, emit_jsonl
+
+        for w in _hydration_warnings or []:
+            _out.warn(w)
+        if out_fmt == "json":
+            emit_json(assessment)
+        else:
+            emit_jsonl([assessment])
     else:
         use_color = _out.use_color(sys.stdout)
         findings = assessment.get("findings") or []
@@ -2565,24 +2943,36 @@ def _run_roots(
     as_json: bool = False,
     dry_run: bool = False,
     yes: bool = False,
+    as_jsonl: bool = False,
 ) -> None:
     """Manage user-level registered run roots (`pubrun roots`)."""
+    sub = action or "list"
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+    if out_fmt and sub != "list":
+        _print_error("--json and --jsonl are only supported for 'pubrun roots list'.")
+        sys.exit(2)
+
     from pubrun import roots as _roots
     from pubrun.config import resolve_config
     from pubrun.status import render_roots_table
 
     cfg = resolve_config()
-    sub = action or "list"
 
     if sub == "list":
         reg_dir = _roots.get_registry_dir(cfg)
         entries = _roots.inspect_roots(config=cfg)
-        if as_json:
-            payload = {
-                "state_dir": str(reg_dir),
-                "roots": entries,
-            }
-            print(_dump_strict_json(payload, indent=2))
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl
+
+            if out_fmt == "json":
+                emit_json(
+                    {
+                        "state_dir": str(reg_dir),
+                        "roots": entries,
+                    }
+                )
+            else:
+                emit_jsonl([{"state_dir": str(reg_dir), **entry} for entry in entries])
         else:
             print(render_roots_table(entries))
         return
@@ -2675,8 +3065,11 @@ def _run_status_cross_root(
     fallback_notice: Optional[str] = None,
     job_id: Optional[str] = None,
     group_mode: str = "auto",
+    as_jsonl: bool = False,
 ) -> None:
     """Scan all existing registered roots (plus existing local root), apply global `-n`, and render."""
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+
     from pubrun import roots as _roots
     from pubrun.config import resolve_config
     from pubrun.status import (
@@ -2796,7 +3189,9 @@ def _run_status_cross_root(
                 except OSError:
                     pass
 
-    if as_json:
+    if out_fmt in ("json", "jsonl"):
+        from pubrun.report.json_output import emit_json, emit_jsonl
+
         roots_meta: List[Dict[str, Any]] = []
         runs_json: List[Dict[str, Any]] = []
         groups_json: List[Dict[str, Any]] = []
@@ -2824,6 +3219,9 @@ def _run_status_cross_root(
                 serialized = _serialize_run_info(r, index=index_map.get(id(r)))
                 serialized["root"] = str(rp)
                 runs_json.append(serialized)
+        if out_fmt == "jsonl":
+            emit_jsonl({**entry, "record_type": "run"} for entry in runs_json)
+            return
         for entry in inspected:
             if entry["state"] in ("unreadable", "missing"):
                 roots_meta.append(
@@ -2842,7 +3240,7 @@ def _run_status_cross_root(
         }
         if groups_json:
             payload["array_groups"] = groups_json
-        print(_dump_strict_json(payload, indent=2))
+        emit_json(payload)
         return
 
     root_tuples = [(rp, matched_r, all_r) for rp, _st, matched_r, all_r in per_root_final]
@@ -2873,8 +3271,11 @@ def _run_status(
     all_roots: bool = False,
     job_id: Optional[str] = None,
     group_mode: Optional[str] = None,
+    as_jsonl: bool = False,
 ) -> None:
     """List runs or inspect a specific run."""
+    out_fmt = _resolve_json_mode(as_json, as_jsonl)
+
     from pubrun.status import (
         ArrayGroup,
         render_inspect,
@@ -2922,6 +3323,7 @@ def _run_status(
             not_filter_str=not_filter_str,
             not_status_filter=not_status_filter,
             as_json=as_json,
+            as_jsonl=as_jsonl,
             job_id=job_id,
             group_mode=eff_group_mode,
         )
@@ -2932,7 +3334,7 @@ def _run_status(
         from pubrun.status import AmbiguousRunSelectorError
         idx: Optional[int] = None
         try:
-            if as_json:
+            if out_fmt in ("json", "jsonl"):
                 all_runs = scan_runs(output_dir, keep_manifest=False)
                 run_info = _resolve_run_selector_or_path(run_id, output_dir, runs=all_runs)
                 if run_info is not None:
@@ -2957,8 +3359,13 @@ def _run_status(
             run_info.run_dir, run_info.lock_data
         ):
             close_out_crashed_run(run_info.run_dir, run_info.lock_data)
-        if as_json:
-            print(_dump_strict_json({"run": _serialize_run_info(run_info, index=idx)}, indent=2))
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl
+
+            if out_fmt == "json":
+                emit_json({"run": _serialize_run_info(run_info, index=idx)})
+            else:
+                emit_jsonl([{**_serialize_run_info(run_info, index=idx), "record_type": "run"}])
         else:
             print(render_inspect(run_info))
     else:
@@ -2969,6 +3376,7 @@ def _run_status(
         if (
             not all_runs
             and not as_json
+            and not as_jsonl
             and output_dir is None
             and not os.environ.get("PUBRUN_OUTPUT_DIR", "").strip()
         ):
@@ -2990,6 +3398,7 @@ def _run_status(
                             not_filter_str=not_filter_str,
                             not_status_filter=not_status_filter,
                             as_json=False,
+                            as_jsonl=False,
                             fallback_notice=(
                                 "No local runs found; showing runs across registered roots "
                                 "(use --all-roots explicitly or set [registry].fallback_on_empty = false)."
@@ -3032,14 +3441,22 @@ def _run_status(
             ordered_tasks = sort_job_tasks(matched)
             if limit is not None:
                 ordered_tasks = [] if limit == 0 else ordered_tasks[:limit]
-            if as_json:
+            if out_fmt in ("json", "jsonl"):
+                from pubrun.report.json_output import emit_json, emit_jsonl
+
                 index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
-                payload = {
-                    "total_runs": len(all_runs),
-                    "matched_runs": len(ordered_tasks),
-                    "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in ordered_tasks],
-                }
-                print(_dump_strict_json(payload, indent=2))
+                if out_fmt == "json":
+                    payload = {
+                        "total_runs": len(all_runs),
+                        "matched_runs": len(ordered_tasks),
+                        "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in ordered_tasks],
+                    }
+                    emit_json(payload)
+                else:
+                    emit_jsonl(
+                        {**_serialize_run_info(r, index=index_map.get(id(r))), "record_type": "run"}
+                        for r in ordered_tasks
+                    )
             elif verbose:
                 print(render_verbose_list(ordered_tasks, all_runs=all_runs))
             else:
@@ -3050,7 +3467,9 @@ def _run_status(
             grouped_items = group_array_runs(matched, mode=eff_group_mode)
             if limit is not None:
                 grouped_items = [] if limit == 0 else grouped_items[:limit]
-            if as_json:
+            if out_fmt in ("json", "jsonl"):
+                from pubrun.report.json_output import emit_json, emit_jsonl
+
                 index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
                 selected_runs: List[Any] = []
                 array_groups_json: List[Dict[str, Any]] = []
@@ -3060,14 +3479,20 @@ def _run_status(
                         selected_runs.extend(item.runs)
                     else:
                         selected_runs.append(item)
-                payload = {
-                    "total_runs": len(all_runs),
-                    "matched_runs": len(selected_runs),
-                    "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in selected_runs],
-                }
-                if array_groups_json:
-                    payload["array_groups"] = array_groups_json
-                print(_dump_strict_json(payload, indent=2))
+                if out_fmt == "json":
+                    payload = {
+                        "total_runs": len(all_runs),
+                        "matched_runs": len(selected_runs),
+                        "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in selected_runs],
+                    }
+                    if array_groups_json:
+                        payload["array_groups"] = array_groups_json
+                    emit_json(payload)
+                else:
+                    emit_jsonl(
+                        {**_serialize_run_info(r, index=index_map.get(id(r))), "record_type": "run"}
+                        for r in selected_runs
+                    )
             else:
                 print(
                     render_short_list(
@@ -3080,14 +3505,22 @@ def _run_status(
             return
 
         runs = ([] if limit == 0 else matched[:limit]) if limit is not None else matched
-        if as_json:
+        if out_fmt in ("json", "jsonl"):
+            from pubrun.report.json_output import emit_json, emit_jsonl
+
             index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
-            payload = {
-                "total_runs": len(all_runs),
-                "matched_runs": len(runs),
-                "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in runs],
-            }
-            print(_dump_strict_json(payload, indent=2))
+            if out_fmt == "json":
+                payload = {
+                    "total_runs": len(all_runs),
+                    "matched_runs": len(runs),
+                    "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in runs],
+                }
+                emit_json(payload)
+            else:
+                emit_jsonl(
+                    {**_serialize_run_info(r, index=index_map.get(id(r))), "record_type": "run"}
+                    for r in runs
+                )
         elif verbose:
             print(render_verbose_list(runs, all_runs=all_runs))
         else:
@@ -3823,7 +4256,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     inspect_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
     inspect_parser.add_argument("--show-suggestions", "-v", action="store_true", help="Show per-category status, preflight checks, and per-finding detail with next steps.")
     inspect_parser.add_argument("--preflight", action="store_true", help="Run read-only offline comparison of supported recorded requirements against the current environment.")
-    inspect_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the full structured reproducibility assessment as JSON (preserving top-level 'findings').")
+    inspect_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the full structured reproducibility assessment as strict JSON (preserving top-level 'findings').")
+    inspect_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit the structured reproducibility assessment as a compact strict JSONL record to stdout.")
     inspect_parser.add_argument("--strict", action="store_true", help="Exit 1 when the strict threshold triggers (defaults to 'warn' unless --fail-on is given).")
     inspect_parser.add_argument(
         "--fail-on",
@@ -3948,6 +4382,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     cpu_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X minutes, hours, or seconds of data (e.g. '10m', '2h', '30s').")
     cpu_parser.add_argument("-w", "--width", type=int, default=None, help="Override chart width in columns.")
     cpu_parser.add_argument("--utc", action="store_true", help="Display chart axis timestamps in UTC instead of local time.")
+    cpu_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured CPU resource summary and samples as strict JSON to stdout.")
+    cpu_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit CPU resource samples as strict JSON Lines (one sample per line) to stdout.")
     _add_run_filter_args(cpu_parser, include_limit=False)
 
     # ---------------- Diff Subparser ----------------
@@ -3973,6 +4409,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         help="Export cleaned manifests to .pubrun_diff_A_<run>_clean.<fmt> and .pubrun_diff_B_<run>_clean.<fmt> in the current directory ('txt' or 'json'; default from [diff].export_format, which defaults to 'txt').",
     )
     diff_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the structured diff report as strict JSON to stdout (cannot be combined with --export).")
+    diff_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit diff changes as strict JSON Lines (one change record per line) to stdout (cannot be combined with --export).")
     diff_parser.add_argument("--no-color", action="store_true", help="Disable ANSI color output.")
     diff_parser.add_argument("--color", action="store_true", help="Force ANSI color output.")
 
@@ -4008,6 +4445,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     mem_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X minutes, hours, or seconds of data (e.g. '10m', '2h', '30s').")
     mem_parser.add_argument("-w", "--width", type=int, default=None, help="Override chart width in columns.")
     mem_parser.add_argument("--utc", action="store_true", help="Display chart axis timestamps in UTC instead of local time.")
+    mem_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured memory resource summary and samples as strict JSON to stdout.")
+    mem_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit memory resource samples as strict JSON Lines (one sample per line) to stdout.")
     _add_run_filter_args(mem_parser, include_limit=False)
 
     # ---------------- Meta Subparser ----------------
@@ -4050,6 +4489,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     methods_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
     methods_parser.add_argument("--format", type=str, choices=["markdown", "latex"], default=None, help="Output format: markdown or latex (default: [methods].format in config, or markdown).")
     methods_parser.add_argument("--all", action="store_true", help="Aggregate ALL matching runs into one methods paragraph (with a variance note where they differ), instead of the single most-recent run. Combine with --filter (-f), --not-filter (-F), --status (-s), --not-status (-S), or --limit (-n) to bound the set.")
+    methods_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured methods output as strict JSON to stdout.")
+    methods_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit structured methods output as a compact strict JSONL record to stdout.")
     _add_run_filter_args(methods_parser, include_limit=True)
 
     # ---------------- Hidden Report Subparser ----------------
@@ -4070,6 +4511,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     depth_group_report.add_argument("--deep", action="store_const", dest="depth", const="deep", help="Full environment variables and complete package list.")
     report_parser.set_defaults(depth="standard")
     report_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
+    report_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit diagnostic report or section as strict JSON to stdout.")
+    report_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit diagnostic report or section records as strict JSON Lines to stdout.")
     _add_run_filter_args(report_parser)
 
     # ---------------- Rerun Subparser ----------------
@@ -4119,6 +4562,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     res_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X minutes, hours, or seconds of data (e.g. '10m', '2h', '30s').")
     res_parser.add_argument("-w", "--width", type=int, default=None, help="Override chart width in columns.")
     res_parser.add_argument("--utc", action="store_true", help="Display chart axis timestamps in UTC instead of local time.")
+    res_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured resource summary and samples as strict JSON to stdout.")
+    res_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit resource samples as strict JSON Lines (one sample per line) to stdout.")
     _add_run_filter_args(res_parser, include_limit=False)
 
     # ---------------- Run Subparser ----------------
@@ -4163,6 +4608,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     depth_group_show.add_argument("--deep", action="store_const", dest="depth", const="deep", help="Full environment variables and complete package list.")
     show_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
     show_parser.add_argument("--all", action="store_true", help="With `show config`: annotate every key with its source config layer (default: only overridden keys).")
+    show_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit diagnostic report, section, or config as strict JSON to stdout.")
+    show_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit diagnostic report, section, or config records as strict JSON Lines to stdout.")
     show_parser.set_defaults(depth="standard")
     _add_run_filter_args(show_parser)
 
@@ -4185,6 +4632,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     roots_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit registered roots as strict JSON to stdout.")
+    roots_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit registered roots as strict JSON Lines (one root per line) to stdout.")
     roots_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
     roots_subparsers = roots_parser.add_subparsers(dest="roots_action", title="Roots actions", metavar="<action>")
 
@@ -4194,6 +4642,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         description="List all registered run roots with status, run count, latest activity, and source.",
     )
     roots_list_parser.add_argument("--json", action="store_true", dest="as_json", default=argparse.SUPPRESS, help="Emit registered roots as strict JSON to stdout.")
+    roots_list_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", default=argparse.SUPPRESS, help="Emit registered roots as strict JSON Lines (one root per line) to stdout.")
     roots_list_parser.add_argument("--utc", action="store_true", default=argparse.SUPPRESS, help="Display timestamps in UTC instead of local time.")
 
     roots_add_parser = roots_subparsers.add_parser(
@@ -4236,6 +4685,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     status_parser.add_argument("-v", "--verbose", action="store_true", help="Show detailed information for each run in the listing.")
     status_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
     status_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit run status output as strict JSON to stdout.")
+    status_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit run status output as strict JSON Lines (one run per line) to stdout.")
     _add_run_filter_args(status_parser)
 
     # ---------------- UI Subparser ----------------
@@ -4286,6 +4736,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parser.parse_args(argv[1:])
     _apply_global_flags(args, color_mode == "never", color_mode=color_mode)
 
+    show_as_json = False
+    show_as_jsonl = False
+    show_out_fmt: Optional[str] = None
+    if args.command in {"show", "report"}:
+        show_as_json = bool(getattr(args, "as_json", False))
+        show_as_jsonl = bool(getattr(args, "as_jsonl", False))
+        show_out_fmt = _resolve_json_mode(show_as_json, show_as_jsonl)
+
     # `pubrun show config` family (positional grammar), intercepted BEFORE run resolution so
     # the keyword `config` is not mistaken for a run selector. Forms:
     #   show config                -> current resolved config (run_dir == "config", no section)
@@ -4302,10 +4760,19 @@ def main(argv: Optional[List[str]] = None) -> None:
         _out_dir = getattr(args, "dir", None)
         if _rd == "config":
             if _sec is None:
-                _run_show_config("current", show_all=getattr(args, "all", False))
+                _run_show_config(
+                    "current",
+                    show_all=getattr(args, "all", False),
+                    as_json=show_as_json,
+                    as_jsonl=show_as_jsonl,
+                )
                 return
             if _sec == "default":
-                _run_show_config("default")
+                _run_show_config(
+                    "default",
+                    as_json=show_as_json,
+                    as_jsonl=show_as_jsonl,
+                )
                 return
             _out.info(f"Interpreting 'show config {_sec}' as 'show run config {_sec}'.")
             _run_show_config(
@@ -4313,10 +4780,16 @@ def main(argv: Optional[List[str]] = None) -> None:
                 run_selector=_sec,
                 show_all=getattr(args, "all", False),
                 output_dir=_out_dir,
+                as_json=show_as_json,
+                as_jsonl=show_as_jsonl,
             )
             return
         if _rd == "default" and _sec == "config":
-            _run_show_config("default")
+            _run_show_config(
+                "default",
+                as_json=show_as_json,
+                as_jsonl=show_as_jsonl,
+            )
             return
         if _rd == "run" and _sec == "config":
             _run_show_config(
@@ -4324,6 +4797,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                 run_selector=_extra,
                 show_all=getattr(args, "all", False),
                 output_dir=_out_dir,
+                as_json=show_as_json,
+                as_jsonl=show_as_jsonl,
             )
             return
 
@@ -4349,6 +4824,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.command in {"show", "report"}:
         run_dir = getattr(args, "run_dir", None)
         out_dir = getattr(args, "dir", None)
+        show_section = getattr(args, "section", None)
         if not run_dir:
             from pubrun.status import scan_runs, filter_runs
             all_runs = scan_runs(out_dir, keep_manifest=False)
@@ -4372,14 +4848,36 @@ def main(argv: Optional[List[str]] = None) -> None:
             if not matched:
                 _print_error(_format_no_runs_error(len(all_runs), out_dir))
                 sys.exit(1)
-            for idx, r in enumerate(matched):
-                if idx > 0:
-                    print("\n")
+            is_multi_run = has_filters or (limit is not None)
+            if show_out_fmt is None:
+                for idx, r in enumerate(matched):
+                    if idx > 0:
+                        print("\n")
+                    _run_report(
+                        str(r.run_dir),
+                        args.depth,
+                        show_section,
+                        utc=getattr(args, "utc", False),
+                        output_dir=out_dir,
+                        runs=all_runs,
+                    )
+            elif not is_multi_run:
                 _run_report(
-                    str(r.run_dir),
+                    str(matched[0].run_dir),
                     args.depth,
-                    getattr(args, "section", None),
+                    show_section,
                     utc=getattr(args, "utc", False),
+                    output_dir=out_dir,
+                    runs=all_runs,
+                    as_json=show_as_json,
+                    as_jsonl=show_as_jsonl,
+                )
+            else:
+                _run_report_multi(
+                    matched,
+                    args.depth,
+                    show_section,
+                    show_out_fmt,
                     output_dir=out_dir,
                     runs=all_runs,
                 )
@@ -4387,9 +4885,11 @@ def main(argv: Optional[List[str]] = None) -> None:
             _run_report(
                 run_dir,
                 args.depth,
-                getattr(args, "section", None),
+                show_section,
                 utc=getattr(args, "utc", False),
                 output_dir=out_dir,
+                as_json=show_as_json,
+                as_jsonl=show_as_jsonl,
             )
         executed = True
 
@@ -4400,21 +4900,42 @@ def main(argv: Optional[List[str]] = None) -> None:
         elif args.command == "mem":
             metric = "mem"
 
-        _run_resources(
-            args.run_dir,
-            filter_str=getattr(args, "filter", None),
-            status_filter=getattr(args, "status", None),
-            older_than=getattr(args, "older_than", None),
-            exit_code=getattr(args, "exit_code", None),
-            not_filter_str=getattr(args, "not_filter", None),
-            not_status_filter=getattr(args, "not_status", None),
-            average=getattr(args, "average", False),
-            last=getattr(args, "last", None),
-            metric=metric,
-            width=getattr(args, "width", None),
-            output_dir=getattr(args, "dir", None),
-            utc=getattr(args, "utc", False),
-        )
+        res_as_json = bool(getattr(args, "as_json", False))
+        res_as_jsonl = bool(getattr(args, "as_jsonl", False))
+        if res_as_json or res_as_jsonl:
+            _run_resources(
+                args.run_dir,
+                filter_str=getattr(args, "filter", None),
+                status_filter=getattr(args, "status", None),
+                older_than=getattr(args, "older_than", None),
+                exit_code=getattr(args, "exit_code", None),
+                not_filter_str=getattr(args, "not_filter", None),
+                not_status_filter=getattr(args, "not_status", None),
+                average=getattr(args, "average", False),
+                last=getattr(args, "last", None),
+                metric=metric,
+                width=getattr(args, "width", None),
+                output_dir=getattr(args, "dir", None),
+                utc=getattr(args, "utc", False),
+                as_json=res_as_json,
+                as_jsonl=res_as_jsonl,
+            )
+        else:
+            _run_resources(
+                args.run_dir,
+                filter_str=getattr(args, "filter", None),
+                status_filter=getattr(args, "status", None),
+                older_than=getattr(args, "older_than", None),
+                exit_code=getattr(args, "exit_code", None),
+                not_filter_str=getattr(args, "not_filter", None),
+                not_status_filter=getattr(args, "not_status", None),
+                average=getattr(args, "average", False),
+                last=getattr(args, "last", None),
+                metric=metric,
+                width=getattr(args, "width", None),
+                output_dir=getattr(args, "dir", None),
+                utc=getattr(args, "utc", False),
+            )
         executed = True
 
     elif args.command == "methods":
@@ -4430,6 +4951,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             aggregate=getattr(args, "all", False),
             limit=getattr(args, "limit", None),
             output_dir=getattr(args, "dir", None),
+            as_json=getattr(args, "as_json", False),
+            as_jsonl=getattr(args, "as_jsonl", False),
         )
         executed = True
 
@@ -4468,6 +4991,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             table=getattr(args, "table", False),
             output_dir=getattr(args, "dir", None),
             as_json=getattr(args, "as_json", False),
+            as_jsonl=getattr(args, "as_jsonl", False),
         )
         executed = True
 
@@ -4504,6 +5028,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             preflight=getattr(args, "preflight", False),
             fail_on=getattr(args, "fail_on", None),
             output_dir=getattr(args, "dir", None),
+            as_jsonl=getattr(args, "as_jsonl", False),
         )
         executed = True
 
@@ -4536,6 +5061,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             as_json=getattr(args, "as_json", False),
             dry_run=getattr(args, "dry_run", False),
             yes=getattr(args, "yes", False),
+            as_jsonl=getattr(args, "as_jsonl", False),
         )
         executed = True
 
@@ -4555,6 +5081,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             all_roots=getattr(args, "all_roots", False),
             job_id=getattr(args, "job", None),
             group_mode=getattr(args, "group_mode", None),
+            as_jsonl=getattr(args, "as_jsonl", False),
         )
         executed = True
 
