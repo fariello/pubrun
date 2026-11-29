@@ -3,7 +3,7 @@
 - Subject-Id: 8g5pa9
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -159,5 +159,123 @@ AW-REVIEW: AGAIN
 ### Step S6
 
 - Checked: Round 2 changed wording only (one diagram label, one V-09 command). No E-item, V-item, Scope-Path, or dependency changed. Ready to finalize.
+
+AW-REVIEW: DONE
+
+## Round 3
+
+### Step P
+
+- Checked: the complete revised text of `.aw/records/plans/pending/20261128-a1128-edge-01-8g5pa9-harden-runtime-lifecycle-signals-events-and-exec-wrapper-edg.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12, spec Section 11.1 code/doc citation conventions, and structural preservation constraints. Working tree was clean at start (`git status --short` empty), so pre-review snapshot commit was skipped unchanged. Preflight `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 2 `IPD-Z603` info advisories). Found bare line-number citations (`docs/manifest.md:630`, `.github/workflows/ci.yml:257-262`), unquoted Mermaid labels containing semicolons, non-pointer test-function-name phrasing in V-02/V-07/V-08, missing `grep` exit-code note in V-09, and `- Size assessment: standard` despite two `IPD-Z603` advisories (`PR-022`). Aligned both Goal Mermaid diagrams with revised E-01 (active + passive-passthrough `in_signal_finalization()`, deferred handler restore, `_terminating_signal`) and E-02 (`_finalization_started` guard) per requirement 12(d)-(e).
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `## Goal` & `## Spec / documentation sync` | Bare `docs/manifest.md:630`; Diagram 1 omitted passive-passthrough branch and deferred handler restore; Diagram 2 checked only finalized; unquoted Mermaid semicolon labels | Anchored `docs/manifest.md#status`; updated and quoted Diagram 1 and Diagram 2 nodes to match E-01 and E-02 | Spec Section 11.1; Technical writing reqs 12(d), 12(e) (`PR-015`, `PR-017`, `PR-022`) |
+| `E-01`, `V-01`, `## Findings` `EC-01` | Omitted post-`uninstall()` disk-write signal window, unnamed terminating-signal attribute, stale `ohej4n` E-02 ref, and shell `128+N` exit codes instead of POSIX `-signum` | Named `_terminating_signal`, deferred `_restore_signal_handlers()` until `_finalize_active_run`'s `finally:`, guarded passive-passthrough branch, cited `ohej4n` E-04, required POSIX `-signum` and both early/late `SIGHUP` tests | R1/R4 correctness & R2 executability (`PR-015`, `PR-016`, `PR-020`) |
+| `E-02`, `V-02` | Checked only `_finalized` in `Run.stop`; omitted `_finalize_state` `"interrupted"` -> `"failed"` escalation on `atexit` crashes; test name phrased as binding bar | Added `_finalization_started` guard (`t2hiym` E-03 compatibility), `_finalize_state` escalation, 5th test case, and non-binding pointer phrasing | R7 cross-plan safety & R1/R2 (`PR-017`, `PR-022`) |
+| `E-06`, `V-06` | Normalized whitespace only before expansion; omitted `resolve_config_with_provenance` truthiness bug | Normalized before and after `_expand_env_with_defaults`, updated `resolve_config_with_provenance` provenance sync, added both assertions | R1 completeness (`PR-018`) |
+| `E-08`, `V-08`, `## Deferred` | Bare `SIGUSR1` (fails on Windows); stale `4bmoz0` E-01 ref for `_translate_status`; stale `4bmoz0` E-01 `send_signal` note | Cross-platform `int(getattr(signal, "SIGUSR1", 99))`; updated sibling refs to `4bmoz0` E-07 and `4bmoz0` E-01 `os.kill` vs `561xy8` E-02 | R4 Windows CI portability & R7 (`PR-019`, `PR-020`) |
+| `E-05`, `E-09`, `V-05`, `V-07`, `V-09`, `## Project conventions`, `## Approval and execution gate` | Omitted `tests/test_tracker.py` and `--no-cov -p randomly`; bare line refs; `- Size assessment: standard` despite `IPD-Z603` | Added `tests/test_tracker.py` and `--no-cov -p randomly`, anchored doc/CI headings, clarified V-09 `grep` exit `1`, set `- Size assessment: exception` with rationale | R4 CI parity, Section 11.1, R2/R6 (`PR-021`, `PR-022`) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-edge`, `- Order: 1`, `- Item-Dependencies: none`), 12 `- Scope-Paths:`, 9 E-items in 4 task groups, orchestrator `q0ncqb`.
+
+1. Yes: changes documented `pubrun.stop()` outcome escalation (`docs/api.md#pubrun.stop()`, `docs/functional_spec.md#19.2 Finalization Lifecycle`), reserved run-file protection (`reconciliation.json` in `docs/api.md`), whitespace-only `output_dir` normalization (`docs/configuration.md#[core]`), and lethal-signal manifest semantics.
+2. No: touches no commit, merge, worktree, leak-sanitizer, or sandbox code (does harden `_RESERVED_RUN_FILES` against forging `reconciliation.json`).
+3. Yes: 9 E-items across 4 task groups spanning 7 production modules (`capture/signals.py`, `tracker.py`, `config.py`, `events.py`, `core.py`, `exec_wrapper/runner.py`, `exec_wrapper/signals.py`), 3 doc files, and 2 test files.
+4. Yes: `- Scope-Paths:` lists all 12 modified files accurately.
+5. Yes: signal-handler or `Run.stop`/`_finalize_state` defects can lose finalized manifests on killed processes or misclassify nested-run failures.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: every file, symbol, test, doc, schema, and cross-referenced sibling plan directly in the workspace:
+  - `src/pubrun/capture/signals.py`: `_TARGET_SIGNALS:30-38`, `_LETHAL_SIGNALS:42-46`, `_finalizing_active_run:52`, `in_signal_finalization:58-60`, `_finalize_active_run:121-148`, `SignalExitCapture.__init__:162-184`, `uninstall:225-242`, `record_exit_code:290-298`, `_restore_signal_handlers:375-385`, `_make_handler:387-446`.
+  - `src/pubrun/writer.py`: `ArtifactWriter.write_artifacts:333-437` (confirms `self.run._finalize_state()` at line 352 runs BEFORE `_write_config_if_needed`, `to_manifest_dict`, and `_invoke_atomic_json_write(manifest_path)` at lines 373-391).
+  - `src/pubrun/tracker.py`: `Run.__init__:748-767`, `Run._merge_and_migrate:1581-1640`, `Run._rollback_owned_hooks:1907-1923` (confirms `sig_cap.uninstall()` runs inside `_finalize_state()` BEFORE `manifest.json` is written!), `Run._finalize_state:1949-2068` (confirms line 2000 checks only `("unknown", "running")`, skipping `"interrupted"` -> `"failed"` escalation on `atexit`), `Run.stop:2250-2305`.
+  - `src/pubrun/config.py`: `PUBRUN_OUTPUT_DIR:358-360`, `_expand_output_dir:455-476`, `resolve_config:486-509`, `resolve_config_with_provenance:512-564` (confirms line 551 `and expanded_output_dir` skips syncing `provenance["core.output_dir"]["value"]` when normalized to `""`).
+  - `src/pubrun/events.py`: `EventStream.emit:90-170` (line 121 catches `(TypeError, ValueError, OverflowError)`).
+  - `src/pubrun/core.py`: `start:281-352`, `stop:355-367`, `_classify_exit_outcome:439-455`, `_RESERVED_RUN_FILES:1065-1074`, `_resolve_within_run_dir:1077-1100`, `report:1103-1160`, `artifact:1163-1200`.
+  - `src/pubrun/exec_wrapper/runner.py`: `run_exec:650-773` (line 766 catches only `OSError`; lines 721 and 750-765 confirm `output_dir=5` raises `TypeError` and `output_dir="a\x00b"` raises `ValueError` at line 751/753).
+  - `src/pubrun/exec_wrapper/signals.py`: `_signal_name:67-72`, `_interrupt_signal_numbers:75-82`, `ExecSignalForwarder.__init__:94-108`, `_record_signal:116-127`, `_forward_signal_to_child:129-175`, `_translate_status:343-366`.
+  - `src/pubrun/status.py`: `_apply_reconciliation_sidecar:681-710`, `_resolve_output_dir:1459-1468`; `src/pubrun/__main__.py:_resolve_output_base_dir:31-40`; `src/pubrun/report/checks.py:_live_paths:42-60`.
+  - `docs/api.md:107-125,319-344`, `docs/functional_spec.md:1026-1037`, `docs/configuration.md:48-59`, `docs/manifest.md:343-368,620-632`, `schemas/manifest.schema.json:2424-2430`, `.github/workflows/ci.yml:245-266`, `pyproject.toml:99-132`.
+  - Tests: `tests/test_core_lifecycle_bugs.py`, `tests/test_signals.py`, `tests/test_capture_isolation.py:763`, `tests/test_explicit_api.py:592`, `tests/test_exec_runner.py:680-726`, `tests/test_cli.py:2081-2113`, `tests/test_config.py:317-463`, and `tests/test_tracker.py` presence.
+- Found: `PR-015`, `PR-016`, `PR-017`, `PR-018`, `PR-020`, `PR-022`.
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-09` mapped 1:1 to `V-01`..`V-09`, `Highest E allocated: 09`), `- Scope-Paths:` completeness (all 12 paths match edited targets), `- Item-Dependencies: none`, five-clause execution contract in `## Approval and execution gate` (open-questions gate, scope-fence declaration with `--scope-reason`/`--scope-ack`, hard-MUST honesty rule, path-scoped `aw commit` / never-push, conditional managed-lane vs direct `aw ipd finalize`), runtime-demonstration reachability (all V-items demand diffs, pytest outputs, mypy outputs, or grep checks reachable through E-01..E-09), and non-binding test-name pointer convention.
+- Found: `PR-016` (unsatisfiable POSIX `returncode == 130/141/143` expectation for `subprocess.run`), `PR-021` (missing `tests/test_tracker.py` and `--no-cov -p randomly`), `PR-022` (V-02/V-07/V-08 pointer phrasing and V-09 `grep` exit-1 note).
+- Verified finalize lint after revisions: `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, 0 errors, 0 warnings, 2 `IPD-Z603` info advisories).
+
+### Step R3
+
+- Checked: security and privacy across all seven fixes. `EC-10` (E-07) blocks case-insensitive forging/overwriting of `reconciliation.json` read as trusted metadata by `src/pubrun/status.py::_apply_reconciliation_sidecar`. E-04 reuses `format_safe_error_detail` for Ghost Mode warnings without leaking raw paths or secrets. E-03 logs `RecursionError` message only (no payload dump). E-01/E-02/E-06/E-08 introduce no new egress, privilege bypass, or secret exposure. No security findings.
+
+### Step R4
+
+- Checked: A (correctness/data integrity: atomic writes preserved, post-`uninstall()` lethal-signal race closed in `PR-015`, `_finalize_state` escalation closed in `PR-017`, `resolve_config_with_provenance` mismatch closed in `PR-018`), C (architecture/reuse of `_expand_output_dir`, `in_signal_finalization`, `_RESERVED_RUN_FILES`, `format_safe_error_detail`), D (anti-regression invariants mapped to tests), E (testing/CI parity: Windows `SIGUSR1` `AttributeError` fixed in `PR-019`, `tests/test_tracker.py` and `--no-cov -p randomly` added in `PR-021`, 3-platform `mypy` and CI matrix rule intact), F (KISS, Python 3.8 stdlib-only, CLI-only `exec_wrapper`), right-sizing (each E-item is one focused file or doc/validation pass; `- Size assessment: exception` documented in `PR-022`), and spec/doc sync (`docs/api.md`, `docs/functional_spec.md`, `docs/configuration.md` updated in E-09; `docs/manifest.md#status` verified already accurate).
+
+### Step R5
+
+- Checked: all eight reviewer personas against the revised plan:
+  - QA / QC: caught post-`uninstall()` nested-signal race (`PR-015`), POSIX `-signum` mismatch (`PR-016`), `atexit` `"interrupted"` -> `"failed"` gap (`PR-017`), and whitespace env-expansion + provenance sync (`PR-018`).
+  - Testing & regression: fixed Windows `SIGUSR1` test failure (`PR-019`) and added `tests/test_tracker.py` + `--no-cov -p randomly` (`PR-021`).
+  - UI / UX: `docs/api.md`, `docs/functional_spec.md`, and `docs/configuration.md` stay synchronized without em/en dashes; `resolve_config_with_provenance` (`pubrun config`) agrees with runtime fallback (`PR-018`).
+  - Architect: clean separation of `_terminating_signal` vs `_fatal_signal`, single-point config normalization, and cross-plan compatibility with `ohej4n`, `t2hiym`, and `4bmoz0`.
+  - Software engineer: Python 3.8 `typing.Set` import explicit, cross-platform `getattr(signal, ...)` guards consistent, no leaked shims on unit-test `_finalize_active_run()` calls.
+  - Power user / HPC operator: killed runs now finish writing `manifest.json` even when a second signal (e.g. Slurm `SIGTERM` + `SIGHUP`) arrives during package refresh or disk `fsync`.
+  - Novice: clear diagrams and plain-language expected outcomes; whitespace `output_dir` no longer silently creates a `"   "` directory.
+  - Stakeholder: `CHANGELOG.md` carrier declined per release-notes policy; whole-Set verification stays owned by `386ej4`.
+
+### Step R6
+
+- Checked: decomposition and splitting (`IPD-Z603` info advisories: 9 E-items vs guidance 5; 12 work Scope-Paths vs guidance 8). Splitting is NOT recommended: `8g5pa9` is already Order 01 of Set `a1128-edge` (whose orchestrator `q0ncqb` and Order 09 `386ej4` depend on `executed:8g5pa9`); 5 of the 12 paths are test and doc files; 5 of the 7 code fixes are 1-to-6-line edits; and every E-item targets one file or one validation/doc pass. Updated `- Size assessment: exception` with `- Cohesion rationale:` (`PR-022`, Decision `D-5`).
+
+### Step R7
+
+- Checked: Set `a1128-edge` orchestrator `q0ncqb` and child `386ej4` (`- Item-Dependencies: executed:8g5pa9, ...`), plus cross-Set overlapping plans `ohej4n` (`a1128-bugs` Order 02), `t2hiym` (`a1128-bugs` Order 01), `4bmoz0` (`a1128-bugs` Order 05), `561xy8` (`a1128-memres` Order 01), and `hs7ist` (`a1128-compat` Order 03).
+- Found and fixed: `t2hiym` E-03 edits `Run.stop()` to guard on `_finalization_started` (`PR-017`, now preserved in `8g5pa9` E-02); `ohej4n` E-04 (not E-02) scopes `in_signal_finalization()` and resets thread/PID variables in `_finalize_active_run()`'s `finally:` (`PR-015`, `PR-020`); `4bmoz0` E-07 (not E-01) edits `_translate_status` and `4bmoz0` E-01 already replaced `proc.send_signal` with `os.kill` on POSIX (`PR-020`). Note: `q0ncqb` row 01 summary still mentions "pipe-close deadlock" (outside this lane's edit scope; `EC-05` is carried by `4bmoz0`).
+
+### Step S5
+
+- Checked: `## Open questions` is `None.`. Every Round 3 finding (`PR-015`..`PR-022`) had Low overall Remediation Risk and was fixed in place from repository evidence. All 5 Round 3 decisions are reversible (`Reversible: yes`). Zero blocking or human-only questions remain; required lane outcome JSON carries `"questions": []`.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-015 | HIGH | IN-SCOPE | R1 / R4 / EC-01 | `src/pubrun/capture/signals.py::SignalExitCapture.uninstall:225-242`, `_make_handler:391-401`, `_finalize_active_run:121-148`; `src/pubrun/writer.py::ArtifactWriter.write_artifacts:352-391`; `src/pubrun/tracker.py::Run._rollback_owned_hooks:1908-1923` | `write_artifacts()` calls `_finalize_state()` (which runs `sig_cap.uninstall()` and restores `SIG_DFL`) BEFORE `_refresh_packages_at_finalization()` and `_atomic_json_write(manifest.json)`, and `_make_handler`'s `not self._active` branch also lacks an `in_signal_finalization()` check, leaving the entire disk-write window vulnerable to a second lethal signal. E-01 also omitted naming `_terminating_signal` separately from `_fatal_signal`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01, Goal Diagram 1, EC-01, and V-01: named `_terminating_signal`, deferred `_restore_signal_handlers()` during `in_signal_finalization()` until `_finalize_active_run`'s `finally:` (composing with `ohej4n` E-04), guarded passive-passthrough `SIG_DFL` on `in_signal_finalization()`, and added a late post-`uninstall()` `SIGHUP` test inside `_atomic_json_write` (recommendation strength: `very strong`). |
+| PR-016 | HIGH | IN-SCOPE | R1 / R2 / EC-01 | `tests/test_core_lifecycle_bugs.py::_run_script:42-52`, `:257`; `tests/test_signals.py:794`, `:870`; plan E-01 item 6, V-01 | E-01 and V-01 demanded POSIX `returncode` values `128 + signum` (`130`, `141`, `143`), whereas Python `subprocess.run` invoking `[sys.executable, ...]` directly returns `-signum` (`-signal.SIGINT`, `-signal.SIGPIPE`, `-signal.SIGTERM`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01 item 6 and V-01 to assert POSIX `returncode == -signum` (`-signal.SIGINT`, `-signal.SIGPIPE`, `-signal.SIGTERM`, equivalent to shell `128 + signum`) (recommendation strength: `very strong`). |
+| PR-017 | HIGH | IN-SCOPE | R7 / R1 / EC-02 | `.aw/records/plans/pending/20261128-a1128-bugs-01-t2hiym-fix-core-bootstrap-finalization-config-and-writer-bugs.ipd.md` E-03 item 6; `src/pubrun/tracker.py::Run.stop:2273-2278`, `Run._finalize_state:2000-2016` | (a) E-02 checked only `_finalized` in `Run.stop()`, which would overwrite sibling `t2hiym` E-03's `_finalization_started` guard if `8g5pa9` lands second; (b) `Run._finalize_state` checks only `self._outcome in ("unknown", "running")`, so a caught inner `KeyboardInterrupt` (`"interrupted"`) followed by an unhandled outer crash via `atexit` fails to escalate to `"failed"`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-02, Goal Diagram 2, and V-02 to guard `Run.stop` on both `_finalization_started` and `_finalized`, escalate `"interrupted"` to `"failed"` in `Run._finalize_state` on unhandled outer crashes, and test both outer `tracked_run()` failure and outer `atexit` failure (recommendation strength: `very strong`). |
+| PR-018 | HIGH | UNDER-SCOPE | R1 / EC-08 | `src/pubrun/config.py::_expand_output_dir:455-476`, `resolve_config_with_provenance:548-555` | (a) `resolve_config_with_provenance` updates `provenance["core.output_dir"]["value"]` only when `expanded_output_dir` is truthy, leaving stale `"   "` in provenance after `_expand_output_dir` normalizes `config["core"]["output_dir"]` to `""`; (b) checking `.strip()` only before env expansion misses env vars that expand to whitespace (e.g. `"${SPACE_VAR}"`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-06 and V-06 to normalize whitespace both before and after `_expand_env_with_defaults`, drop `and expanded_output_dir` in `resolve_config_with_provenance`, and assert both cases in the E-06 test (recommendation strength: `very strong`). |
+| PR-019 | HIGH | IN-SCOPE | R4 / EC-06 | `src/pubrun/exec_wrapper/signals.py::ExecSignalForwarder._record_signal:116-127`, `_signal_name:67-72`; plan E-08 item 3, V-08 | E-08's test specified recording `MAX_SIGNALS_RECORDED + 5` `SIGUSR1` signals with no Windows fallback or skip, which raises `AttributeError` on `windows-latest` in CI because `signal.SIGUSR1` does not exist on Windows. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-08 item 3 and V-08 to use `int(getattr(signal, "SIGUSR1", 99))` (accepted by `_record_signal` and `_signal_name` on all OSes) followed by `int(signal.SIGTERM)` (recommendation strength: `very strong`). |
+| PR-020 | MEDIUM | IN-SCOPE | R1 / R7 | `ohej4n` E-04; `4bmoz0` E-01, E-07; `561xy8` E-02; plan E-01 item 1, E-08 item 4, Deferred | Three sibling references drifted after `ohej4n` and `4bmoz0` were revised: `ohej4n` E-02 -> E-04 (keeps `_finalizing_active_run` and scopes `in_signal_finalization()` by thread/PID); `4bmoz0` E-01 -> E-07 for `_translate_status`; and `4bmoz0` E-01 now replaces `proc.send_signal` with `os.kill` on POSIX (only `561xy8` E-02 still retains `proc.send_signal`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated all three cross-plan references in E-01, E-08, and Deferred (recommendation strength: `very strong`). |
+| PR-021 | MEDIUM | UNDER-SCOPE | R4 / R2 | `tests/test_tracker.py`; `pyproject.toml:[tool.pytest.ini_options]`; `.github/workflows/ci.yml`; plan E-05, V-05 | E-05 omitted `tests/test_tracker.py` despite E-02 modifying `src/pubrun/tracker.py`, and omitted CI's `--no-cov -p randomly` randomization flags. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `tests/test_tracker.py` and `--no-cov -p randomly` to E-05, Required tests, and V-05 (recommendation strength: `strong`). |
+| PR-022 | LOW | IN-SCOPE | Step P / R1 / R2 / R6 | `steps/p-proofread.md#Code Citations (Section 11.1)`; `steps/r2-executability.md`; `aw ipd lint --phase review-finalize` (`IPD-Z603`) | Bare line-number citations (`docs/manifest.md:630`, `.github/workflows/ci.yml:257-262`), unquoted Mermaid semicolon labels, test names in V-02/V-07/V-08 not framed as non-binding pointers, V-09 `grep` exit-1 pass condition unstated, and `- Size assessment: standard` despite two `IPD-Z603` advisories. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Anchored citations to headings/symbols, quoted Mermaid labels, framed existing test names as non-binding pointers, clarified V-09 `grep` exit `1`, and set `- Size assessment: exception` with `- Cohesion rationale:` (recommendation strength: `strong`). |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | How to protect the post-`uninstall()` manifest-write window against a second lethal signal (`PR-015`) | Defer `_restore_signal_handlers()` in `uninstall()` when `in_signal_finalization()` is `True`, guard passive-passthrough `SIG_DFL` on `in_signal_finalization()`, and restore deferred handlers in `_finalize_active_run()`'s `finally:` | Reorder `_rollback_owned_hooks` after `manifest.json` write in `writer.py` / `tracker.py` | Keeping the fix inside `src/pubrun/capture/signals.py` avoids widening scope to `writer.py` and preserves `Run._rollback_owned_hooks` ordering (`tracker.py:1908-1923`, `writer.py:352-391`). | yes |
+| D-2 | Whether `Run._finalize_state` should also escalate `"interrupted"` to `"failed"` on unhandled outer crashes (`PR-017`) | Escalate `"interrupted"` -> `"failed"` in `_finalize_state` alongside `Run.stop` | Leave `"interrupted"` sticky on `atexit` crashes | Matches documented escalation order `completed < interrupted < failed` and avoids `outcome == "interrupted"` paired with `exit_code == 1, exit_exception == "RuntimeError"` (`tracker.py:2000-2016`). | yes |
+| D-3 | How to keep `resolve_config_with_provenance` aligned after whitespace `output_dir` normalization (`PR-018`) | Drop `and expanded_output_dir` in `config.py:551` and normalize both before and after env expansion in `_expand_output_dir` | Leave provenance showing raw `"   "` | Docstring of `resolve_config_with_provenance` (`config.py:515-518`) and existing tests (`test_config.py:336`, `test_cli.py:2094`) require `prov["core.output_dir"]["value"] == cfg["core"]["output_dir"]`. | yes |
+| D-4 | How to make the E-08 signal-cap test cross-platform on Windows (`PR-019`) | Use `int(getattr(signal, "SIGUSR1", 99))` for non-interrupt filler signals | Skip the entire test on `win32` | `_record_signal` and `_signal_name` (`exec_wrapper/signals.py:67-72,116-127`) handle arbitrary integer signal numbers cleanly, keeping Windows CI coverage active. | yes |
+| D-5 | Keep `8g5pa9` as one child plan in Set `a1128-edge` vs split (`PR-022` / R6) | No split; record `- Size assessment: exception` with cohesion rationale | Split into lifecycle and exec child plans | Already Order 01 of Set `a1128-edge`; 5 of 7 code edits are 1-to-6 lines; 5 of 12 paths are tests/docs; splitting requires editing orchestrator `q0ncqb` and `386ej4`. | yes |
+
+### Step S6
+
+- Checked: whether Round 3 edits require another full pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read the complete revised plan (front matter, Workflow history, Goal and both Mermaid diagrams, E-01..E-09, Findings, Proposed changes, Deferred, Scope check, Required tests, Spec / documentation sync, V-01..V-09, and Approval and execution gate) and ran `aw ipd lint --phase review-finalize --agent` (`outcome: clean`, exit `0`). No stale tokens or contradictions remain.
 
 AW-REVIEW: DONE
