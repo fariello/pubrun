@@ -29,7 +29,9 @@ Run identity.
 | Field | Type | Description |
 |---|---|---|
 | `run_id` | string | 8-character hex identifier (e.g., `"a1b2c3d4"`). |
-| `group_id` | string \| null | Optional user-supplied run group identifier (`pubrun.start(group=...)`, `PUBRUN_GROUP`, or `[core].group`). Omitted when unset. |
+| `parent_run_id` | string \| null | Optional parent run identifier populated when a child run is explicitly recorded under an active `PUBRUN_PARENT_RUN_ID` (for example `pubrun exec --nested` or `PUBRUN_ALLOW_NESTED=1`). Omitted when unset. |
+| `group_id` | string \| null | Optional user-supplied run group identifier (`pubrun.start(group=...)`, `pubrun exec --group`, `PUBRUN_GROUP`, or `[core].group`). Omitted when unset. |
+| `run_label` | string \| null | Optional user-supplied human-readable label for the run (for example `pubrun exec --label`). Omitted when unset. |
 | `library_version` | string \| null | Installed or active `pubrun` package version string (resolved from package metadata via `importlib.metadata`, or fallback `"1.0.0"` when metadata is unavailable). |
 | `library_commit` | string \| null | 40- or 64-character hex commit Secure Hash Algorithm (SHA) identifying the `pubrun` library itself, or `null` when unknown, timed out, nested, or stale. |
 | `capture_state` | object | See [Capture State](#capture-state). |
@@ -67,7 +69,7 @@ Durations are therefore **not** recomputed as `ended_at_utc - started_at_utc`. S
 | `duration_clock` | string \| null | Which clock produced the durations: `"monotonic"` for new manifests, `"wall_clock"` for legacy semantics, `"wall_clock_estimated"` for a crashed-run closeout estimate. `null` when no duration is available (ghost mode). |
 | `elapsed_basis` | string \| null | What `elapsed_seconds` measures: `"workload"` (new manifests), `"session"`, `"wall_clock_legacy"`, or `"crashed_estimate"`. `null` when no duration is available. |
 | `interval_scope` | string \| null | Always `"tracked_interval"`: the durations cover only the interval `pubrun` tracked, never the whole process lifetime. |
-| `cpu_time_seconds` | float \| null | Reserved by the schema for CPU time; not currently emitted by `pubrun`. |
+| `cpu_time_seconds` | float \| null | Total user plus system CPU time in seconds. Populated on POSIX `pubrun exec` runs from `os.wait4` `rusage` (`ru_utime + ru_stime`); `null` on Windows or in-process Python runs. |
 | `capture_state` | object | `"complete"` once finalized timing is frozen, `"partial"` in the startup manifest, in ghost mode, and in crashed-run closeouts. See [Capture State](#capture-state). |
 
 **Disjoint versus overlapping intervals.** `startup_overhead_seconds`, `workload_seconds`, and `finalization_overhead_seconds` are disjoint and consecutive, so they add up to `session_seconds`. `background_hardware_seconds` overlaps the workload and `hardware_wait_seconds` lies inside finalization overhead; summing either with the three disjoint intervals double-counts time.
@@ -97,20 +99,21 @@ What was run and how.
 
 | Field | Type | Description |
 |---|---|---|
-| `argv` | list[string] | `sys.argv` at invocation time. Sensitive values may be redacted. |
+| `argv` | list[string] | Command argument vector at invocation time (`sys.argv` for Python runs, wrapped command and arguments for `pubrun exec`). Sensitive values may be redacted. |
 | `command_line` | string | Joined `argv` string. |
-| `rerun_command` | string \| null | Shell command to reproduce the run using the quoted Python executable (`sys.executable`, or `python` when empty), including `-m <module>` for module runs (for example `cd /path && /path/to/python script.py`). `null` for `-c`, `-` (stdin), interactive, and notebook runs. |
-| `entrypoint_type` | string | `"script"`, `"module"`, `"interactive"`, `"notebook"`, or `"unknown"`. |
+| `rerun_command` | string \| null | Shell command to reproduce the run. For Python runs, uses the quoted Python executable (`sys.executable`, or `python` when empty), including `-m <module>` for module runs (for example `cd /path && /path/to/python script.py`), and is `null` for `-c`, `-` (stdin), interactive, and notebook runs. For `pubrun exec` runs, reconstructs the non-Python command directly without prepending `python ` (for example `cd /path && ./solver --threads 8`). |
+| `entrypoint_type` | string | `"script"`, `"module"`, `"interactive"`, `"notebook"`, `"packaged_binary"`, `"exec"`, or `"unknown"`. |
 | `module_name` | string \| null | Optional. Resolved Python module or package name when executed via `python -m <module>` (for example `"pytest"` or `"mypkg.train"`). |
 | `inline_code` | string \| null | Optional. Whitespace-collapsed, bounded (up to 200 characters), and redacted preview of inline code passed via `python -c` (replaced with `"[REDACTED]"` if it matches `[redaction].sensitive_keys_regex` when `argv_enabled = true`). |
-| `script` | object | Script file metadata (see below). |
+| `script` | object | Script file metadata for Python runs (see below); `{}` for `pubrun exec` runs. |
+| `executable` | object | Optional. Non-Python executable identity populated on `pubrun exec` runs (see [`invocation.executable`](#invocationexecutable) below). |
 | `working_directory` | object | `{"path": "/abs/path", "real_path": "/resolved/path"}`. |
-| `inputs` | list[object] | Detected input files from `sys.argv`, including unredacted `--flag=path` values (path, size, mtime, optional `md5`, or `md5_skipped` when `[capture.inputs].compute_md5` skips a file exceeding `max_md5_bytes`). Redacted arguments and Jupyter kernel launcher/connection files are not recorded. |
+| `inputs` | list[object] | Detected input files from `argv`, including unredacted `--flag=path` values (path, size, mtime, optional `md5`, or `md5_skipped` when `[capture.inputs].compute_md5` skips a file exceeding `max_md5_bytes`). Redacted arguments and Jupyter kernel launcher/connection files are not recorded. |
 | `capture_state` | object | See [Capture State](#capture-state). |
 
 ### `invocation.script`
 
-When `sys.argv[0]` is not an existing file (for example `python -c`), `script` is `{}`. Otherwise:
+When `sys.argv[0]` is not an existing file (for example `python -c` or `pubrun exec`), `script` is `{}`. Otherwise:
 
 | Field | Type | Description |
 |---|---|---|
@@ -122,6 +125,27 @@ When `sys.argv[0]` is not an existing file (for example `python -c`), `script` i
 | `ctime` | float | Metadata change or creation time (POSIX epoch float). |
 | `sha256` | string | SHA-256 hash of the file contents, computed only for scripts up to 1,048,576 bytes. Omitted for larger scripts. |
 | `sha256_skipped` | string | Present only when the script exceeds 1,048,576 bytes, set to `"file exceeds 1MB"` instead of `sha256`. |
+
+### `invocation.executable`
+
+Populated on `pubrun exec` runs (`$defs.executable_identity` in `schemas/manifest.schema.json`).
+
+| Field | Type | Description |
+|---|---|---|
+| `invoked` | string \| null | Redacted `argv[0]` token as passed to `pubrun exec`. |
+| `path` | string \| null | Resolved executable path from `PATH` lookup or filesystem path. |
+| `real_path` | string \| null | Symlink-resolved canonical executable path. |
+| `basename` | string \| null | Executable filename from the resolved path (preserves symlink names such as `sh` or `singularity`). |
+| `size_bytes` | int \| null | Executable file size in bytes. |
+| `mtime` | float \| null | Last modification time (POSIX epoch float). |
+| `ctime` | float \| null | Metadata change or creation time (POSIX epoch float). |
+| `sha256` | string \| null | Lowercase hexadecimal SHA-256 digest of the executable when computed within `[capture.exec].max_executable_hash_bytes` (default 64 MiB). |
+| `sha256_skipped` | string \| null | Reason executable hashing was skipped (for example exceeding the byte cap or non-regular file). |
+| `format` | string \| null | Detected binary or script format from magic bytes: `"elf"`, `"mach-o"`, `"pe"`, `"script"`, `"unknown"`, or `null`. |
+| `shebang` | string \| null | Redacted, bounded first-line `#!` interpreter directive when `format` is `"script"`. |
+| `version` | string \| null | Redacted, bounded first line from an allowlisted read-only `--version` probe (or `null` when the binary is not allowlisted or `--no-version-probe` is set). |
+| `container` | object \| null | Container invocation details when the executable is `docker`, `podman`, `apptainer`, or `singularity`, else `null`. When present, contains eight fields: `runtime` (string \| null), `subcommand` (string \| null), `image` (string \| null), `image_path` (string \| null, absolute path when `image` is a local regular file), `image_size_bytes` (int \| null), `image_mtime` (float \| null), `image_sha256` (string \| null), and `image_sha256_skipped` (string \| null). |
+| `capture_state` | object | See [Capture State](#capture-state). |
 
 ---
 
@@ -189,7 +213,7 @@ Process-level metadata.
 
 ## `python`
 
-Python runtime environment.
+Python runtime environment. On `pubrun exec` runs, this section is suppressed (`{"capture_state": {"status": "suppressed", "detail": "non-Python exec wrapper"}}`) because the wrapped process is not an in-process Python run.
 
 | Field | Type | Description |
 |---|---|---|
@@ -214,7 +238,7 @@ Python runtime environment.
 
 ## `packages`
 
-Tracked Python dependencies. Import-based modes (`imported-only`, `imported-transitive`) take a startup snapshot and, at finalization, refresh it and merge the two, so the final manifest contains distributions imported at startup, during the run, or both. When `[capture.packages].mode = "off"`, the section is exactly `{"capture_state": {"status": "suppressed"}}` and `mode` is omitted.
+Tracked Python dependencies. Import-based modes (`imported-only`, `imported-transitive`) take a startup snapshot and, at finalization, refresh it and merge the two, so the final manifest contains distributions imported at startup, during the run, or both. When `[capture.packages].mode = "off"`, the section is exactly `{"capture_state": {"status": "suppressed"}}` and `mode` is omitted. On `pubrun exec` runs, this section is likewise suppressed (`{"capture_state": {"status": "suppressed", "detail": "non-Python exec wrapper"}}`).
 
 | Field | Type | Description |
 |---|---|---|

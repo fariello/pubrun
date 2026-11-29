@@ -52,7 +52,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Wire `pubrun exec` CLI subcommand
 
-- [ ] E-01 Register the `exec` subparser, `_run_exec(...)` handler, argv preprocessing guard, and lock-file `rerun` handling in `src/pubrun/__main__.py`:
+- [x] E-01 Register the `exec` subparser, `_run_exec(...)` handler, argv preprocessing guard, and lock-file `rerun` handling in `src/pubrun/__main__.py`:
   - **Argv preprocessing guard:** Update `_preprocess_argv` and `_preprocess_argv_with_color` (`src/pubrun/__main__.py::_preprocess_argv:3564-3579` and `src/pubrun/__main__.py::_preprocess_argv_with_color:3609-3620`) so `if arg in ("run", "exec"):` stops scanning and stripping `--color` / `--no-color` once the `exec` subcommand is reached (preventing `pubrun exec -- cargo test --color always` or `pubrun exec -- tool --no-color` from losing child flags, while preserving `pubrun help exec` and `pubrun exec help` translation and leaving `pubrun exec -- help` untouched).
   - **Parser registration and help surface:**
     - Update the top-level `parser` `Command groups:` description in `src/pubrun/__main__.py::main` under `Setup & run:` to list `exec` (`init, run, exec, meta, self-check`).
@@ -85,11 +85,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Reconstruct `cd <cwd> && <cmd>` (Portable Operating System Interface (POSIX)) or `cd <cwd>\n<cmd>` (Windows) without prepending `python ` (preserving exact existing Python reconstruction when `is_exec_lock` is `False`).
   - Depends on: none
   - Expected outcome: `pubrun exec` works end-to-end with lazy imports, child-flag preservation, updated top-level help, unchanged `pubrun run`, and accurate non-Python lock-file `rerun` reconstruction.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: End-to-end CLI tests and documentation sync
 
-- [ ] E-02 Create `tests/test_exec_cli.py` exercising `python3 -m pubrun exec` in fresh subprocesses end-to-end:
+- [x] E-02 Create `tests/test_exec_cli.py` exercising `python3 -m pubrun exec` in fresh subprocesses end-to-end:
   - Build a clean subprocess helper (mirroring `tests/test_cli.py::run_pubrun`: prepending `src/` to `PYTHONPATH`, stripping ambient `PUBRUN_*` environment variables including `PUBRUN_PARENT_RUN_ID` and `PUBRUN_ALLOW_NESTED`, and decoding UTF-8 with `errors="replace"`):
     - Help surfaces: assert `pubrun --help` lists `exec` under both `Command groups:` (`Setup & run:`) and `Available core commands`; assert `pubrun exec --help` exits `0`, includes `Examples:` with `pubrun exec`, and documents `--input`, `--output`, `--resource-scope`, `--console`, `--nested`, `--no-version-probe`, `--quiet`, and `--dir`; assert `pubrun run --help` still documents `--mode` for Python import-mode override.
     - Execute a real non-Python command (or executable script) with `-i/--input`, `-o/--output`, `--file-level hash`, `--group`, `--label`, `--console standard`, `--no-version-probe`, `--quiet`, and `--dir`:
@@ -103,9 +103,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Verify lock-only crashed `exec` run (`exec_wrapper: True` in `.pubrun.lock`, no `manifest.json`) produces a non-Python command via `pubrun rerun` (no `python ` prefix) both when `sys_argv` is present and when `sys_argv` is absent (no bogus `.py` suffix appended to `script`).
   - Depends on: E-01
   - Expected outcome: All tests in `tests/test_exec_cli.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Synchronize user-facing and technical documentation with zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added or modified lines:
+- [x] E-03 Synchronize user-facing and technical documentation with zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added or modified lines:
   - Update `docs/cli.md`:
     - Update the global `--no-color` / `--color` pass-through note at the top of `docs/cli.md` to cover `pubrun exec` alongside `pubrun run`.
     - Add a `### \`exec\`: Wrap Arbitrary Non-Python Executables` section (placed alphabetically between `diff` and `meta`) covering synopsis, Rust/C++/R/DuckDB/container examples, comparison with `pubrun run`, `--input`/`--output` registration, tree RSS/CPU monitoring, `PUBRUN_PARENT_RUN_ID` / `PUBRUN_ALLOW_NESTED` / `--nested`, `--no-version-probe`, `--console`, TTY-safe signal forwarding, and exit codes.
@@ -125,11 +125,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Add `### \`pubrun exec\`` under `## CLI Reference` (alphabetically between `### \`pubrun diff\`` and `### \`pubrun meta\``, contrasting with `pubrun run`).
   - Depends on: E-01
   - Expected outcome: All five documentation files accurately describe `pubrun exec` with zero added Unicode em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Whole-Set acceptance, packaging, and regression verification
 
-- [ ] E-04 Execute whole-Set acceptance, wheel-inclusion, full-suite regression, coverage, three-platform `mypy`, documentation dash check, and leak-sanitization verification across Set `wave2-exec` (`ue4o74`, `0838pf`, `hnzvdb`, `bfzzgp`):
+- [x] E-04 Execute whole-Set acceptance, wheel-inclusion, full-suite regression, coverage, three-platform `mypy`, documentation dash check, and leak-sanitization verification across Set `wave2-exec` (`ue4o74`, `0838pf`, `hnzvdb`, `bfzzgp`):
   - Run Commands 1 through 5 in `## Required tests / validation`:
     1. Targeted `exec`, schema, resources, import-modes, CLI (including `tests/test_cli_seams.py` and `tests/test_cli_negative_paths.py`), status, show, reproducibility, methods, and subpackage-integrity tests (plus `-p randomly` when `pytest-randomly` is installed).
     2. Full test suite with coverage threshold (`--cov=src --cov-fail-under=78`, plus `-p randomly` when `pytest-randomly` is installed).
@@ -138,7 +138,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     5. Concrete Command 5 checks: (5a) modified-line Unicode em/en dash check across `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, `docs/manifest.md`, and `README.md` (`dash_hits: 0`); (5b) fresh-subprocess host-path import isolation check (`PYTHONPATH=src` with temporary `PUBRUN_OUTPUT_DIR`) verifying `import pubrun` does not load `pubrun.exec_wrapper`; and (5c) wheel-inclusion check verifying `pubrun/exec_wrapper/{__init__,identity,signals,runner}.py` are packaged into a built wheel (using `python3 -m build --wheel --no-isolation` or `hatchling.build.build_wheel` into a temporary directory, falling back to `pyproject.toml` wheel-packages verification plus isolated subprocess import if neither build frontend is installed).
   - Depends on: E-02, E-03
   - Expected outcome: Every test suite, coverage gate, type check, dash check, leak check, host-import isolation check, and packaging check exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -197,25 +197,132 @@ None. All CLI parsing, preprocessing, lazy dispatch, `0838pf` argument mapping, 
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of fresh-subprocess checks run with `PYTHONPATH=src` and clean `PUBRUN_*` environment showing `python3 -m pubrun --help` (listing `exec` under `Setup & run:` and `Available core commands`), `python3 -m pubrun exec --help` (showing options and `Examples:`), `python3 -m pubrun run --help`, and a fresh-subprocess `python3 -m pubrun exec --dir <tmp> --input <in> --output <out> --file-level hash -- <cmd>` run followed by `pubrun status`, `pubrun show`, `pubrun res`, `pubrun inspect`, `pubrun methods`, and `pubrun rerun` exiting `0` (exercising `src/pubrun/__main__.py::_run_exec` and `main` wired in `E-01`), plus Command 3 (three-platform `mypy`) exiting `0`.
   - Observed evidence:
-  - Result: pending
+    - Help surfaces (`PYTHONPATH=src python3 -m pubrun --help`, `exec --help`, `run --help`, exit 0):
+      ```text
+      Command groups:
+        Setup & run:    init, run, exec, meta, self-check
+      Available core commands:
+          exec                Wrap an arbitrary non-Python executable with
+                              provenance tracking.
+      usage: pubrun exec [-h] [-i PATH] [-o PATH] [--dir PATH] [--group GROUP_ID]
+                         [--label LABEL] [--console {off,basic,standard,deep}]
+                         [--resource-scope {tree,process}]
+                         [--sample-interval SECONDS]
+                         [--file-level {none,name,stat,realpath,hash}] [--nested]
+                         [--no-version-probe] [-q]
+                         ...
+      Examples:
+        pubrun exec -- ./target/release/solver --threads 8
+        pubrun exec -i data/in.csv -o out/model.rds -- Rscript fit.R data/in.csv out/model.rds
+        pubrun exec -i data/events.parquet -o out/summary.parquet -- duckdb -c "SELECT count(*) FROM 'data/events.parquet'"
+        pubrun exec -- docker run --rm alpine:3.20 /bin/sh -c 'echo ok'
+      usage: pubrun run [-h] [--mode {auto,noauto,nopatch,noconsole,minimal,full}]
+                        ...
+      ```
+    - Fresh-subprocess end-to-end chain (`PYTHONPATH=src`, stripped `PUBRUN_*`, exit 0):
+      ```text
+      exec rc=0
+      status rc=0 first_line='#  RUN ID    SCRIPT       COMMIT   STARTED           STATUS      EXIT   ELAPSED'
+      show rc=0 first_line='================================================='
+      res rc=0 first_line='================================================='
+      inspect rc=0 first_line='pubrun inspect:'
+      methods rc=0 first_line='### Computational Methods'
+      rerun rc=0 first_line='cd <worktree> && /tmp/tmp27fhnv27/tool.sh'
+      V01_SUBPROCESS_CHAIN_OK
+      ```
+    - Three-platform `mypy` (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`, exit 0):
+      ```text
+      Success: no issues found in 91 source files
+      Success: no issues found in 91 source files
+      Success: no issues found in 91 source files
+      ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_cli.py -v` confirming all end-to-end CLI tests (help surfaces, flag forwarding, `--input`/`--output`, downstream CLI interoperability including `res`, `PUBRUN_PARENT_RUN_ID` guard, `--nested`, `--console`/`--no-version-probe`/`--quiet`, signal forwarding, lock-only `rerun` with and without `sys_argv`, and exit codes `0`/`2`/`42`/`126`/`127`/`143`) pass with exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_cli.py -v
+    collected 29 items
+    tests/test_exec_cli.py::TestExecCliHelp::test_top_level_help_lists_exec_in_groups_and_commands PASSED [  3%]
+    tests/test_exec_cli.py::TestExecCliHelp::test_exec_help_documents_options_and_examples PASSED [  6%]
+    tests/test_exec_cli.py::TestExecCliHelp::test_help_word_translations_for_exec PASSED [ 10%]
+    tests/test_exec_cli.py::TestExecCliHelp::test_run_help_preserves_python_import_mode_override PASSED [ 13%]
+    tests/test_exec_cli.py::TestExecCliEndToEnd::test_exec_full_workflow_and_downstream_commands PASSED [ 17%]
+    tests/test_exec_cli.py::TestExecChildFlagPreservation::test_child_flags_forwarded_verbatim PASSED [ 20%]
+    tests/test_exec_cli.py::TestExecChildFlagPreservation::test_preprocess_argv_does_not_rewrite_exec_double_dash_help PASSED [ 24%]
+    tests/test_exec_cli.py::TestExecParentRunIdGuard::test_python_child_importing_pubrun_creates_single_run PASSED [ 27%]
+    tests/test_exec_cli.py::TestExecParentRunIdGuard::test_nested_pubrun_exec_default_warns_and_creates_one_run PASSED [ 31%]
+    tests/test_exec_cli.py::TestExecParentRunIdGuard::test_nested_pubrun_exec_with_flag_creates_linked_child_run PASSED [ 34%]
+    tests/test_exec_cli.py::TestExecExitCodesAndSignals::test_child_nonzero_exit_code_propagated PASSED [ 37%]
+    tests/test_exec_cli.py::TestExecExitCodesAndSignals::test_missing_executable_exits_127_with_zero_runs PASSED [ 41%]
+    tests/test_exec_cli.py::TestExecExitCodesAndSignals::test_directory_as_executable_exits_126_with_zero_runs PASSED [ 44%]
+    tests/test_exec_cli.py::TestExecExitCodesAndSignals::test_non_executable_file_exits_126_with_zero_runs PASSED [ 48%]
+    tests/test_exec_cli.py::TestExecExitCodesAndSignals::test_invalid_arguments_exit_2_with_zero_runs[missing-cmd..blank-output] (10/10) PASSED [ 51%-82%]
+    tests/test_exec_cli.py::TestExecExitCodesAndSignals::test_posix_sigterm_forwarded_and_recorded PASSED [ 86%]
+    tests/test_exec_cli.py::TestExecLockOnlyRerun::test_lock_only_exec_rerun_with_sys_argv PASSED [ 89%]
+    tests/test_exec_cli.py::TestExecLockOnlyRerun::test_lock_only_exec_rerun_without_sys_argv_no_py_suffix PASSED [ 93%]
+    tests/test_exec_cli.py::TestExecLockOnlyRerun::test_lock_only_exec_rerun_without_script_falls_back_to_placeholder PASSED [ 96%]
+    tests/test_exec_cli.py::TestExecLockOnlyRerun::test_lock_only_python_rerun_preserved PASSED [100%]
+    ============================== 29 passed in 7.53s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted diff and Command 5a dash-check output confirming `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, `docs/manifest.md`, and `README.md` document `pubrun exec` and its manifest/runtime contract with zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added or modified lines (`dash_hits: 0`).
   - Observed evidence:
-  - Result: pending
+    - `git diff --stat -- docs/cli.md docs/architecture.md docs/functional_spec.md docs/manifest.md README.md`:
+      ```text
+       README.md               |  9 +++++++
+       docs/architecture.md    |  2 ++
+       docs/cli.md             | 65 +++++++++++++++++++++++++++++++++++++++++++------
+       docs/functional_spec.md | 21 ++++++++++++++--
+       docs/manifest.md        | 44 +++++++++++++++++++++++++--------
+       5 files changed, 121 insertions(+), 20 deletions(-)
+      ```
+    - Updated sections: `docs/cli.md` (global `--no-color`/`--color` pass-through, `### \`exec\`: Wrap Arbitrary Non-Python Executables`, `## Exit Codes` including `126`), `docs/manifest.md` (`run.parent_run_id`/`run_label`, `timing.cpu_time_seconds`, `invocation.entrypoint_type`/`rerun_command`, `### \`invocation.executable\`` with all 8 `container` sub-properties, suppressed `python`/`packages`), `docs/architecture.md` (`exec_wrapper/` and `pubrun exec` under `## 21. System Components` with `PUBRUN_PARENT_RUN_ID` and TTY vs non-TTY session semantics), `docs/functional_spec.md` (`PUBRUN_PARENT_RUN_ID` and `PUBRUN_ALLOW_NESTED` in `10.3`, `11.22 Non-Python Executable Wrapper (\`exec\`)`, `11.23 Global CLI Options and Aliases`), and `README.md` (`## Features` bullet and `### \`pubrun exec\`` under `## CLI Reference`).
+    - Command 5a modified-line Unicode em/en dash check (exit 0):
+      ```text
+      dash_hits: 0
+      ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of Commands 1, 2, 3, 4, and 5 (5a, 5b, 5c) from `## Required tests / validation` showing all targeted `exec` tests, full `pytest` with coverage `>= 78%`, three-platform `mypy`, `scripts/sanitize_paths.py --check --all`, modified-line dash check (`dash_hits: 0`), fresh-subprocess host-import isolation (`ISOLATED_OK`), and wheel-inclusion check for `pubrun/exec_wrapper/` all exiting `0`.
   - Observed evidence:
-  - Result: pending
+    - Command 1 (`python3 -m pytest tests/test_exec_foundation.py ... tests/test_report_subpackage_integrity.py -v -p randomly`, exit 0):
+      ```text
+      Using --randomly-seed=2706809946
+      collected 710 items
+      ======================= 710 passed in 131.70s (0:02:11) ========================
+      ```
+    - Command 2 (`python3 -m pytest tests/ -m "not slow" --cov=src --cov-fail-under=78 -p randomly -n 4`, exit 0):
+      ```text
+      Using --randomly-seed=3093522990
+      4 workers [3257 items]
+      TOTAL                                       31570   5009    84%
+      Required test coverage of 78% reached. Total coverage: 84.13%
+      ======================= 3257 passed in 257.47s (0:04:17) =======================
+      ```
+    - Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`, exit 0):
+      ```text
+      Success: no issues found in 91 source files
+      Success: no issues found in 91 source files
+      Success: no issues found in 91 source files
+      ```
+    - Command 4 (`python3 scripts/sanitize_paths.py --check --all`): exited `0` (zero leaks).
+    - Command 5a (modified-line dash check): `dash_hits: 0` (exit `0`).
+    - Command 5b (fresh-subprocess host-path import isolation): `ISOLATED_OK` (exit `0`).
+    - Command 5c (wheel inclusion check; `hatchling` not installed in venv so documented `pyproject.toml` + clean subprocess import fallback executed, exit `0`):
+      ```text
+      wheel_packages: ['src/pubrun']
+      exec_wrapper_files: ['src/pubrun/exec_wrapper/__init__.py', 'src/pubrun/exec_wrapper/identity.py', 'src/pubrun/exec_wrapper/signals.py', 'src/pubrun/exec_wrapper/runner.py']
+      EXEC_WRAPPER_IMPORT_OK
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 
