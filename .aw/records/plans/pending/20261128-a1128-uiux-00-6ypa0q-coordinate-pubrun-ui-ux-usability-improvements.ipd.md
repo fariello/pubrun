@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/resources.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/core.py, tests/test_tui_widgets.py, tests/test_tui_bugs.py, tests/test_cli_negative_paths.py, tests/test_cli_seams.py, tests/test_combined.py, tests/test_explicit_api.py
 - Item-Dependencies: executed:dri5dn, executed:ycln5u, executed:26vvpj
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Coverage: pass
 - Coverage-Fingerprint: 779efeedf2c04276ac9c9546b5f691c97ed75919928a8262d90af97a40c5d5b5
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -20,9 +21,10 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 coverage pass (aw oc run): fingerprint 779efeedf2c0, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 16 changes across 3 child plans (`dri5dn`, `ycln5u`, `26vvpj`).
 - 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`).
+- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 16 changes across 3 child plans (`dri5dn`, `ycln5u`, `26vvpj`).
 
 ## Goal
 
@@ -79,7 +81,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - **UX-17 (Multi-root TUI switcher and interactive share-safe bundle wizard):** Remediation Risk **Medium-High** on **Complexity**. Adding a full multi-root workspace switcher and interactive bundle-export wizard with custom redaction patterns and RO-Crate options expands TUI state and test surface substantially and requires product design input on whether the TUI should stay a focused single-root inspector. The safe portion (honestly labeling the existing local ZIP archive as unredacted and pointing users to `pubrun bundle`) is included in `dri5dn` (`UX-04`).
+  - Carrier-Declined: Major TUI product-scope expansion intentionally not scheduled unless prioritized by the maintainer; safe labeling portion is covered in `dri5dn`.
 - **UX-18 (Unifying bare-number duration units between `--last` seconds and `--older-than` days):** Remediation Risk **Medium-High** on **Functionality**. Changing bare `"30"` in either parser would silently change the meaning of existing user scripts and tests (`--older-than 30` means 30 days; `--last 30` means 30 seconds). The safe portion (consistent whitespace handling and explicit bare-number unit documentation in `--last` help) is included in `26vvpj` (`UX-14`).
+  - Carrier-Declined: Breaking CLI change for existing scripts; intentionally not scheduled unless a future major version unifies duration flags.
 
 ## Scope check
 
@@ -123,4 +127,8 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This orchestrator coordinates three child plans and must be human-approved (`- Status: approved`) before execution. Do not auto-execute. Each child executes in sequence (`dri5dn` -> `ycln5u` -> `26vvpj`), commits only its scoped files via `aw commit`, and transitions to `.aw/records/plans/executed/` after passing `aw ipd lint`. Once all three children reach `executed`, this orchestrator retires to `.aw/records/plans/executed/` through the post-gate lifecycle transition.
+This orchestrator coordinates three child plans and must be human-approved (`- Status: approved`) with all blocking open questions resolved before execution. Do not auto-execute. Each child executes in sequence (`dri5dn` -> `ycln5u` -> `26vvpj`) under the repository execution contract:
+1. Work within `- Scope-Paths:` (any out-of-scope edit or unmodified declared path must be justified at finalize time with `--scope-reason` / `--scope-ack`).
+2. You MUST paste the actual runner output for every test and type-check command (never claim success without running it), with no code-pinning tests.
+3. Commit only scoped paths via `aw commit <plan> -- <paths>` and never push.
+4. Complete the lifecycle transition through `aw ipd finalize` (never a hand-rolled `git mv` to `.aw/records/plans/executed/`): when running under a runner (`aw oc run` / `aw agy run`), the runner retires this orchestrator automatically once all three children (`dri5dn`, `ycln5u`, `26vvpj`) reach `executed`; in a standalone execution, the executor runs `aw ipd finalize 6ypa0q` after all three children reach `executed`.
