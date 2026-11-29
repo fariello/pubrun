@@ -18,6 +18,7 @@
 ## Workflow history
 
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 16 changes across 3 child plans (`dri5dn`, `ycln5u`, `26vvpj`).
+- 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`).
 
 ## Goal
 
@@ -48,7 +49,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-03 CONFIRM 26vvpj REACHED executed
   - Depends on: E-02
-  - Expected outcome: Child plan `26vvpj` (Order 03) has completed all CLI prompt, filter-warning, typo-suggestion, `--file-level`, duration-help, canonical-warning, and Python API `pubrun.diff()` changes, run the whole-Set `pytest` and multi-platform `mypy` suites, and moved to `.aw/records/plans/executed/`.
+  - Expected outcome: Child plan `26vvpj` (Order 03) has completed all CLI prompt, filter-conflict rejection, typo-suggestion, `--file-level`, duration-help, canonical-warning, and Python API `pubrun.diff()` changes, run the whole-Set `pytest` and multi-platform `mypy` suites, and moved to `.aw/records/plans/executed/`.
   - Execution state: pending
 
 ## Child IPDs, sequence, and dependencies
@@ -57,13 +58,13 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 |---|---|---|---|---|
 | 01 | `dri5dn` | `.aw/records/plans/pending/20261128-a1128-uiux-01-dri5dn-fix-tui-responsive-layout-modal-shortcuts-and-destructive-ac.ipd.md` | Fixes TUI `ActionsPanel` off-screen bulk-prune input, `DiffView` inaccessible output at 80x24 and 100x30, modal `Escape`/`Enter` shortcuts, and inconsistent destructive-action safeguards (`UX-01` to `UX-04`). | none |
 | 02 | `ycln5u` | `.aw/records/plans/pending/20261128-a1128-uiux-02-ycln5u-improve-tui-empty-states-search-shortcuts-crash-diff-parity.ipd.md` | Adds contextual empty states, search `Escape`/`Enter` navigation, TUI crash-diagnosis and diff regression-delta parity, `ConfigPanel` environment-override visibility, and markup-safe resource rendering plus non-blocking feedback (`UX-05` to `UX-09`). | `executed:dri5dn` |
-| 03 | `26vvpj` | `.aw/records/plans/pending/20261128-a1128-uiux-03-26vvpj-improve-cli-prompt-filter-consistency-typo-suggestions-and-p.ipd.md` | Adds CLI typo suggestions with sorted command list, consistent non-TTY prompt handling, positional `RUN` plus filter warnings, `pubrun exec --file-level sample_hash`, duration parser whitespace and help parity, canonical warning prefixes, `pubrun.diff()` `PathLike`/direct-manifest support, and runs whole-Set validation (`UX-10` to `UX-16`). | `executed:ycln5u` |
+| 03 | `26vvpj` | `.aw/records/plans/pending/20261128-a1128-uiux-03-26vvpj-improve-cli-prompt-filter-consistency-typo-suggestions-and-p.ipd.md` | Adds CLI typo suggestions with sorted command list, consistent non-TTY prompt handling, positional `RUN` plus filter conflict rejection (exit `2`), `pubrun exec --file-level sample_hash`, duration parser whitespace and help parity, canonical warning prefixes, `pubrun.diff()` `PathLike`/direct-manifest support, and runs whole-Set validation (`UX-10` to `UX-16`). | `executed:ycln5u` |
 
 ## Completion criteria (the whole Set is done only when)
 
 - TUI `ActionsPanel` and `DiffView` fit within 80x24, 100x30, and 120x40 viewports without pushing inputs or diff output off-screen, modal dialogs honor `Escape` and `Enter`, and destructive actions follow consistent typed confirmation and honest unredacted-archive labeling. Owner: `dri5dn`
 - TUI sidebar, package, and subprocess views show distinct contextual empty states; search inputs support `Escape` and `Enter`; `RunDetailsView` surfaces crash root-cause banners; `DiffView` renders regression deltas with a wrap toggle; `ConfigPanel` flags environment overrides; and `RunResourcesView` renders plain text safely. Owner: `ycln5u`
-- CLI unknown-command errors suggest close matches and list primary commands alphabetically; non-TTY interactive prompts fail closed with actionable flags; positional `RUN` plus filter flags emit a clear warning; `pubrun exec --file-level` accepts `sample_hash`; duration parsing and help text align across `--last` and `--older-than`; legacy warning prints use `_out.warn()`; and `pubrun.diff()` accepts `os.PathLike` and direct `manifest.json` paths. Owner: `26vvpj`
+- CLI unknown-command errors suggest close matches and list primary commands alphabetically; non-TTY interactive prompts fail closed with actionable flags; positional `RUN` plus filter flags fail closed with exit code `2` and an error message; `pubrun exec --file-level` accepts `sample_hash`; duration parsing and help text align across `--last` and `--older-than`; legacy warning prints use `_out.warn()`; and `pubrun.diff()` accepts `os.PathLike` and direct `manifest.json` paths. Owner: `26vvpj`
 - The complete `pytest` suite and all three `mypy` platform checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) pass on the combined tree after all three children execute. Owner: `26vvpj`
 
 ## Cross-IPD validation
@@ -90,9 +91,9 @@ This orchestrator runs no tests directly. Child `dri5dn` validates TUI layout, m
 ### OQ-01: Should `pubrun status/show/inspect/rerun/methods/res <RUN> --filter ...` warn or exit 2?
 
 - Blocking: no
-- Status: open
+- Status: resolved
 - Owner: maintainer
-- Resolution or deferral rationale: Child `26vvpj` defaults to emitting a clear `[WARN ]` on `stderr` when filter flags accompany an explicit positional `RUN` selector so existing scripts do not break. The maintainer can choose exit `2` (matching `pubrun bundle`) during plan review if strict rejection is preferred.
+- Resolution or deferral rationale: Child `26vvpj` defaults to emitting a clear `[WARN ]` on `stderr` when filter flags accompany an explicit positional `RUN` selector so existing scripts do not break. The maintainer can choose exit `2` (matching `pubrun bundle`) during plan review if strict rejection is preferred. RESOLVED 2026-11-29 by the user via /askme: Reject conflicting positional `RUN` and run-filter flags with exit code `2` and an error message on `status`, `show`, `inspect`, `rerun`, `methods`, `res`, `cpu`, and `mem` (matching `pubrun bundle`, `status --job`, and `status --all-roots`). No reason was given.
 
 ## Validation and cross-check (verify before reporting the Set complete)
 

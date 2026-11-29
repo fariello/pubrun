@@ -18,17 +18,18 @@
 ## Workflow history
 
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 7 changes (`UX-10` through `UX-16`).
+- 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`); updated `E-02`, proposed changes, and `V-02`/`V-05` accordingly.
 
 ## Goal
 
-Make `pubrun` command-line interface (CLI) errors, interactive prompts, filter warnings, flag choices, and warning prefixes predictable across all subcommands, improve `pubrun.diff()` Python API ergonomics for `Path` and direct `manifest.json` arguments, and run whole-Set verification for `a1128-uiux`.
+Make `pubrun` command-line interface (CLI) errors, interactive prompts, filter conflict checks, flag choices, and warning prefixes predictable across all subcommands, improve `pubrun.diff()` Python API ergonomics for `Path` and direct `manifest.json` arguments, and run whole-Set verification for `a1128-uiux`.
 
 ```mermaid
 flowchart TD
     CLI[pubrun CLI invocation] --> P{Parse subcommand}
     P -->|Unknown| T[Sort primary commands + difflib suggestion]
     P -->|Interactive cmd on non-TTY| N[Fail closed with exit 1 + actionable flag hint]
-    P -->|Positional RUN + filter flags| W[Warn on stderr that filters are ignored]
+    P -->|Positional RUN + filter flags| W[Fail closed with exit 2 + error message]
     P -->|pubrun exec --file-level| F[Accept sample_hash alongside existing levels]
     API[pubrun.diff Python API] --> A[Accept str or os.PathLike + run dir or manifest.json]
 ```
@@ -44,11 +45,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Expected outcome: Mistyping a command (such as `pubrun stats`) prints `"Did you mean: status?"` and an alphabetical primary-command list; running `pubrun clean` (without `--yes`/`--dry-run`), `pubrun combined` (>250 MB without `-y`), or `pubrun --create-config` (without a destination) on non-TTY stdin prints a clear `[ERROR]` message naming the non-interactive flag and exits `1` (matching `pubrun roots prune`), while direct Python calls to `clean_runs()` retain existing `EOFError` handling.
   - Execution state: pending
 
-### Task group 2: Filter warnings, `--file-level sample_hash`, and canonical warning/table consistency (`UX-10`, `UX-13`, `UX-15`)
+### Task group 2: Filter conflict rejection, `--file-level sample_hash`, and canonical warning/table consistency (`UX-10`, `UX-13`, `UX-15`)
 
-- [ ] E-02 Warn on `stderr` when filter flags accompany an explicit positional `RUN` selector (`status`, `show`, `inspect`, `rerun`, `methods`, `res`/`cpu`/`mem`), add `"sample_hash"` to `pubrun exec --file-level` choices, route `--show-config` and `_run_combined` warnings through `_out.warn()`, and align `clean_runs` confirmation table formatting in `src/pubrun/__main__.py` and `src/pubrun/status.py`.
+- [ ] E-02 Reject conflicting filter flags with an error message and exit code `2` when an explicit positional `RUN` selector is passed (`status`, `show`, `inspect`, `rerun`, `methods`, `res`/`cpu`/`mem`), add `"sample_hash"` to `pubrun exec --file-level` choices, route `--show-config` and `_run_combined` warnings through `_out.warn()`, and align `clean_runs` confirmation table formatting in `src/pubrun/__main__.py` and `src/pubrun/status.py`.
   - Depends on: E-01
-  - Expected outcome: Passing both an explicit `RUN` and any filter flag (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) emits one `[WARN ]` line to `stderr` explaining the filters are ignored; `pubrun exec --file-level sample_hash -- ...` is accepted and records sampled hashes; `--show-config` and `_run_combined` emit canonical `[WARN ]` prefixes via `_out.warn()`; and `clean_runs` confirmation output uses the same right-aligned columns as its candidate table.
+  - Expected outcome: Passing both an explicit `RUN` and any filter flag (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) prints an `[ERROR]` line to `stderr` explaining the conflict and exits with code `2` before doing work (matching `pubrun bundle`, `status --job`, and `status --all-roots`); `pubrun exec --file-level sample_hash -- ...` is accepted and records sampled hashes; `--show-config` and `_run_combined` emit canonical `[WARN ]` prefixes via `_out.warn()`; and `clean_runs` confirmation output uses the same right-aligned columns as its candidate table.
   - Execution state: pending
 
 ### Task group 3: Duration whitespace/help parity and Python API `pubrun.diff()` ergonomics (`UX-14`, `UX-16`)
@@ -98,7 +99,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
    - In `main()` `--create-config` when `dest == "PROMPT"`, check `sys.stdin.isatty()` before prompting (noting that unit tests may monkeypatch `builtins.input`; guard only when `builtins.input` is the real builtin or check `EOFError` with actionable hint `"Pass a destination path (e.g. 'pubrun init .pubrun.toml' or 'pubrun --create-config .pubrun.toml') in non-interactive shells."` and exit `1`).
    - Remediation Risk: Low.
 2. **`src/pubrun/__main__.py` and `src/pubrun/status.py` (`UX-10`, `UX-13`, `UX-15`):**
-   - Add a small helper `_warn_ignored_filters_with_run(args, run_selector)` in `src/pubrun/__main__.py` called for `status`, `show`, `inspect`, `rerun`, `methods`, and `res`/`cpu`/`mem` when a positional `RUN` selector is given alongside any run-filter flag (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`), emitting `_out.warn(f"Run filter flag(s) ({', '.join(flags)}) are ignored when an explicit RUN selector ('{run_selector}') is given.")`.
+   - Add a small helper `_reject_filters_with_run(args, run_selector)` in `src/pubrun/__main__.py` called for `status`, `show`, `inspect`, `rerun`, `methods`, and `res`/`cpu`/`mem` when a positional `RUN` selector is given alongside any run-filter flag (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`), emitting `_print_error(f"Run filter flag(s) ({', '.join(flags)}) cannot be combined with an explicit RUN selector ('{run_selector}').")` and calling `sys.exit(2)` (matching `pubrun bundle`, `status --job`, and `status --all-roots`).
    - Add `"sample_hash"` to `exec_parser`'s `--file-level` `choices` (`["none", "name", "stat", "realpath", "sample_hash", "hash"]`).
    - Replace raw `print("[WARN ] --show-config ...", file=sys.stderr)` and `_run_combined` raw `print("Warning: ...", file=sys.stderr)` with `_out.warn(...)`.
    - In `src/pubrun/status.py` (`clean_runs`), format the confirmation summary table with the same column alignment (`#`, `EXIT`, `AGE`, `SIZE` right-aligned) and styling as the candidate table.
@@ -113,7 +114,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
    - Remediation Risk: Low.
 5. **`tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_combined.py`, and `tests/test_explicit_api.py`:**
    - Update the two unsorted-command assertions and the `test_combined.py` warning prefix assertion to match the new alphabetical list and `[WARN ]` prefix.
-   - Add behavioral tests for typo suggestions, non-TTY `clean`/`combined`/`--create-config` guidance, positional `RUN` + `--filter` warning, `pubrun exec --file-level sample_hash`, `parse_duration("10 m")`, and `pubrun.diff(Path(...), Path(...)/"manifest.json")`.
+   - Add behavioral tests for typo suggestions, non-TTY `clean`/`combined`/`--create-config` guidance, positional `RUN` + `--filter` exit `2` rejection, `pubrun exec --file-level sample_hash`, `parse_duration("10 m")`, and `pubrun.diff(Path(...), Path(...)/"manifest.json")`.
    - Remediation Risk: Low.
 
 ## Deferred / out of scope (with reason)
@@ -139,9 +140,9 @@ N/A for external schema/architecture docs: `--file-level sample_hash` already ma
 ### OQ-01: Should positional `RUN` + filter flags warn (default here) or exit 2?
 
 - Blocking: no
-- Status: open
+- Status: resolved
 - Owner: maintainer
-- Resolution or deferral rationale: Emitting `_out.warn(...)` preserves backward compatibility for scripts while immediately surfacing ignored filters; change to exit `2` (matching `pubrun bundle`) only if the maintainer prefers strict rejection.
+- Resolution or deferral rationale: Emitting `_out.warn(...)` preserves backward compatibility for scripts while immediately surfacing ignored filters; change to exit `2` (matching `pubrun bundle`) only if the maintainer prefers strict rejection. RESOLVED 2026-11-29 by the user via /askme: Reject conflicting positional `RUN` and run-filter flags with exit code `2` and an error message on `status`, `show`, `inspect`, `rerun`, `methods`, `res`, `cpu`, and `mem` (matching `pubrun bundle`, `status --job`, and `status --all-roots`). No reason was given.
 
 ## Validation and cross-check (verify before reporting done)
 
@@ -153,7 +154,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted output from `python -m pytest tests/test_cli_negative_paths.py tests/test_combined.py tests/test_exec_cli.py tests/test_status.py` confirming positional `RUN` + filter warning on `stderr`, `pubrun exec --file-level sample_hash` acceptance, canonical `[WARN ]` prefixes, and aligned `clean_runs` confirmation table.
+  - Required evidence: Pasted output from `python -m pytest tests/test_cli_negative_paths.py tests/test_combined.py tests/test_exec_cli.py tests/test_status.py` confirming positional `RUN` + filter flags exit `2` with an error message on `stderr`, `pubrun exec --file-level sample_hash` acceptance, canonical `[WARN ]` prefixes, and aligned `clean_runs` confirmation table.
   - Observed evidence:
   - Result: pending
 
@@ -168,7 +169,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted output from targeted unit suites (`tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_combined.py`, `tests/test_explicit_api.py`, `tests/test_exec_cli.py`, `tests/test_status.py`) verifying `_SubcommandAwareArgumentParser`, `_run_clean`, `_run_combined`, `--create-config`, `_warn_ignored_filters_with_run`, `exec_parser --file-level sample_hash`, `parse_duration`, and `pubrun.diff()`, plus whole-Set `python -m pytest` and `mypy && mypy --platform win32 && mypy --platform darwin` all exiting `0` with zero failures.
+  - Required evidence: Pasted output from targeted unit suites (`tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_combined.py`, `tests/test_explicit_api.py`, `tests/test_exec_cli.py`, `tests/test_status.py`) verifying `_SubcommandAwareArgumentParser`, `_run_clean`, `_run_combined`, `--create-config`, `_reject_filters_with_run`, `exec_parser --file-level sample_hash`, `parse_duration`, and `pubrun.diff()`, plus whole-Set `python -m pytest` and `mypy && mypy --platform win32 && mypy --platform darwin` all exiting `0` with zero failures.
   - Observed evidence:
   - Result: pending
 
