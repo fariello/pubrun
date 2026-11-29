@@ -6,9 +6,11 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: none
 - Item-Dependencies: executed:3x0j7d, executed:ykk38s, executed:499yzi, executed:x4ggi3
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: 9a3dc9a11c2ed6f7be6a5eab29f43cf5db983be57aff495fad466a2822e2212b
+- Coverage-Fingerprint: 50a295061eec2dc199117f92607a145c673798fed53b4a24957032080e2e41f7
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: medium
@@ -22,6 +24,8 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint 50a295061eec, model uri/its_direct/pt3-claude-opus-5.5-1m-us
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-29 coverage pass (aw oc run): fingerprint 9a3dc9a11c2e, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 8 changes across 4 child IPDs (1 finding deferred)
 
@@ -60,7 +64,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 | Order | Id | File | What it does | Depends on |
 |---|---|---|---|---|
 | 01 | `3x0j7d` | `.aw/records/plans/pending/20261128-a1128-sdoc-01-3x0j7d-clarify-cli-help-exec-flags-onboarding-and-info-output.ipd.md` | Fixes `pubrun exec --file-level` (`sample_hash`) and `--dir` help (SD-01); clarifies `diff`, `bench`, and `report` `--help` strings (SD-02); aligns CLI first-run onboarding with `pubrun exec` (SD-03); clarifies `pubrun --info` output (SD-05). | none |
-| 02 | `ykk38s` | `.aw/records/plans/pending/20261128-a1128-sdoc-02-ykk38s-make-cli-error-and-empty-state-messages-actionable.ipd.md` | Makes CLI error and empty-state messages actionable across `_format_no_runs_error`, `_run_diff`, `_run_report`, `_run_bundle`, unknown-command suggestions, and `print_resources_report` (SD-04). | `executed:3x0j7d` |
+| 02 | `ykk38s` | `.aw/records/plans/pending/20261128-a1128-sdoc-02-ykk38s-make-cli-error-and-empty-state-messages-actionable.ipd.md` | Makes CLI error and empty-state messages actionable across `_format_no_runs_error`, `_run_diff`, `_run_report`, `_run_bundle`, and `print_resources_report` (SD-04; unknown-command suggestions deferred to `26vvpj`). | `executed:3x0j7d` |
 | 03 | `499yzi` | `.aw/records/plans/pending/20261128-a1128-sdoc-03-499yzi-improve-tui-labels-archive-warning-empty-states-and-help.ipd.md` | Clarifies TUI `ConfigPanel` labels and legacy `auto_start` warning (SD-06); adds unredacted-archive warning, missing-action toasts, table/log empty states, `pubrun exec` onboarding step, and navigation help in TUI (SD-03, SD-07). | none |
 | 04 | `x4ggi3` | `.aw/records/plans/pending/20261128-a1128-sdoc-04-x4ggi3-complete-public-python-api-docstrings-and-validate-set.ipd.md` | Completes public Python API docstrings and examples (`core.py`, `tracker.py`, `noconsole.py`, `report/__init__.py`) (SD-08) and runs whole-Set `pytest` and cross-platform `mypy` validation. | `executed:3x0j7d`, `executed:ykk38s`, `executed:499yzi` |
 
@@ -82,7 +86,7 @@ flowchart TD
 ## Completion criteria (the whole Set is done only when)
 
 - `pubrun exec --file-level` accepts `sample_hash`, `pubrun exec --dir` help describes writing rather than scanning, `diff`/`bench`/`report` help strings explain flag interactions, CLI onboarding includes `pubrun exec`, and `pubrun --info` clarifies live-probe and console-capture state. Owner: `3x0j7d`.
-- CLI empty-state and error paths (`show`, `diff`, `bundle`, `combined`, `res`/`cpu`/`mem`, and unknown subcommand parsing) provide concrete recovery hints and close-match suggestions. Owner: `ykk38s`.
+- CLI empty-state and error paths (`show`, `diff`, `bundle`, `combined`, and `res`/`cpu`/`mem`) provide concrete recovery hints (unknown-command suggestions deferred to `26vvpj`). Owner: `ykk38s`.
 - TUI `ConfigPanel`, `ActionsPanel`, `RunDetailsView`, `LogViewer`, and `KeybindHelpModal` expose clear option labels, unredacted-archive guidance, empty-state explanations, and navigation shortcuts. Owner: `499yzi`.
 - Public Python API docstrings (`get_current_run`, `print`, `stop`, `subprocess`, `Run`, `noconsole`, `report`) include clear descriptions and worked examples, and the combined test suite (`python -m pytest`) and three-platform type checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) pass on the integrated HEAD. Owner: `x4ggi3`.
 
@@ -92,8 +96,12 @@ flowchart TD
 
 ## Deferred / out of scope (with reason)
 
+- **SD-04 unknown-command sorting and close-match suggestions (`_SubcommandAwareArgumentParser.error`)**: Deferred from `ykk38s` to sibling plan `26vvpj` (Set `a1128-uiux`, `UX-12`, E-01) to avoid conflicting edits to the same parser error handler.
+  - Carrier: 26vvpj
 - **SD-09 (Unify root `import pubrun` vs submodule `pubrun.report` binding)**: Deferred. Remediation Risk: **Medium-High** on the **functionality** axis. Changing `src/pubrun/__init__.py` to eagerly bind `pubrun.report` to `CallableModule` risks violating cold-import latency budgets and import-isolation invariants for `pubrun.report.*` submodules. Safe partial mitigation is assigned to `x4ggi3` (expand the `src/pubrun/report/__init__.py` module docstring with a worked `pubrun.report(name, data)` example).
+  - Carrier-Declined: mitigated via `x4ggi3` E-03 docstring improvement in `src/pubrun/report/__init__.py`; unifying root vs submodule binding is declined due to cold-import latency and import-isolation constraints.
 - External repository documentation (`docs/*.md`, `README.md`) is out of scope for the `self-documentation` lens except where runtime product text itself changes.
+  - Carrier-Declined: out of scope for the `self-documentation` lens; external documentation is covered by the `documentation` lens.
 
 ## Scope check
 
