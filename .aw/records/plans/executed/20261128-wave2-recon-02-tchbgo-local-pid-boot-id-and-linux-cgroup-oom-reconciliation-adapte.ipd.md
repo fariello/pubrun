@@ -6,7 +6,7 @@
 - Scope: Implement `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` using only the Python standard library and `pubrun.capture.liveness`, and add cross-platform behavioral unit tests in `tests/test_reconcile_local.py`.
 - Scope-Paths: src/pubrun/reconcile/local.py, tests/test_reconcile_local.py
 - Item-Dependencies: executed:dw6l1p
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Implement LocalReconciliationAdapter detecting host reboots, dead/recycled PIDs, and Linux cgroup v1/v2 OOM kills with unit tests
@@ -18,12 +18,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: tchbgo
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: tchbgo verified (set wave2-recon, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
@@ -59,7 +59,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Local PID, `boot_id`, and cgroup OOM adapter
 
-- [ ] E-01 Create `src/pubrun/reconcile/local.py` implementing `LocalReconciliationAdapter` conforming to `pubrun.reconcile.base.ReconciliationAdapter`:
+- [x] E-01 Create `src/pubrun/reconcile/local.py` implementing `LocalReconciliationAdapter` conforming to `pubrun.reconcile.base.ReconciliationAdapter`:
   - Use `from __future__ import annotations`, Python `>=3.8` standard-library typing, and zero third-party dependencies.
   - Set `name: str = "local"` and `priority: int = 20` (so `SlurmReconciliationAdapter` at priority `10` takes precedence when both apply).
   - Accept injectable dependencies in `__init__` for deterministic cross-platform testing:
@@ -88,9 +88,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Return `None` when the cgroup path is missing, already deleted, unreadable, or outside the mount root (never raise).
   - Depends on: none
   - Expected outcome: `src/pubrun/reconcile/local.py` implements `LocalReconciliationAdapter` with host filtering, `bool`-safe validation, boot-identity helpers, and path-confined cgroup v1/v2 OOM readers.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Implement `LocalReconciliationAdapter.reconcile_batch(self, candidates: Sequence[ReconciliationCandidate]) -> AdapterBatchResult` in `src/pubrun/reconcile/local.py`:
+- [x] E-02 Implement `LocalReconciliationAdapter.reconcile_batch(self, candidates: Sequence[ReconciliationCandidate]) -> AdapterBatchResult` in `src/pubrun/reconcile/local.py`:
   - Read `current_hostname`, `current_boot_id`, and `current_boot_time_utc` at most once per batch call to avoid redundant `/proc` opens across many candidates.
   - Evaluate each candidate in deterministic order:
     0. **Direct-call host guard:** if `not self.can_handle(candidate)` (for example when a caller invokes `reconcile_batch` directly without pre-filtering), skip the candidate without touching local PIDs or cgroups.
@@ -116,11 +116,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Enforce privacy hygiene in `evidence`: store only structured booleans and counts (`pid`, `pid_alive`, `same_process`, `host_matched`, `boot_id_checked`, `boot_id_matched`, `boot_time_after_start`, `cgroup_version`, `cgroup_oom_checked`, `cgroup_oom_detected`, `cgroup_oom_kill_start`, `cgroup_oom_kill_end`, `cgroup_oom_kill_delta`, `cgroup_oom_group_kill_delta`, `cgroup_shared_caveat`). Never write raw `boot_id` UUID strings or raw UID-bearing `cgroup_path` strings into `evidence` or `detail`.
   - Depends on: E-01
   - Expected outcome: `LocalReconciliationAdapter.reconcile_batch` classifies reboots, live processes, recycled PIDs, cgroup v1/v2 OOM kills (both delta-confirmed and baseline-less shared-cgroup caveat), and dead processes deterministically without fabricating death timestamps or leaking host UUIDs or cgroup paths.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Cross-platform unit tests for `LocalReconciliationAdapter`
 
-- [ ] E-03 Create `tests/test_reconcile_local.py` exercising all observable behaviors of `LocalReconciliationAdapter` (including integration with `reconcile_runs` and JSON Schema validation against `schemas/reconciliation.schema.json`):
+- [x] E-03 Create `tests/test_reconcile_local.py` exercising all observable behaviors of `LocalReconciliationAdapter` (including integration with `reconcile_runs` and JSON Schema validation against `schemas/reconciliation.schema.json`):
   - Test `can_handle` and direct `reconcile_batch` guard: accepts matching hostname or empty hostname with positive non-`bool` PID; rejects mismatched remote hostname (both in `can_handle` and when passed directly to `reconcile_batch`); rejects missing/non-positive/`bool` PID (`pid=True`) without `boot_id`; leaves `pid=None` with matching `boot_id` unresolved with a warning.
   - Test Linux `boot_id` mismatch: even if `is_pid_alive_fn` and `is_same_process_fn` would return `True` (PID recycled after reboot), `boot_id` mismatch emits terminal `status="crashed"`, `reason="host_rebooted"`, `confidence="high"`, and omits the raw `boot_id` UUID from `evidence` and `detail`.
   - Test Linux `/proc/stat` `btime` fallback when `boot_id` is absent from a legacy `.pubrun.lock` (or unreadable in `proc_root`): emits `reason="host_rebooted"`, `confidence="medium"` when `started_at_utc < btime - 5.0`, does not trigger within the 5-second jitter window, and ignores non-finite/`bool` `started_at_utc` safely.
@@ -136,7 +136,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test end-to-end persistence through `reconcile_runs` with a registry containing `LocalReconciliationAdapter`: verify written `reconciliation.json` validates against `schemas/reconciliation.schema.json`, contains finite POSIX epoch floats, and leaves `manifest.json` unchanged.
   - Depends on: E-01, E-02
   - Expected outcome: All tests in `tests/test_reconcile_local.py` pass with zero failures and zero skips on Linux, macOS, and Windows.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -191,20 +191,99 @@ None. Local liveness semantics (`is_pid_alive`, `is_same_process`, `get_hostname
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_local.py -v` output confirming host filtering, `bool`/non-finite validation, cgroup path/symlink confinement, `mountinfo` fallback, exact v1 `oom_kill` parsing, and non-Linux safety, plus pasted `python3 -m mypy src/pubrun/reconcile/local.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_local.py -v
+    collected 27 items
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_protocol_compliance_and_priority PASSED [  3%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_scalar_validators_reject_bools_and_non_finite PASSED [  7%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_can_handle_host_and_identity_rules PASSED [ 11%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v1_oom_control_exact_key_matching PASSED [ 70%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_mountinfo_fallback_with_optional_fields_and_escaped_spaces PASSED [ 74%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_root_cgroup_path_resolves_to_mount_root PASSED [ 77%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_traversal_symlinks_and_deleted_dir_degrade_safely PASSED [ 81%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_bool_cgroup_version_does_not_alias_cgroup_v1 PASSED [ 85%]
+    tests/test_reconcile_local.py::TestNonLinuxPlatforms::test_non_linux_skips_proc_and_cgroup_reads[darwin] PASSED [ 88%]
+    tests/test_reconcile_local.py::TestNonLinuxPlatforms::test_non_linux_skips_proc_and_cgroup_reads[win32] PASSED [ 92%]
+    ============================== 27 passed in 2.66s ==============================
 
-- [ ] V-02 validates E-02
+    $ python3 -m mypy src/pubrun/reconcile/local.py
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_local.py -v` output confirming reboot detection (`boot_id` and `btime`), live-process non-persistence, recycled-PID detection, cgroup v1/v2 OOM delta and shared-cgroup caveat classification, direct `reconcile_batch` host guarding, and absence of raw `boot_id`/cgroup paths in emitted evidence.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_local.py -v
+    collected 27 items
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_direct_reconcile_batch_guard_skips_remote_host PASSED [ 14%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_missing_pid_with_matching_boot_id_leaves_unresolved_with_warning PASSED [ 18%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_empty_batch_skips_hostname_lookup PASSED [ 22%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_boot_id_mismatch_beats_recycled_live_pid_and_hides_uuid PASSED [ 25%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_boot_id_mismatch_succeeds_even_without_pid PASSED [ 29%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_btime_fallback_triggers_outside_jitter_and_respects_5s_window PASSED [ 33%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_btime_fallback_when_proc_boot_id_unreadable PASSED [ 37%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_live_matching_process_emits_non_terminal_and_writes_no_sidecar PASSED [ 40%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_recycled_pid_without_oom_classifies_process_missing PASSED [ 44%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_recycled_pid_with_cgroup_oom_delta_classifies_oom_killed PASSED [ 48%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_dead_pid_does_not_call_is_same_process PASSED [ 51%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_oom_kill_delta_and_privacy_hygiene PASSED [ 55%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_oom_group_kill_delta_emits_high_confidence PASSED [ 59%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_without_baseline_emits_medium_confidence_with_caveat[oom 2\noom_kill 2\noom_group_kill 0\n] PASSED [ 62%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_without_baseline_emits_medium_confidence_with_caveat[oom 1\noom_kill 0\noom_group_kill 1\n] PASSED [ 66%]
+    ============================== 27 passed in 2.66s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted outputs from both commands in `## Required tests / validation` (full `python3 -m pytest tests/test_reconcile_local.py -v` showing zero failures and zero skips including schema validation of persisted `reconciliation.json` sidecars against `schemas/reconciliation.schema.json`, plus three-platform `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/reconcile/local.py` with 0 errors).
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_local.py -v
+    collected 27 items
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_protocol_compliance_and_priority PASSED [  3%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_scalar_validators_reject_bools_and_non_finite PASSED [  7%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_can_handle_host_and_identity_rules PASSED [ 11%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_direct_reconcile_batch_guard_skips_remote_host PASSED [ 14%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_missing_pid_with_matching_boot_id_leaves_unresolved_with_warning PASSED [ 18%]
+    tests/test_reconcile_local.py::TestProtocolAndHostFiltering::test_empty_batch_skips_hostname_lookup PASSED [ 22%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_boot_id_mismatch_beats_recycled_live_pid_and_hides_uuid PASSED [ 25%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_boot_id_mismatch_succeeds_even_without_pid PASSED [ 29%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_btime_fallback_triggers_outside_jitter_and_respects_5s_window PASSED [ 33%]
+    tests/test_reconcile_local.py::TestHostRebootDetection::test_btime_fallback_when_proc_boot_id_unreadable PASSED [ 37%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_live_matching_process_emits_non_terminal_and_writes_no_sidecar PASSED [ 40%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_recycled_pid_without_oom_classifies_process_missing PASSED [ 44%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_recycled_pid_with_cgroup_oom_delta_classifies_oom_killed PASSED [ 48%]
+    tests/test_reconcile_local.py::TestLivenessAndPidRecycling::test_dead_pid_does_not_call_is_same_process PASSED [ 51%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_oom_kill_delta_and_privacy_hygiene PASSED [ 55%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_oom_group_kill_delta_emits_high_confidence PASSED [ 59%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_without_baseline_emits_medium_confidence_with_caveat[oom 2\noom_kill 2\noom_group_kill 0\n] PASSED [ 62%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v2_without_baseline_emits_medium_confidence_with_caveat[oom 1\noom_kill 0\noom_group_kill 1\n] PASSED [ 66%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_v1_oom_control_exact_key_matching PASSED [ 70%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_mountinfo_fallback_with_optional_fields_and_escaped_spaces PASSED [ 74%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_root_cgroup_path_resolves_to_mount_root PASSED [ 77%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_cgroup_traversal_symlinks_and_deleted_dir_degrade_safely PASSED [ 81%]
+    tests/test_reconcile_local.py::TestLinuxCgroupOomDetection::test_bool_cgroup_version_does_not_alias_cgroup_v1 PASSED [ 85%]
+    tests/test_reconcile_local.py::TestNonLinuxPlatforms::test_non_linux_skips_proc_and_cgroup_reads[darwin] PASSED [ 88%]
+    tests/test_reconcile_local.py::TestNonLinuxPlatforms::test_non_linux_skips_proc_and_cgroup_reads[win32] PASSED [ 92%]
+    tests/test_reconcile_local.py::TestEndToEndPersistenceAndIsolation::test_reconcile_runs_persists_schema_valid_sidecars_and_preserves_manifest PASSED [ 96%]
+    tests/test_reconcile_local.py::TestEndToEndPersistenceAndIsolation::test_host_path_import_isolation_and_no_autostart PASSED [100%]
+    ============================== 27 passed in 2.66s ==============================
+
+    $ for p in linux win32 darwin; do python3 -m mypy --platform "$p" src/pubrun/reconcile/local.py || exit 1; done
+    Success: no issues found in 1 source file
+    Success: no issues found in 1 source file
+    Success: no issues found in 1 source file
+
+    $ aw suite
+    6 workers [3250 items]
+    ======================= 3250 passed in 264.99s (0:04:24) =======================
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
