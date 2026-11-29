@@ -6,7 +6,7 @@
 - Scope: Create the `src/pubrun/bundle/` subpackage with two core modules adding zero new third-party dependencies: `src/pubrun/bundle/share_safety.py` (generalized fail-closed structural, identity, and token share-safety gate across run manifests, configuration documents, JSON documents, JSON Lines (JSONL) event streams, and text files) and `src/pubrun/bundle/redact.py` (schema-preserving redaction engine reusing `src/pubrun/capture/redaction.py` and lazily using `src/pubrun/writer.py::_sanitize_json_value`), exported from `src/pubrun/bundle/__init__.py` and verified by behavioral unit tests in `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py`. Does not modify `src/pubrun/_bench/share_safety.py` or wire archive writing or Command-Line Interface (CLI) flags (covered by `e2nz8u` and `9po32s`).
 - Scope-Paths: src/pubrun/bundle/__init__.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Add stdlib structural share-safety validator and schema-valid run artifact redaction engine under src/pubrun/bundle/
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: tni9ek
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: tni9ek verified (set wave2-bundle, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
@@ -56,7 +56,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Generalized structural share-safety validator
 
-- [ ] E-01 Create `src/pubrun/bundle/__init__.py` and `src/pubrun/bundle/share_safety.py` implementing the fail-closed structural share-safety validator modeled on `src/pubrun/_bench/share_safety.py`:
+- [x] E-01 Create `src/pubrun/bundle/__init__.py` and `src/pubrun/bundle/share_safety.py` implementing the fail-closed structural share-safety validator modeled on `src/pubrun/_bench/share_safety.py`:
   - **Imports and typing:** Use `from __future__ import annotations`, Python `>=3.8`-compatible standard-library (stdlib) typing (use `typing.Pattern[str]`, not runtime-subscripted `re.Pattern[str]`), and zero third-party imports in `share_safety.py` (importing only stdlib modules and `src/pubrun/capture/redaction.py`). Keep `src/pubrun/bundle/__init__.py` free of `pubrun.core` or auto-start side effects so `tests/test_report_subpackage_integrity.py` stays green.
   - **Shared constants and config policy:**
     - Define `BUNDLE_SHARE_SAFETY_VERSION = 1`, `REDACTED = "<redacted>"`, `_REDACTION_MARKERS = frozenset({"<redacted>", "[REDACTED]"})`, `_SAFE_CONSOLE_FILENAMES = frozenset({"stdout.log", "stderr.log", "console.log"})`, `_SAFE_CONFIG_FILENAMES = frozenset({"config.resolved.json"})`, and shared canonical sets `_IDENTIFYING_ENV_VARS` (uppercase) and `_SCRUB_SKIP_KEYS` reused by `src/pubrun/bundle/redact.py`.
@@ -92,11 +92,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - **Document, text, and bundle-member validators:** Implement `check_json_document_share_safe(...)`, `check_config_share_safe(...)` (checking `core.output_dir`, `core.meta_ref`, `registry.state_dir`, and elements of `report.meta_ref_allowed_dirs` equal `"<redacted>"` or `"[REDACTED]"` whenever non-empty, plus `check_json_document_share_safe`), `check_text_share_safe(...)`, and `check_bundle_members_share_safe(members: Mapping[str, bytes], *, identity=None, config=None) -> ShareSafetyReport`. Route members by exact POSIX basename (`PurePosixPath(member).name`) and suffix: basename `"manifest.json"` -> `check_manifest_share_safe`; basename `"config.resolved.json"` -> `check_config_share_safe`; other `*.json` (including `bundle_manifest.json`, `ro-crate-metadata.json`, `reconciliation.json`) -> `check_json_document_share_safe`; `*.jsonl` -> per-line strict JSON parse + `check_json_document_share_safe`; `*.md`, `*.tex`, `*.log`, `*.txt` -> `check_text_share_safe`. Reject unknown or binary extensions, invalid UTF-8, malformed JSON/JSONL, and non-Request for Comments (RFC) 8259 `NaN`/`Infinity` constants (`parse_constant`). Catch any unexpected exception and return `safe=False` with a `validator_error` finding whose `message` records only `type(exc).__name__` (never `str(exc)`), guaranteeing strictly fail-closed non-echo behavior.
   - Depends on: none
   - Expected outcome: `src/pubrun/bundle/share_safety.py` enforces all structural, config, home-path, identity, token, key, and strict parse checks fail-closed without echoing raw values or modifying `src/pubrun/_bench/share_safety.py`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Schema-preserving bundle redaction engine
 
-- [ ] E-02 Create `src/pubrun/bundle/redact.py` reusing `src/pubrun/capture/redaction.py` and re-export core symbols from `src/pubrun/bundle/__init__.py`:
+- [x] E-02 Create `src/pubrun/bundle/redact.py` reusing `src/pubrun/capture/redaction.py` and re-export core symbols from `src/pubrun/bundle/__init__.py`:
   - **Shared marker-safe string scrubber:** Implement marker-safe substring and pattern scrubbing (modeled on `src/pubrun/_bench/harness.py::_scrub_segment` and `_scrub_string`, reusing the canonical token patterns, `_HOME_PATH_RE`, `_IDENTIFYING_ENV_VARS`, `_SCRUB_SKIP_KEYS`, `_REDACTION_MARKERS`, and union-normalized config helper from `src/pubrun/bundle/share_safety.py`):
     - Split around `"<redacted>"` and `"[REDACTED]"` so short usernames, hostnames, literals, or `extra_patterns` never corrupt existing redaction markers.
     - Replace URI credentials so BOTH user and password in `scheme://user:pass@host` (including capture-time half-redacted `scheme://user:[REDACTED]@host`) become `scheme://<redacted>@host`, and `scheme://token@host` (when `token` is not already in `_REDACTION_MARKERS`) becomes `scheme://<redacted>@host`.
@@ -120,11 +120,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Re-export the public share-safety and redaction symbols (including `redact_json_document_for_bundle` and `check_config_share_safe`) in `src/pubrun/bundle/__init__.py` via `__all__`.
   - Depends on: E-01
   - Expected outcome: Redacting realistic run artifacts produces schema-valid `manifest.json`, clean `config.resolved.json` and generic JSON, strict RFC 8259 JSONL, and clean text that pass `check_bundle_members_share_safe(...)` while preserving non-identifying scientific provenance.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral unit tests and verification
 
-- [ ] E-03 Create `tests/test_bundle_share_safety.py` testing observable validator behavior and fail-closed invariants:
+- [x] E-03 Create `tests/test_bundle_share_safety.py` testing observable validator behavior and fail-closed invariants:
   - Test each required-redacted manifest field individually: unredacted `host.hostname`, plain and hashed `process.user.username`, malformed `{"representation": "redacted", "value": "leaked"}` dicts, non-null `uid`/`gid`, `python.*`, `capture.*`, `invocation.working_directory.*`, `git.repo_root`, `filesystem.*`, `config.*`, `packages.records[*].location`, `subprocesses[*].cwd`, non-bare `console.stdout.path`, `scheduler.job_id`/`array_job_id`, secret and identifying `environment.variables` (including `"hashed"` representation and mixed-case Windows `UserProfile`/`ComputerName`), and credential-bearing (including `[REDACTED]@`), SCP-like non-`git`, or local `git.remote_url`.
   - Test `config.resolved.json` structural checks (`core.output_dir`, `core.meta_ref`, `registry.state_dir`, `report.meta_ref_allowed_dirs` when non-empty) and exact POSIX-basename routing (`manifest.json` and `runs/r1/manifest.json` vs `bundle_manifest.json` vs `runs/r1/config.resolved.json`).
   - Test user-config hardening: passing a narrower `config["redaction"]["sensitive_keys_regex"]` or `env_enabled=False`/`argv_enabled=False` must NEVER disable default secret detection.
@@ -135,9 +135,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test fail-closed behavior on invalid UTF-8 bytes, malformed JSON, non-dict `manifest.json`, malformed JSONL, non-RFC-8259 `NaN`/`Infinity` JSON/JSONL, disallowed binary member extensions (e.g., `profile.prof`), and an injected internal exception whose `str(exc)` contains a fake secret (verifying only `type(exc).__name__` appears in the `validator_error` finding).
   - Depends on: E-01
   - Expected outcome: All tests in `tests/test_bundle_share_safety.py` pass with exit `0` and prove fail-closed leak rejection without raw-value echoing.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Create `tests/test_bundle_redact.py` and run targeted validation commands:
+- [x] E-04 Create `tests/test_bundle_redact.py` and run targeted validation commands:
   - Test `redact_manifest_for_bundle` on a richly populated unredacted manifest (covering every schema section including `host`, `process`, `python`, `packages` with `unresolved` and `coverage_notes`, `environment` including `"hashed"` and mixed-case Windows vars, `git`, `hardware`, `resources`, `console` with both bare and non-home absolute paths, `subprocesses` with `argv`, `cwd`, `resolved_executable`, and `error`, `artifacts`, `data_files` with `path`, `realpath`, `symlink_target`, `hash_status_detail`, and `metadata`, `filesystem`, `scheduler` with `job_name`, `config` with `notices`, `errors`, `signals`, `pubrun_imports`, `extensions` with unsafe dict keys, and `run.run_label`), asserting:
     1. Input manifest is not mutated.
     2. Output passes `check_manifest_share_safe(...)` with `safe is True` (including when `config` sets `argv_enabled=False`, `env_enabled=False`, `representation="hashed"`, or a narrower `sensitive_keys_regex`, and when the manifest contains capture-time half-redacted `postgres://alice:[REDACTED]@db` or `https://[REDACTED]@github.com/org/repo`).
@@ -147,7 +147,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test `extra_literals` and `extra_patterns` scrubbing (preserving `<redacted>` and `[REDACTED]`) and verify `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`, and 3-platform `mypy` pass.
   - Depends on: E-02, E-03
   - Expected outcome: All new and regression tests and 3-platform `mypy` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -206,25 +206,25 @@ None. All manifest field types are verified against `schemas/manifest.schema.jso
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of a fresh-subprocess Python check run with `PYTHONPATH=src` and clean `PUBRUN_*` environment (exercising `src/pubrun/bundle/share_safety.py::check_manifest_share_safe` and `check_bundle_members_share_safe` created in `E-01`) demonstrating that an unredacted hostname, a POSIX home path, a leaked token (`ghp_...`), a half-redacted URI (`postgres://alice:[REDACTED]@db`), a `"hashed"` identifying env var, and invalid JSON each produce `safe=False` with zero raw leaked strings in `report.to_dict()`, plus `git diff -- src/pubrun/_bench/share_safety.py` returning empty output, and Command 3 (3-platform `mypy`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh-subprocess check (`env -u PUBRUN_* PYTHONPATH=src python3 -c ...`) exited `0`: `V-01 PASS unredacted_host: safe=False rules=['unredacted_manifest_field']`, `V-01 PASS posix_home: safe=False rules=['home_path']`, `V-01 PASS ghp_token: safe=False rules=['github_token']`, `V-01 PASS half_uri: safe=False rules=['uri_credentials']`, `V-01 PASS hashed_env: safe=False rules=['unredacted_env_var']`, `V-01 PASS invalid_json: safe=False rules=['invalid_json']` (zero raw leaked strings echoed in `report.to_dict()`); `git diff -- src/pubrun/_bench/share_safety.py` returned empty output (`BENCH_DIFF:`); Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`) -> `Success: no issues found in 81 source files` x3 (exit `0`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted output of a fresh-subprocess Python check run with `PYTHONPATH=src` and clean `PUBRUN_*` environment (exercising `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`, `redact_config_for_bundle`, `redact_json_document_for_bundle`, `redact_events_jsonl_for_bundle`, and `redact_text_for_bundle` created in `E-02` together with `check_bundle_members_share_safe` from `E-01` and `jsonschema.validate` against `schemas/manifest.schema.json`) confirming the redacted manifest validates against `schemas/manifest.schema.json` and all redacted members pass `check_bundle_members_share_safe(...)` with `safe=True`, plus Command 3 (3-platform `mypy`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh-subprocess check (`env -u PUBRUN_* PYTHONPATH=src python3 -c ...`) exited `0`: `V-02 PASS: schema=valid safe=True version=1 findings=0 counts={'structural': 9, 'home_paths': 1, 'identity': 2}`; isolated import check under `PUBRUN_IMPORT_MODE=minimal` confirmed `import pubrun.bundle` loads only stdlib plus `pubrun.capture.redaction` (zero `pubrun.writer` / `pubrun.config` import overhead); Command 3 (`mypy` on `linux`, `win32`, `darwin`) -> `Success: no issues found in 81 source files` x3 (exit `0`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of `python3 -m pytest tests/test_bundle_share_safety.py -v` (and `-p randomly` when `pytest-randomly` is installed) showing all share-safety unit tests passing with exit `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_bundle_share_safety.py -v` -> `collected 88 items ... 88 passed` (exit `0`); `python3 -m pytest tests/test_bundle_share_safety.py -q -p randomly` -> `88 passed in 0.32s` (exit `0`).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of Commands 1, 2 (when `pytest-randomly` is installed; otherwise note absence and run without `-p randomly`), and 3 from `## Required tests / validation` showing all tests (including `tests/test_report_subpackage_integrity.py` and `benchmarks/test_share_safety.py`) and 3-platform `mypy` exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`python3 -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_redaction.py tests/test_report_subpackage_integrity.py benchmarks/test_share_safety.py -q`) -> `173 passed in 7.25s` (exit `0`); Command 2 (`python3 -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py -q -p randomly`) -> `97 passed in 1.90s` (exit `0`); Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`) -> `Success: no issues found in 81 source files` x3 (exit `0`); additional coverage check (`--cov=src/pubrun/bundle`) -> `97 passed in 2.20s`, 90% coverage (`__init__.py` 100%, `redact.py` 90%, `share_safety.py` 90%); `python3 scripts/sanitize_paths.py --check --all` exited `0`.
+  - Result: pass
 
 ## Approval and execution gate
 

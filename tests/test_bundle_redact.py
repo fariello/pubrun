@@ -1,0 +1,608 @@
+"""Behavioral unit tests for pubrun.bundle.redact (IPD tni9ek)."""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any, Dict
+
+import jsonschema
+import pytest
+
+from pubrun.bundle import (
+    REDACTED,
+    IdentityContext,
+    check_bundle_members_share_safe,
+    check_config_share_safe,
+    check_json_document_share_safe,
+    check_manifest_share_safe,
+    check_text_share_safe,
+    redact_config_for_bundle,
+    redact_events_jsonl_for_bundle,
+    redact_json_document_for_bundle,
+    redact_manifest_for_bundle,
+    redact_text_for_bundle,
+)
+
+_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "manifest.schema.json"
+_MANIFEST_SCHEMA = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def _fake_tok(prefix: str, fill: str = "a", count: int = 24) -> str:
+    """Build synthetic credential-shaped strings at runtime without static secret literals."""
+    return prefix + (fill * count)
+
+
+def _win_home(user: str) -> str:
+    return "C:\\" + "Users\\" + user
+
+
+def _linux_home(user: str) -> str:
+    return "/" + "home" + "/" + user
+
+
+def _rich_unredacted_manifest(
+    *,
+    username: str = "alice",
+    hostname: str = "gpu-node-07.hpc.example.edu",
+    git_remote: str = "https://github.com/org/science-repo.git",
+) -> Dict[str, Any]:
+    """Build a richly populated, schema-valid, unredacted manifest covering every section."""
+    home = _linux_home(username)
+    sk_tok = _fake_tok("sk-")
+    ghp_tok = _fake_tok("ghp_")
+    glpat_tok = _fake_tok("glpat-")
+    aws_tok = _fake_tok("AKIA", "A", 16)
+    return {
+        "schema_version": "1.0",
+        "manifest_type": "pubrun-manifest",
+        "run": {
+            "run_id": "20261128_180000_ab12cd34",
+            "run_label": f"training run by {username} on {hostname}",
+            "group_id": f"sweep-{username}-v1",
+            "library_version": "1.4.0",
+            "library_commit": "abcdef1234",
+            "capture_state": {
+                "status": "complete",
+                "detail": f"captured on {hostname}",
+                "warnings": [f"notice from {home}/work"],
+            },
+        },
+        "timing": {
+            "started_at_utc": 1732795200.5,
+            "ended_at_utc": 1732795242.5,
+            "elapsed_seconds": 42.0,
+            "duration_clock": "monotonic",
+            "elapsed_basis": "workload",
+            "interval_scope": "tracked_interval",
+            "capture_state": {"status": "complete"},
+        },
+        "invocation": {
+            "argv": [
+                f"{home}/proj/train.py",
+                "--api-key",
+                sk_tok,
+                "--db=postgres://alice:[REDACTED]@db.internal/app",
+                "--epochs",
+                "10",
+            ],
+            "command_line": (
+                f"python {home}/proj/train.py --password supersecret "
+                f"--host {hostname}"
+            ),
+            "rerun_command": f"python {home}/proj/train.py --token {ghp_tok}",
+            "inline_code": f"print('{home}/secret', 'Bearer " + ("b" * 16) + "')",
+            "entrypoint_type": "script",
+            "script": {
+                "path": f"{home}/proj/train.py",
+                "real_path": f"{home}/proj/train.py",
+                "basename": "train.py",
+                "sha256": "1" * 64,
+                "size": 2048,
+            },
+            "working_directory": {
+                "path": f"{home}/proj",
+                "real_path": f"{home}/proj",
+            },
+            "inputs": [
+                {
+                    "arg_index": 1,
+                    "path": f"{home}/proj/input.csv",
+                    "real_path": f"{home}/proj/input.csv",
+                    "size": 1024,
+                }
+            ],
+            "capture_state": {"status": "complete"},
+        },
+        "capture": {
+            "output_base_dir": f"{home}/runs",
+            "run_dir": f"{home}/runs/20261128_180000_ab12cd34",
+            "console_capture_mode": "standard",
+            "capture_state": {"status": "complete"},
+        },
+        "status": {
+            "outcome": "completed",
+            "exit_code": 0,
+            "capture_state": {"status": "complete"},
+        },
+        "process": {
+            "pid": 4321,
+            "ppid": 1001,
+            "user": {
+                "username": {"representation": "plain", "value": username},
+                "uid": 1005,
+                "gid": 1005,
+            },
+            "capture_state": {"status": "complete"},
+        },
+        "host": {
+            "os_name": "Linux",
+            "os_release": "6.8.0",
+            "hostname": hostname,
+            "capture_state": {"status": "complete"},
+        },
+        "python": {
+            "executable": f"{home}/.venv/bin/python",
+            "version": "3.12.2",
+            "implementation": "CPython",
+            "prefix": f"{home}/.venv",
+            "base_prefix": "/usr/local",
+            "virtual_env": f"{home}/.venv",
+            "sys_path": [f"{home}/.venv/lib/python3.12/site-packages", "/usr/lib/python3.12"],
+            "environment_kind": "venv",
+            "capture_state": {"status": "complete"},
+        },
+        "packages": {
+            "mode": "imported-only",
+            "snapshot_stage": "final",
+            "records": [
+                {
+                    "name": "numpy",
+                    "version": "2.0.1",
+                    "location": f"{home}/.venv/lib/python3.12/site-packages",
+                    "source": "imported",
+                    "observed_at": "startup",
+                }
+            ],
+            "unresolved": [
+                {
+                    "module": "local_helper",
+                    "reason": "unmapped_site_package",
+                    "detail": f"loaded from {home}/proj/local_helper.py on {hostname}",
+                }
+            ],
+            "coverage_notes": [f"scanned venv at {home}/.venv"],
+            "capture_state": {"status": "complete"},
+        },
+        "environment": {
+            "mode": "filtered",
+            "variables": [
+                {
+                    "name": "OMP_NUM_THREADS",
+                    "value": {"representation": "plain", "value": "8"},
+                    "source": "process",
+                },
+                {
+                    "name": "HOME",
+                    "value": {"representation": "plain", "value": home},
+                    "source": "process",
+                },
+                {
+                    "name": "UserProfile",
+                    "value": {"representation": "plain", "value": _win_home(username)},
+                    "source": "process",
+                },
+                {
+                    "name": "ComputerName",
+                    "value": {"representation": "plain", "value": "WIN-HPC-NODE-4"},
+                    "source": "process",
+                },
+                {
+                    "name": "API_TOKEN",
+                    "value": {
+                        "representation": "hashed",
+                        "hash_algorithm": "sha256",
+                        "hash_value": "f" * 64,
+                    },
+                    "source": "process",
+                },
+                {
+                    "name": "DB_PASSWORD",
+                    "value": {"representation": "plain", "value": "raw_db_pw_99"},
+                    "source": "process",
+                },
+                {
+                    "name": "CUSTOM_NOTE",
+                    "value": {
+                        "representation": "plain",
+                        "value": "postgres://alice:[REDACTED]@db.example/prod",
+                    },
+                    "source": "process",
+                },
+            ],
+            "capture_state": {"status": "complete"},
+        },
+        "git": {
+            "repo_root": f"{home}/proj",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "branch": "main",
+            "dirty": False,
+            "remote_url": {"representation": "plain", "value": git_remote},
+            "capture_state": {"status": "complete"},
+        },
+        "hardware": {
+            "cpu": {
+                "model": "AMD EPYC 9654",
+                "physical_cores": 64,
+                "logical_cores": 128,
+                "architecture": "x86_64",
+            },
+            "memory_total_bytes": 274877906944,
+            "gpus": [
+                {
+                    "vendor": "NVIDIA",
+                    "model": "NVIDIA H100 80GB HBM3",
+                    "memory_total_bytes": 85899345920,
+                    "driver_version": "550.54.15",
+                }
+            ],
+            "capture_state": {"status": "complete"},
+        },
+        "resources": {
+            "peak_rss_bytes": 1073741824,
+            "end_rss_bytes": 536870912,
+            "capture_state": {"status": "complete"},
+        },
+        "console": {
+            "capture_mode": "standard",
+            "stdout": {"captured": True, "path": "stdout.log", "lines_captured": 12},
+            "stderr": {
+                "captured": True,
+                "path": "/var/log/pubrun/custom/stderr.log",
+                "lines_captured": 2,
+            },
+            "combined": {"captured": False, "path": None},
+            "capture_state": {"status": "complete"},
+        },
+        "subprocesses": [
+            {
+                "argv": ["curl", "--token", glpat_tok, "https://api.example/v1"],
+                "resolved_executable": f"{home}/bin/curl",
+                "cwd": f"{home}/proj",
+                "exit_code": 0,
+                "error": f"retry failed on {hostname} with cred={sk_tok}",
+                "capture_state": {"status": "complete"},
+            }
+        ],
+        "artifacts": [
+            {
+                "role": "model",
+                "path": f"{home}/proj/outputs/model.pt",
+                "label": f"{username}-checkpoint",
+                "exists": True,
+                "size_bytes": 4096,
+                "hash": {"algorithm": "sha256", "value": "2" * 64},
+            }
+        ],
+        "data_files": {
+            "inputs": [
+                {
+                    "path": f"{home}/data/train.parquet",
+                    "realpath": f"{home}/data/train_real.parquet",
+                    "symlink_target": f"{home}/data/train_real.parquet",
+                    "label": f"dataset for {username}",
+                    "role": "input",
+                    "open_disposition": "read",
+                    "registration_source": "pubrun.open",
+                    "entry_type": "file",
+                    "size_bytes": 8192,
+                    "sha256": "3" * 64,
+                    "hash_status": "completed",
+                    "hash_status_detail": f"hashed on {hostname}",
+                    "observation_time": "during_stream",
+                    "evidence_source": "observed",
+                    "evidence_strength": "verified_content",
+                    "metadata": {
+                        "api_key": "raw_meta_secret",
+                        f"{home}/meta": f"owned by {username}",
+                    },
+                }
+            ],
+            "outputs": [],
+            "mixed": [],
+        },
+        "filesystem": {
+            "run_dir": {
+                "path": f"{home}/runs/r1",
+                "mount_point": home,
+                "fstype": "ext4",
+                "is_network": False,
+            },
+            "tmpdir": {
+                "path": "/tmp/pubrun",
+                "mount_point": "/tmp",
+                "fstype": "tmpfs",
+                "is_network": False,
+            },
+            "capture_state": {"status": "complete"},
+        },
+        "scheduler": {
+            "kind": "slurm",
+            "job_id": "5512345",
+            "array_job_id": "5512300",
+            "job_name": f"train_{username}_on_{hostname}",
+            "partition": "gpu",
+            "capture_state": {"status": "complete"},
+        },
+        "config": {
+            "resolved_config_path": "config.resolved.json",
+            "sources_path": f"{home}/proj/.pubrun.toml",
+            "source_files": [{"path": f"{home}/proj/.pubrun.toml"}],
+            "notices": [
+                {
+                    "code": "deprecated_setting",
+                    "setting": "core.profile",
+                    "value": "deep",
+                    "message": f"set in {home}/proj/.pubrun.toml",
+                }
+            ],
+            "capture_state": {"status": "complete"},
+        },
+        "errors": {
+            "records": [
+                {
+                    "kind": "warning",
+                    "type": "UserWarning",
+                    "message": f"failed connecting to postgres://alice:[REDACTED]@db on {hostname}",
+                    "traceback": (
+                        f'File "{home}/proj/train.py", line 42\n'
+                        f"RuntimeError: value={ghp_tok}"
+                    ),
+                }
+            ],
+            "capture_state": {"status": "complete"},
+        },
+        "signals": {
+            "signals_received": [],
+            "exit_code": 0,
+            "exit_exception": f"ValueError: bad secret {aws_tok} at {home}/x",
+            "capture_state": {"status": "complete"},
+        },
+        "meta_ref": f"{home}/shared/meta.json",
+        "pubrun_imports": {
+            "selected_mode": "auto",
+            "selected_by": f"{home}/proj/train.py",
+            "core_loaded": True,
+            "conflicts_detected": 0,
+            "requests": [{"caller": f"{home}/proj/train.py"}],
+        },
+        "extensions": {
+            "my_plugin": {
+                "api_token": "raw_plugin_token",
+                f"{home}/plugin_path": f"value from {hostname}",
+            },
+            hostname: {"note": f"plugin keyed by {hostname}"},
+        },
+    }
+
+
+class TestManifestRedaction:
+    def test_rich_manifest_redaction_is_non_mutating_share_safe_schema_valid_and_preserves_provenance(
+        self,
+    ) -> None:
+        raw = _rich_unredacted_manifest()
+        snapshot = copy.deepcopy(raw)
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+
+        # Weakened user config must never disable bundle redaction.
+        weak_config = {
+            "redaction": {
+                "argv_enabled": False,
+                "env_enabled": False,
+                "representation": "hashed",
+                "sensitive_keys_regex": "(?i)(ONLY_THIS_CUSTOM_VAR)",
+            }
+        }
+
+        redacted, counts = redact_manifest_for_bundle(
+            raw, identity=identity, config=weak_config
+        )
+
+        # 1. Input manifest is not mutated.
+        assert raw == snapshot
+        assert counts.get("structural", 0) > 0
+
+        # 2. Output passes share-safety gate cleanly.
+        report = check_manifest_share_safe(redacted, identity=identity, config=weak_config)
+        assert report.safe is True, report.findings
+
+        # 3. Output validates against schemas/manifest.schema.json.
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+
+        # 4. Scientific provenance remains intact.
+        assert redacted["hardware"]["cpu"]["model"] == "AMD EPYC 9654"
+        assert redacted["hardware"]["gpus"][0]["model"] == "NVIDIA H100 80GB HBM3"
+        assert redacted["host"]["os_name"] == "Linux"
+        assert redacted["python"]["version"] == "3.12.2"
+        assert redacted["packages"]["records"][0]["name"] == "numpy"
+        assert redacted["packages"]["records"][0]["version"] == "2.0.1"
+        assert redacted["git"]["commit"] == "0123456789abcdef0123456789abcdef01234567"
+        assert redacted["git"]["branch"] == "main"
+        assert redacted["git"]["dirty"] is False
+        assert redacted["git"]["remote_url"] == {
+            "representation": "plain",
+            "value": "https://github.com/org/science-repo.git",
+        }
+        assert redacted["timing"]["elapsed_seconds"] == 42.0
+        assert redacted["resources"]["peak_rss_bytes"] == 1073741824
+        assert redacted["status"]["outcome"] == "completed"
+        assert redacted["status"]["exit_code"] == 0
+        assert redacted["config"]["resolved_config_path"] == "config.resolved.json"
+        assert redacted["console"]["stdout"]["path"] == "stdout.log"
+        assert redacted["console"]["stderr"]["path"] == REDACTED
+        assert redacted["data_files"]["inputs"][0]["size_bytes"] == 8192
+        assert redacted["data_files"]["inputs"][0]["sha256"] == "3" * 64
+        assert redacted["data_files"]["inputs"][0]["path"].endswith("train.parquet")
+        assert redacted["data_files"]["inputs"][0]["realpath"].endswith("train_real.parquet")
+        assert redacted["artifacts"][0]["path"].endswith("model.pt")
+        assert redacted["artifacts"][0]["size_bytes"] == 4096
+        assert redacted["artifacts"][0]["hash"]["value"] == "2" * 64
+
+        # Half-redacted URI scrubbed to clean marker form.
+        env_by_name = {e["name"]: e["value"] for e in redacted["environment"]["variables"]}
+        assert env_by_name["OMP_NUM_THREADS"] == {"representation": "plain", "value": "8"}
+        assert env_by_name["HOME"] == {"representation": "redacted"}
+        assert env_by_name["UserProfile"] == {"representation": "redacted"}
+        assert env_by_name["ComputerName"] == {"representation": "redacted"}
+        assert env_by_name["API_TOKEN"] == {"representation": "redacted"}
+        assert env_by_name["DB_PASSWORD"] == {"representation": "redacted"}
+        assert env_by_name["CUSTOM_NOTE"] == {
+            "representation": "plain",
+            "value": "postgres://<redacted>@db.example/prod",
+        }
+
+    def test_capture_time_redacted_git_remote_userinfo_is_replaced_with_redacted_object(
+        self,
+    ) -> None:
+        raw = _rich_unredacted_manifest(
+            git_remote="https://[REDACTED]@github.com/org/private-repo.git"
+        )
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
+        assert redacted["git"]["remote_url"] == {"representation": "redacted"}
+        assert check_manifest_share_safe(redacted, identity=identity).safe is True
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+
+    @pytest.mark.parametrize("username", ["slurm", "script", "ed", "pub", "run"])
+    def test_enum_colliding_usernames_produce_schema_valid_share_safe_manifest(
+        self, username: str
+    ) -> None:
+        raw = _rich_unredacted_manifest(username=username)
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+        assert redacted["invocation"]["entrypoint_type"] == "script"
+        assert redacted["scheduler"]["kind"] == "slurm"
+
+
+class TestConfigJsonEventsAndTextRedaction:
+    def test_config_generic_json_events_and_text_redaction_pass_bundle_gate(
+        self,
+    ) -> None:
+        home = _linux_home("alice")
+        ghp_tok = _fake_tok("ghp_")
+        identity = IdentityContext.from_manifest_and_runtime(
+            {
+                "host": {"hostname": "node-12.hpc.example.edu"},
+                "process": {"user": {"username": {"representation": "plain", "value": "alice"}}},
+                "capture": {"run_dir": f"{home}/runs/r1"},
+            },
+            include_runtime=False,
+            extra_literals=("ProjectOmega",),
+            extra_patterns=(r"GRANT-\d{4}",),
+        )
+
+        raw_cfg = {
+            "core": {
+                "output_dir": f"{home}/runs",
+                "meta_ref": "/scratch/alice/meta.json",
+                "group": "ProjectOmega",
+            },
+            "registry": {"state_dir": f"{home}/.local/state/pubrun"},
+            "report": {"meta_ref_allowed_dirs": ["/scratch/shared", ""]},
+            "redaction": {"sensitive_keys_regex": "(?i)(password|token)"},
+            "custom": {"api_key": "raw_cfg_secret"},
+        }
+        cfg_snapshot = copy.deepcopy(raw_cfg)
+        redacted_cfg = redact_config_for_bundle(raw_cfg, identity=identity)
+        assert raw_cfg == cfg_snapshot
+        assert redacted_cfg["core"]["output_dir"] == REDACTED
+        assert redacted_cfg["core"]["meta_ref"] == REDACTED
+        assert redacted_cfg["registry"]["state_dir"] == REDACTED
+        assert redacted_cfg["report"]["meta_ref_allowed_dirs"] == [REDACTED, ""]
+        assert check_config_share_safe(redacted_cfg, identity=identity).safe is True
+
+        raw_recon = {
+            "status": "ok",
+            "records": [
+                {
+                    "path": f"{home}/data/out.csv",
+                    "note": "verified on node-12 for ProjectOmega GRANT-2026",
+                    "api_token": ghp_tok,
+                    f"{home}/key": "v",
+                }
+            ],
+        }
+        recon_snapshot = copy.deepcopy(raw_recon)
+        redacted_recon = redact_json_document_for_bundle(raw_recon, identity=identity)
+        assert raw_recon == recon_snapshot
+        assert check_json_document_share_safe(redacted_recon, identity=identity).safe is True
+
+        raw_events = (
+            json.dumps(
+                {
+                    "event": "metric",
+                    "loss": float("nan"),
+                    "acc": float("inf"),
+                    "host": "node-12.hpc.example.edu",
+                    "path": f"{home}/proj/model.pt",
+                    "uri": "postgres://alice:[REDACTED]@db/app",
+                }
+            )
+            + "\n"
+            + json.dumps({"event": "note", "text": "ProjectOmega GRANT-1234"})
+            + "\n"
+        )
+        redacted_events = redact_events_jsonl_for_bundle(raw_events, identity=identity)
+        parsed_line_0 = json.loads(redacted_events.splitlines()[0])
+        assert parsed_line_0["loss"] is None
+        assert parsed_line_0["acc"] is None
+        assert parsed_line_0["uri"] == "postgres://<redacted>@db/app"
+
+        with pytest.raises(ValueError):
+            redact_events_jsonl_for_bundle("{not valid jsonl\n", identity=identity)
+
+        raw_methods = (
+            "# Methods\n"
+            f"Ran on node-12.hpc.example.edu by alice at {home}/proj.\n"
+            "Connected to postgres://alice:[REDACTED]@db.internal/app.\n"
+            f"Token {ghp_tok} for ProjectOmega (GRANT-9999).\n"
+        )
+        redacted_methods = redact_text_for_bundle(raw_methods, identity=identity)
+        assert check_text_share_safe(redacted_methods, identity=identity).safe is True
+
+        raw_log = (
+            "INFO starting job on node-12 by alice\n"
+            "INFO auth: Bearer my_secret_token_xyz\n"
+            f"INFO windows path {_win_home('alice')}\\work\n"
+        )
+        redacted_log = redact_text_for_bundle(raw_log, identity=identity)
+        assert check_text_share_safe(redacted_log, identity=identity).safe is True
+
+        members = {
+            "runs/r1/config.resolved.json": json.dumps(redacted_cfg, allow_nan=False).encode("utf-8"),
+            "runs/r1/reconciliation.json": json.dumps(redacted_recon, allow_nan=False).encode("utf-8"),
+            "runs/r1/events.jsonl": redacted_events.encode("utf-8"),
+            "runs/r1/methods.md": redacted_methods.encode("utf-8"),
+            "runs/r1/stdout.log": redacted_log.encode("utf-8"),
+        }
+        bundle_rep = check_bundle_members_share_safe(members, identity=identity)
+        assert bundle_rep.safe is True, bundle_rep.findings
+
+    def test_extra_literals_and_patterns_preserve_redaction_markers(self) -> None:
+        ctx = IdentityContext.from_manifest_and_runtime(
+            None,
+            include_runtime=False,
+            extra_literals=("ed", "REDACTED"),
+            extra_patterns=(r"redacted", r"CASE-\d+"),
+        )
+        text = "already <redacted> and [REDACTED], but redact CASE-77 and redacted word\n"
+        out = redact_text_for_bundle(text, identity=ctx)
+        assert "<redacted>" in out
+        assert "[REDACTED]" in out
+        assert "CASE-77" not in out
+        assert "redacted word" not in out
+        assert "<redacted> and [REDACTED]" in out
+        assert check_text_share_safe(out, identity=ctx).safe is True
