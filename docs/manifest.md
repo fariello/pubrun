@@ -704,6 +704,23 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 | `cgroup_oom_kill_start` | int | Optional Linux-only startup baseline `oom_kill` counter read from cgroup v2 `memory.events` or cgroup v1 `memory.oom_control` (with `/proc/self/mountinfo` mount lookup fallback). Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
 | `cgroup_oom_group_kill_start` | int | Optional Linux-only startup baseline `oom_group_kill` counter read from cgroup v2 `memory.events`. Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
 
+**Example:**
+```json
+{
+  "pid": 12345,
+  "started_at_utc": 1780250544.068,
+  "script": "train",
+  "run_id": "a1b2c3d4",
+  "hostname": "gpu-node-07",
+  "git_commit": "3df16cf",
+  "cwd": "/home/user/project",
+  "argv": ["--epochs", "100", "--lr", "0.001"],
+  "sys_argv": ["train.py", "--epochs", "100", "--lr", "0.001"],
+  "import_mode": "auto",
+  "import_selected_by": "pubrun"
+}
+```
+
 ---
 
 ## `scheduler` (optional)
@@ -724,17 +741,14 @@ Present only when a supported batch scheduler environment (currently Slurm, when
 **Example:**
 ```json
 {
-  "pid": 12345,
-  "started_at_utc": 1780250544.068,
-  "script": "train",
-  "run_id": "a1b2c3d4",
-  "hostname": "gpu-node-07",
-  "git_commit": "3df16cf",
-  "cwd": "/home/user/project",
-  "argv": ["--epochs", "100", "--lr", "0.001"],
-  "sys_argv": ["train.py", "--epochs", "100", "--lr", "0.001"],
-  "import_mode": "auto",
-  "import_selected_by": "pubrun"
+  "kind": "slurm",
+  "job_id": "2352979_42",
+  "array_job_id": "2352979",
+  "array_task_id": "42",
+  "array_task_count": 500,
+  "job_name": "train-sweep",
+  "partition": "gpu",
+  "capture_state": {"status": "complete"}
 }
 ```
 
