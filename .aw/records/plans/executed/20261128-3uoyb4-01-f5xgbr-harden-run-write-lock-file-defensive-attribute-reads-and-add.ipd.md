@@ -6,7 +6,7 @@
 - Scope: Replace the remaining direct optional-attribute reads in `src/pubrun/tracker.py::Run._write_lock_file` (`git_data`, `config`, `_lock_script_name` / `script_name`, and `group_id`) with defensive `getattr(self, ..., None)` lookups while preserving the existing `invocation_data`, `scheduler_data`, and `parent_run_id` guards, and add behavioral regression tests in `tests/test_runtime_safety.py`.
 - Scope-Paths: src/pubrun/tracker.py, tests/test_runtime_safety.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Finish defensive getattr reads in Run._write_lock_file and add minimal-Run regression tests covering backlog item 3uoyb4
@@ -19,12 +19,12 @@
 - Highest E allocated: 02
 - Author: Antigravity
 - Id: f5xgbr
-- Approval: 2026-11-29, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: f5xgbr verified (set 3uoyb4, attempt 1).
 - 2026-11-29 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 to-review (aw set): Authored review-ready IPD graduating backlog item 3uoyb4
