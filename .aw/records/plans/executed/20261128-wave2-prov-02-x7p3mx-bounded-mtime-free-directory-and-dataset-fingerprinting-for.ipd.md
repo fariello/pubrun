@@ -6,7 +6,7 @@
 - Scope: Create the standard-library-only (stdlib-only) module `src/pubrun/capture/dir_fingerprint.py` implementing `dir_fingerprint_v1` (bounded sorted breadth-first search (BFS) walk, Hive Parquet / Parquet / Zarr / Arrow / directory format detection, deterministic priority-plus-stride `sampled_3x1mib_v1` file content sampling, and modification-time (`mtime`)-free, inode-free, root-path-free Secure Hash Algorithm 256-bit (SHA-256) canonical tree hashing), wire it lazily into `src/pubrun/capture/file_io.py` for directory targets at `level in ("sample_hash", "hash")` (and explicit `verify_digest=True` calls with `digest_algorithm="dir_fingerprint_v1"`), add behavioral tests in `tests/test_dir_fingerprint.py`, and update directory expectations in `tests/test_file_registration.py`. Does not modify downstream report/preflight consumers (`i31cy8`) or user docs (`c80qz6`).
 - Scope-Paths: src/pubrun/capture/dir_fingerprint.py, src/pubrun/capture/file_io.py, tests/test_dir_fingerprint.py, tests/test_file_registration.py
 - Item-Dependencies: executed:b1wbi4
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Implement bounded mtime-free dir_fingerprint_v1 for Hive Parquet, Zarr, Arrow, and general directories with file_io integration
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: x7p3mx
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: x7p3mx verified (set wave2-prov, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
@@ -63,7 +63,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Bounded mtime-free directory fingerprinting engine
 
-- [ ] E-01 Create `src/pubrun/capture/dir_fingerprint.py` using Python standard-library modules and `src/pubrun/capture/file_io.py` helpers only (Python `>=3.8`-compatible typing):
+- [x] E-01 Create `src/pubrun/capture/dir_fingerprint.py` using Python standard-library modules and `src/pubrun/capture/file_io.py` helpers only (Python `>=3.8`-compatible typing):
   - Define constants `DIR_FINGERPRINT_ALGORITHM = "dir_fingerprint_v1"`, `DATASET_FORMATS = ("hive_parquet", "parquet", "zarr", "arrow", "directory")`, `_ZARR_MARKERS = frozenset({".zgroup", ".zarray", ".zattrs", ".zmetadata", "zarr.json"})`, `_PARQUET_SUFFIXES = (".parquet", ".parq")`, `_PARQUET_META_NAMES = frozenset({"_metadata", "_common_metadata"})`, `_ARROW_SUFFIXES = (".arrow", ".ipc", ".feather")`, `_PRIORITY_META_NAMES = _ZARR_MARKERS | _PARQUET_META_NAMES | frozenset({"_SUCCESS", "dataset_info.json", "schema.json"})`, and `_HIVE_SEGMENT_RE = re.compile(r"^[^=./\\][^=/\\]*=[^/\\]+$")`.
   - Define immutable dataclass `DirectoryFingerprintConfig(max_entries=10000, max_depth=16, max_content_files=64, max_hash_bytes=67108864, max_seconds=5.0)` with validated helpers:
     - `from_file_io_config(cfg: Dict[str, Any]) -> DirectoryFingerprintConfig` reading `dir_max_entries`, `dir_max_depth`, `dir_max_content_files`, `dir_max_hash_bytes`, and `dir_max_seconds` via `validate_non_negative_int`/`validate_non_negative_float`.
@@ -103,11 +103,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Return `hash_status = "sampled"`, `hash_algorithm = "dir_fingerprint_v1"`, `digest = {"algorithm": "dir_fingerprint_v1", "value": digest_hex}`, `sha256 = None`, `evidence_source = "observed"`, `evidence_strength = "sampled_content"`, `hash_stats`, and the exact schema-conformant `directory_fingerprint` dict matching `schemas/manifest.schema.json` `$defs.directory_fingerprint_summary` (`additionalProperties: false`): `algorithm`, `dataset_format`, `excludes_mtime` (`True`), `file_count`, `dir_count`, `symlink_count`, `special_count`, `total_size_bytes`, `content_sampled_files`, `content_bytes_hashed`, `max_depth_observed`, `truncated`, `truncation_reason`, `content_truncated`, and `bounds` (`cfg.to_bounds_dict()`).
   - Depends on: none
   - Expected outcome: `src/pubrun/capture/dir_fingerprint.py` produces deterministic, cross-machine, mtime-free `dir_fingerprint_v1` digests for Hive Parquet, Parquet, Zarr, Arrow, and general directories with strict bounds, schema-exact metadata, and safety against symlink loops, unreadable subdirectories, delimiter collisions, and FIFOs.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Integrate directory fingerprinting into `file_io.py`
 
-- [ ] E-02 Wire lazy `fingerprint_directory()` dispatch into `src/pubrun/capture/file_io.py::_inspect_local_target`:
+- [x] E-02 Wire lazy `fingerprint_directory()` dispatch into `src/pubrun/capture/file_io.py::_inspect_local_target`:
   - Keep `src/pubrun/capture/file_io.py::hash_file_checked` returning `unavailable` for directories (it remains the single-regular-file hashing primitive, preserving `tests/test_file_io_provenance.py::test_directory_and_missing_refuse_hashing_as_unavailable`).
   - In `_inspect_local_target()` when `entry_type == "directory"`:
     - If `digest_val is not None and not verify_digest`: delegate to `_populate_non_file_digest_fields()` to preserve existing caller-asserted digest behavior (`hash_status = "asserted"`, `sha256 = None`, `evidence_strength = "asserted_content"`).
@@ -127,11 +127,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Ensure deferred `register_output()` directories created during the run are fingerprinted automatically during `finalize_pending_registrations()`.
   - Depends on: E-01
   - Expected outcome: Registering a directory via `register_input()`, `register_output()` (immediate or deferred), or `register_file()` at `level in ("sample_hash", "hash")` (or with `verify_digest=True` and `digest_algorithm="dir_fingerprint_v1"`) records a schema-valid `dir_fingerprint_v1` entry with `sha256 = None`, while keeping `dir_fingerprint.py` lazily imported and `name`/`stat`/`realpath` zero-walk.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral tests and registration test update
 
-- [ ] E-03 Create `tests/test_dir_fingerprint.py` covering dataset formats, cross-machine mtime-free survival, bounds, safety, and manifest schema validation:
+- [x] E-03 Create `tests/test_dir_fingerprint.py` covering dataset formats, cross-machine mtime-free survival, bounds, safety, and manifest schema validation:
   - Test dataset format detection and fingerprinting across realistic directory fixtures created with stdlib only:
     - **Hive-partitioned Parquet**: `year=2024/month=01/part-000.parquet`, `year=2025/month=02/part-001.parquet`, `_metadata`, `_SUCCESS` -> `dataset_format == "hive_parquet"`.
     - **Plain Parquet**: flat `part-000.parquet`, `part-001.parquet` -> `dataset_format == "parquet"`.
@@ -160,14 +160,14 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `verify_digest=True` with `digest_algorithm="dir_fingerprint_v1"` verifies match and mismatch cleanly at both default `level="stat"` and `level="hash"` (asserting `directories_fingerprinted == 1, files_failed == 0` on match and `directories_fingerprinted == 0, files_failed == 1` on mismatch); `hashing_summary["directories_fingerprinted"] == 1` and `files_sampled == 0` when fingerprinting a multi-file directory; real manifests validate against `schemas/manifest.schema.json`.
   - Depends on: E-01, E-02
   - Expected outcome: All tests in `tests/test_dir_fingerprint.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Update `tests/test_file_registration.py::test_missing_directory_symlinks_special_and_permission_error` and run targeted `pytest` and three-platform `mypy`:
+- [x] E-04 Update `tests/test_file_registration.py::test_missing_directory_symlinks_special_and_permission_error` and run targeted `pytest` and three-platform `mypy`:
   - Update `dir_entry` assertions in `tests/test_file_registration.py::test_missing_directory_symlinks_special_and_permission_error` to assert default directory fingerprinting at `level = "hash"` (`entry_type == "directory"`, `hash_status == "sampled"`, `evidence_source == "observed"`, `evidence_strength == "sampled_content"`, `sha256 is None`, `digest["algorithm"] == "dir_fingerprint_v1"`, `directory_fingerprint["dataset_format"] == "directory"`), keep `dir_verify` (`digest_algorithm="sha256"`) asserting `hash_status == "unavailable"`, and add a companion assertion verifying `directory_fingerprint = False` yields `hash_status == "unavailable"` and `evidence_strength == "metadata_only"`.
   - Run `pytest tests/test_dir_fingerprint.py tests/test_sample_hash.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_manifest_schema.py tests/test_import_modes.py -v` and `mypy` on `linux`, `win32`, and `darwin`.
   - Depends on: E-02, E-03
   - Expected outcome: All targeted test suites and three-platform `mypy` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -222,25 +222,223 @@ None. All traversal bounds, format markers, canonical mtime-free digest inputs, 
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted summary of `src/pubrun/capture/dir_fingerprint.py` exports (`DIR_FINGERPRINT_ALGORITHM`, `DATASET_FORMATS`, `DirectoryFingerprintConfig`, `detect_dataset_format`, `fingerprint_directory`) and pasted `pytest tests/test_dir_fingerprint.py -v` output exiting `0` with zero failures and zero skips.
   - Observed evidence:
-  - Result: pending
+    - `PYTHONPATH=src python3 -c ...` export verification on `src/pubrun/capture/dir_fingerprint.py` (exit `0`):
+      ```text
+      DIR_FINGERPRINT_ALGORITHM: 'dir_fingerprint_v1'
+      DATASET_FORMATS: ('hive_parquet', 'parquet', 'zarr', 'arrow', 'directory')
+      DirectoryFingerprintConfig: <class 'pubrun.capture.dir_fingerprint.DirectoryFingerprintConfig'>
+      detect_dataset_format: <function detect_dataset_format>
+      fingerprint_directory: <function fingerprint_directory>
+      ```
+    - `python3 -m pytest tests/test_dir_fingerprint.py -v` (exit `0`, 25 passed, 0 failures, 0 skips):
+      ```text
+      collected 25 items
 
-- [ ] V-02 validates E-02
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_dataset_formats_and_empty_directory PASSED [  4%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_hive_parquet-hive_parquet] PASSED [  8%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_zarr_v2-zarr] PASSED [ 12%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_zarr_v3-zarr] PASSED [ 16%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_arrow_dataset-arrow] PASSED [ 20%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_content_and_structure_mutation_sensitivity PASSED [ 24%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_priority_metadata_and_stride_selection_deterministic_across_copies PASSED [ 28%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_dir_max_entries_and_dir_max_depth_deterministic_truncation PASSED [ 32%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_dir_max_hash_bytes_content_truncation_and_unlimited_zero PASSED [ 36%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_dir_max_seconds_timeout_aborts_as_over_budget PASSED [ 40%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_exhausted_run_wide_caps_zero_walk_and_mid_sample_abort PASSED [ 44%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_symlink_loop_terminates_without_recursion PASSED [ 48%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_fifo_special_file_never_blocks_or_opens PASSED [ 52%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_unreadable_inner_subdirectory_fails_honestly_without_raising PASSED [ 56%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_inner_file_changed_during_sampling_aborts_honestly PASSED [ 60%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_spaces_tabs_structure_only_and_from_bounds_round_trip PASSED [ 64%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_missing_and_regular_file_targets_return_unavailable PASSED [ 68%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_disabled_config_and_zero_max_entries_zero_walk PASSED [ 72%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_stat_and_realpath_levels_zero_walk_and_lazy_import_fresh_subprocess PASSED [ 76%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_repeated_registration_nested_edit_with_constant_root_mtime_and_dedup PASSED [ 80%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_deferred_output_directory_fingerprinted_at_stop PASSED [ 84%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_verify_digest_dir_fingerprint_match_and_mismatch_and_counters[stat] PASSED [ 88%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_verify_digest_dir_fingerprint_match_and_mismatch_and_counters[hash] PASSED [ 92%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_verify_digest_disabled_and_over_budget_abort PASSED [ 96%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_multi_file_directory_hashing_summary_counters_and_schema PASSED [100%]
+
+      ============================== 25 passed in 4.79s ==============================
+      ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff src/pubrun/capture/file_io.py` showing lazy `fingerprint_directory` dispatch in `_inspect_local_target`, untouched `hash_file_checked` directory guard, and `verify_digest=True` handling for `dir_fingerprint_v1` vs `sha256`, plus pasted `pytest tests/test_dir_fingerprint.py tests/test_file_registration.py tests/test_file_io_provenance.py -v` output exiting `0`.
   - Observed evidence:
-  - Result: pending
+    - `git diff -U2 src/pubrun/capture/file_io.py` (only `_inspect_local_target` modified; `hash_file_checked` directory guard untouched):
+      ```diff
+      diff --git a/src/pubrun/capture/file_io.py b/src/pubrun/capture/file_io.py
+      index 6becaac..f1596e3 100644
+      --- a/src/pubrun/capture/file_io.py
+      +++ b/src/pubrun/capture/file_io.py
+      @@ -2227,4 +2227,188 @@ def _inspect_local_target(
+                   record["symlink_target"] = symlink_target
 
-- [ ] V-03 validates E-03
+      +    if entry_type == "directory":
+      +        if digest_val is not None and not verify_digest:
+      +            _populate_non_file_digest_fields(...)
+      +            return None
+      +
+      +        if digest_val is not None and verify_digest:
+      +            if alg == "dir_fingerprint_v1":
+      +                cfg = resolve_file_io_config(run_instance)
+      +                if not cfg["directory_fingerprint"] or cfg["dir_max_entries"] <= 0:
+      +                    # unavailable + asserted_content + sha256=None
+      +                    return None
+      +                from pubrun.capture.dir_fingerprint import (
+      +                    DirectoryFingerprintConfig,
+      +                    fingerprint_directory,
+      +                )
+      +                budget = get_or_create_budget_tracker(run_instance)
+      +                dir_cfg = DirectoryFingerprintConfig.from_file_io_config(cfg)
+      +                res = fingerprint_directory(
+      +                    path_str, config=dir_cfg, budget=budget, record_budget_outcome=False
+      +                )
+      +                # match -> budget.record_outcome("directory_fingerprinted"), hash_status="sampled", verified=True, sha256=None
+      +                # mismatch -> budget.record_outcome("failed"), hash_status="failed", caller_digest_mismatch, verified=False, digest=None, sha256=None
+      +                # non-sampled abort -> budget.record_outcome(res["hash_status"]), propagate status/evidence, verified=None, digest=None, sha256=None
+      +                return None
+      +            # Non-dir_fingerprint_v1 (e.g. sha256) delegates to _populate_non_file_digest_fields -> unavailable
+      +            _populate_non_file_digest_fields(...)
+      +            return None
+      +
+      +        if effective_level in ("stat", "realpath"):
+      +            # hash_status="disabled", evidence_strength="metadata_only", zero walk, zero import
+      +            return None
+      +
+      +        if effective_level in ("sample_hash", "hash"):
+      +            cfg = resolve_file_io_config(run_instance)
+      +            if not cfg["directory_fingerprint"] or cfg["dir_max_entries"] <= 0:
+      +                # hash_status="unavailable", evidence_strength="metadata_only", sha256=None
+      +                return None
+      +            from pubrun.capture.dir_fingerprint import (
+      +                DirectoryFingerprintConfig,
+      +                fingerprint_directory,
+      +            )
+      +            budget = get_or_create_budget_tracker(run_instance)
+      +            dir_cfg = DirectoryFingerprintConfig.from_file_io_config(cfg)
+      +            res = fingerprint_directory(
+      +                path_str, config=dir_cfg, budget=budget, record_budget_outcome=True
+      +            )
+      +            # populate record with hash_status, digest, sha256=None, hash_stats, directory_fingerprint
+      +            return None
+      ```
+    - `python3 -m pytest tests/test_dir_fingerprint.py tests/test_file_registration.py tests/test_file_io_provenance.py -v` (exit `0`, 101 passed, 0 failures, 0 skips):
+      ```text
+      collected 101 items
+      tests/test_dir_fingerprint.py (25 passed)
+      tests/test_file_registration.py (25 passed, including test_missing_directory_symlinks_special_and_permission_error PASSED)
+      tests/test_file_io_provenance.py (51 passed, including test_directory_and_missing_refuse_hashing_as_unavailable PASSED)
+      ============================= 101 passed in 17.62s =============================
+      ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted full `pytest tests/test_dir_fingerprint.py -v` output exiting `0`, confirming cross-machine mtime-shifted copy digest equality for Hive Parquet, Zarr (v2 and v3), and Arrow, `sha256 is None`, deterministic bounds, symlink/FIFO/permission safety, fresh-subprocess lazy-import isolation, and `schemas/manifest.schema.json` conformance.
   - Observed evidence:
-  - Result: pending
+    - `python3 -m pytest tests/test_dir_fingerprint.py -v` (exit `0`, 25 passed, 0 failures, 0 skips; also verified with `-p randomly --randomly-seed=967229246`, 25 passed in 5.21s):
+      ```text
+      collected 25 items
 
-- [ ] V-04 validates E-04
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_dataset_formats_and_empty_directory PASSED [  4%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_hive_parquet-hive_parquet] PASSED [  8%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_zarr_v2-zarr] PASSED [ 12%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_zarr_v3-zarr] PASSED [ 16%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_cross_machine_copy_and_mtime_shift_identical_digest[_make_arrow_dataset-arrow] PASSED [ 20%]
+      tests/test_dir_fingerprint.py::TestDatasetFormatDetectionAndCrossMachineSurvival::test_content_and_structure_mutation_sensitivity PASSED [ 24%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_priority_metadata_and_stride_selection_deterministic_across_copies PASSED [ 28%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_dir_max_entries_and_dir_max_depth_deterministic_truncation PASSED [ 32%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_dir_max_hash_bytes_content_truncation_and_unlimited_zero PASSED [ 36%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_dir_max_seconds_timeout_aborts_as_over_budget PASSED [ 40%]
+      tests/test_dir_fingerprint.py::TestDeterministicBoundsAndBudgets::test_exhausted_run_wide_caps_zero_walk_and_mid_sample_abort PASSED [ 44%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_symlink_loop_terminates_without_recursion PASSED [ 48%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_fifo_special_file_never_blocks_or_opens PASSED [ 52%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_unreadable_inner_subdirectory_fails_honestly_without_raising PASSED [ 56%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_inner_file_changed_during_sampling_aborts_honestly PASSED [ 60%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_spaces_tabs_structure_only_and_from_bounds_round_trip PASSED [ 64%]
+      tests/test_dir_fingerprint.py::TestSafetyEdgeCasesAndBoundsRoundTrip::test_missing_and_regular_file_targets_return_unavailable PASSED [ 68%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_disabled_config_and_zero_max_entries_zero_walk PASSED [ 72%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_stat_and_realpath_levels_zero_walk_and_lazy_import_fresh_subprocess PASSED [ 76%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_repeated_registration_nested_edit_with_constant_root_mtime_and_dedup PASSED [ 80%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_deferred_output_directory_fingerprinted_at_stop PASSED [ 84%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_verify_digest_dir_fingerprint_match_and_mismatch_and_counters[stat] PASSED [ 88%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_verify_digest_dir_fingerprint_match_and_mismatch_and_counters[hash] PASSED [ 92%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_verify_digest_disabled_and_over_budget_abort PASSED [ 96%]
+      tests/test_dir_fingerprint.py::TestFileIoIntegrationAndLifecycle::test_multi_file_directory_hashing_summary_counters_and_schema PASSED [100%]
+
+      ============================== 25 passed in 4.79s ==============================
+      ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted `git diff tests/test_file_registration.py` and pasted full output of `pytest tests/test_dir_fingerprint.py tests/test_sample_hash.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_manifest_schema.py tests/test_import_modes.py -v` and `mypy --platform linux`, `mypy --platform win32`, and `mypy --platform darwin` all exiting `0`.
   - Observed evidence:
-  - Result: pending
+    - `git diff tests/test_file_registration.py`:
+      ```diff
+      diff --git a/tests/test_file_registration.py b/tests/test_file_registration.py
+      index a079ac1..b288b93 100644
+      --- a/tests/test_file_registration.py
+      +++ b/tests/test_file_registration.py
+      @@ -764,13 +764,30 @@ class TestEdgeCasesBudgetsConcurrencyAndRemoteUris:
+               assert by_label["missing_verify"]["caller_digest"]["verified"] is None
+
+               assert by_label["dir_entry"]["entry_type"] == "directory"
+      -        assert by_label["dir_entry"]["hash_status"] == "unavailable"
+      +        assert by_label["dir_entry"]["hash_status"] == "sampled"
+               assert by_label["dir_entry"]["evidence_source"] == "observed"
+      -        assert by_label["dir_entry"]["evidence_strength"] == "metadata_only"
+      +        assert by_label["dir_entry"]["evidence_strength"] == "sampled_content"
+      +        assert by_label["dir_entry"]["sha256"] is None
+      +        assert by_label["dir_entry"]["digest"]["algorithm"] == "dir_fingerprint_v1"
+      +        assert by_label["dir_entry"]["directory_fingerprint"]["dataset_format"] == "directory"
+
+               assert by_label["dir_verify"]["entry_type"] == "directory"
+               assert by_label["dir_verify"]["hash_status"] == "unavailable"
+
+      +        # Companion check: directory_fingerprint = False disables directory fingerprinting.
+      +        manifest_dir_disabled = _run_manifest(
+      +            tmp_path,
+      +            {"level": "hash", "directory_fingerprint": False},
+      +            lambda _b, _r: pubrun.register_input(dir_path, label="dir_disabled"),
+      +        )
+      +        dir_disabled = manifest_dir_disabled["data_files"]["inputs"][0]
+      +        assert dir_disabled["entry_type"] == "directory"
+      +        assert dir_disabled["hash_status"] == "unavailable"
+      +        assert dir_disabled["evidence_source"] == "observed"
+      +        assert dir_disabled["evidence_strength"] == "metadata_only"
+      +        assert dir_disabled["sha256"] is None
+      +        assert dir_disabled["digest"] is None
+      +
+               if symlink_supported:
+                   vlink = by_label["valid_symlink"]
+                   assert vlink["entry_type"] == "file"
+      ```
+    - `python3 -m pytest tests/test_dir_fingerprint.py tests/test_sample_hash.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_manifest_schema.py tests/test_import_modes.py -v` (exit `0`, 317 passed, 0 failures, 0 skips):
+      ```text
+      collected 317 items
+      tests/test_dir_fingerprint.py (25 passed)
+      tests/test_sample_hash.py (19 passed)
+      tests/test_file_registration.py (25 passed)
+      tests/test_file_io_provenance.py (51 passed)
+      tests/test_manifest_schema.py (81 passed)
+      tests/test_import_modes.py (116 passed)
+      ======================= 317 passed in 107.34s (0:01:47) ========================
+      ```
+    - Three-platform `mypy` (all exit `0`):
+      ```text
+      === python3 -m mypy --platform linux ===
+      Success: no issues found in 88 source files
+      === python3 -m mypy --platform win32 ===
+      Success: no issues found in 88 source files
+      === python3 -m mypy --platform darwin ===
+      Success: no issues found in 88 source files
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 

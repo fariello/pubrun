@@ -764,12 +764,29 @@ class TestEdgeCasesBudgetsConcurrencyAndRemoteUris:
         assert by_label["missing_verify"]["caller_digest"]["verified"] is None
 
         assert by_label["dir_entry"]["entry_type"] == "directory"
-        assert by_label["dir_entry"]["hash_status"] == "unavailable"
+        assert by_label["dir_entry"]["hash_status"] == "sampled"
         assert by_label["dir_entry"]["evidence_source"] == "observed"
-        assert by_label["dir_entry"]["evidence_strength"] == "metadata_only"
+        assert by_label["dir_entry"]["evidence_strength"] == "sampled_content"
+        assert by_label["dir_entry"]["sha256"] is None
+        assert by_label["dir_entry"]["digest"]["algorithm"] == "dir_fingerprint_v1"
+        assert by_label["dir_entry"]["directory_fingerprint"]["dataset_format"] == "directory"
 
         assert by_label["dir_verify"]["entry_type"] == "directory"
         assert by_label["dir_verify"]["hash_status"] == "unavailable"
+
+        # Companion check: directory_fingerprint = False disables directory fingerprinting.
+        manifest_dir_disabled = _run_manifest(
+            tmp_path,
+            {"level": "hash", "directory_fingerprint": False},
+            lambda _b, _r: pubrun.register_input(dir_path, label="dir_disabled"),
+        )
+        dir_disabled = manifest_dir_disabled["data_files"]["inputs"][0]
+        assert dir_disabled["entry_type"] == "directory"
+        assert dir_disabled["hash_status"] == "unavailable"
+        assert dir_disabled["evidence_source"] == "observed"
+        assert dir_disabled["evidence_strength"] == "metadata_only"
+        assert dir_disabled["sha256"] is None
+        assert dir_disabled["digest"] is None
 
         if symlink_supported:
             vlink = by_label["valid_symlink"]
