@@ -6,7 +6,7 @@
 - Scope: Wire `--json` and `--jsonl` (using lazy imports of `pubrun.report.json_output`) across `status`, `show` (and hidden alias `report`), `inspect`, `diff`, `methods`, `roots`, and `res` (and aliases `resources`, `cpu`, `mem`) in `src/pubrun/__main__.py`; update the two existing exact-key assertions in `tests/test_roots.py` and `tests/test_reproducibility_e2e.py` to recognize the versioned envelope fields; and add comprehensive end-to-end subprocess Command-Line Interface (CLI) tests in `tests/test_json_cli_output.py`.
 - Scope-Paths: src/pubrun/__main__.py, tests/test_roots.py, tests/test_reproducibility_e2e.py, tests/test_json_cli_output.py
 - Item-Dependencies: executed:hr8zi7, executed:5rjn6a
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Wire --json/--jsonl, versioned envelopes, stderr warning routing, and 0/1/2 exit codes across all seven read commands in __main__.py
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 27ret4
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 27ret4 verified (set wave2-json, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan 03 for Set wave2-json from backlog item w5gpy9.
