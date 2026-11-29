@@ -36,6 +36,17 @@ ASCII when piped. Elapsed durations in `pubrun status` follow `PUBRUN_ELAPSED_FO
 you parse pubrun output in a script, match on the status or level word (for example `WARN` or
 `completed`), not the icon or bracketing.
 
+#### Machine-readable output (`--json` and `--jsonl`)
+
+All seven read commands (`status`, `show` / `report`, `inspect`, `diff`, `methods`, `roots`, and `res` / `resources` / `cpu` / `mem`) share one strict Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) and JSON Lines (JSONL) contract:
+
+- **Versioned envelope on `stdout`:** Every `--json` document and every `--jsonl` record line includes top-level `"schema_version"` (currently `"1.0"`) and `"pubrun_version"` (the installed `pubrun` package version) on Standard Output (`stdout`).
+- **Strict RFC 8259 serialization:** Non-finite floats (`NaN`, `Inf`, `-Inf`) are sanitized to `null`, and path values are serialized as strings so output always parses with standard strict JSON decoders.
+- **No ANSI escapes on `stdout`:** `--json` and `--jsonl` output never emits American National Standards Institute (ANSI) color escapes on `stdout`, even when `FORCE_COLOR=1` or `--color` is set.
+- **Warnings and notices on `stderr`:** Hydration warnings, skip counts, truncation notices, empty-stream notices, and auto-detection notices are written to Standard Error (`stderr`), keeping `stdout` parseable.
+- **Empty streams in `--jsonl`:** When a `--jsonl` command matches zero records (for example zero runs, zero diff changes with `--same` off, zero resource samples, or zero registered roots), it writes zero bytes to `stdout` and exits `0`.
+- **Mutual exclusion:** `--json` and `--jsonl` cannot be combined; passing both prints an error to `stderr` and exits `2`.
+
 ### Selecting a run
 
 Every command that takes a run (`show`/`report`, `res`/`cpu`/`mem`, `methods`, `inspect`,
@@ -207,10 +218,10 @@ wrong machine.
 
 Output is **terse by default** (a summary, the categories that need attention, the next
 step, and the non-guarantee note); use `--show-suggestions` for per-category, per-check,
-and per-finding detail, or `--json` for the complete structured assessment.
+and per-finding detail, or `--json` / `--jsonl` for the complete structured assessment.
 
 ```bash
-pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [--preflight] [--json] [--strict] [--fail-on {warn,mismatch,unknown}] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE]
+pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [--preflight] [--json | --jsonl] [--strict] [--fail-on {warn,mismatch,unknown}] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE]
 ```
 
 **Options:**
@@ -222,9 +233,10 @@ pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [-
 | `--last-failed` | Automatically select and diagnose the most recent failed, crashed, interrupted, or non-zero-exit run (skips newer completed runs). Cannot be combined with `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status` (exits `2`). |
 | `--show-suggestions`, `-v` | Show per-category status, preflight checks, full itemized crash evidence, and per-finding detail with next steps. |
 | `--preflight` | Also compare supported recorded requirements against the current machine (read-only and offline; see below). |
-| `--json` | Emit the full structured reproducibility assessment and `crash_diagnosis` as strict JSON (all ten existing keys including top-level `findings` are preserved). |
-| `--strict` | Exit `1` when the strict threshold triggers. The threshold is `warn` unless `--fail-on` is given. |
-| `--fail-on {warn,mismatch,unknown}` | Set the strict threshold. Passing `--fail-on` turns on strict exit checking by itself (no `--strict` needed) and works with or without `--preflight`. |
+| `--json` | Emit the full versioned structured assessment (`schema_version`, `pubrun_version`, all nine remaining reproducibility keys including top-level `findings`, and `crash_diagnosis`) as strict JSON on `stdout` (cannot be combined with `--jsonl`; exits `2`). Hydration warnings go to `stderr`. |
+| `--jsonl` | Emit the same versioned assessment envelope as one compact strict JSONL line on `stdout` (cannot be combined with `--json`; exits `2`). Hydration warnings go to `stderr`. |
+| `--strict` | Exit `1` when the strict threshold triggers. The threshold is `warn` unless `--fail-on` is given. Under `--json` or `--jsonl`, JSON output is emitted before exiting `1`. |
+| `--fail-on {warn,mismatch,unknown}` | Set the strict threshold. Passing `--fail-on` turns on strict exit checking by itself (no `--strict` needed) and works with or without `--preflight`. Under `--json` or `--jsonl`, JSON output is emitted before exiting `1`. |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run selectors (which single run to inspect). With `--last-failed`, `-f`, `-F`, `--older-than`, and `--exit-code` narrow the failed-run search. |
 
 **Crash root-cause diagnostics:** when the selected run failed, crashed, was interrupted, exited non-zero, or died as a lock-only run without writing `manifest.json`, `inspect` evaluates bounded console log tails, `events.jsonl`, lock metadata, and manifest signals to rank candidate root causes across six primary rule families plus explicit fallbacks:
@@ -241,9 +253,9 @@ pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [-
 
 In text mode, terse output prints the top ranked cause and next step before the reproducibility summary, while `-v`/`--show-suggestions` prints all ranked candidates with itemized evidence and suggestions. Healthy `completed` runs produce unchanged text output and `"applicable": false` in `--json`.
 
-**Lock-only crashed runs:** if a run died before finalizing `manifest.json` (dead local Process Identifier (PID) or corrupt lock), `inspect` still diagnoses the crash from `.pubrun.lock`, logs, and `events.jsonl`, emits a degraded reproducibility payload carrying a `run_not_finalized` material warning (which triggers `--strict` and `--fail-on mismatch`), and preserves all ten top-level `--json` keys plus `crash_diagnosis`. Live `running` runs without a manifest still exit `1` cleanly without being misdiagnosed as crashed.
+**Lock-only crashed runs:** if a run died before finalizing `manifest.json` (dead local Process Identifier (PID) or corrupt lock), `inspect` still diagnoses the crash from `.pubrun.lock`, logs, and `events.jsonl`, emits a degraded reproducibility payload carrying a `run_not_finalized` material warning (which triggers `--strict` and `--fail-on mismatch`), and preserves all twelve top-level `--json`/`--jsonl` keys (`schema_version`, `pubrun_version`, the nine remaining reproducibility keys, and `crash_diagnosis`). Live `running` runs without a manifest still exit `1` cleanly without being misdiagnosed as crashed.
 
-**`--last-failed`:** scans the runs directory (applying `-f`, `-F`, `--older-than`, and `--exit-code` when provided) and picks the most recent failed, crashed, interrupted, broken-pipe, or non-zero-exit run (finalized or lock-only dead PID). Exits `1` if no matching failed run exists or `--dir` does not exist; exits `2` if combined with a positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`. Auto-detection notices are written to stderr so `--json` stdout stays pure JSON.
+**`--last-failed`:** scans the runs directory (applying `-f`, `-F`, `--older-than`, and `--exit-code` when provided) and picks the most recent failed, crashed, interrupted, broken-pipe, or non-zero-exit run (finalized or lock-only dead PID). Exits `1` if no matching failed run exists or `--dir` does not exist; exits `2` if combined with a positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`. Auto-detection notices are written to `stderr` so `--json` and `--jsonl` `stdout` stays pure JSON.
 
 **Evidence statuses:** every category, finding, and preflight check says where its evidence
 came from:
@@ -279,11 +291,12 @@ after a successful assessment, whatever it found.
 | `mismatch` | Any finding or preflight check is a `mismatch`, or any `warn` finding has `material` impact. Portability-only warnings pass. |
 | `unknown` | Anything `mismatch` catches, plus any preflight check that is `unknown` or `not_checked`. Without `--preflight`, also any category that is `uncertain` or `not_checked`. |
 
-**JSON output (`--json`):** a single object preserving the ten core reproducibility keys plus additive `crash_diagnosis`:
+**JSON output (`--json` and `--jsonl`):** a single versioned envelope object with twelve top-level keys (the ten core `assess_run()` keys, `pubrun_version`, and additive `crash_diagnosis`). `--jsonl` emits the same envelope as one compact single-line JSON record, and both modes route hydration warnings to `stderr` and still exit `1` when `--strict` or `--fail-on` triggers:
 
 | Key | Contents |
 |---|---|
 | `schema_version` | Assessment format version (currently `"1.0"`). |
+| `pubrun_version` | Installed `pubrun` package version that produced the envelope. |
 | `mode` | `"manifest"`, or `"preflight"` when `--preflight` was given. |
 | `summary` | One-sentence overall summary. |
 | `next_action` | The single highest-value next step. |
@@ -521,7 +534,7 @@ Generates a structural comparison between two execution traces, filtering volati
 (timestamps, PIDs, per-run absolute paths) so the *meaningful* differences stand out.
 
 ```bash
-pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [OPTIONS]
+pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [--json | --jsonl] [OPTIONS]
 ```
 
 **Depth levels** - each level is nested: `--basic` hides the most, `--deep` hides nothing.
@@ -537,14 +550,15 @@ pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [OPTIONS]
 | Flag | Description |
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`) |
-| `--json` | Emit the structured diff report (`run_a`, `run_b`, `depth`, `diff`, `extensions`) as strict JSON to stdout (cannot be combined with `--export`) |
+| `--json` | Emit the versioned structured diff report (`schema_version`, `pubrun_version`, `run_a`, `run_b`, `depth`, `diff`, `extensions`) as strict JSON to `stdout` (cannot be combined with `--jsonl` or `--export`; exits `2`). Hydration and auto-detection notices go to `stderr`. |
+| `--jsonl` | Emit diff changes as strict JSONL on `stdout`, one record per change in deterministic bucket order (`added`, `removed`, `modified`, plus optional `same` when `--same` is active), each carrying `schema_version`, `pubrun_version`, `run_a`, `run_b`, `depth`, `change`, `field`, and change-specific values (`new`, `old`, `detail`, or `value`). Writes empty `stdout` when zero differences exist and `--same` is off. Cannot be combined with `--json` or `--export` (exits `2`). |
 | `--git-diff` | Include a read-only `git` diff summary and bounded unified patch between the two runs' recorded commits (cannot be combined with `--export`; exits `2`) |
 | `--table` | Render a compact aligned table (`change / field / A → B`) instead of the default git-style `+/-/~` lines. |
 | `--same` / `--no-same` | Show or hide unchanged values |
 | `--wrap` / `--no-wrap` | Wrap long strings or truncate with ellipsis |
 | `--max-length N` | Maximum character length before truncation |
 | `--color` / `--no-color` | Force or disable ANSI color output |
-| `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code); cannot be combined with `--json` or `--git-diff` |
+| `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code); cannot be combined with `--json`, `--jsonl`, or `--git-diff` (exits `2`) |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run filters. When run directories are omitted, the auto-selected pair is drawn from the runs matching these filters (with no filters, from all runs - the historical behavior) |
 
 **Regression delta sections:** alongside the structural manifest diff, `pubrun diff` computes and renders four regression-focused sections (in both inline and `--table` views when changes exist, and under `extensions` in `--json`):
@@ -653,11 +667,12 @@ pubrun meta --out ./shared/meta.json --deep
 Compiles a run's manifest into a publication-ready "Computational Methods" paragraph in Markdown or LaTeX.
 
 ```bash
-pubrun methods [RUN_DIR] [--dir PATH] [--format markdown|latex] [--all] [-n N] [-f/-F/-s/-S ...]
+pubrun methods [RUN_DIR] [--dir PATH] [--format markdown|latex] [--all] [--json | --jsonl] [-n N] [-f/-F/-s/-S ...]
 ```
 
 - Pass `--dir PATH` to scan a non-default output directory (defaults to configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`).
-- When `--format` is omitted, `pubrun methods` uses `[methods].format` from resolved configuration (defaulting to `markdown`). Decorative banners are printed to stderr so stdout stays pipe-clean Markdown or LaTeX.
+- When `--format` is omitted, `pubrun methods` uses `[methods].format` from resolved configuration (defaulting to `markdown`). Decorative banners are printed to `stderr` so `stdout` stays pipe-clean Markdown or LaTeX.
+- Pass `--json` to emit one versioned strict JSON object on `stdout`, or `--jsonl` to emit the same payload as a single compact JSONL record on `stdout` (cannot be combined; exits `2`). Structured output suppresses decorative banners on `stdout` and includes the top-level keys `schema_version`, `pubrun_version`, `mode` (`"single"` or `"aggregate"`), `format`, `run_count`, `skipped_count`, `runs`, `text`, `variance`, `failed_sections`, and `warnings`. Hydration warnings and `--all` skip or large-set notes are routed to `stderr`.
 - If `RUN_DIR` is omitted, automatically uses the **most recent** run in the output directory (the default, single-run behavior). Run filters (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`) still select the most-recent *matching* run.
 - If the manifest references a `meta_ref`, the parent context is hydrated before generating the output.
 - When a run (or aggregated `--all` set) records tracked `data_files`, `methods` adds a concise file-provenance evidence breakdown that distinguishes independently verified content digests from caller-asserted digests, path or stat-only identifications, over-budget skips, pending outputs, and changed or failed hashes. When no `data_files` are recorded, the output is unchanged.
@@ -682,12 +697,12 @@ pubrun methods --all -n 20 -s completed      # aggregate the 20 most-recent comp
 Renders a human-readable diagnostic summary of one or more runs, including timing, hardware, dependencies, codebase drift, and an event timeline.
 
 ```bash
-pubrun show [RUN_DIR] [logs|env|packages] [--dir PATH] [--basic|--standard|--deep] [--utc] [run filters] [-n N]
-pubrun show [logs|env|packages] [RUN_DIR] [--dir PATH] [--utc]
-pubrun show config [--all] | show run config [<id>] [--dir PATH] [--all] | show default config
+pubrun show [RUN_DIR] [logs|env|packages] [--dir PATH] [--basic|--standard|--deep] [--utc] [--json | --jsonl] [run filters] [-n N]
+pubrun show [logs|env|packages] [RUN_DIR] [--dir PATH] [--utc] [--json | --jsonl]
+pubrun show config [--all] [--json | --jsonl] | show run config [<id>] [--dir PATH] [--all] [--json | --jsonl] | show default config [--json | --jsonl]
 ```
 
-**Alias:** `report` (hidden backward-compatible alias). `report` accepts `--dir PATH`, the same depth flags (`--basic`, `--standard`, `--deep`), `--utc`, [Standard run filters](#standard-run-filters), and `-n`/`--limit`, as well as `logs`/`env`/`packages` section extracts. It does not accept `--all` and has no third positional argument, so `pubrun report run config <id>` is not accepted.
+**Alias:** `report` (hidden backward-compatible alias). `report` accepts `--dir PATH`, the same depth flags (`--basic`, `--standard`, `--deep`), `--utc`, `--json` / `--jsonl`, [Standard run filters](#standard-run-filters), and `-n`/`--limit`, as well as `logs`/`env`/`packages` section extracts. It does not accept `--all` and has no third positional argument, so `pubrun report run config <id>` is not accepted.
 
 - With no `RUN_DIR`, run filter, or `-n`/`--limit`, `pubrun show` reports the single most recent run.
   When `RUN_DIR` is omitted, passing any run filter (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`)
@@ -696,7 +711,11 @@ pubrun show config [--all] | show run config [<id>] [--dir PATH] [--all] | show 
 - **Section extracts (`logs`, `env`, `packages`):** pass `logs`, `env`, or `packages` after `RUN_DIR` to
   print only that section (captured console logs, environment variables, or recorded packages). A bare
   section name in the `RUN_DIR` position (for example `pubrun show env`) selects the most recent matching
-  run and prints that section.
+  run and prints that section. Passing an unknown section or two section keywords exits `2`.
+- **Machine-readable output (`--json` and `--jsonl`):** `--json` and `--jsonl` cannot be combined (exits `2`), and all hydration, config, and missing-log warnings go to `stderr`:
+  - **Single-run report:** `--json` emits `mode: "run"` with `schema_version`, `pubrun_version`, `depth`, `run_id`, `run_dir`, `manifest_path`, `manifest`, `parent_metadata`, `failed_sections`, `warnings`, `events_summary`, `reproducibility` (`null` at `--basic`), and `resolved_config` (populated at `--deep`). `--jsonl` emits one compact record per run.
+  - **Multi-run report (filters or `-n` without `RUN_DIR`):** `--json` emits `mode: "runs"` (`schema_version`, `pubrun_version`, `mode`, `depth`, `section`, `matched_runs`, `runs`). `--jsonl` emits one record per matching run (or per section item when combined with `logs`, `env`, or `packages`).
+  - **Section extracts (`logs`, `env`, `packages`):** `--json` emits `mode: "section"` for `logs` (including active or crashed lock-only runs without `manifest.json`), `env`, and `packages`. In `show logs --json`, each stream (`stdout` and `stderr`) is capped at 10 mebibytes (MiB, `MAX_JSON_LOG_BYTES = 10485760`), setting `truncated: true` and warning on `stderr` when exceeded. In `show logs --jsonl`, lines stream unbounded in O(1) memory (`stream`, `line_number`, `line`). `show env --jsonl` streams variable records (`name`, `value`), and `show packages --jsonl` streams package and unresolved records (`record_type` of `"package"` or `"unresolved"`).
 - If the manifest references a `meta_ref`, the parent context is hydrated automatically.
 - Timestamps display in **local time** by default; pass `--utc` for UTC. Both local and `--utc`
   timestamps use the compact `YYYY-MM-DD HH:MM:SS` form without a trailing `Z` suffix.
@@ -751,8 +770,9 @@ pubrun show default config         # the shipped built-in defaults only
   `from startup snapshot (run did not finalize...)`; a **ghost** run (one that could not write to
   disk) has no recorded config and reports a clear error.
 - **`show default config`** is the canonical replacement for the deprecated `--show-config` flag.
+- **Machine-readable config output (`--json` and `--jsonl`):** all five `show config` forms support `--json` and `--jsonl` (mutually exclusive; exits `2`). `--json` emits `mode: "config"` with `schema_version`, `pubrun_version`, `config_source` (`"current"`, `"run"`, or `"default"`), `config`, `provenance` (present for `"current"`, `null` otherwise), `run_dir`, and `finalized`. `--jsonl` emits sorted flattened dotted-key leaf records (`schema_version`, `pubrun_version`, `config_source`, `key`, `value`, plus `run_dir`/`finalized` for `"run"` and `layer`/`overrides` for `"current"`).
 - **Shorthand redirects:** `pubrun show config default` is accepted as an equivalent of
-  `pubrun show default config`, and `pubrun show config <run>` logs an informational note and
+  `pubrun show default config`, and `pubrun show config <run>` logs an informational note to `stderr` and
   redirects to `pubrun show run config <run>`.
 
 The keywords `config`, `run`, and `default` are recognized in these forms before run selection,
@@ -803,7 +823,10 @@ pubrun never runs the recorded command itself. It only prints it.
   `1` with empty stdout, so `pubrun rerun --preflight --strict | bash` runs nothing.
 - **`--preflight --json`:** stdout is an object with three keys: `rerun_command` (the printed
   command), `executable_as_printed` (`false` when the command contains `[REDACTED]`), and
-  `assessment` (the same ten-key object `pubrun inspect --preflight --json` prints). With
+  `assessment` (the ten-key `assess_run()` object: `schema_version`, `mode`, `summary`,
+  `next_action`, `next_actions`, `disclaimer`, `categories`, `findings`, `parent_metadata`,
+  and `preflight`, without the read-command CLI `pubrun_version` envelope field or
+  `crash_diagnosis`, because `rerun` is outside the seven read commands' envelope). With
   `--strict` or `--fail-on`, the JSON is still printed and the exit code is `1` when the
   threshold triggers.
 - **Running or crashed runs:** a run without `manifest.json` falls back to the command
@@ -844,7 +867,7 @@ to the recorded peak:
   `/proc/self/io` (Linux).
 
 ```bash
-pubrun res [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [run filters]
+pubrun res [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [--json | --jsonl] [run filters]
 ```
 
 **Options** (shared by `res`, `cpu`, and `mem`):
@@ -853,9 +876,11 @@ pubrun res [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [run 
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). |
 | `--average` | Plot average/mean values instead of the default per-bucket maximum. |
-| `-l`, `--last DURATION` | Only chart the last window of the run (e.g. `10m`, `2h`, `30s`). |
+| `-l`, `--last DURATION` | Only chart or include samples from the last window of the run (e.g. `10m`, `2h`, `30s`). Under `--json`, `summary` still covers the full run while `samples` and `sample_count` reflect the `--last` window. An invalid duration exits `1`. |
 | `-w`, `--width N` | Override the chart width in columns. |
 | `--utc` | Display chart axis timestamps in UTC instead of local time. |
+| `--json` | Emit a versioned strict JSON payload (`schema_version`, `pubrun_version`, `run_id`, `run_dir`, `script`, `status`, `metric`, `scope`, `last`, `events_file_present`, `summary`, `sample_count`, `samples`) to `stdout` (cannot be combined with `--jsonl`; exits `2`). Hydration and missing-sample notices go to `stderr`. |
+| `--jsonl` | Emit one flat strict JSONL record per resource sample (`schema_version`, `pubrun_version`, `timestamp_utc`, metric fields, `run_id`, `run_dir`, `metric`, `scope`) to `stdout` (cannot be combined with `--json`; exits `2`). Writes empty `stdout` with a notice on `stderr` when no samples exist. |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run selectors (pick which run to chart when no `RUN_DIR` is given). |
 
 - `RUN_DIR` may be a recency index (`1` = most recent), an id prefix, or a path; if omitted,
@@ -868,6 +893,7 @@ The `cpu` and `mem` commands show a single focused chart; `res` shows the full p
 **Example:**
 ```bash
 pubrun res ./runs/pubrun-train-20260509-a1b2
+pubrun res 1 --json           # structured summary + samples
 pubrun cpu                    # CPU chart only (most recent run)
 pubrun mem -w 120 --utc       # Memory chart, custom width, UTC timestamps
 ```
@@ -876,20 +902,20 @@ pubrun mem -w 120 --utc       # Memory chart, custom width, UTC timestamps
 
 ### `cpu`: CPU Utilization Chart
 
-Renders the CPU utilization history for a run. Standalone shortcut for the CPU portion of `res`; takes the same options (`--dir`, `--average`, `-l/--last`, `-w/--width`, `--utc`, and the standard run selectors).
+Renders the CPU utilization history for a run. Standalone shortcut for the CPU portion of `res`; takes the same options (`--dir`, `--average`, `-l/--last`, `-w/--width`, `--utc`, `--json`/`--jsonl`, and the standard run selectors).
 
 ```bash
-pubrun cpu [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [run filters]
+pubrun cpu [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [--json | --jsonl] [run filters]
 ```
 
 ---
 
 ### `mem`: Memory Utilization Chart
 
-Renders the memory (RSS) utilization history for a run. Standalone shortcut for the memory portion of `res`; takes the same options (`--dir`, `--average`, `-l/--last`, `-w/--width`, `--utc`, and the standard run selectors).
+Renders the memory (RSS) utilization history for a run. Standalone shortcut for the memory portion of `res`; takes the same options (`--dir`, `--average`, `-l/--last`, `-w/--width`, `--utc`, `--json`/`--jsonl`, and the standard run selectors).
 
 ```bash
-pubrun mem [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [run filters]
+pubrun mem [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [--json | --jsonl] [run filters]
 ```
 
 ---
@@ -931,7 +957,7 @@ startup (and after mid-run `output_dir` migration) with a single `stat()` fast p
 runs. `pubrun roots` manages registry markers only and never deletes run directories on disk.
 
 ```bash
-pubrun roots [list] [--json] [--utc]
+pubrun roots [list] [--json | --jsonl] [--utc]
 pubrun roots add PATH
 pubrun roots remove PATH
 pubrun roots prune [--dry-run] [-y|--yes]
@@ -942,11 +968,12 @@ pubrun roots prune [--dry-run] [-y|--yes]
 | Usage | Description |
 |---|---|
 | `pubrun roots` / `pubrun roots list` | List registered roots sorted by state tier (`ok` by latest activity, `empty`, `unreadable`, `missing`), showing run counts, latest activity, and source (`auto`/`manual`). |
-| `pubrun roots --json` / `list --json` | Emit strict JSON (`{"state_dir": "...", "roots": [...]}`) to stdout. |
+| `pubrun roots --json` / `list --json` | Emit strict versioned JSON (`{"schema_version": "1.0", "pubrun_version": "...", "state_dir": "...", "roots": [...]}`) to `stdout` (cannot be combined with `--jsonl`; exits `2`). |
+| `pubrun roots --jsonl` / `list --jsonl` | Emit strict versioned JSONL to `stdout`, one record per registered root (carrying `schema_version`, `pubrun_version`, `state_dir`, and the root entry fields). Writes empty `stdout` when no roots are registered. |
 | `pubrun roots --utc` / `list --utc` | Format latest-activity timestamps in UTC instead of local time. |
-| `pubrun roots add PATH` | Manually register an existing directory (`source = "manual"`, bypassing temp-path auto-skip). Exits `1` if `PATH` does not exist or is not a directory. |
-| `pubrun roots remove PATH` | Remove the registry marker for `PATH` (supports deleted directories). Exits `1` if `PATH` is not registered. |
-| `pubrun roots prune [--dry-run] [-y|--yes]` | Remove markers whose target directory is confirmed `missing` (never prunes `ok`, `empty`, or `unreadable` roots). Prompts `[y/N]` on a TTY; requires `--yes` on non-TTY streams (exits `1` without it). |
+| `pubrun roots add PATH` | Manually register an existing directory (`source = "manual"`, bypassing temp-path auto-skip). Exits `1` if `PATH` does not exist or is not a directory; passing `--json` or `--jsonl` exits `2`. |
+| `pubrun roots remove PATH` | Remove the registry marker for `PATH` (supports deleted directories). Exits `1` if `PATH` is not registered; passing `--json` or `--jsonl` exits `2`. |
+| `pubrun roots prune [--dry-run] [-y|--yes]` | Remove markers whose target directory is confirmed `missing` (never prunes `ok`, `empty`, or `unreadable` roots). Prompts `[y/N]` on a TTY; requires `--yes` on non-TTY streams (exits `1` without it); passing `--json` or `--jsonl` exits `2`. |
 
 ---
 
@@ -955,7 +982,7 @@ pubrun roots prune [--dry-run] [-y|--yes]
 Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file PID liveness checks. When a crashed run still has a `.pubrun.lock` file (its process is no longer alive), `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so this command can modify run directories.
 
 ```bash
-pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [-v|--verbose] [--utc] [--json] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
+pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [-v|--verbose] [--utc] [--json | --jsonl] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
 ```
 
 **Modes:**
@@ -963,7 +990,7 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no
 | Usage | Description |
 |---|---|
 | `pubrun status` | Compact table listing local runs, automatically collapsing multi-task Slurm arrays (and runs sharing `run.group_id`) into one rollup row (`#` = `arr`, task status counts, `<N>!` non-zero exit count). In text mode with no `--dir` and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
-| `pubrun status --job <ID>` | Drill down into individual tasks matching `array_job_id`, `job_id`, or `run.group_id`, sorted numerically by `TASK` ID ascending. Composes with `-s`, `-f`, `-n`, `-v`, and `--json`. Rejects a positional `RUN_ID` with exit `2`. |
+| `pubrun status --job <ID>` | Drill down into individual tasks matching `array_job_id`, `job_id`, or `run.group_id`, sorted numerically by `TASK` ID ascending. Composes with `-s`, `-f`, `-n`, `-v`, `--json`, and `--jsonl`. Rejects a positional `RUN_ID` with exit `2`. |
 | `pubrun status --all-roots` | Scan all existing registered roots (plus the local root if present, deduplicated canonically) and display runs grouped by root directory. Applies `-n N` globally across all roots combined. Rejects `--dir` or positional `RUN_ID` with exit `2`. |
 | `pubrun status -v` | Verbose listing with PID, hostname, scheduler details (when present), RSS, CPU, events, signals, and directory |
 | `pubrun status <run-id>` | Detailed inspection of a single run (supports recency index, ID prefix, or directory path) |
@@ -973,12 +1000,13 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no
 | Flag | Description |
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). Cannot be combined with `--all-roots`. |
-| `--all-roots` | List runs across all registered run roots grouped by canonical directory. Under `--json`, emits `{"total_runs", "matched_runs", "roots", "runs"}` with a `"root"` field on each run object. Bare `pubrun status --json` without `--all-roots` always stays strictly local. |
+| `--all-roots` | List runs across all registered run roots grouped by canonical directory. Under `--json`, emits `{"schema_version", "pubrun_version", "total_runs", "matched_runs", "roots", "runs", ["array_groups"]}` with a `"root"` field on each run object. Bare `pubrun status --json` and `pubrun status --jsonl` without `--all-roots` always stay strictly local (no cross-root fallback). |
 | `--job JOB_ID` | Filter and drill down into individual runs matching Slurm `array_job_id`, `job_id`, or `run.group_id` (always ungrouped with a right-aligned `TASK` column). Cannot be combined with a positional `RUN_ID` (exits `2`). |
 | `--group`, `--no-group` | Force or disable Slurm array and `group_id` rollup grouping (last flag wins; overrides `PUBRUN_GROUP_ARRAYS` and `[display].group_arrays`). When grouping is active, `-n N` caps top-level grouped items (`array_groups` + standalone runs) in both text and `--json` mode, including all constituent tasks of selected groups in `runs`; pass `--no-group -n N` to cap individual runs strictly to `N`. |
 | `-v`, `--verbose` | Show detailed information for each run in the listing |
 | `--utc` | Display timestamps in UTC (`YYYY-MM-DD HH:MM` with a trailing `Z` suffix) instead of local time. Timestamps are always stored as UTC epochs; this only affects display. Also available on `pubrun show` (which omits the `Z` suffix), `pubrun roots`, and `pubrun res`/`cpu`/`mem`. |
-| `--json` | Emit strict JSON to stdout (`{"total_runs", "matched_runs", "runs", ["array_groups"]}` for a single-root listing, `{"total_runs", "matched_runs", "roots", "runs", ["array_groups"]}` with `--all-roots`, or `{"run": {...}}` when `RUN_ID` is given). Per-run `"scheduler"` and top-level `"array_groups"` are included only when present. |
+| `--json` | Emit strict versioned JSON to `stdout` (`{"schema_version", "pubrun_version", "total_runs", "matched_runs", "runs", ["array_groups"]}` for a single-root listing, `{"schema_version", "pubrun_version", "total_runs", "matched_runs", "roots", "runs", ["array_groups"]}` with `--all-roots`, or `{"schema_version", "pubrun_version", "run": {...}}` when `RUN_ID` is given). Per-run `"scheduler"`, `"group_id"`, and top-level `"array_groups"` are included only when present. Cannot be combined with `--jsonl` (exits `2`). |
+| `--jsonl` | Emit strict versioned JSONL to `stdout`, one per-run record per line with `"schema_version"`, `"pubrun_version"`, and `"record_type": "run"` (preserving `"index"` on single-run lookups and `"root"` under `--all-roots`). Writes empty `stdout` when zero runs match, and bare `pubrun status --jsonl` stays strictly local with no cross-root fallback. Cannot be combined with `--json` (exits `2`). |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters). |
 
 **Status Values:**
@@ -1110,11 +1138,13 @@ pubrun --run-tests
 
 ## Exit Codes
 
+All seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`, `roots`, `res`/`resources`/`cpu`/`mem`) enforce a uniform `0` / `1` / `2` exit-code contract:
+
 | Code | Meaning |
 |---|---|
-| `0` | Success |
-| `1` | Error (missing manifest, invalid path, config already exists, etc.), or a triggered `--strict` / `--fail-on` threshold |
-| `2` | Invalid command-line arguments or an unsupported flag combination, for example `pubrun rerun --strict` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+| `0` | Success (including valid zero-record `--jsonl` streams that write zero bytes to `stdout`) |
+| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, etc.), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
+| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
 | child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
 | `126` | For `pubrun run` and `pubrun exec`, the target path is a directory or lacks execute permission (non-executable) |
 | `127` | For `pubrun run` and `pubrun exec`, the target command could not be found (or permission denied in `pubrun run`) |
