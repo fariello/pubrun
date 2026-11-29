@@ -649,15 +649,13 @@ def export_bundle(
                 item.hydrated_manifest_raw, include_runtime=False
             )
         )
-        if item.mismatch_hostnames:
-            host_needles: List[str] = []
-            for h in item.mismatch_hostnames:
-                host_needles.append(h)
-                if "." in h:
-                    short = h.split(".", 1)[0]
-                    if len(short) >= 3:
-                        host_needles.append(short)
-            identity_parts.append(IdentityContext(hostnames=tuple(host_needles)))
+        for h in item.mismatch_hostnames:
+            identity_parts.append(
+                IdentityContext.from_manifest_and_runtime(
+                    {"host": {"hostname": h}},
+                    include_runtime=False,
+                )
+            )
     combined_identity = IdentityContext.merge(identity_parts)
 
     # Pass 3: Assign collision-free safe archive run IDs, redact every member, and collect metadata.

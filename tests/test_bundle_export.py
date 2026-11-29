@@ -987,3 +987,54 @@ def test_custom_redaction_literals_patterns_and_result_to_dict(tmp_path: Path) -
     assert vdict["valid"] is True
     assert vdict["share_safe"] is True
     assert vdict["ro_crate_valid"] is True
+
+
+def test_degenerate_mismatch_hostnames_do_not_poison_identity_context(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run_degen_host"
+    run_dir.mkdir()
+    parent_meta = {
+        "schema_version": "1.0",
+        "manifest_type": "pubrun-meta-snapshot",
+        "host": {
+            "os_name": "Linux",
+            "hostname": "unknown",
+            "capture_state": {"status": "complete"},
+        },
+        "hardware": {
+            "cpu": {"model": "TestCPU", "physical_cores": 8, "logical_cores": 16},
+            "capture_state": {"status": "complete"},
+        },
+    }
+    (run_dir / "meta.json").write_text(json.dumps(parent_meta), encoding="utf-8")
+
+    child_manifest = _make_schema_valid_manifest(
+        "20261128_180000_dgn00001",
+        hostname="compute-07.hpc.example.edu",
+        meta_ref="meta.json",
+        suppress_host_and_hardware=False,
+    )
+    child_manifest["hardware"]["capture_state"]["status"] = "suppressed"
+    _populate_run_dir(run_dir, child_manifest, include_logs=False, include_disallowed=False)
+    (run_dir / "methods.md").write_text(
+        "Status was unknown on localhost.\n",
+        encoding="utf-8",
+    )
+
+    out_path = tmp_path / "degen.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            ro_crate=True,
+            bundle_name="unknown dataset summary",
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+    vres = verify_bundle(out_path)
+    assert vres.valid is True, vres.errors
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        methods_text = zf.read("runs/20261128_180000_dgn00001/methods.md").decode("utf-8")
+    assert "unknown" in methods_text
+    assert "localhost" in methods_text
