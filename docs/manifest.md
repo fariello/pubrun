@@ -493,15 +493,20 @@ not listed here.
 | `outputs` | list[object] | Files written (`role = "output"`). |
 | `mixed` | list[object] | Files both read and written (`role = "input_output"`, for example a `"r+"` open or `register_file(..., role="input_output")`). |
 | `records_truncated` | int \| absent | Number of additional file provenance records omitted after `[capture.file_io].max_tracked_files` was reached. Present only when greater than `0`. |
-| `hashing_summary` | object \| null | Run-wide hashing budget and outcome counters: `max_hash_bytes`, `max_total_hash_bytes`, `max_total_hash_seconds`, `hash_algorithm`, `total_bytes_hashed`, `total_hash_seconds`, `files_hashed`, `files_skipped_over_budget`, `files_changed`, `files_failed`. Present once the run has used its hashing budget (for example a file handled at `hash` level); otherwise absent. |
+| `hashing_summary` | object \| null | Run-wide hashing budget and outcome counters: `max_hash_bytes`, `max_total_hash_bytes`, `max_total_hash_seconds`, `hash_algorithm`, `on_over_budget`, `total_bytes_hashed`, `total_hash_seconds`, `files_hashed`, `files_sampled`, `directories_fingerprinted`, `files_skipped_over_budget`, `files_changed`, `files_failed`. Present whenever the run uses its hashing budget (including `hash`, `sample_hash`, verified caller digests, and directory fingerprinting); otherwise absent. |
 
 ### File provenance record (`$defs.file_provenance_record`)
 
 Which fields appear depends on the effective `[capture.file_io].level`: `name` records the
 path as given; `stat` and above add the absolute path and `fstat`/`stat` metadata
 (`size_bytes`, `mtime`, `ctime`, `mtime_ns`, `inode`, `device`); `realpath` and above add
-`realpath`, `is_symlink`, and `symlink_target`; `hash` adds a content digest. `sha256` is
-present at every level but is `null` unless a SHA-256 digest was observed.
+`realpath`, `is_symlink`, and `symlink_target`; `sample_hash` adds a bounded deterministic
+sampled digest (`sampled_3x1mib_v1`) for regular files and a bounded `mtime`-free directory
+fingerprint (`dir_fingerprint_v1`) for directories; `hash` adds a full-file content digest
+for regular files (or downgrades to `sampled_3x1mib_v1` when over budget with
+`on_over_budget = "sample_hash"`) and `dir_fingerprint_v1` for directories. `sha256` is
+present at every level, but is strictly `null` unless a full-file SHA-256 digest was
+observed: `sampled_3x1mib_v1` and `dir_fingerprint_v1` never populate `sha256`.
 
 | Field | Type | Description |
 |---|---|---|
@@ -512,23 +517,46 @@ present at every level but is `null` unless a SHA-256 digest was observed.
 | `open_disposition` | string \| null | `read` \| `write` \| `append` \| `exclusive_create` \| `read_write`, derived from the open mode. |
 | `registration_source` | string \| null | `pubrun.open` \| `register_file` \| `register_input` \| `register_output`. |
 | `entry_type` | string \| null | `file` \| `directory` \| `symlink` \| `special` \| `missing` \| `unsupported_remote_uri`. |
-| `hash_status` | string \| null | `completed` (digest observed by pubrun) \| `disabled` (level below `hash`) \| `over_budget` \| `unavailable` (missing file, directory, remote URI) \| `failed` (read error or `caller_digest_mismatch`) \| `file_changed` (changed while observed) \| `asserted` (caller-supplied digest, not read) \| `pending` (output registered before creation). |
-| `hash_status_detail` | string \| null | Human-readable reason for a non-`completed` status. |
-| `hash_algorithm` | string \| null | Algorithm of `digest`, or `null` when there is none. |
-| `digest` | object \| null | `{algorithm, value}` of the digest pubrun observed, or of an asserted digest when `hash_status = "asserted"`. |
+| `hash_status` | string \| null | `completed` (full-file digest observed by pubrun) \| `sampled` (bounded `sampled_3x1mib_v1` file digest or `dir_fingerprint_v1` directory fingerprint observed by pubrun) \| `disabled` (level below `sample_hash`) \| `over_budget` \| `unavailable` (missing file, remote URI, special file, or a directory when directory fingerprinting is disabled or passed to a single-file hash primitive) \| `failed` (read error or `caller_digest_mismatch`) \| `file_changed` (changed while observed) \| `asserted` (caller-supplied digest, not read) \| `pending` (output registered before creation). |
+| `hash_status_detail` | string \| null | Human-readable reason for a non-`completed` status (including over-budget downgrade notes when `on_over_budget = "sample_hash"` downgrades a file at `level = "hash"`). |
+| `hash_algorithm` | string \| null | Algorithm of `digest` (for example `sha256`, `sampled_3x1mib_v1`, or `dir_fingerprint_v1`), or `null` when there is none. |
+| `digest` | object \| null | `{algorithm, value}` of the digest pubrun observed (full-file, `sampled_3x1mib_v1`, or `dir_fingerprint_v1`), or of an asserted digest when `hash_status = "asserted"`. For `sampled_3x1mib_v1` and `dir_fingerprint_v1`, `sha256` is always `null`. |
 | `caller_digest` | object \| null | `{algorithm, value, verified}` as supplied by the caller. `verified` is `true`/`false` after `verify_digest=True`, else `null`. |
-| `evidence_source` | string \| null | `observed` (pubrun looked at the file) \| `asserted` (taken from the caller) \| `none`. |
-| `evidence_strength` | string \| null | `verified_content` \| `asserted_content` \| `metadata_only` \| `path_only` \| `changed_unverified` \| `unavailable`. Read this before trusting a digest. |
+| `evidence_source` | string \| null | `observed` (pubrun looked at the file or directory) \| `asserted` (taken from the caller) \| `none`. |
+| `evidence_strength` | string \| null | `verified_content` \| `sampled_content` \| `asserted_content` \| `metadata_only` \| `path_only` \| `changed_unverified` \| `unavailable`. Read this before trusting a digest. |
 | `observation_time` | string \| null | When the evidence was gathered: `during_stream` \| `at_close` \| `at_registration` \| `at_finalization` \| `caller_supplied` \| `not_observed`. |
 | `change_detected` | bool | `true` when the file's identity (size, mtime, and inode/device where reported) changed while pubrun observed it. |
 | `change_details` | object \| null | Before/after identity fields that differed. |
 | `access_observations` | object \| null | `pubrun.open()` only: `bytes_read`, `bytes_written`, `read_calls`, `write_calls`, `seek_used`, `truncate_used`, `eof_reached`, `raw_or_buffer_accessed`. |
-| `hash_stats` | object \| null | `bytes_hashed`, `extra_read_bytes` (bytes pubrun read beyond what the caller read; `0` for a streamed digest), `hash_duration_seconds`. |
+| `hash_stats` | object \| null | `bytes_hashed`, `extra_read_bytes` (bytes pubrun read beyond what the caller read; `0` for a streamed digest), `hash_duration_seconds`, and optional `sampled_windows` (list of `[offset, length]` byte windows read by `sampled_3x1mib_v1`). |
+| `directory_fingerprint` | object \| null | Structured summary for `dir_fingerprint_v1` directory records (`$defs.directory_fingerprint_summary`, see below); `null` or absent for non-directory records. |
 | `registration_count` | int | Number of registrations merged into this record (>= 1). |
 | `registered_before_creation` | bool | `true` when an output was registered before it existed. |
 | `metadata` | object \| null | Caller-supplied JSON metadata from `register_file(..., metadata=...)`. |
 | `accessed_at_utc` / `modified_at_utc` | number \| null | POSIX time of the read or write observation. |
 | `registered_at_utc` / `last_observed_at_utc` | number \| null | POSIX time of first registration and of the latest observation. |
+
+#### Directory fingerprint summary (`$defs.directory_fingerprint_summary`)
+
+Attached under `directory_fingerprint` on directory records fingerprinted with `dir_fingerprint_v1`:
+
+| Field | Type | Description |
+|---|---|---|
+| `algorithm` | string | Always `"dir_fingerprint_v1"`. |
+| `dataset_format` | string | Detected layout: `"hive_parquet"`, `"parquet"`, `"zarr"`, `"arrow"`, or `"directory"`. |
+| `excludes_mtime` | bool | Always `true` (confirms modification times, inodes, devices, and absolute root paths were excluded from the digest). |
+| `file_count` | int | Regular files visited within bounds. |
+| `dir_count` | int | Subdirectories visited within bounds. |
+| `symlink_count` | int | Symlinks observed without following targets. |
+| `special_count` | int | Special entries (for example FIFOs, sockets, device nodes) observed without opening. |
+| `total_size_bytes` | int | Sum of `size_bytes` across visited regular files. |
+| `content_sampled_files` | int | Number of regular files content-sampled with `sampled_3x1mib_v1`. |
+| `content_bytes_hashed` | int | Total content bytes hashed across sampled files in this directory. |
+| `max_depth_observed` | int | Maximum traversal depth observed below the directory root. |
+| `truncated` | bool | `true` when the walk hit `dir_max_entries`, `dir_max_depth`, or `dir_max_seconds`. |
+| `truncation_reason` | string \| null | Limit name that triggered walk truncation (for example `"dir_max_entries"`, `"dir_max_depth"`, or `"dir_max_seconds"`), or `null`. |
+| `content_truncated` | bool | `true` when content sampling stopped early due to `dir_max_hash_bytes`, `dir_max_seconds`, or run-wide budget exhaustion. |
+| `bounds` | object | Bounds applied during fingerprinting, used for local preflight verification: `max_entries`, `max_depth`, `max_content_files`, `max_hash_bytes`, and `max_seconds`. |
 
 **Race limits.** Identity checks compare `fstat`/`stat` snapshots, so they narrow but
 cannot close every race: a writer that restores size and mtime exactly, coarse filesystem
