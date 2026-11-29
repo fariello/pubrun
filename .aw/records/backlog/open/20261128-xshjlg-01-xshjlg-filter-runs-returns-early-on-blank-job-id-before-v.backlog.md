@@ -1,0 +1,15 @@
+- Id: xshjlg
+- Status: open
+- Set: xshjlg
+- Work-Kind: bug
+- Priority: low
+- Summary: filter_runs returns early on blank job_id before validating --status, --not-status, and --older-than
+- Short-Description: filter_runs returns early on blank job_id before validating --status, --not-status, and --older-than
+- Blocks-Release: next
+
+> Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+## Workflow history
+- 2026-11-29 created (aw backlog): filter_runs returns early on blank job_id before validating --status, --not-status, and --older-than
+
+In src/pubrun/status.py::filter_runs, when job_id is a blank or whitespace-only string, the function returns [] at step 0 before validating status_filter (--status), not_status_filter (--not-status), and older_than (--older-than). Passing e.g. pubrun status --job '' -s bogus_status silently returns 0 matches instead of failing closed with ValueError. Move blank job_id short-circuiting after all input validators.
