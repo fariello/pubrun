@@ -136,6 +136,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - `pubrun exec` runtime wrapper implementation is owned by Order 02 (`0838pf`).
   - Carrier: 0838pf
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-wave2-exec-02-0838pf-executable-identity-inspector-tty-safe-signal-forwarder-and.ipd.md
 - `pubrun exec` Command-Line Interface (CLI) subcommand wiring, `pubrun rerun` lock-file non-Python command reconstruction, documentation updates, and whole-Set verification are owned by Order 04 (`bfzzgp`).
   - Carrier: bfzzgp
 - Interactive Textual User Interface (TUI) widgets dedicated to `exec` metadata inside `src/pubrun/tui/app.py` are out of scope for backlog item `knwww5`; existing TUI list/detail views automatically pick up `RunInfo.script` from `status.py`.
