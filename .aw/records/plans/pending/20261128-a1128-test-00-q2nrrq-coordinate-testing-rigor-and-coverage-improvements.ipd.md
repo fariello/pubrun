@@ -7,6 +7,9 @@
 - Scope-Paths: none
 - Item-Dependencies: none
 - Status: to-review
+- Coverage: pass
+- Coverage-Fingerprint: c6e0ed0b76c2245e76c4ef5738838e65d9cead8bf64aa4c36df27d70c90f2781
+- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: chore
 - Priority: high
 - Set: a1128-test
@@ -19,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint c6e0ed0b76c2, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 9 changes across 4 child plans (1 finding deferred)
 
 ## Goal
