@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/analysis/diff.py, src/pubrun/analysis/regression.py, src/pubrun/analysis/render.py, src/pubrun/_bench/harness.py, tests/test_cli_diff_bugs.py, tests/test_bench_command.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: bug
 - Priority: medium
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 5 changes.
 

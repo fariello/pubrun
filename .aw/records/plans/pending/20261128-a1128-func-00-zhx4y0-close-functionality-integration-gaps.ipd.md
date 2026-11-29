@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_reconcile_consumers.py, tests/test_exec_consumers.py, tests/test_tui.py, docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z, executed:cs3zg3
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Coverage: pass
 - Coverage-Fingerprint: d414f1b2307fd2a4f92f119fcd950d1a4f50bec594b12acd2a462448d4c13fd6
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -23,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 coverage pass (aw oc run): fingerprint d414f1b2307f, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-29 coverage pass (aw oc run): fingerprint 585f9f814b48, model uri/its_direct/pt3-claude-opus-5.5-1m-us

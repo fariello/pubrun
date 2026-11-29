@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, src/pubrun/report/utils.py, src/pubrun/report/reproducibility.py, tests/test_report_checks_bugs.py, tests/test_structured_read_builders.py
 - Item-Dependencies: executed:hm25wu
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 6 changes.
 

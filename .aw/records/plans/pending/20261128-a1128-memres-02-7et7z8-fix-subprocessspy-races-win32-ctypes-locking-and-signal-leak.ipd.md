@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/subprocesses.py, src/pubrun/capture/hardware.py, src/pubrun/capture/signals.py, tests/test_capture_engine_bugs.py, tests/test_hardware.py, tests/test_signals.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess memory-resources (Antigravity): assessed; proposed 3 changes (MEM-04, MEM-06, MEM-07)
 

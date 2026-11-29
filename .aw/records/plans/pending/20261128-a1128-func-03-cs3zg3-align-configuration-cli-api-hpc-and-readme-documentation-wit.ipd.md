@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: simple
 - Work-Kind: chore
 - Priority: low
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 2 documentation changes (`FUNC-06`, `FUNC-07`) plus documentation sync for `scycky` and `h3m06z`.
 

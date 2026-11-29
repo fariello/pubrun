@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/, tests/, benchmarks/, scripts/
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: orchestrator
 - Coverage: pass
 - Coverage-Fingerprint: 6116946e0219fd1421a9614e137e9c57b885262c3feb6a74c9991badb13f6395
@@ -24,6 +23,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 coverage pass (aw oc run): fingerprint 6116946e0219, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-29 coverage pass (aw oc run): fingerprint 575ac7b58829, model uri/its_direct/pt3-claude-opus-5.5-1m-us

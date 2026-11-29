@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/status.py, docs/cli.md, tests/test_exec_cli.py, tests/test_cli.py, tests/test_cli_negative_paths.py, tests/test_status.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-011
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 4 changes (SD-01, SD-02, SD-03 CLI slice, SD-05)
 

@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/resources.py, src/pubrun/capture/liveness.py, src/pubrun/capture/filesystem.py, src/pubrun/exec_wrapper/identity.py, tests/test_platform_capture_seams.py, tests/test_exec_identity.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: complex
 - Short-Description: Add Windows foreign-PID CPU polling, PATHEXT/drive-relative exec resolution, non-wmic command check, private WinDLL in filesystem, and macOS LC_ALL=C.
 - Work-Kind: bug
@@ -22,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-28 /plan-review (Antigravity / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
 - 2026-11-28 /assess compatibility (Antigravity): assessed; proposed 5 findings (`COMPAT-02` through `COMPAT-06`) with 5 execution items
 

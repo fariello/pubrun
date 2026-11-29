@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: tests/test_import_modes.py, tests/test_invocation.py, tests/test_exec_runner.py, tests/test_bench_command.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: chore
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 5 changes covering TEST-01, TEST-02, TEST-03, TEST-04, and TEST-06
 

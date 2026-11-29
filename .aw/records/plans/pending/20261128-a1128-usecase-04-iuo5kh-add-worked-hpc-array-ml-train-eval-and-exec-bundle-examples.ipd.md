@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, README.md, docs/research-use.md, CHANGELOG.md, tests/test_examples_smoke.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: low
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-014 (13 fixed, 1 deferred: PR-014, orchestrator `vyqd2t` Scope-Paths lacks the two added doc paths); split E-04 into E-04 (README and docs) and E-05 (smoke test and harness run); review record `.aw/records/reviews/20261128-a1128-usecase-04-iuo5kh-add-worked-hpc-array-ml-train-eval-and-exec-bundle-examples.review.md`.
 - 2026-11-28 draft (Antigravity): created.
 - 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 4 changes closing UC-07.

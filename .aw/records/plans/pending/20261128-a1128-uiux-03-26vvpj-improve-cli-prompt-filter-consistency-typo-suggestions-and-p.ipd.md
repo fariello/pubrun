@@ -6,8 +6,7 @@
 - Scope: CLI ergonomics, prompt/warning consistency, and Python API `diff()` usability (`src/pubrun/`)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/core.py, tests/test_cli_negative_paths.py, tests/test_cli_seams.py, tests/test_combined.py, tests/test_explicit_api.py
 - Item-Dependencies: executed:ycln5u
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
@@ -19,6 +18,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`); updated `E-02`, proposed changes, and `V-02`/`V-05` accordingly.
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 7 changes (`UX-10` through `UX-16`).

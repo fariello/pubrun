@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/signals.py, src/pubrun/tracker.py, src/pubrun/config.py, src/pubrun/events.py, src/pubrun/core.py, src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, docs/api.md, docs/functional_spec.md, docs/configuration.md, tests/test_core_lifecycle_bugs.py, tests/test_exec_runner.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: complex
 - Work-Kind: bug
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (OpenCode / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering runtime lifecycle, signal handling, event streaming, reserved files, and exec wrapper boundaries.
 

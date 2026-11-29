@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/status.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/__main__.py, src/pubrun/capture/scheduler.py, src/pubrun/report/reproducibility.py, src/pubrun/config.py, src/pubrun/tracker.py, docs/hpc.md, docs/cli.md, docs/api.md, docs/functional_spec.md, docs/manifest.md, docs/research-use.md, README.md, CHANGELOG.md, .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md, examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, tests/test_reconciliation_downstream_use_cases.py, tests/test_exec_and_scheduler_parity.py, tests/test_label_and_tui_parity.py, tests/test_examples_smoke.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: orchestrator
 - Coverage: pass
 - Coverage-Fingerprint: d16bac3a37b9ee6fea63961a42f263a704f16e181ae74365d5a9357f24ac286d
@@ -24,6 +23,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 coverage pass (aw oc run): fingerprint d16bac3a37b9, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-29 coverage pass (aw oc run): fingerprint d0d91ca6c66d, model uri/its_direct/pt3-claude-opus-5.5-1m-us

@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/redaction.py, src/pubrun/capture/invocation.py, src/pubrun/capture/file_io.py, src/pubrun/core.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/capture/environment.py, docs/configuration.md, docs/api.md, docs/manifest.md, tests/test_redaction.py, tests/test_invocation.py, tests/test_file_io_provenance.py, tests/test_dir_fingerprint.py, tests/test_config_capture_modes.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: complex
 - Work-Kind: bug
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (OpenCode / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014, PR-015
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering capture redaction, file provenance, directory fingerprinting, and environment mode fail-closed guards.
 

@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/packages.py, src/pubrun/core.py, src/pubrun/events.py, src/pubrun/capture/file_io.py, src/pubrun/capture/resources.py, tests/test_package_resolution.py, tests/test_config.py, tests/test_events.py, tests/test_file_registration.py, tests/test_resources.py, tests/conftest.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: complex
 - Work-Kind: chore
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-014
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 4 performance fixes (PERF-01, PERF-03, PERF-05, PERF-07) in 5 execution steps.
 

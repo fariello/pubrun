@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: .github/workflows/ci.yml, pyproject.toml, CONTRIBUTING.md
 - Item-Dependencies: executed:nnx2ae, executed:8h0pq4, executed:z1mzab
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: simple
 - Work-Kind: chore
 - Priority: medium
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 4 changes covering TEST-07 and whole-Set validation
 

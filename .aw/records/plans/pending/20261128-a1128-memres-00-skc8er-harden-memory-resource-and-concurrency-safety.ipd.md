@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/capture/console.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/hardware.py, src/pubrun/capture/signals.py, src/pubrun/bundle/export.py, src/pubrun/core.py, src/pubrun/report/diagnostics.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/tui/widgets/actions.py, tests/test_exec_runner.py, tests/test_runtime_safety.py, tests/test_writer.py, tests/test_capture_engine_bugs.py, tests/test_hardware.py, tests/test_signals.py, tests/test_bundle_export.py, tests/test_dir_fingerprint.py, tests/test_tui_widgets.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Coverage: pass
 - Coverage-Fingerprint: 06cc92df87c264445a2c623e7d6639a5023fe0026cf2b09ea701cca6ff867c10
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -23,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 coverage pass (aw oc run): fingerprint 06cc92df87c2, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess memory-resources (Antigravity): assessed; proposed 10 changes across 3 child IPDs (561xy8, 7et7z8, 15v5mh)

@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/_bench/harness.py, benchmarks/scaling_bench.py, benchmarks/README.md, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_benchmark_intake_bugs.py, tests/test_compatibility.py
 - Item-Dependencies: none
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: standard
 - Work-Kind: chore
 - Priority: high
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-017 (16 fixed, 1 no change needed); split E-04 into E-04 and E-05; review record `.aw/records/reviews/20261128-a1128-perf-02-d30p1u-optimize-bundle-redaction-and-share-safety-scanning.review.md`.
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 2 performance fixes (PERF-02, PERF-09) in 4 execution steps.
 

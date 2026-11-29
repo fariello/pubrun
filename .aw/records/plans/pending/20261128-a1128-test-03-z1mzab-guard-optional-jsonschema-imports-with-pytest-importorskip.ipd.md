@@ -6,8 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: tests/test_bundle_export.py, tests/test_bundle_redact.py, tests/test_dir_fingerprint.py, tests/test_exec_cli.py, tests/test_reconcile_cli.py, tests/test_reconcile_core.py, tests/test_reconcile_local.py, tests/test_reconcile_slurm.py
 - Item-Dependencies: executed:8h0pq4
-- Status: reviewed
-- Readiness: go-pending-approval
+- Status: to-review
 - Review-Depth: simple
 - Work-Kind: chore
 - Priority: low
@@ -21,6 +20,7 @@
 
 ## Workflow history
 
+- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 2 changes covering TEST-09
 
