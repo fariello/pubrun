@@ -62,6 +62,7 @@ See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the
 ## Features
 
 - **Automatic Provenance Capture**: Records code version (git), the dependency graph, hardware specs, environment, inputs, logs, exit status, and resource usage into a structured, **schema-validated** `manifest.json`, without manual configuration.
+- **Wrap Any Non-Python Executable**: Track Rust, C++, R, DuckDB, shell, or container runs with `pubrun exec -- COMMAND [ARGS...]`, capturing executable identity, process-tree RSS/CPU, explicit `--input`/`--output` provenance, and TTY-safe signal forwarding into the same schema-validated `manifest.json`.
 - **Run-to-Run Comparison**: Semantically diffs two runs (`pubrun diff`, at basic / standard / deep depth) so you can see exactly what changed between them.
 - **Codebase Drift Detection**: Compares the current code state against a run's snapshot to highlight changes.
 - **Reproduce a Run**: Extracts the initialization commands needed to replicate a run's environment (`pubrun rerun`).
@@ -289,6 +290,14 @@ Generates a semantic comparison between two execution traces, highlighting phase
 pubrun diff ./runs/pubrun-A ./runs/pubrun-B          # standard (default)
 pubrun diff A B --basic --table                      # concise, tabular
 pubrun diff A B --git-diff                           # include read-only git code diff
+```
+
+### `pubrun exec`
+Wrap any arbitrary non-Python or external executable (Rust, C++, R, DuckDB, shell scripts, or container runtimes) with schema-valid manifest recording, executable identity (path, magic-byte format, bounded SHA-256, container image, and allowlisted runtime version), process-tree RSS/CPU monitoring, explicit `--input`/`--output` file provenance, `PUBRUN_PARENT_RUN_ID` double-tracking protection, and TTY-safe signal forwarding. (Use `pubrun run --mode ...` only to override the import mode of a Python script that already runs `import pubrun`.)
+```bash
+pubrun exec -- ./target/release/solver --threads 8
+pubrun exec -i data/in.csv -o out/model.rds --file-level hash -- Rscript fit.R data/in.csv out/model.rds
+pubrun exec -- docker run --rm alpine:3.20 /bin/sh -c 'echo ok'
 ```
 
 ### `pubrun meta`
