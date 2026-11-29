@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/redaction.py, src/pubrun/capture/invocation.py, src/pubrun/capture/subprocesses.py, src/pubrun/bundle/redact.py, src/pubrun/bundle/share_safety.py, tests/test_redaction.py, tests/test_invocation.py, tests/test_capture.py, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_export.py, docs/manifest.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-015, PR-016, PR-017, PR-018
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 8 changes.
@@ -28,7 +30,7 @@
 
 Fix eight verified defects, recorded as `BUG-17` through `BUG-24`, in run capture (the code that records a run's command line, environment, and subprocesses into `manifest.json`) and in bundle export (`pubrun bundle`, which writes a shareable archive only after a fail-closed share-safety gate finds no secret or identifying data). Every behavior below was reproduced at HEAD `dfeff68` during review.
 
-1. `BUG-17`: bundle redaction replaces only the `-----BEGIN ... PRIVATE KEY-----` line of a PEM private key. The Base64 key body and the `-----END ... PRIVATE KEY-----` line stay in the bundle, and the share-safety gate reports the result safe. An exported `stdout.log` that holds only a key body and END line exports with `share_safe=True`. A PGP `"-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"` (built by concatenation, as `tests/test_bundle_share_safety.py`:432 does) line is not detected at all.
+1. `BUG-17`: bundle redaction replaces only the `-----BEGIN ... PRIVATE KEY-----` line of a PEM private key. The Base64 key body and the `-----END ... PRIVATE KEY-----` line stay in the bundle, and the share-safety gate reports the result safe. Exporting a run whose `stdout.log` contains a full PEM block leaves the body and END line in the archived log with `share_safe=True`, and a tampered archive whose `stdout.log` holds only a key body and END line verifies `share_safe=True`. A PGP `"-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"` (built by concatenation, as `tests/test_bundle_share_safety.py`:432 does) line is not detected at all.
 2. `BUG-18`: `check_bundle_members_share_safe` lowercases a member's suffix but compares its basename case-sensitively. A member named `MANIFEST.JSON` or `Config.Resolved.JSON` skips the structural manifest and config checks. A tampered zip that adds a declared `runs/<run_id>/MANIFEST.JSON` verifies `valid=True` and `share_safe=True`.
 3. `BUG-19`: the URI credential regexes need a password after the colon, so an empty-password URI such as `https://token:@github.com/x` or `postgres://u:@db:5432/x` passes capture redaction, bundle redaction, and the share-safety gate unchanged.
 4. `BUG-20`: the subprocess recorder turns a `bytes` command and a `bytes` `cwd` into Python reprs (`"b'--password=hunter2'"`), which `redact_argv` cannot redact. `SubprocessSpy.install` also stores `max_records` unchecked: `"100"` or `None` makes every later `subprocess.run` raise `TypeError`, and `True` caps recording at one command.
@@ -70,8 +72,8 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
 
 - [ ] E-01 Fix the `sk-` key and empty-password URI regexes in `src/pubrun/capture/redaction.py` (`BUG-19`, `BUG-21`), with tests in `tests/test_redaction.py`.
   - Depends on: none
-  - Change 1: set `_OPENAI_KEY_RE` (line 187) to `(?<![A-Za-z0-9])sk-[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`. Keep its rule id `openai_key` and keep `_PREFIXED_KEY_VALUE_RE` (`prefixed_key`) unchanged.
-  - Change 2: set `_DIAG_URI_TOKEN_RE` (lines 397 to 402) to `([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)`, so a user name followed by an empty password is redacted as a token. Do not widen the password group of `_DIAG_URI_USERPASS_RE`.
+  - Change 1: set `_OPENAI_KEY_RE` (line 188) to `(?<![A-Za-z0-9])sk-[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`. Keep its rule id `openai_key` and keep `_PREFIXED_KEY_VALUE_RE` (`prefixed_key`, line 187) unchanged.
+  - Change 2: set `_DIAG_URI_TOKEN_RE` (lines 400 to 402) to `([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)`, so a user name followed by an empty password is redacted as a token. Do not widen the password group of `_DIAG_URI_USERPASS_RE` (lines 397 to 399).
   - Change 3 (`BUG-20` support): in `redact_argv` (line 322), convert a `bytes` or `bytearray` element with `os.fsdecode(bytes(arg))` instead of `str(arg)`, at both line 328 (the `argv_enabled=False` path) and line 335. Add `import os`. A `Path` element keeps `str(arg)`.
   - Effect elsewhere: `src/pubrun/bundle/redact.py` and `src/pubrun/bundle/share_safety.py` import these regexes, so this change also fixes `BUG-19` and `BUG-21` in bundle redaction and in the gate. Do not copy the regexes into those modules.
   - Tests to add to `TestValueHeuristics` and `TestRedactArgv`, with the values the review measured:
@@ -106,7 +108,7 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
   - Depends on: E-01
   - Change 1: in `_safe_shlex_split` (line 833), when the command is `bytes` or `bytearray`, convert it with `os.fsdecode(bytes(cmd))` before splitting, so a `bytes` shell string splits like a `str`. When the command is a list or tuple, convert each `bytes`, `bytearray`, or `os.PathLike` element with `os.fsdecode` (`bytes(...)` first for `bytearray`) and each other element with `str`.
   - Change 2: at line 352, record `cwd` as `os.fsdecode(kwargs_cwd)` when it is `bytes` or `os.PathLike`, and as `str(kwargs_cwd)` otherwise.
-  - Change 3: in `SubprocessSpy.install` (line 176), coerce `max_records` before the assignment at line 525 exactly as `_append_manual_subprocess_record` in `src/pubrun/core.py` (lines 55 to 72) does: a `bool` becomes `5000`; otherwise `int(max_records)`, and `5000` if that raises `TypeError` or `ValueError`. Log one warning on the module `logger` when a fallback is used. A value `<= 0` keeps its existing meaning (recording disabled).
+  - Change 3: in `SubprocessSpy.install` (line 176), coerce `max_records` before the assignment at line 525 exactly as `_append_manual_subprocess_record` in `src/pubrun/core.py` (lines 55 to 72) does: a `bool` becomes `5000`; otherwise `int(max_records)`, and `5000` if that raises `TypeError`, `ValueError`, or `OverflowError`. Log one warning on the module `logger` when a fallback is used. A value `<= 0` keeps its existing meaning (recording disabled).
   - Tests to add as a new class beside `TestSubprocessSpyOverflow` (line 258), using its install and uninstall cleanup pattern and `sys.executable` children so they run on Ubuntu, Windows, and macOS:
     - `subprocess.run([os.fsencode(sys.executable), b"-c", b"pass", b"--password=hunter2"])` records the argv as strings with `--password=[REDACTED]`; HEAD records `"b'--password=hunter2'"`.
     - A `bytes` `cwd` (`os.fsencode(tmp_path)`) is recorded as the decoded `str`; HEAD records `"b'/...'"`.
@@ -140,7 +142,7 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
   - Depends on: E-01
   - Change 1 (`BUG-17`): extend the PEM detection at line 573 so the rule `pem_private_key` also fires on an END line matching `"-----END " + "[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"` and on `"-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"` (built by concatenation, as `tests/test_bundle_share_safety.py`:432 does). Do not flag `-----BEGIN PUBLIC KEY-----`, `-----END CERTIFICATE-----`, or a `Proc-Type: 4,ENCRYPTED` line by itself; a truncated encrypted key is caught by its BEGIN line, and a leaked key body is caught by its END line.
   - Change 2 (`BUG-18`): in `check_bundle_members_share_safe`, compute `basename = posix_path.name.lower()` once (line 1843) and use it at every routing comparison (lines 1847, 1874, 1891, and 1921).
-  - Change 3 (`BUG-22`): in the environment loop of `_check_manifest_structural` (line 1530), add an `else` branch that reports rule `unredacted_env_var` for any variable whose `value` has `representation == "hashed"` or a non-`None` `hash` or `hash_value`.
+  - Change 3 (`BUG-22`): in the environment loop of `_check_manifest_structural` (line 1530), add an `else` branch guarded by `isinstance(env_val, dict)` that reports rule `unredacted_env_var` for any variable whose `value` has `representation == "hashed"` or a non-`None` `hash` or `hash_value`.
   - Tests to add in `TestHomePathsTokensAndKeys` (line 398) and beside `test_exact_posix_basename_routing` (line 338), checking every report with `_assert_no_raw_echo` (line 195):
     - `check_text_share_safe` reports `pem_private_key` for a body line followed by `-----END PRIVATE KEY-----`, for `-----END RSA PRIVATE KEY-----`, and for `"-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"` (built by concatenation, as `tests/test_bundle_share_safety.py`:432 does); it reports safe for `-----BEGIN PUBLIC KEY-----`, `-----END CERTIFICATE-----`, and `Proc-Type: 4,ENCRYPTED`.
     - `check_text_share_safe("see https://plainsecret99:@git.example.com/x")` and the same text for `https://token:@github.com/x` report `uri_credentials`; `https://[REDACTED]:@h/x` in a non-git string stays allowed, as in `test_fully_redacted_uri_credentials_allowed_in_non_git_strings` (line 447).
@@ -154,22 +156,23 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
 - [ ] E-06 Add end-to-end `export_bundle` and `verify_bundle` tests in `tests/test_bundle_export.py` for `BUG-17`, `BUG-18`, `BUG-19`, `BUG-22`, and `BUG-24`.
   - Depends on: E-04, E-05
   - Tests to add, using `_make_schema_valid_manifest` (line 42), `_populate_run_dir` (line 212), and `_tamper_zip` (line 269):
-    - A run whose `stdout.log` is `"start\n" + "A" * 64 + "\n-----END PRIVATE KEY-----\nend\n"` exports with `share_safe=True` and the archived log contains neither the body nor the END line; at HEAD both survive.
+    - A run whose `stdout.log` holds a full PEM private-key block built by concatenation (`"start\n" + "-----BEGIN " + "PRIVATE KEY-----\n" + "A" * 64 + "\n-----END " + "PRIVATE KEY-----\nend\n"`) exports with `share_safe=True`, and the archived log keeps `"start\n"` and `"\nend\n"` while containing neither the BEGIN line, the `"A" * 64` body, nor the END line; at HEAD only the BEGIN line is stripped and both the body and the END line survive in the exported log.
+    - A zip tampered so `runs/<run_id>/stdout.log` contains only `"start\n" + "A" * 64 + "\n-----END " + "PRIVATE KEY-----\nend\n"`, with `bundle_manifest.json` `files` updated to its new size and sha256, gives `verify_bundle(...).share_safe is False` and `valid is False` (proving `E-05`'s fail-closed gate rejects a leaked body and END line on its own); at HEAD both are `True`.
     - A run whose `stdout.log` is `"clone https://deploy99:@git.example.com/org/repo\n"` exports a log containing `https://[REDACTED]@git.example.com`; at HEAD the URI survives.
     - A zip tampered to add `runs/<run_id>/MANIFEST.JSON` with an unsafe manifest, declared in `bundle_manifest.json` `files` with its correct size and sha256, gives `verify_bundle(...).share_safe is False` and `valid is False`; at HEAD both are `True`.
-    - A zip tampered so `manifest.json` carries a hashed `MY_CUSTOM` variable gives `share_safe is False`.
+    - A zip tampered so `manifest.json` carries a hashed `MY_CUSTOM` variable, with `bundle_manifest.json` `files` updated to its new size and sha256, gives `verify_bundle(...).share_safe is False` and `valid is False` with no integrity error; at HEAD both are `True`.
     - `export_bundle` with config `{"redaction": {"sensitive_keys_regex": "remote_url"}}` succeeds and the archived manifest validates against `_MANIFEST_SCHEMA`; at HEAD it raises `BundleShareSafetyError` naming `unsafe_git_remote_url`.
   - Expected outcome: every test above passes, and `python -m pytest tests/test_bundle_export.py -p randomly` exits `0`.
   - Execution state: pending
 
 ### Task group 7: Validation
 
-- [ ] E-07 Run the targeted test files and `mypy`, and update `docs/manifest.md`.
+- [ ] E-07 Run the targeted test files and three-platform `mypy`, and update `docs/manifest.md`.
   - Depends on: E-01, E-02, E-03, E-04, E-05, E-06
   - Change: in `docs/manifest.md` line 107 (the `inline_code` row), state that the stored snippet also has URI credentials and API key values redacted by the same value heuristics as `argv`.
-  - Expected outcome: both commands exit `0`:
+  - Expected outcome: all four commands exit `0`:
     - `python -m pytest tests/test_redaction.py tests/test_invocation.py tests/test_capture.py tests/test_bundle_redact.py tests/test_bundle_share_safety.py tests/test_bundle_export.py tests/test_security_hardening.py -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8`.
-    - `mypy` with no arguments, which checks `src/pubrun` as set in `pyproject.toml` `[tool.mypy].files`.
+    - `mypy`, `mypy --platform win32`, and `mypy --platform darwin` (matching the CI `typecheck` job in `CONTRIBUTING.md` lines 43 to 49, checking `src/pubrun` as set in `pyproject.toml` `[tool.mypy].files`).
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -222,7 +225,7 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
 ## Required tests / validation
 
 - The new tests are listed in E-01 through E-06. Each one fails at HEAD and passes after its fix, as the review probes quoted there show.
-- E-07 runs the two commands that close the plan.
+- E-07 runs the four validation commands (targeted pytest plus three-platform `mypy`) that close the plan.
 - CI matrix: `AGENTS.md` requires the full CI matrix for behavior that varies by OS. `os.fsdecode` and `bytes` command splitting differ on Windows, so this plan qualifies. The executor must not push without an explicit human request. If the human has directed a push, push and wait for green CI before finalizing. Otherwise record in V-07 that the CI matrix has not run.
 
 ## Spec / documentation sync
@@ -263,12 +266,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-06 validates E-06
-  - Required evidence: Paste `python -m pytest tests/test_bundle_export.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the PEM log, empty-password log, uppercase `MANIFEST.JSON` tamper, hashed environment tamper, and `remote_url` regex export cases passing.
+  - Required evidence: Paste `python -m pytest tests/test_bundle_export.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the full-PEM export log, tampered END-only log, empty-password log, uppercase `MANIFEST.JSON` tamper, hashed environment tamper, and `remote_url` regex export cases passing.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-07 validates E-07
-  - Required evidence: Paste the `git diff docs/manifest.md` hunk. Paste the full output and exit code of both E-07 commands, each with exit code `0`. Report any skipped or deselected tests with their reason. State whether the CI matrix ran and, if it did, paste its result.
+  - Required evidence: Paste the `git diff docs/manifest.md` hunk. Paste the full output and exit code of all four E-07 commands (targeted pytest, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`), each with exit code `0`. Report any skipped or deselected tests with their reason. State whether the CI matrix ran and, if it did, paste its result.
   - Observed evidence:
   - Result: pending
 

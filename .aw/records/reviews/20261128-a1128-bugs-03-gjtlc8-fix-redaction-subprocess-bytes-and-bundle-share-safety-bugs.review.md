@@ -3,7 +3,7 @@
 - Subject-Id: gjtlc8
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -141,5 +141,106 @@ AW-TIER: complex
 ### Step S6
 
 - Checked: whether the review's edits need another pass. Every E-item and V-item was rewritten, so rule 1 required one. I re-read the revised plan and swept for stale wording: "Proc-Type" as a detection target (now only a negative test), `_DIAG_URI_USERPASS_RE` as the fix target, tests in `tests/test_redaction.py` for subprocess or invocation code, "Highest E allocated: 05", and em dashes. None remain. `aw ipd sync --apply` reported nothing to sync, `aw ipd lint --phase review-finalize` reported only the two expected `IPD-Z603` advisories, and `aw check plans` printed nothing for `gjtlc8`.
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 after demotion from `reviewed` to `to-review`. `git status --short` was empty before review, and `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, `error: 0`, `warning: 0`, `info: 2` `IPD-Z603`). Prose clarity, structure, and the Goal Mermaid diagram (requirement 12) remain solid from Round 1; four concrete defects were found and fixed in place (PR-015 through PR-018), including a Blocker test-design error in E-06 where an omitted `BEGIN` line would cause E-06's first test to fail against E-04's `BEGIN`-anchored PEM block regex.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Front matter | `- Status: to-review` (no `- Readiness:`) | `- Status: reviewed`, `- Readiness: go-pending-approval` | Finalize Round 2 review |
+| Workflow history | Demotion entry at top | Prepended Round 2 `/plan-review` entry citing PR-015 through PR-018 | Record Round 2 outcome |
+| Goal item 1 | Stated exported `stdout.log` with only body and END exports safe | Clarified both full-block export leak and tampered body+END verify bypass | PR-015 |
+| E-01 Changes 1-2 | Cited `_OPENAI_KEY_RE` at line 187 and `_DIAG_URI_TOKEN_RE` at lines 397-402 | Corrected to line 188 (line 187 is `_PREFIXED_KEY_VALUE_RE`) and lines 400-402 (lines 397-399 are `_DIAG_URI_USERPASS_RE`) | PR-018 |
+| E-03 Change 3 | Caught only `TypeError` or `ValueError` | Widened to `TypeError`, `ValueError`, or `OverflowError` | PR-016 |
+| E-05 Change 3 | `else` branch read `representation`/`hash`/`hash_value` without type guard | Guarded `else` branch with `isinstance(env_val, dict)` | PR-016 |
+| E-06, V-06 | Test 1 omitted PEM `BEGIN` line; hashed-env tamper omitted `bundle_manifest.json` hash update | Test 1 uses a concatenated full PEM block; added sibling tampered END-only `verify_bundle` case; hashed-env tamper updates `bundle_manifest.json` size and sha256; V-06 reconciled | PR-015, PR-018 |
+| E-07, Required tests, V-07 | Ran bare `mypy` only ("both commands") | Added `mypy --platform win32` and `mypy --platform darwin` matching CI (`CONTRIBUTING.md`:43-49); reconciled to all four commands | PR-017 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-bugs`, `- Order: 3`, `- Item-Dependencies: none`), twelve `- Scope-Paths:`, seven E-items across five security-critical source modules, and orchestrator `u658v4` row 3.
+
+1. No: no spec, CLI flag, configuration key, or manifest schema change.
+2. Yes: every fix modifies secret-redaction or fail-closed share-safety gate logic; a subtle regex or test error risks silent credential leaks.
+3. Broad: five source modules across two subsystems (run capture and bundle export), six test files, and `docs/manifest.md`.
+4. Yes: all twelve modified paths are declared in `- Scope-Paths:`.
+5. Medium: edits are local and reversible, but a false negative in redaction or gate logic leaks secrets silently.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked independently against the current workspace:
+  - `src/pubrun/capture/redaction.py`: `_PREFIXED_KEY_VALUE_RE` is at line 187 and `_OPENAI_KEY_RE` is at line 188 (not 187; PR-018); `_redact_value_string_heuristics` lines 261-289 runs `_OPENAI_KEY_RE` before `_PREFIXED_KEY_VALUE_RE`; `redact_argv` lines 322-393 uses `str(arg)` at lines 328 and 335; `_DIAG_URI_USERPASS_RE` is lines 397-399 and `_DIAG_URI_TOKEN_RE` is lines 400-402 (not 397-402; PR-018).
+  - `src/pubrun/capture/invocation.py`: `_extract_inline_code` lines 81-136 checks `is_secret_key` only before truncating to 200 chars; `tests/test_invocation.py`:304 confirmed.
+  - `src/pubrun/capture/subprocesses.py`: `logger` at line 57; `SubprocessSpy.install` at line 176 with `cls._max_records = max_records` at line 525 (read at lines 326 and 447); `cwd` at line 352; `_safe_shlex_split` at line 833; `src/pubrun/core.py`:55-72 catches `Exception` (widening E-03's tuple to include `OverflowError` for `int(float("inf"))`; PR-016). Verified against stdlib `subprocess.py` (`list2cmdline` and Windows `_execute_child` both call `os.fsdecode`) that `bytes` argv and `os.fsencode(tmp_path)` `cwd` run on Windows as well as POSIX.
+  - `src/pubrun/bundle/redact.py` and `schemas/manifest.schema.json`: verified `_scrub_string` (line 68, token loop 109), `_redact_multiline_diagnostic` (line 179), `_scrub_json_tree` (lines 264-367, `_FREEFORM_DICT_KEYS` from `share_safety.py`:547-555 excludes `environment`/`variables` so `in_schema_object` stays true for `environment.variables[*].value` and false inside `metadata`/`extensions`), step 6 (line 505), and step 14 (lines 618-649). Confirmed against `schemas/manifest.schema.json` (`hash_record.value` at lines 360-363 is `{"type": "string", "minLength": 1}` and `redacted_value` at lines 366-396) that `(?i)^value$`, `"remote_url"`, `"username"`, and `"(?i)url"` all produce schema-valid, share-safe output under E-04 Change 3.
+  - `src/pubrun/bundle/share_safety.py`: verified `_PEM_PRIVATE_KEY_RE` (line 573), `_is_safe_redacted_value` (lines 698-710), `_has_unsafe_uri_credentials` (lines 1032-1042; `https://[REDACTED]:@h/x` stays allowed), `_walk_json_value` (lines 1183-1300), `_check_manifest_structural` env loop (lines 1530-1551; needs `isinstance(env_val, dict)` guard in the new `else` branch; PR-016), and `check_bundle_members_share_safe` (lines 1842-1929).
+  - `src/pubrun/bundle/export.py` and `tests/test_bundle_export.py`: verified `export_bundle(..., config=...)` (line 474), `verify_bundle` (`valid` line 1386, `check_bundle_members_share_safe` line 1377), `_MANIFEST_SCHEMA` (line 31), `_make_schema_valid_manifest` (line 42), `_populate_run_dir` (line 212), and `_tamper_zip` (line 269). Found Blocker defect in E-06 test 1 (PR-015): its `stdout.log` omitted `-----BEGIN PRIVATE KEY-----\n`, so E-04's `BEGIN`-anchored block regex would not strip `"A" * 64`, causing E-06's assertion to fail.
+  - `docs/manifest.md`:107, `docs/configuration.md`:166, and `CONTRIBUTING.md`:43-49 verified.
+
+### Step R2
+
+- Checked: E/V bijection (E-01 through E-07, V-01 through V-07), dependency graph, `- Scope-Paths:` completeness, and V-item falsifiability.
+- Found: E-06 test 1 would fail against E-04 + E-05 as written (PR-015); E-06 test 4 omitted the `bundle_manifest.json` size/sha256 update needed to prove `valid is False` comes from `share_safe is False` rather than an integrity mismatch (PR-018); E-07 and V-07 ran only bare `mypy` instead of all three CI platform checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) documented in `CONTRIBUTING.md`:43-49 (PR-017).
+- Reachability: every V-item demands pasted diffs or command output and is reachable by construction.
+
+### Step R3
+
+- Checked: test isolation, random-order safety (`-p randomly`), cross-platform portability, and secret-scanner hygiene. All fake secrets and PEM `BEGIN`/`END` headers added in E-06 are built by string concatenation so static secret scanners do not trigger.
+
+### Step R4
+
+- Checked: A, C, D, E, F, right-sizing, and doc sync.
+- E: caught the E-06 test-input mismatch (PR-015), missing `isinstance(env_val, dict)` guard in E-05 Change 3 and `OverflowError` in E-03 Change 3 (PR-016), and missing Win32/Darwin `mypy` checks in E-07 (PR-017). All other mechanisms (bounded `_OPENAI_KEY_RE`, optional-colon `_DIAG_URI_TOKEN_RE`, `redact_argv` `os.fsdecode`, `BUG-23` reserved-key dict, `BUG-24` two-part schema-object redaction, `BUG-18` lowercased basename) verified sound against the codebase and schema.
+
+### Step R5
+
+- Checked through the eight reviewer personas:
+  - QA / QC: caught E-06's self-failing PEM test (PR-015) and added the companion tampered END-only `verify_bundle` case plus `bundle_manifest.json` hash updates so tamper tests isolate share-safety failures from integrity failures (PR-018).
+  - Testing and regression: aligned E-07 with CI's three-platform `mypy` gate (PR-017).
+  - Software engineer: hardened E-05 Change 3 against non-dict `env_val` and E-03 Change 3 against `OverflowError` (PR-016).
+  - Security, Architect, UI/UX, Power user, Novice, Stakeholder: verified Round 1 decisions remain sound with no regressions.
+
+### Step R6
+
+- Checked: Round 1's `Size assessment: exception` with cohesion rationale and non-blocking capture/bundle split alternative remain accurate and justified.
+
+### Step R7
+
+- Checked: confirmed `.aw/records/plans/pending/` still contains `piuxhc` (Order 2, `a1128-edge`), `wr3nlm` (Order 6, `a1128-edge`), and `lmu6rh` (Order 1, `a1128-compat`); `gjtlc8`'s Project conventions overlap guidance and Deferred carriers remain accurate.
+
+### Step S5
+
+- Checked: zero open questions require human decision under askme's three-way sort. All four Round 2 findings (PR-015 through PR-018) are Low remediation risk, resolved from repository evidence without changing scope or public contracts.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-015 | BLOCKER | IN-SCOPE | R2 / R4 E-06 test correctness | E-06 line 157 (`stdout.log` omitted `BEGIN`); E-04 line 123 (`BEGIN`-anchored regex) | E-06 test 1 omitted `-----BEGIN PRIVATE KEY-----\n`, so E-04's block regex would leave `"A" * 64` in the archived log and break E-06's own assertion. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-06 test 1 to a concatenated full PEM block; added a companion tampered END-only `verify_bundle` test; reconciled Goal item 1 and V-06. |
+| PR-016 | MEDIUM | IN-SCOPE | R4 E defensive guards | `share_safety.py`:1530-1551 (`env_val` untyped); `redact.py`:633; `core.py`:67 (`int(float("inf"))`) | E-05 Change 3 lacked an `isinstance(env_val, dict)` guard against malformed non-dict `value` entries; E-03 Change 3 omitted `OverflowError` on `int(max_records)`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `isinstance(env_val, dict)` guard in E-05 Change 3 and `OverflowError` to E-03 Change 3. |
+| PR-017 | MEDIUM | IN-SCOPE | R2 CI parity | `CONTRIBUTING.md`:43-49 (`mypy`, `--platform win32`, `--platform darwin`) | E-07 ran bare `mypy` only, missing Win32 and Darwin type checks CI enforces on OS-sensitive `os.fsdecode` edits. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `mypy --platform win32` and `mypy --platform darwin` to E-07, Required tests, and V-07. |
+| PR-018 | LOW | IN-SCOPE | R1 citation & tamper precision | `redaction.py`:187-188, :397-402; `export.py`:1377-1386 | E-01 cited line 187 for `_OPENAI_KEY_RE` (actual: 188) and 397-402 for `_DIAG_URI_TOKEN_RE` (actual: 400-402); E-06 hashed-env tamper omitted `bundle_manifest.json` size/sha256 update. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Corrected line citations in E-01; required `bundle_manifest.json` size/sha256 update in E-06 test 5. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-7 | How to fix E-06's PEM test without losing END-only gate coverage | Full concatenated PEM block for `export_bundle` test 1 plus a companion tampered END-only `verify_bundle` test | Only fix test 1 to a full block (drops E-05 end-to-end proof) | Tests both E-04 whole-block redaction and E-05 independent fail-closed detection end-to-end | yes |
+
+### Step S6
+
+- Checked: re-read the full diff of `.aw/records/plans/pending/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md` after applying PR-015 through PR-018. Confirmed Goal item 1, E-01, E-03, E-05, E-06, E-07, Required tests / validation, V-06, and V-07 agree with zero contradictions, zero stale counts ("both commands"), and zero literal PEM BEGIN strings. Verified `aw ipd lint --phase review-finalize --agent` exits `0` (`0` errors, `0` warnings) and `aw check reviews --agent` exits `0` (`conforms`).
 
 AW-REVIEW: DONE
