@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/bundle/export.py, src/pubrun/bundle/rocrate.py, tests/test_bundle_share_safety.py, tests/test_bundle_export.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-edge
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering portable bundle redaction, fail-closed share-safety validation, archive export/verification, and RO-Crate naming boundaries.
 
 ## Goal
@@ -55,7 +58,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-03 Harden `verify_bundle` and `export_bundle` against `zlib.error`, NUL paths, out-of-range timestamps, multi-member gzip FNAME headers, and dangling symlinks in `src/pubrun/bundle/export.py`.
   - Depends on: none
-  - Expected outcome: `_read_zip_in_memory` and `_read_targz_in_memory` catch `zlib.error` and return `BundleVerifyResult(valid=False, ...)` instead of raising; `verify_bundle` catches `ValueError` on `os.stat` for NUL-containing paths; `_resolve_created_timestamp` validates UTC `datetime` bounds and `_write_archive_atomically` clamps gzip `mtime` to `0..0xFFFFFFFF`; `_inspect_gzip_header` inspects every member header in concatenated gzip streams (or rejects multi-member streams); and `export_bundle` treats dangling symlinks at `output_path` as existing when `force=False`.
+  - Expected outcome: `_read_zip_in_memory` and `_read_targz_in_memory` catch `zlib.error` and return `BundleVerifyResult(valid=False, ...)` instead of raising; `verify_bundle` catches `ValueError` on `os.stat` for NUL-containing paths; `_resolve_created_timestamp` validates UTC `datetime` bounds and `_write_archive_atomically` clamps gzip `mtime` to `0..0xFFFFFFFF`; `_inspect_gzip_header` inspects every member header in concatenated gzip streams (or rejects multi-member streams) using bounded decompression (`max_length` capped by `stream_cap`) and catches `zlib.error` so gzip bombs cannot exhaust memory; and `export_bundle` treats dangling symlinks at `output_path` as existing when `force=False`.
   - Execution state: pending
 
 - [ ] E-04 Harden `_safe_contextual_file_name` against `/..` and `/.` path segments in `src/pubrun/bundle/rocrate.py`.
@@ -94,13 +97,14 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Proposed changes (ordered, validatable)
 
 1. **`src/pubrun/bundle/share_safety.py` & `src/pubrun/bundle/redact.py`:** Add a multi-line PEM block redactor (redacting from `-----BEGIN ... PRIVATE KEY-----` through `-----END ... PRIVATE KEY-----` or end-of-text/block) applied before line-by-line scrubbing in `_redact_multiline_diagnostic` and inside `_scrub_string`, and detect both `BEGIN` and `END ... PRIVATE KEY` markers in `share_safety.py`. Tighten `_is_safe_redacted_value` so `set(obj.keys()) <= {"representation"}` (or reject any unexpected extra key). Handle dict-shaped `environment.variables` in both redaction and structural share-safety validation. Traverse `(list, tuple)` in `_scrub_json_tree` and `_walk_json_value`. Split JSONL records on `"\n"` (stripping trailing `"\r"`) rather than `str.splitlines()`.
-2. **`src/pubrun/bundle/export.py`:** Catch `zlib.error` in `_read_zip_in_memory` and `_read_targz_in_memory` and catch `(OSError, ValueError)` around `os.stat` in `verify_bundle`. Validate `created_at_utc` against UTC `datetime.fromtimestamp` in `_resolve_created_timestamp` and clamp `tar_mtime` for `gzip.GzipFile` to `min(0xFFFFFFFF, max(0, int(created_at_ts)))`. Walk gzip member boundaries (using `zlib.decompressobj(16 + zlib.MAX_WBITS)` and `unused_data`) in `_inspect_gzip_header` so every concatenated member's flags are checked for `FNAME` (`0x08`). Check `explicit_output.exists() or explicit_output.is_symlink()` when `not options.force`.
+2. **`src/pubrun/bundle/export.py`:** Catch `zlib.error` in `_read_zip_in_memory` and `_read_targz_in_memory` and catch `(OSError, ValueError)` around `os.stat` in `verify_bundle`. Validate `created_at_utc` against UTC `datetime.fromtimestamp` in `_resolve_created_timestamp` and clamp `tar_mtime` for `gzip.GzipFile` to `min(0xFFFFFFFF, max(0, int(created_at_ts)))`. Walk gzip member boundaries (using `zlib.decompressobj(16 + zlib.MAX_WBITS)` with `max_length` bounded by `stream_cap` and `unused_data`, catching `zlib.error`) in `_inspect_gzip_header` so every concatenated member's flags are checked for `FNAME` (`0x08`) without permitting unbounded decompression. Check `explicit_output.exists() or explicit_output.is_symlink()` when `not options.force`.
 3. **`src/pubrun/bundle/rocrate.py`:** In `_safe_contextual_file_name`, return `fallback` whenever a slash-containing `label` has an empty, `"."`, or `".."` basename, and reject raw paths whose final raw segment is `"."` or `".."` before `PurePosixPath` normalization.
 4. **`tests/test_bundle_share_safety.py` & `tests/test_bundle_export.py`:** Add regression tests covering every defect above.
 
 ## Deferred / out of scope (with reason)
 
 - **Unbounded in-memory reads of `events.jsonl` and multi-run archives in `export_bundle` (EC-51):** Deferred (`Medium-High` Remediation Risk on `complexity` and `functionality`; tracked in orchestrator `q0ncqb`).
+  - Carrier: q0ncqb
 
 ## Scope check
 
@@ -134,7 +138,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted `git diff src/pubrun/bundle/export.py` and pasted `pytest` output confirming corrupt DEFLATE zip (`zlib.error`) and NUL path return `valid=False`, `created_at_utc=4300000000` exports `.tar.gz` cleanly while `1e15` raises `ValueError`, concatenated multi-member gzip with `FNAME` in member 2 fails verification, and dangling symlinks raise `FileExistsError` when `force=False`.
+  - Required evidence: Pasted `git diff src/pubrun/bundle/export.py` and pasted `pytest` output confirming corrupt DEFLATE zip (`zlib.error`) and NUL path return `valid=False`, `created_at_utc=4300000000` exports `.tar.gz` cleanly while `1e15` raises `ValueError`, concatenated multi-member gzip with `FNAME` in member 2 fails verification while oversized gzip streams remain bounded by `stream_cap`, and dangling symlinks raise `FileExistsError` when `force=False`.
   - Observed evidence:
   - Result: pending
 
@@ -153,4 +157,10 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer. Upon execution, commit only scoped paths via `aw commit`, run all validations, and move this plan to `.aw/records/plans/executed/` as the post-gate lifecycle transition.
+Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer and all blocking open questions are resolved.
+
+Execution contract:
+- Scope fence: edits are declared under `- Scope-Paths:`; any out-of-scope file modified or declared file left unmodified must be justified at finalize with `--scope-reason` or `--scope-ack`.
+- Honesty rule: you MUST run every required test and check and paste the actual runner output into `Observed evidence:`; never claim tests or checks passed without running them.
+- Commits and push: commit only the paths you modified via `aw commit <plan> -- <paths>`; never push without an explicit human directive.
+- Lifecycle transition: once all `E-*` items are `performed` and all `V-*` items are `pass`, the plan must be finalized to `.aw/records/plans/executed/` via `aw ipd finalize`. When executed by a runner, the runner owns `aw ipd finalize`; when executed manually, the executor runs `aw ipd finalize`.
