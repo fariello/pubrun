@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/reconcile/engine.py, src/pubrun/reconcile/slurm.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/base.py, tests/test_reconcile_core.py, tests/test_reconcile_slurm.py, docs/hpc.md, docs/functional_spec.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-013, PR-014, PR-015
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 6 changes.
@@ -65,7 +67,7 @@ Test rule for every E-item: build each run directory under `tmp_path` with the `
 - [ ] E-01 Fix `reconcile_runs` and `_extract_raw_script` in `src/pubrun/reconcile/engine.py` (`BUG-25`, `BUG-26`, `BUG-27`), with tests in `tests/test_reconcile_core.py` class `TestReconciliationEngineAndRegistry`.
   - Depends on: none
   - Change 1 (`BUG-25`, stale lock): in the per-directory loop (lines 442 to 454), remove the `if not has_any_lock:` condition so the finalized check always runs: read `manifest.json` with `_read_json_dict_readonly`, take `_extract_manifest_outcome`, and when it is in `_FINALIZED_MANIFEST_OUTCOMES` record `action="skipped_finalized"` and `continue`. Delete the now-unused `lock_path` and `has_any_lock` locals. This matches `src/pubrun/status.py` (lines 648 to 690 and 1268 to 1283), which trusts a finalized manifest over a leftover lock.
-  - Change 2 (`BUG-25`, in-band finalization during adapter work): in the terminal-observation branch, immediately before `build_reconciliation_record` and `write_reconciliation` (lines 538 to 542), read `cand.run_dir / _MANIFEST_FILENAME` again the same way. If the outcome is finalized, record `action="skipped_finalized"` with `run_id=_extract_run_id(None, manifest_data)` and `status=<outcome>`, and write no sidecar. `key` is already in `resolved_keys` at that point, so the run is not passed to a lower-priority adapter.
+  - Change 2 (`BUG-25`, in-band finalization during adapter work): in the terminal-observation branch, immediately before `build_reconciliation_record` and `write_reconciliation` (lines 538 to 542), read `cand.run_dir / _MANIFEST_FILENAME` again the same way. If the outcome is finalized, record `action="skipped_finalized"` with `run_id=_extract_run_id(None, manifest_data) or cand.run_id` and `status=<outcome>`, and write no sidecar. `key` is already in `resolved_keys` at that point, so the run is not passed to a lower-priority adapter.
   - Change 3 (`BUG-26`): add `TypeError` to the `except (ReconciliationWriteError, OSError, ValueError)` clause (line 569), so the run gets `action="error"` with the existing "Failed to write" message and the loop continues. `json.dumps` in `write_reconciliation` raises before any temporary file exists, so nothing is left behind. Do not add evidence normalization here (see Deferred).
   - Change 4 (`BUG-27`): in `_extract_raw_script` (lines 249 to 270), after the `invocation.script.basename` step and before `argv[0]`, return `_as_optional_str(inv["executable"].get("basename"))` when `invocation.executable` is a dict and that value is not `None`. The lock `script` stays first. The order then matches `src/pubrun/status.py` lines 819 to 827.
   - Tests to add:
@@ -110,10 +112,10 @@ Test rule for every E-item: build each run directory under `tmp_path` with the `
 
 ### Task group 5: Subsystem validation
 
-- [ ] E-05 Run the four reconciliation test files and `mypy`.
+- [ ] E-05 Run the four reconciliation test files and three-platform `mypy`.
   - Depends on: E-01, E-02, E-03, E-04, E-06
-  - Commands: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py --no-cov -p randomly`, then bare `mypy`, which reads `[tool.mypy]` in `pyproject.toml` (`files = ["src/pubrun"]`) exactly as CI does.
-  - Expected outcome: both commands exit `0` with zero failures and zero `mypy` errors.
+  - Commands: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py --no-cov -p randomly`, then `mypy`, `mypy --platform win32`, and `mypy --platform darwin` (matching the CI `typecheck` job in `CONTRIBUTING.md` lines 43 to 49, checking `src/pubrun` via `[tool.mypy]` in `pyproject.toml`).
+  - Expected outcome: all four commands exit `0` with zero test failures and zero `mypy` errors.
   - Execution state: pending
 
 ### Task group 6: Default registry lock
@@ -121,7 +123,7 @@ Test rule for every E-item: build each run directory under `tmp_path` with the `
 - [ ] E-06 Take `_DEFAULT_REGISTRY_LOCK` in `register_adapter` in `src/pubrun/reconcile/base.py` (`BUG-30`, part 2), with a test in `tests/test_reconcile_core.py`.
   - Depends on: none
   - Change 1: wrap the body of `register_adapter` (lines 215 to 219) in `with _DEFAULT_REGISTRY_LOCK:`. The lock is a `threading.RLock` (line 198), so a call made while the same thread holds it (for example from an entry-point loader) cannot deadlock. The race it closes: `_ensure_builtin_adapters_registered` (lines 201 to 212) checks `_DEFAULT_REGISTRY.get(name) is None` and then calls `register(..., replace=False)`; a `register_adapter` call from another thread between those two steps makes that `register` raise `ValueError`.
-  - Test to add, named `test_register_adapter_holds_default_registry_lock` (class `TestHostPathImportIsolation`, run in a fresh `sys.executable -c` subprocess built like `test_bare_import_pubrun_never_imports_pubrun_reconcile`, because the default registry is process-global): the child script replaces the instance attribute `pubrun.reconcile.base._DEFAULT_REGISTRY.get` with a wrapper that, on its first call for `"slurm"`, first computes the real result (`None`), then starts a thread calling `register_adapter(custom_slurm, replace=True)`, joins it with a 0.5 second timeout, and returns that saved result. After `get_default_registry(include_entry_points=False)` returns, the script joins the thread and prints `OK` when no `ValueError` was raised and `get("slurm") is custom_slurm`. The test asserts exit code `0` and `OK` in stdout. HEAD: the thread registers first and `get_default_registry` raises `ValueError`.
+  - Test to add, named `test_register_adapter_holds_default_registry_lock` (class `TestHostPathImportIsolation`, run in a fresh `sys.executable -c` subprocess built like `test_bare_import_pubrun_never_imports_pubrun_reconcile`, because the default registry is process-global): the child script replaces the instance attribute `pubrun.reconcile.base._DEFAULT_REGISTRY.get` with a wrapper that, on its first call for `"slurm"`, first computes the real result (`None`), then starts a thread calling `register_adapter(custom_slurm, replace=True)` (recording any exception raised in the thread), joins it with a 0.5 second timeout, and returns that saved result. After `get_default_registry(include_entry_points=False)` returns, the script joins the thread with a 5 second timeout, asserts `not thread.is_alive()` and that the thread recorded no exception, and prints `OK` when no `ValueError` was raised and `get("slurm") is custom_slurm`. The test asserts exit code `0` and `OK` in stdout. HEAD: the thread registers first and `get_default_registry` raises `ValueError`.
   - Expected outcome: the test passes, and `tests/test_reconcile_cli.py` registry tests (including `test_custom_override_registered_before_first_get_default_registry_preserved`) still pass in E-04.
   - Execution state: pending
 
@@ -182,7 +184,7 @@ Test rule for every E-item: build each run directory under `tmp_path` with the `
 - `tests/test_reconcile_core.py`: the E-01 tests (stale lock, finalization during adapter work, `TypeError` isolation, `exec` script name), the E-03 tests (sidecar variants, engine refusal), and the E-06 subprocess registry test.
 - `tests/test_reconcile_slurm.py`: the E-02 tests (`.extern`-only fallback with and without a `squeue` row, and the environment test).
 - E-04: `python -m pytest tests/test_reconcile_local.py tests/test_reconcile_cli.py -v --no-cov -p randomly`.
-- E-05: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py --no-cov -p randomly` and bare `mypy`.
+- E-05: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py --no-cov -p randomly`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
 - The CI matrix covers Windows and macOS; the environment test uses `monkeypatch.setenv` and the registry test uses `sys.executable`, so both run there.
 
 ## Spec / documentation sync
@@ -219,7 +221,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Paste the summary line of `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py --no-cov -p randomly` with exit code `0`, and the full output of bare `mypy` ending in `Success: no issues found`.
+  - Required evidence: Paste the summary line of `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py --no-cov -p randomly` with exit code `0`, and the full output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`, each exiting `0` and ending in `Success: no issues found`.
   - Observed evidence:
   - Result: pending
 

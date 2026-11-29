@@ -3,7 +3,7 @@
 - Subject-Id: hm25wu
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -133,3 +133,98 @@ AW-TIER: standard
 | D-3 | How to clean the Slurm environment | Drop `SQUEUE_*` and `SACCT_*` by prefix; pin `SLURM_TIME_FORMAT` | Fixed strip list; clean environment from scratch | Prefix covers all documented filters; keeping `SLURM_CONF` and `SLURM_CLUSTERS` preserves cluster selection | yes |
 | D-4 | Strictness of `load_reconciliation` | Schema patterns | Non-empty strings like `status.py` | The builder already enforces the patterns, so no valid sidecar is rejected | yes |
 | D-5 | Fix `BUG-26` by catching or by normalizing evidence | Catch `TypeError` here; normalization stays with `7q60g8` | Normalize in `write_reconciliation` | Smallest fix that saves the batch; avoids duplicating `7q60g8` E-02 | yes |
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-bugs-04-hm25wu-fix-out-of-band-reconciliation-engine-sidecar-and-slurm-bugs.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 after demotion from `reviewed` to `to-review`. `git status --short` was empty before review, and `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, `error: 0`, `warning: 0`, `info: 1` `IPD-Z603`). Prose structure, technical precision, and the Goal Mermaid diagram (requirement 12) remain clear and complete from Round 1; three concrete improvements were applied in place (PR-013 through PR-015).
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Front matter | `- Status: to-review` (no `- Readiness:`) | `- Status: reviewed`, `- Readiness: go-pending-approval` | Finalize Round 2 review |
+| Workflow history | Demotion entry at top | Prepended Round 2 `/plan-review` entry citing PR-013, PR-014, PR-015 | Record Round 2 outcome |
+| E-01 Change 2 | `run_id=_extract_run_id(None, manifest_data)` | `run_id=_extract_run_id(None, manifest_data) or cand.run_id` | PR-014 |
+| E-05, Required tests, V-05 | Bare `mypy` only ("exactly as CI does") | `mypy`, `mypy --platform win32`, and `mypy --platform darwin` matching CI (`CONTRIBUTING.md`:43-49) | PR-013 |
+| E-06 | Unbounded `thread.join()` without thread-exception capture | Bounded 5-second join (`assert not thread.is_alive()`) and assertion that the worker thread raised no exception | PR-015 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-bugs`, `- Order: 4`, `- Item-Dependencies: none`), eight `- Scope-Paths:`, seven E-items across four modules in `pubrun.reconcile` plus two docs, and orchestrator `u658v4` row 4.
+
+1. No: no spec, CLI option, output format, or schema change (`load_reconciliation` only enforces existing schema patterns).
+2. No: none of the listed security/commit/sandbox guard areas, though write-once sidecars cannot be overwritten once written.
+3. Moderate: four modules in one subsystem (`pubrun.reconcile`) plus two user docs.
+4. Yes: all eight modified paths are listed in `- Scope-Paths:`.
+5. Medium: a wrong finalized check writes a permanent wrong sidecar; edits are local and reversible in code.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked independently against the current workspace:
+  - `src/pubrun/reconcile/engine.py`: verified `_as_optional_str` (lines 117-121), `_read_json_dict_readonly` (lines 124-133), `_extract_manifest_outcome` (lines 136-149), `_extract_run_id` (lines 152-168), `_extract_raw_script` (lines 249-270), finalized check gated on `if not has_any_lock:` (lines 442-454), terminal write path and `resolved_keys` (lines 536-592), `except (ReconciliationWriteError, OSError, ValueError)` (line 569), and summary aggregation from `outcomes_by_key` (lines 618-640). Confirmed `cand.run_id` fallback in Change 2 prevents dropping `run_id` if a finalized manifest omits `run.run_id` (PR-014).
+  - `src/pubrun/status.py`: verified `raw_script_for_liveness` fallback order at lines 819-827 matches E-01 Change 4.
+  - `src/pubrun/reconcile/slurm.py`: verified `_ISO_TS_RE` (lines 37-41, matches `%Y-%m-%dT%H:%M:%S`), `_run_slurm_cmd` (lines 728-754), and the observation loop `continue` bug (lines 968-972). Verified `tests/test_reconcile_slurm.py`:386-409 asserts `TZ`/`LC_ALL` individually without pinning exact env key count, and `test_squeue_terminal_fallback_when_sacct_unavailable` (lines 525-562) confirms the fallback assertion shape.
+  - `src/pubrun/reconcile/sidecar.py` and `src/pubrun/reconcile/base.py`: verified `_ADAPTER_NAME_RE` and `_REASON_TOKEN_RE` (base.py:26-27, `\A...\Z` anchored so `.match` rejects trailing newlines; imported in sidecar.py:26-27), `load_reconciliation` (sidecar.py:227-251), `_DEFAULT_REGISTRY_LOCK` `RLock` (base.py:198), `_ensure_builtin_adapters_registered` (base.py:201-212), and `register_adapter` (base.py:215-219). Verified existing fixtures in `tests/test_reconcile_core.py` and `tests/test_reconcile_cli.py` (including `test_ansi_stripping_and_zero_dim_in_verbose_and_inspect` at line 450, which routes through `status.py`) will not regress under E-03.
+  - `docs/hpc.md`:220, `docs/functional_spec.md`:594, and `CONTRIBUTING.md`:43-49 verified. Found factual inaccuracy in E-05 claiming bare `mypy` alone matches CI (PR-013).
+
+### Step R2
+
+- Checked: E/V bijection (E-01 through E-07, V-01 through V-07), dependency graph, `- Scope-Paths:` completeness, and V-item falsifiability.
+- Found: E-05 and V-05 ran only bare `mypy` instead of all three CI platform checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) documented in `CONTRIBUTING.md`:43-49 (PR-013).
+- Reachability: every V-item demands pasted diffs or command output and is reachable by construction.
+
+### Step R3
+
+- Checked: test isolation, `-p randomly` safety, cross-platform portability, and deadlock/hang safety in E-06. Tightened E-06's subprocess registry test to use a bounded 5-second join (`assert not thread.is_alive()`) and assert that the worker thread recorded no exception (PR-015).
+
+### Step R4
+
+- Checked: A, C, D, E, F, right-sizing, and doc sync. All mechanisms verified sound against source files and existing tests; PR-013 and PR-014 closed the remaining validation and `run_id` fallback gaps.
+
+### Step R5
+
+- Checked through the eight reviewer personas:
+  - Testing and regression: aligned E-05/V-05 with CI's three-platform `mypy` gate (PR-013) and bounded E-06's worker-thread join (PR-015).
+  - Software engineer: preserved `cand.run_id` in E-01 Change 2 when a finalized manifest omits `run.run_id` (PR-014).
+  - QA/QC, Architect, UI/UX, Power user, Novice, Stakeholder: verified Round 1 decisions remain sound with no regressions.
+
+### Step R6
+
+- Checked: Round 1's `Size assessment: exception` with cohesion rationale and non-blocking split alternative remain accurate and justified.
+
+### Step R7
+
+- Checked: confirmed `.aw/records/plans/pending/` still contains `7q60g8` (Order 4, `a1128-edge`), `6i97se` (Order 3, `a1128-perf`), and `8h0pq4` (Order 2, `a1128-test`); `hm25wu`'s duplicate-work guidance and `7q60g8` carrier remain accurate.
+
+### Step S5
+
+- Checked: zero open questions require human decision under askme's three-way sort. All three Round 2 findings (PR-013 through PR-015) are Low remediation risk, resolved from repository evidence without changing scope or public contracts.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-013 | MEDIUM | IN-SCOPE | R2 CI parity | CONTRIBUTING.md:43-49; hm25wu E-05 line 115, V-05 line 222 | E-05 ran bare `mypy` only and claimed it matched CI, omitting `mypy --platform win32` and `mypy --platform darwin` that CI's `typecheck` job enforces. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-05, Required tests / validation, and V-05 to run `mypy`, `mypy --platform win32`, and `mypy --platform darwin`. |
+| PR-014 | LOW | IN-SCOPE | R4 E-01 Change 2 completeness | src/pubrun/reconcile/engine.py:536-542; hm25wu E-01 line 68 | Setting `run_id=_extract_run_id(None, manifest_data)` in the write-time re-check drops `cand.run_id` if the finalized manifest omits `run.run_id`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01 Change 2 to `run_id=_extract_run_id(None, manifest_data) or cand.run_id`. |
+| PR-015 | LOW | IN-SCOPE | R3 E-06 test safety | hm25wu E-06 line 124 | Unbounded `thread.join()` in the E-06 subprocess test would hang until the 120-second subprocess timeout on a lock regression, and did not explicitly assert the worker thread raised no exception. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added a 5-second bounded join (`not thread.is_alive()`) and thread-exception check to E-06. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-6 | Keep `slurm.py` `squeue` fallback `detail` wording unchanged? | Yes; leave `detail` string unchanged and document widened fallback in `docs/hpc.md` and `docs/functional_spec.md` | Rewrite `detail` to say "no usable row" | Avoids unnecessary string churn; docs and `evidence["query_source"]` already record the fallback cleanly | yes |
+
+### Step S6
+
+- Checked: re-read the full diff of `.aw/records/plans/pending/20261128-a1128-bugs-04-hm25wu-fix-out-of-band-reconciliation-engine-sidecar-and-slurm-bugs.ipd.md` after applying PR-013 through PR-015. Confirmed E-01, E-05, E-06, Required tests / validation, and V-05 agree with zero contradictions or stale counts ("both commands"). Verified `aw ipd lint --phase review-finalize --agent` exits `0` (`0` errors, `0` warnings) and `aw check reviews --agent` exits `0` (`conforms`).
+
+AW-REVIEW: DONE
