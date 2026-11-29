@@ -7,6 +7,9 @@
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_reconcile_consumers.py, tests/test_exec_consumers.py, tests/test_tui.py, docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z, executed:cs3zg3
 - Status: to-review
+- Coverage: pass
+- Coverage-Fingerprint: 585f9f814b48ab0ee7a9503bf45b2494f54b61ce73c0b646e5aade05d979284f
+- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: high
 - Set: a1128-func
@@ -19,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint 585f9f814b48, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 8 changes across 3 child Implementation Plan Documents (IPDs) (`scycky`, `h3m06z`, `cs3zg3`).
 
 ## Goal
