@@ -90,7 +90,8 @@ class TestResolveExecutable:
         res, code, msg = resolve_executable("custom_lookup_bin")
         assert code is None
         assert msg is None
-        assert res == os.path.abspath(str(tool))
+        assert res is not None
+        assert os.path.normcase(res) == os.path.normcase(os.path.abspath(str(tool)))
 
         res_miss, code_miss, _ = resolve_executable("nonexistent_cmd_xyz_12345")
         assert res_miss is None

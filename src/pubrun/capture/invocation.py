@@ -16,7 +16,7 @@ _JUPYTER_CONN_PREFIXES = tuple(flag + "=" for flag in _JUPYTER_CONN_FLAGS)
 
 
 def _get_orig_argv() -> List[str]:
-    """Return the original interpreter argv (sys.orig_argv on 3.10+, /proc fallback on Linux)."""
+    """Return the original interpreter argv (sys.orig_argv on 3.10+, OS fallbacks on 3.8-3.9)."""
     orig = getattr(sys, "orig_argv", None)
     if isinstance(orig, list) and orig:
         return [str(tok) for tok in orig]
@@ -29,6 +29,51 @@ def _get_orig_argv() -> List[str]:
                     parts.pop()
                 return parts
         except OSError:
+            pass
+    elif sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            get_cmd = ctypes.windll.kernel32.GetCommandLineW
+            get_cmd.restype = wintypes.LPCWSTR
+            cmdline = get_cmd()
+            if cmdline:
+                cmd_to_argv = ctypes.windll.shell32.CommandLineToArgvW
+                cmd_to_argv.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+                cmd_to_argv.restype = ctypes.POINTER(wintypes.LPWSTR)
+                argc = ctypes.c_int(0)
+                argv_ptr = cmd_to_argv(cmdline, ctypes.byref(argc))
+                if argv_ptr:
+                    try:
+                        return [
+                            argv_ptr[i]
+                            for i in range(argc.value)
+                            if argv_ptr[i] is not None
+                        ]
+                    finally:
+                        local_free = ctypes.windll.kernel32.LocalFree
+                        local_free.argtypes = [ctypes.c_void_p]
+                        local_free.restype = ctypes.c_void_p
+                        local_free(argv_ptr)
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            import ctypes
+
+            lib = ctypes.CDLL(None)
+            lib._NSGetArgc.restype = ctypes.POINTER(ctypes.c_int)
+            lib._NSGetArgv.restype = ctypes.POINTER(ctypes.POINTER(ctypes.c_char_p))
+            argc_val = lib._NSGetArgc().contents.value
+            argv_ptr = lib._NSGetArgv().contents
+            if argc_val > 0 and argv_ptr:
+                return [
+                    os.fsdecode(argv_ptr[i])
+                    for i in range(argc_val)
+                    if argv_ptr[i] is not None
+                ]
+        except Exception:
             pass
     return []
 

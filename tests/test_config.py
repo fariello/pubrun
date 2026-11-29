@@ -446,7 +446,7 @@ class TestUpwardDiscoveryAndConfigRelativeOutputDir:
         # When env var IS set to an absolute path, uses env var value
         target_abs = str(tmp_path / "scratch_root")
         monkeypatch.setenv("TEST_SCRATCH_VAR", target_abs)
-        assert resolve_config()["core"]["output_dir"] == str(Path(target_abs) / "stage1")
+        assert Path(resolve_config()["core"]["output_dir"]) == Path(target_abs) / "stage1"
 
         # Unexpanded $VAR logs a warning
         (proj / ".pubrun.toml").write_text('[core]\noutput_dir = "$DEFINITELY_UNSET_XYZ/runs"\n', encoding="utf-8")

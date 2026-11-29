@@ -92,11 +92,11 @@ class TestRootsRegistryStore:
             encoding="utf-8",
         )
         cfg, prov = resolve_config_with_provenance()
-        expected_cfg_state = str(tmp_path / "cfg_state" / "nested")
-        assert cfg["registry"]["state_dir"] == expected_cfg_state
+        expected_cfg_state = tmp_path / "cfg_state" / "nested"
+        assert Path(cfg["registry"]["state_dir"]) == expected_cfg_state
         assert prov["registry.state_dir"]["layer"] == "local"
-        assert prov["registry.state_dir"]["value"] == expected_cfg_state
-        assert roots.get_registry_dir(cfg) == Path(expected_cfg_state) / "roots"
+        assert Path(prov["registry.state_dir"]["value"]) == expected_cfg_state
+        assert roots.get_registry_dir(cfg) == expected_cfg_state / "roots"
 
         # PUBRUN_STATE_DIR overrides [registry].state_dir
         monkeypatch.setenv("PUBRUN_STATE_DIR", str(tmp_path / "env_state"))
