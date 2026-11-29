@@ -49,7 +49,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Status and diagnostic report consumers
 
-- [ ] E-01 Update `src/pubrun/status.py` to support `entrypoint_type == "exec"` manifests and `run.parent_run_id`:
+- [x] E-01 Update `src/pubrun/status.py` to support `entrypoint_type == "exec"` manifests and `run.parent_run_id`:
   - In `_display_script_name`: add optional keyword parameter `executable_data: Optional[Dict[str, Any]] = None`; when `entrypoint_type == "exec"`, return `executable_data["basename"].strip()` if it is a non-empty string, else fall back to `Path(argv[0]).name` when `argv` has a non-empty string `argv[0]`, else return `None`.
   - In `RunInfo.__init__`: initialize `self.parent_run_id: Optional[str] = None` and `self.entrypoint_type: Optional[str] = None` so degraded, directory-name, and lock-loaded `RunInfo` instances always define both attributes.
   - In `RunInfo._load_from_manifest`:
@@ -63,9 +63,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Preserve exact existing output for all non-`exec` runs.
   - Depends on: none
   - Expected outcome: `pubrun status` displays the wrapped executable's basename, verifies live PID liveness accurately, preserves `exec`/`parent_run_id` metadata across lock enrichment and crash closeout, and shows `Parent Run` in `render_inspect` and `render_verbose_list` when set.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Update `src/pubrun/report/diagnostics.py` so `pubrun show` and `pubrun res`/`cpu`/`mem` render `exec` runs cleanly without Python-only placeholders:
+- [x] E-02 Update `src/pubrun/report/diagnostics.py` so `pubrun show` and `pubrun res`/`cpu`/`mem` render `exec` runs cleanly without Python-only placeholders:
   - Add a small shared helper (used by both `print_report` and `print_resources_report`) that checks `inv.get("entrypoint_type") == "exec"` and `_as_dict(inv.get("executable"))` to return `("Executable", <sanitized basename or argv[0] or "unknown">)` for `exec` runs and `("Script", <existing script_name>)` for non-`exec` runs.
   - Sanitize every newly displayed manifest string (`executable` fields, `container` fields, `parent_run_id`, `run_label`, and suppressed `detail`) via `_sanitize_inline` (never emitting `Colors.DIM`) so untrusted manifest text cannot inject terminal ANSI escapes or control characters.
   - In `print_report`:
@@ -79,11 +79,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Preserve exact existing formatting for Python runs (`entrypoint_type != "exec"`).
   - Depends on: none
   - Expected outcome: `pubrun show` (across `--basic`, `--standard`, `--deep`, and `packages` views) and `pubrun res`/`cpu`/`mem` display sanitized executable identity, container metadata, parent run linkage, and suppressed Python/packages clearly with zero `None (vunknown)` or `<interactive or module>` placeholders.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Reproducibility assessment and computational methods consumers
 
-- [ ] E-03 Update `src/pubrun/report/reproducibility.py` and `src/pubrun/report/methods.py` for honest assessment and prose on `entrypoint_type == "exec"` runs:
+- [x] E-03 Update `src/pubrun/report/reproducibility.py` and `src/pubrun/report/methods.py` for honest assessment and prose on `entrypoint_type == "exec"` runs:
   - In `src/pubrun/report/reproducibility.py`:
     - In `_assess_source`: when `entrypoint_type == "exec"`, extract `exec_info = _dict_field(inv_dict, "executable")`, `exec_sha256 = _str_field(exec_info, "sha256")`, and `container_sha256 = _str_field(_dict_field(exec_info, "container"), "image_sha256")`, setting `has_exec_hash = bool(exec_sha256 or container_sha256)`. Emit an informational `executable_unhashed` finding only when `not commit` and `not has_exec_hash` (and include `"executable_unhashed"` in the `"uncertain"` code tuple). Update category status, evidence status, and summary so that when `has_exec_hash` is true and `warn_count == 0` (and `"git_dirty_not_checked"` is absent), `source` achieves `status="adequate"` and `evidence_status="observed"` (or `git_ev` when `commit` is also present) even outside a Git repository (`git_unavailable`/`git_commit_missing`/`git_off`), with an honest summary naming the recorded executable/container SHA-256.
     - In `_assess_runtime`: when `entrypoint_type == "exec"` and `py_status == "suppressed"`, do **not** emit `python_runtime_missing`; evaluate `has_exec = bool(exec_info.get("path") or exec_info.get("real_path") or exec_info.get("basename") or exec_info.get("invoked"))`, emit an informational `executable_identity_missing` finding only when `not has_exec`, set `evidence_status="observed"` when `has_exec or has_host_os`, allow `status="adequate"` when executable and host metadata are present without warnings or missing-info codes, and render `cat_summary` as `"Executable, host OS, and hardware metadata recorded{note}."` rather than claiming Python runtime metadata.
@@ -97,11 +97,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Preserve exact existing behavior for Python runs (`entrypoint_type != "exec"`).
   - Depends on: none
   - Expected outcome: `pubrun inspect` (base and `--preflight`) and `pubrun methods` (single-run and multi-run, Markdown and LaTeX) assess and describe `exec` runs accurately without false Python warnings, false `sparse_or_legacy_manifest`/`subprocess_tracking_off` findings, broken LaTeX escaping, or `Python unknown` text.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Consumer unit and regression tests
 
-- [ ] E-04 Create `tests/test_exec_consumers.py` covering all four downstream consumers on schema-valid `entrypoint_type == "exec"` manifests:
+- [x] E-04 Create `tests/test_exec_consumers.py` covering all four downstream consumers on schema-valid `entrypoint_type == "exec"` manifests:
   - Validate test fixture manifests against `schemas/manifest.schema.json` (native Executable and Linkable Format (ELF) binary, R/DuckDB runtime with `version`, container invocation with `docker` + `image` and `.sif` `image_sha256`, nested run with `parent_run_id` and `run_label`, and live `.pubrun.lock` with `exec_wrapper: True`).
   - Test `src/pubrun/status.py`: `RunInfo` extracts `script == executable.basename`, `parent_run_id`, and `entrypoint_type == "exec"` from both manifest and `.pubrun.lock` (including `_enrich_from_manifest`), `render_inspect` and `render_verbose_list` include sanitized `Parent Run` and `Executable:` linkage, `close_out_crashed_run` preserves `exec` and `parent_run_id` from lock-only crashed runs, and live `status` uses `executable.basename` for PID liveness.
   - Test `src/pubrun/report/diagnostics.py`: `print_report` (`--basic`, `--standard`, `--deep`, and `section="packages"`) and `print_resources_report` display `Executable`, path, format, SHA-256 prefix, version, container image, `Parent Run`, `Label`, and suppressed Python/packages without `None (vunknown)`, `<interactive or module>`, or `Colors.DIM`, and strip injected ANSI escape/control sequences from manifest strings.
@@ -109,7 +109,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test `src/pubrun/report/methods.py::generate_report` (`markdown` and `latex`, including underscores such as `my_solver_v2` escaped in LaTeX and attached `data_files` provenance note) and `generate_report_multi` (homogeneous `exec` set, heterogeneous `exec` set displaying `Executable` variance, and mixed Python + `exec` set): asserts output names the executable/runtime/container and contains zero `"Python unknown"` strings while preserving pure-Python output.
   - Depends on: E-01, E-02, E-03
   - Expected outcome: All tests in `tests/test_exec_consumers.py` and existing consumer regression suites pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -165,25 +165,84 @@ None. All consumer signatures, section status helpers, category constants, and s
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_consumers.py tests/test_status.py -v` exiting `0`, demonstrating `src/pubrun/status.py::RunInfo`, `render_inspect`, `render_verbose_list`, and `close_out_crashed_run` (`E-01`) extract `executable.basename`, live PID liveness name, `entrypoint_type`, and `parent_run_id` while preserving Python run behavior.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_consumers.py tests/test_status.py -v
+    collected 131 items
+    tests/test_exec_consumers.py::TestStatusExecSupport::test_display_script_name_exec_precedence_and_python_parity PASSED [  1%]
+    tests/test_exec_consumers.py::TestStatusExecSupport::test_run_info_from_manifest_and_degraded_instances PASSED [  2%]
+    tests/test_exec_consumers.py::TestStatusExecSupport::test_run_info_from_lock_and_enrich_from_manifest PASSED [  3%]
+    tests/test_exec_consumers.py::TestStatusExecSupport::test_live_manifest_uses_executable_basename_for_liveness PASSED [  3%]
+    tests/test_exec_consumers.py::TestStatusExecSupport::test_render_inspect_and_verbose_list_exec_and_sanitization PASSED [  4%]
+    tests/test_exec_consumers.py::TestStatusExecSupport::test_close_out_crashed_run_preserves_exec_and_parent_run_id PASSED [  5%]
+    ============================= 131 passed in 17.78s =============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_consumers.py tests/test_show_sections.py tests/test_reports.py -v` exiting `0`, demonstrating `src/pubrun/report/diagnostics.py::print_report`, `_print_packages_block`, and `print_resources_report` (`E-02`) render sanitized `Executable`, container details, `Parent Run`, `Label`, and suppressed Python/packages without `None (vunknown)`, `<interactive or module>`, or `Colors.DIM`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_consumers.py tests/test_show_sections.py tests/test_reports.py -v
+    collected 164 items
+    tests/test_exec_consumers.py::TestDiagnosticsExecSupport::test_print_report_basic_standard_deep_and_packages PASSED [  4%]
+    tests/test_exec_consumers.py::TestDiagnosticsExecSupport::test_print_report_sha256_skipped_and_suppressed_without_detail PASSED [  5%]
+    tests/test_exec_consumers.py::TestDiagnosticsExecSupport::test_print_report_sanitizes_ansi_and_control_characters PASSED [  6%]
+    tests/test_exec_consumers.py::TestDiagnosticsExecSupport::test_print_resources_report_and_python_parity PASSED [  6%]
+    ============================= 164 passed in 8.65s ==============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_consumers.py tests/test_reproducibility_assessment.py tests/test_methods_multi.py tests/test_report_subpackage_integrity.py -v` exiting `0`, demonstrating `src/pubrun/report/reproducibility.py::assess_run` (base and preflight) and `src/pubrun/report/methods.py::generate_report` / `generate_report_multi` (`E-03`) handle `exec` manifests honestly and preserve host import isolation.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_consumers.py tests/test_reproducibility_assessment.py tests/test_methods_multi.py tests/test_report_subpackage_integrity.py -v
+    collected 74 items
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_exec_manifest_outside_git_with_binary_hash_is_honest PASSED [ 16%]
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_exec_manifest_with_subprocesses_enabled_false_skips_warning PASSED [ 17%]
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_container_image_sha256_satisfies_source_outside_git PASSED [ 18%]
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_unhashed_exec_outside_git_emits_executable_unhashed PASSED [ 20%]
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_exec_missing_executable_identity_flags_runtime PASSED [ 21%]
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_exec_preflight_records_python_version_not_checked PASSED [ 22%]
+    tests/test_exec_consumers.py::TestReproducibilityExecSupport::test_python_manifest_reproducibility_behavior_preserved PASSED [ 24%]
+    tests/test_exec_consumers.py::TestMethodsExecSupport::test_generate_report_markdown_and_latex_for_exec_variants PASSED [ 25%]
+    tests/test_exec_consumers.py::TestMethodsExecSupport::test_generate_report_multi_homogeneous_heterogeneous_mixed_and_python PASSED [ 27%]
+    tests/test_report_subpackage_integrity.py::test_bare_import_pubrun_isolates_report_only_modules PASSED [ 98%]
+    ============================= 74 passed in 13.32s ==============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of Commands 1 (including `-p randomly` on `tests/test_exec_consumers.py` when `pytest-randomly` is installed), 2, and 3 from `## Required tests / validation` confirming `tests/test_exec_consumers.py`, all consumer regression suites, three-platform `mypy`, and `scripts/sanitize_paths.py --check --all` all exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_consumers.py tests/test_status.py tests/test_show_sections.py tests/test_reports.py tests/test_methods_multi.py tests/test_reproducibility_assessment.py tests/test_report_subpackage_integrity.py -v
+    collected 329 items
+    ============================= 329 passed in 30.24s =============================
+    exit 0
+
+    $ python3 -m pytest tests/test_exec_consumers.py -p randomly -v
+    Using --randomly-seed=2118399872
+    collected 20 items
+    ============================== 20 passed in 0.46s ==============================
+    exit 0
+
+    $ python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun
+    Success: no issues found in 88 source files
+    Success: no issues found in 88 source files
+    Success: no issues found in 88 source files
+    exit 0
+
+    $ python3 scripts/sanitize_paths.py --check --all
+    (no findings; exit 0)
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

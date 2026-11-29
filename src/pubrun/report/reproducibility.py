@@ -427,6 +427,11 @@ def _assess_source(
     script = _dict_field(inv_dict, "script")
     script_sha256 = script.get("sha256") if isinstance(script.get("sha256"), str) else None
 
+    exec_info = _dict_field(inv_dict, "executable") if entrypoint_type == "exec" else {}
+    exec_sha256 = _str_field(exec_info, "sha256")
+    container_sha256 = _str_field(_dict_field(exec_info, "container"), "image_sha256")
+    has_exec_hash = bool(exec_sha256 or container_sha256)
+
     if entrypoint_type == "script" and not script_sha256:
         skip_reason = script.get("sha256_skipped")
         reason_text = f" ({skip_reason})" if isinstance(skip_reason, str) and skip_reason else ""
@@ -445,6 +450,24 @@ def _assess_source(
                 },
             )
         )
+    elif entrypoint_type == "exec" and not commit and not has_exec_hash:
+        skip_reason = exec_info.get("sha256_skipped")
+        reason_text = f" ({skip_reason})" if isinstance(skip_reason, str) and skip_reason else ""
+        findings.append(
+            _make_finding(
+                INFO,
+                "executable_unhashed",
+                f"Wrapped executable has no recorded SHA-256 content hash{reason_text}.",
+                "Track the workload in a clean Git commit or ensure the executable or container image is within the hash size limit so binary identity is recorded.",
+                category="source",
+                evidence_status="not_checked",
+                impact="informational",
+                details={
+                    "executable_path": exec_info.get("real_path") or exec_info.get("path"),
+                    "sha256_skipped": skip_reason,
+                },
+            )
+        )
 
     codes = [f["code"] for f in findings]
     warn_count = sum(1 for f in findings if f["severity"] == WARN)
@@ -454,11 +477,24 @@ def _assess_source(
         cat_status = "mismatch"
     elif warn_count > 0:
         cat_status = "gaps"
-    elif (not git_dict or git_status == "suppressed") and not script_sha256:
+    elif has_exec_hash and "git_dirty_not_checked" not in codes:
+        cat_status = "adequate"
+    elif (
+        (not git_dict or git_status == "suppressed")
+        and not script_sha256
+        and not has_exec_hash
+        and "executable_unhashed" not in codes
+    ):
         cat_status = "not_checked"
     elif any(
         code in codes
-        for code in ("git_unavailable", "git_commit_missing", "git_dirty_not_checked", "script_unhashed")
+        for code in (
+            "git_unavailable",
+            "git_commit_missing",
+            "git_dirty_not_checked",
+            "script_unhashed",
+            "executable_unhashed",
+        )
     ):
         cat_status = "uncertain"
     else:
@@ -466,17 +502,45 @@ def _assess_source(
 
     if commit:
         cat_ev = git_ev
-    elif script_sha256:
+    elif script_sha256 or has_exec_hash:
         cat_ev = "observed"
-    elif git_status == "suppressed" or (not git_dict and not script):
+    elif git_status == "suppressed" or (not git_dict and not script and not exec_info):
         cat_ev = "not_checked"
     else:
         cat_ev = "unavailable"
 
     if cat_status == "adequate":
         src_note = " (inherited from parent snapshot)" if git_inherited else ""
-        if commit:
+        if commit and has_exec_hash:
+            if exec_sha256 and container_sha256:
+                cat_summary = (
+                    f"Clean Git commit {short_commit} recorded{src_note} with executable "
+                    f"SHA-256 {exec_sha256[:12]} and container image SHA-256 {container_sha256[:12]}."
+                )
+            elif container_sha256:
+                cat_summary = (
+                    f"Clean Git commit {short_commit} recorded{src_note} with container "
+                    f"image SHA-256 {container_sha256[:12]}."
+                )
+            else:
+                assert exec_sha256 is not None
+                cat_summary = (
+                    f"Clean Git commit {short_commit} recorded{src_note} with executable "
+                    f"SHA-256 {exec_sha256[:12]}."
+                )
+        elif commit:
             cat_summary = f"Clean Git commit {short_commit} recorded{src_note}."
+        elif has_exec_hash:
+            if exec_sha256 and container_sha256:
+                cat_summary = (
+                    f"Executable SHA-256 {exec_sha256[:12]} and container image "
+                    f"SHA-256 {container_sha256[:12]} recorded."
+                )
+            elif container_sha256:
+                cat_summary = f"Container image SHA-256 {container_sha256[:12]} recorded."
+            else:
+                assert exec_sha256 is not None
+                cat_summary = f"Executable SHA-256 {exec_sha256[:12]} recorded."
         else:
             cat_summary = "Entrypoint script SHA-256 hash recorded."
     elif warn_count > 0:
@@ -550,10 +614,34 @@ def _assess_runtime(
             )
         )
 
+    inv_dict = _dict_field(manifest, "invocation")
+    entrypoint_type = inv_dict.get("entrypoint_type")
+    is_exec_suppressed_py = entrypoint_type == "exec" and py_status == "suppressed"
+    exec_info = _dict_field(inv_dict, "executable") if is_exec_suppressed_py else {}
+    has_exec = bool(
+        exec_info.get("path")
+        or exec_info.get("real_path")
+        or exec_info.get("basename")
+        or exec_info.get("invoked")
+    )
+
     has_python = bool(python_dict.get("version"))
     has_host_os = bool(host_dict.get("os_name"))
 
-    if not has_python and py_status not in ("failed", "timeout", "partial"):
+    if is_exec_suppressed_py:
+        if not has_exec:
+            findings.append(
+                _make_finding(
+                    INFO,
+                    "executable_identity_missing",
+                    "Wrapped executable identity was not recorded in the manifest.",
+                    "Ensure executable identity capture succeeds so the binary path and basename are documented.",
+                    category="runtime",
+                    evidence_status="unavailable",
+                    impact="informational",
+                )
+            )
+    elif not has_python and py_status not in ("failed", "timeout", "partial"):
         findings.append(
             _make_finding(
                 INFO,
@@ -588,20 +676,34 @@ def _assess_runtime(
     info_count = sum(1 for f in findings if f["severity"] == INFO)
 
     any_inherited = bool(python_dict.get("is_hydrated") or hw_dict.get("is_hydrated"))
-    if any_inherited and (has_python or hw_dict):
-        cat_ev = "inherited"
-    elif has_python or has_host_os:
-        cat_ev = "observed"
-    elif not python_dict and not host_dict and not hw_dict:
-        cat_ev = "not_checked"
+    if is_exec_suppressed_py:
+        if any_inherited and (has_exec or hw_dict):
+            cat_ev = "inherited"
+        elif has_exec or has_host_os:
+            cat_ev = "observed"
+        elif not exec_info and not host_dict and not hw_dict:
+            cat_ev = "not_checked"
+        else:
+            cat_ev = "unavailable"
     else:
-        cat_ev = "unavailable"
+        if any_inherited and (has_python or hw_dict):
+            cat_ev = "inherited"
+        elif has_python or has_host_os:
+            cat_ev = "observed"
+        elif not python_dict and not host_dict and not hw_dict:
+            cat_ev = "not_checked"
+        else:
+            cat_ev = "unavailable"
 
     if any(f.get("comparison") == "mismatch" for f in findings):
         cat_status = "mismatch"
     elif any(f["severity"] == WARN and f.get("impact") == "material" for f in findings):
         cat_status = "gaps"
-    elif not python_dict and not host_dict and not hw_dict:
+    elif (
+        (not exec_info and not host_dict and not hw_dict)
+        if is_exec_suppressed_py
+        else (not python_dict and not host_dict and not hw_dict)
+    ):
         cat_status = "not_checked"
     elif codes:
         cat_status = "uncertain"
@@ -610,7 +712,10 @@ def _assess_runtime(
 
     if cat_status == "adequate":
         note = " (partially inherited from parent snapshot)" if any_inherited else ""
-        cat_summary = f"Python runtime, host OS, and hardware metadata recorded{note}."
+        if is_exec_suppressed_py:
+            cat_summary = f"Executable, host OS, and hardware metadata recorded{note}."
+        else:
+            cat_summary = f"Python runtime, host OS, and hardware metadata recorded{note}."
     elif "different_host" in codes:
         cat_summary = (
             f"Run executed on '{run_host}' rather than current host '{current_hostname}'."
@@ -642,6 +747,19 @@ def _assess_dependencies(
     pkg_status = _capture_state_status(pkg_dict)
     pkg_inherited = bool(pkg_dict.get("is_hydrated"))
     pkg_ev = "inherited" if pkg_inherited else "observed"
+
+    inv_dict = _dict_field(manifest, "invocation")
+    if inv_dict.get("entrypoint_type") == "exec" and pkg_status == "suppressed":
+        return [], {
+            "name": "dependencies",
+            "label": CATEGORY_LABELS["dependencies"],
+            "status": "not_checked",
+            "evidence_status": "not_checked",
+            "summary": "Non-Python exec run; Python package inventory is not applicable.",
+            "finding_codes": [],
+            "warn_count": 0,
+            "info_count": 0,
+        }
 
     if pkg_status == "suppressed":
         findings.append(
@@ -1455,36 +1573,39 @@ def _assess_capture_completeness(
         )
 
     # 8. Subprocess tracking flag vs empty subprocess list (preserves checks.py).
+    inv_dict = _dict_field(manifest, "invocation")
+    is_exec_entrypoint = inv_dict.get("entrypoint_type") == "exec"
     cap = manifest.get("capture")
     subs = manifest.get("subprocesses")
     subs_list = subs if isinstance(subs, list) else []
     sub_flag = cap.get("subprocesses_enabled") if isinstance(cap, dict) else None
-    if sub_flag is False:
-        findings.append(
-            _make_finding(
-                WARN,
-                "subprocess_tracking_off",
-                "subprocess tracking was OFF - no child processes were recorded.",
-                "Enable `[capture.subprocesses].enabled = true` to record subprocess calls.",
-                category="capture_completeness",
-                evidence_status="unavailable",
-                impact="material",
+    if not is_exec_entrypoint:
+        if sub_flag is False:
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "subprocess_tracking_off",
+                    "subprocess tracking was OFF - no child processes were recorded.",
+                    "Enable `[capture.subprocesses].enabled = true` to record subprocess calls.",
+                    category="capture_completeness",
+                    evidence_status="unavailable",
+                    impact="material",
+                )
             )
-        )
-    elif sub_flag is None and not subs_list:
-        findings.append(
-            _make_finding(
-                INFO,
-                "subprocess_unknown",
-                "no subprocesses were recorded - either subprocess tracking was disabled "
-                "or none were spawned (this run's manifest predates the enabled-flag, so it "
-                "cannot be determined).",
-                "pubrun records subprocesses only when `[capture.subprocesses]` is enabled.",
-                category="capture_completeness",
-                evidence_status="unavailable",
-                impact="informational",
+        elif sub_flag is None and not subs_list:
+            findings.append(
+                _make_finding(
+                    INFO,
+                    "subprocess_unknown",
+                    "no subprocesses were recorded - either subprocess tracking was disabled "
+                    "or none were spawned (this run's manifest predates the enabled-flag, so it "
+                    "cannot be determined).",
+                    "pubrun records subprocesses only when `[capture.subprocesses]` is enabled.",
+                    category="capture_completeness",
+                    evidence_status="unavailable",
+                    impact="informational",
+                )
             )
-        )
 
     # 9. Determinism / random seeds.
     det = manifest.get("determinism")
@@ -1511,7 +1632,10 @@ def _assess_capture_completeness(
     has_schema_version = isinstance(manifest.get("schema_version"), str) and bool(
         manifest.get("schema_version")
     )
-    has_capture_flags = isinstance(cap, dict) and "subprocesses_enabled" in cap
+    has_capture_flags = (
+        (isinstance(cap, dict) and "subprocesses_enabled" in cap)
+        or is_exec_entrypoint
+    )
     is_sparse_or_legacy = (not has_schema_version) or (not has_capture_flags) or (present_core < 4)
     if is_sparse_or_legacy:
         findings.append(
@@ -2215,7 +2339,23 @@ def _preflight_runtime(
     )
     cur_ver_str = f"{cur_major}.{cur_minor}.{cur_patch}"
 
-    if not python_dict or py_cap == "suppressed":
+    inv_dict = _dict_field(manifest_dict, "invocation")
+    entrypoint_type = inv_dict.get("entrypoint_type")
+
+    if entrypoint_type == "exec" and py_cap == "suppressed":
+        checks.append(
+            _make_preflight_check(
+                "python_version",
+                "runtime",
+                "not_checked",
+                "not_checked",
+                "informational",
+                INFO,
+                "Non-Python exec run; Python interpreter version check is not applicable.",
+                details={"entrypoint_type": "exec"},
+            )
+        )
+    elif not python_dict or py_cap == "suppressed":
         checks.append(
             _make_preflight_check(
                 "python_version",

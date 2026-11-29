@@ -236,6 +236,183 @@ def extract_highlighted_packages(manifest: Dict[str, Any]) -> List[str]:
     return found
 
 
+def _is_exec_manifest(manifest: Any) -> bool:
+    """Return True when ``manifest`` records an ``entrypoint_type == 'exec'`` run."""
+    return _as_dict(_as_dict(manifest).get("invocation")).get("entrypoint_type") == "exec"
+
+
+def _extract_exec_summary_parts(m: Dict[str, Any]) -> Dict[str, Optional[str]]:
+    """Extract normalized display fields for an ``entrypoint_type == 'exec'`` manifest."""
+    inv = _as_dict(m.get("invocation"))
+    exec_info = _as_dict(inv.get("executable"))
+
+    raw_base = exec_info.get("basename")
+    if isinstance(raw_base, str) and raw_base.strip():
+        exe_name = raw_base.strip()
+    else:
+        raw_argv = inv.get("argv")
+        if (
+            isinstance(raw_argv, list)
+            and raw_argv
+            and isinstance(raw_argv[0], str)
+            and raw_argv[0].strip()
+        ):
+            token = raw_argv[0].strip()
+            exe_name = token.replace("\\", "/").rsplit("/", 1)[-1] or token
+        else:
+            exe_name = "unknown executable"
+
+    raw_ver = exec_info.get("version")
+    exe_version = raw_ver.strip() if isinstance(raw_ver, str) and raw_ver.strip() else None
+
+    raw_sha = exec_info.get("sha256")
+    exe_sha = raw_sha.strip() if isinstance(raw_sha, str) and raw_sha.strip() else None
+
+    container = _as_dict(exec_info.get("container"))
+    raw_c_runtime = container.get("runtime")
+    c_runtime = (
+        raw_c_runtime.strip()
+        if isinstance(raw_c_runtime, str) and raw_c_runtime.strip()
+        else None
+    )
+    raw_c_image = container.get("image")
+    c_image = (
+        raw_c_image.strip()
+        if isinstance(raw_c_image, str) and raw_c_image.strip()
+        else None
+    )
+    raw_c_sha = container.get("image_sha256")
+    c_sha = (
+        raw_c_sha.strip()
+        if isinstance(raw_c_sha, str) and raw_c_sha.strip()
+        else None
+    )
+
+    return {
+        "name": exe_name,
+        "version": exe_version,
+        "sha256": exe_sha,
+        "container_runtime": c_runtime,
+        "container_image": c_image,
+        "container_sha256": c_sha,
+    }
+
+
+def _render_exec_methods_body(
+    m: Dict[str, Any],
+    *,
+    format_type: str,
+    os_name: str,
+    cpu_model: str,
+    ram_gb: float,
+    gpu_text: str,
+    git_commit: str,
+    short_commit: str,
+    git_repo_text: str,
+    pubrun_version_text: str,
+) -> str:
+    """Render publication-ready methods prose for an ``entrypoint_type == 'exec'`` run."""
+    parts = _extract_exec_summary_parts(m)
+    exe_name = parts["name"] or "unknown executable"
+    exe_version = parts["version"]
+    exe_sha = parts["sha256"]
+    c_runtime = parts["container_runtime"]
+    c_image = parts["container_image"]
+    c_sha = parts["container_sha256"]
+
+    has_git_commit = git_commit not in ("unknown", "unavailable")
+
+    if format_type == "latex":
+        exe_name_disp = _escape_latex(exe_name)
+        exe_details: List[str] = []
+        if exe_version:
+            exe_details.append(f"version {_escape_latex(exe_version)}")
+        if exe_sha:
+            exe_details.append(f"SHA-256 \\texttt{{{_escape_latex(exe_sha[:12])}}}")
+        detail_suffix = f" ({', '.join(exe_details)})" if exe_details else ""
+
+        container_clause = ""
+        if c_runtime and c_image:
+            container_clause = (
+                f", invoking container image \\texttt{{{_escape_latex(c_image)}}} "
+                f"via {_escape_latex(c_runtime)}"
+            )
+        elif c_image:
+            container_clause = f", using container image \\texttt{{{_escape_latex(c_image)}}}"
+        elif c_runtime:
+            container_clause = f", via {_escape_latex(c_runtime)}"
+        if container_clause and c_sha:
+            container_clause += f" (image SHA-256 \\texttt{{{_escape_latex(c_sha[:12])}}})"
+
+        exec_sentence = (
+            f"The workload ran using the executable \\texttt{{{exe_name_disp}}}"
+            f"{detail_suffix}{container_clause}."
+        )
+        if has_git_commit:
+            git_sentence = (
+                "To facilitate computational reproducibility, the exact state of the "
+                f"source code was archived at Git commit \\texttt{{{short_commit}}}{git_repo_text}."
+            )
+        else:
+            git_sentence = "No Git source commit was recorded for this run."
+
+        return (
+            "\\subsection*{Computational Methods}\n\n"
+            f"Computational experiments were executed on a machine running {os_name} "
+            f"equipped with an {cpu_model} processor and {ram_gb} GB of RAM{gpu_text}. "
+            f"{exec_sentence}\n\n"
+            f"{git_sentence} Environment and execution provenance were captured with "
+            f"{pubrun_version_text} \\cite{{fariello_pubrun_2026}}.\n\n"
+            "%% Ensure you add the following to your .bib file:\n"
+            "%% @software{fariello_pubrun_2026,\n"
+            "%%   author    = {Gabriele Fariello},\n"
+            "%%   title     = {pubrun: Low-friction execution provenance for Python research},\n"
+            "%%   year      = {2026},\n"
+            "%%   doi       = {10.5281/zenodo.20801582},\n"
+            "%%   url       = {https://github.com/fariello/pubrun}\n"
+            "%% }"
+        )
+
+    exe_details = []
+    if exe_version:
+        exe_details.append(f"version {exe_version}")
+    if exe_sha:
+        exe_details.append(f"SHA-256 `{exe_sha[:12]}`")
+    detail_suffix = f" ({', '.join(exe_details)})" if exe_details else ""
+
+    container_clause = ""
+    if c_runtime and c_image:
+        container_clause = f", invoking container image `{c_image}` via {c_runtime}"
+    elif c_image:
+        container_clause = f", using container image `{c_image}`"
+    elif c_runtime:
+        container_clause = f", via {c_runtime}"
+    if container_clause and c_sha:
+        container_clause += f" (image SHA-256 `{c_sha[:12]}`)"
+
+    exec_sentence = f"The workload ran using the executable `{exe_name}`{detail_suffix}{container_clause}."
+    if has_git_commit:
+        git_sentence = (
+            "To facilitate computational reproducibility, the exact state of the "
+            f"source code was archived at Git commit `{short_commit}`{git_repo_text}."
+        )
+    else:
+        git_sentence = "No Git source commit was recorded for this run."
+
+    return (
+        "### Computational Methods\n\n"
+        f"Computational experiments were executed on a machine running {os_name} "
+        f"equipped with an {cpu_model} and {ram_gb} GB of RAM{gpu_text}. "
+        f"{exec_sentence}\n\n"
+        f"{git_sentence} Environment and execution provenance were captured with "
+        f"{pubrun_version_text} [1].\n\n"
+        "**References:**\n"
+        "[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research "
+        "[Computer software]. https://github.com/fariello/pubrun. "
+        "https://doi.org/10.5281/zenodo.20801582"
+    )
+
+
 def generate_report(manifest: Dict[str, Any], format_type: str = "markdown") -> str:
     """Generate a publication-ready 'Computational Methods' paragraph.
 
@@ -340,20 +517,34 @@ def generate_report(manifest: Dict[str, Any], format_type: str = "markdown") -> 
         git_repo_text = _escape_latex(git_repo_text)
         pubrun_version_text = _escape_latex(pubrun_version_text)
 
-    template = LATEX_TEMPLATE if format_type == "latex" else MARKDOWN_TEMPLATE
+    if _is_exec_manifest(m):
+        rendered = _render_exec_methods_body(
+            m,
+            format_type=format_type,
+            os_name=os_name,
+            cpu_model=cpu_model,
+            ram_gb=ram_gb,
+            gpu_text=gpu_text,
+            git_commit=git_commit,
+            short_commit=short_commit,
+            git_repo_text=git_repo_text,
+            pubrun_version_text=pubrun_version_text,
+        ).strip()
+    else:
+        template = LATEX_TEMPLATE if format_type == "latex" else MARKDOWN_TEMPLATE
 
-    rendered = template.format(
-        os_name=os_name,
-        cpu_model=cpu_model,
-        ram_gb=ram_gb,
-        gpu_text=gpu_text,
-        python_version=python_version,
-        python_impl=python_impl_display,
-        packages_text=packages_text,
-        git_commit=short_commit,
-        git_repo_text=git_repo_text,
-        pubrun_version_text=pubrun_version_text
-    ).strip()
+        rendered = template.format(
+            os_name=os_name,
+            cpu_model=cpu_model,
+            ram_gb=ram_gb,
+            gpu_text=gpu_text,
+            python_version=python_version,
+            python_impl=python_impl_display,
+            packages_text=packages_text,
+            git_commit=short_commit,
+            git_repo_text=git_repo_text,
+            pubrun_version_text=pubrun_version_text
+        ).strip()
 
     fp_counts = _summarize_manifest_data_files(m)
     fp_note = _format_file_provenance_note(fp_counts, format_type)
@@ -396,7 +587,25 @@ def _gpus_of(m: Dict[str, Any]) -> str:
     return summary if summary else "none"
 
 
+def _executable_of(m: Dict[str, Any]) -> str:
+    if not _is_exec_manifest(m):
+        return "(Python entrypoint)"
+    parts = _extract_exec_summary_parts(_as_dict(m))
+    name = parts["name"] or "unknown executable"
+    details: List[str] = []
+    if parts["version"]:
+        details.append(parts["version"])
+    if parts["sha256"]:
+        details.append(f"sha256:{parts['sha256'][:12]}")
+    c_bits = [p for p in (parts["container_runtime"], parts["container_image"]) if p]
+    if c_bits:
+        details.append(" ".join(c_bits))
+    return f"{name} ({', '.join(details)})" if details else name
+
+
 def _py_of(m: Dict[str, Any]) -> str:
+    if _is_exec_manifest(m):
+        return "(non-Python exec)"
     raw = _as_dict(_as_dict(m).get("python")).get("version")
     parts = raw.split() if isinstance(raw, str) else []
     return parts[0] if parts else "unknown"
@@ -419,6 +628,8 @@ def _packages_of(m: Dict[str, Any]) -> str:
     if status == "failed":
         return "(package capture failed)"
     if status == "suppressed":
+        if _is_exec_manifest(m):
+            return "(not applicable; non-Python exec)"
         return "(package capture disabled)"
     pkgs = extract_highlighted_packages(m)
     if pkgs:
@@ -441,6 +652,19 @@ _VARIANCE_FIELDS = [
     ("pubrun", _pubrun_of),
     ("Key packages", _packages_of),
 ]
+
+
+def _variance_fields_for(manifests: List[Dict[str, Any]]) -> List[Any]:
+    """Return variance extractors for ``manifests``, adding Executable only for exec sets."""
+    if any(_is_exec_manifest(m) for m in manifests):
+        fields = list(_VARIANCE_FIELDS)
+        for idx, (label, _) in enumerate(fields):
+            if label == "Python":
+                fields.insert(idx, ("Executable", _executable_of))
+                return fields
+        fields.append(("Executable", _executable_of))
+        return fields
+    return list(_VARIANCE_FIELDS)
 
 
 def generate_report_multi(manifests: List[Dict[str, Any]], format_type: str = "markdown") -> str:
@@ -473,7 +697,7 @@ def generate_report_multi(manifests: List[Dict[str, Any]], format_type: str = "m
 
     # Compute per-field distinct values across the set (sorted for determinism).
     varying = []
-    for label, fn in _VARIANCE_FIELDS:
+    for label, fn in _variance_fields_for(manifests):
         try:
             values = sorted({fn(m) for m in manifests})
         except Exception:
@@ -591,7 +815,7 @@ def build_methods_payload(
 
     variance: Dict[str, List[str]] = {}
     if len(manifests) > 1:
-        for label, fn in _VARIANCE_FIELDS:
+        for label, fn in _variance_fields_for(manifests):
             try:
                 values = sorted({fn(m) for m in manifests})
             except Exception:

@@ -515,6 +515,38 @@ def _supports_unicode(stream) -> bool:
         return False
 
 
+def _entrypoint_display(inv: Dict[str, Any]) -> Tuple[str, str]:
+    """Return ``(label, value)`` for the primary entrypoint row in show and resource reports."""
+    if inv.get("entrypoint_type") == "exec":
+        exec_info = _as_dict(inv.get("executable"))
+        raw_base = exec_info.get("basename")
+        if isinstance(raw_base, str) and raw_base.strip():
+            clean = _sanitize_inline(raw_base)
+            if clean:
+                return ("Executable", clean)
+        raw_argv = inv.get("argv")
+        if (
+            isinstance(raw_argv, list)
+            and raw_argv
+            and isinstance(raw_argv[0], str)
+            and raw_argv[0].strip()
+        ):
+            argv0_name = Path(raw_argv[0]).name or raw_argv[0]
+            clean = _sanitize_inline(argv0_name)
+            if clean:
+                return ("Executable", clean)
+        return ("Executable", "unknown")
+
+    script_info = _as_dict(inv.get("script"))
+    raw_basename = script_info.get("basename")
+    script_name = (
+        raw_basename
+        if isinstance(raw_basename, str) and raw_basename
+        else "<interactive or module>"
+    )
+    return ("Script", script_name)
+
+
 def _print_packages_block(
     manifest: Dict[str, Any],
     use_color: bool,
@@ -542,6 +574,15 @@ def _print_packages_block(
             print(f"  {yellow}(capture failed: {detail}){rst}", file=stream)
         else:
             print(f"  {yellow}(capture failed){rst}", file=stream)
+    elif pkg_status == "suppressed":
+        detail = _sanitize_inline(
+            _section_detail(manifest, "packages"),
+            max_len=_MAX_DIAGNOSTIC_DETAIL_LEN,
+        )
+        if detail:
+            print(f"  (capture suppressed: {detail})", file=stream)
+        else:
+            print("  (capture suppressed)", file=stream)
     elif not pkgs:
         print("  (None captured)", file=stream)
 
@@ -820,9 +861,8 @@ def print_report(
     python = _as_dict(manifest.get("python"))
     inv = _as_dict(manifest.get("invocation"))
 
-    script_info = _as_dict(inv.get("script"))
-    raw_basename = script_info.get("basename")
-    script_name = raw_basename if isinstance(raw_basename, str) and raw_basename else "<interactive or module>"
+    ep_label, ep_value = _entrypoint_display(inv)
+    ep_pad = " " * max(1, 12 - len(ep_label))
 
     signals_data = _as_dict(manifest.get("signals"))
     exit_code = signals_data.get("exit_code")
@@ -852,7 +892,17 @@ def print_report(
         exit_str = f" ({code_color}{exit_code}{rst})"
 
     print(f"{cyan}Run ID{rst}      : {run.get('run_id')}", file=stream)
-    print(f"{cyan}Script{rst}      : {script_name}", file=stream)
+    raw_parent_run = run.get("parent_run_id")
+    if isinstance(raw_parent_run, str) and raw_parent_run.strip():
+        clean_parent = _sanitize_inline(raw_parent_run)
+        if clean_parent:
+            print(f"{cyan}Parent Run{rst}  : {clean_parent}", file=stream)
+    raw_run_label = run.get("run_label")
+    if isinstance(raw_run_label, str) and raw_run_label.strip():
+        clean_label = _sanitize_inline(raw_run_label)
+        if clean_label:
+            print(f"{cyan}Label{rst}       : {clean_label}", file=stream)
+    print(f"{cyan}{ep_label}{rst}{ep_pad}: {ep_value}", file=stream)
     print(f"{cyan}Status{rst}      : {out_color}{outcome}{rst}{exit_str}", file=stream)
     if exit_exception:
         print(f"{cyan}Exception{rst}   : {red}{exit_exception}{rst}", file=stream)
@@ -992,11 +1042,95 @@ def print_report(
         argv_str = ""
 
     print(f"\n{blue}{bold}--- Standard Information ---{rst}", file=stream)
+    if inv.get("entrypoint_type") == "exec":
+        argv_str = _sanitize_inline(argv_str, max_len=0)
     print(f"{cyan}Arguments{rst}   : {argv_str}", file=stream)
+
+    if inv.get("entrypoint_type") == "exec":
+        exec_info = _as_dict(inv.get("executable"))
+        if exec_info:
+            exec_path_raw = exec_info.get("real_path") or exec_info.get("path")
+            exec_path = (
+                _sanitize_inline(exec_path_raw)
+                if isinstance(exec_path_raw, str)
+                else ""
+            )
+            exec_fmt_raw = exec_info.get("format")
+            exec_fmt = (
+                _sanitize_inline(exec_fmt_raw)
+                if isinstance(exec_fmt_raw, str)
+                else ""
+            )
+            exec_sha_raw = exec_info.get("sha256")
+            exec_sha = (
+                _sanitize_inline(exec_sha_raw)
+                if isinstance(exec_sha_raw, str)
+                else ""
+            )
+            exec_sha_skip_raw = exec_info.get("sha256_skipped")
+            exec_sha_skip = (
+                _sanitize_inline(exec_sha_skip_raw)
+                if isinstance(exec_sha_skip_raw, str)
+                else ""
+            )
+            exec_ver_raw = exec_info.get("version")
+            exec_ver = (
+                _sanitize_inline(exec_ver_raw)
+                if isinstance(exec_ver_raw, str)
+                else ""
+            )
+
+            meta_parts: List[str] = []
+            if exec_fmt:
+                meta_parts.append(exec_fmt)
+            if exec_sha:
+                meta_parts.append(f"sha256:{exec_sha[:12]}")
+            elif exec_sha_skip:
+                meta_parts.append(f"sha256 skipped: {exec_sha_skip}")
+
+            if exec_path or meta_parts:
+                base_disp = exec_path or ep_value
+                suffix = f" ({', '.join(meta_parts)})" if meta_parts else ""
+                print(f"{cyan}Executable{rst}  : {base_disp}{suffix}", file=stream)
+            if exec_ver:
+                print(f"{cyan}Version{rst}     : {exec_ver}", file=stream)
+
+            container_info = _as_dict(exec_info.get("container"))
+            if container_info:
+                c_runtime = (
+                    _sanitize_inline(container_info.get("runtime"))
+                    if isinstance(container_info.get("runtime"), str)
+                    else ""
+                )
+                c_image = (
+                    _sanitize_inline(container_info.get("image"))
+                    if isinstance(container_info.get("image"), str)
+                    else ""
+                )
+                c_sha = (
+                    _sanitize_inline(container_info.get("image_sha256"))
+                    if isinstance(container_info.get("image_sha256"), str)
+                    else ""
+                )
+                c_parts = [p for p in (c_runtime, c_image) if p]
+                if c_parts:
+                    c_str = " ".join(c_parts)
+                    if c_sha:
+                        c_str += f" (sha256:{c_sha[:12]})"
+                    print(f"{cyan}Container{rst}   : {c_str}", file=stream)
 
     # Safely extract python version
     if python_status == "failed":
         print(f"{cyan}Python{rst}      : {yellow}capture failed{rst}", file=stream)
+    elif python_status == "suppressed":
+        py_detail = _sanitize_inline(
+            _section_detail(manifest, "python"),
+            max_len=_MAX_DIAGNOSTIC_DETAIL_LEN,
+        )
+        if py_detail:
+            print(f"{cyan}Python{rst}      : suppressed ({py_detail})", file=stream)
+        else:
+            print(f"{cyan}Python{rst}      : suppressed", file=stream)
     else:
         py_ver = python.get("version")
         py_parts = py_ver.split() if isinstance(py_ver, str) else []
@@ -1030,6 +1164,15 @@ def print_report(
     pkg_unresolved = _as_dict_list(_as_dict(manifest.get("packages")).get("unresolved"))
     if pkg_status == "failed":
         print(f"{cyan}Packages{rst}    : {yellow}capture failed{rst}", file=stream)
+    elif pkg_status == "suppressed":
+        pkg_detail = _sanitize_inline(
+            _section_detail(manifest, "packages"),
+            max_len=_MAX_DIAGNOSTIC_DETAIL_LEN,
+        )
+        if pkg_detail:
+            print(f"{cyan}Packages{rst}    : suppressed ({pkg_detail})", file=stream)
+        else:
+            print(f"{cyan}Packages{rst}    : suppressed", file=stream)
     else:
         unresolved_suffix = f" ({len(pkg_unresolved)} unresolved)" if pkg_unresolved else ""
         print(f"{cyan}Packages{rst}    : {len(pkgs)} recorded{unresolved_suffix}", file=stream)
@@ -1492,9 +1635,8 @@ def print_resources_report(
     inv = _as_dict(manifest.get("invocation"))
     resources = _as_dict(manifest.get("resources"))
 
-    script_info = _as_dict(inv.get("script"))
-    raw_basename = script_info.get("basename")
-    script_name = raw_basename if isinstance(raw_basename, str) and raw_basename else "<interactive or module>"
+    ep_label, ep_value = _entrypoint_display(inv)
+    ep_pad = " " * max(1, 12 - len(ep_label))
     raw_outcome = status.get("outcome")
     outcome = str(raw_outcome) if raw_outcome not in (None, "") else "unknown"
 
@@ -1522,7 +1664,7 @@ def print_resources_report(
         print(f"=================================================", file=stream)
 
     print(f"{cyan}Run ID{rst}      : {run.get('run_id')}", file=stream)
-    print(f"{cyan}Script{rst}      : {script_name}", file=stream)
+    print(f"{cyan}{ep_label}{rst}{ep_pad}: {ep_value}", file=stream)
     print(f"{cyan}Status{rst}      : {out_color}{outcome}{rst}", file=stream)
 
     peak_rss = resources.get("peak_rss_bytes")
@@ -2315,13 +2457,7 @@ def build_resources_payload(
     run_dir_path = Path(manifest_path).parent
     run_dir = str(run_dir_path)
 
-    script_info = _as_dict(inv.get("script"))
-    raw_basename = script_info.get("basename")
-    script_name = (
-        raw_basename
-        if isinstance(raw_basename, str) and raw_basename
-        else "<interactive or module>"
-    )
+    _, script_name = _entrypoint_display(inv)
     raw_outcome = status_sec.get("outcome")
     outcome = str(raw_outcome) if raw_outcome not in (None, "") else "unknown"
     raw_scope = resources.get("scope")
