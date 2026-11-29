@@ -6,7 +6,7 @@
 - Scope: Build a Python standard-library-only, read-only crash diagnostics engine in `src/pubrun/report/crash_diag.py` (never imported on the `import pubrun` runtime host path), render a compact crash banner for failed, crashed, or interrupted runs in `src/pubrun/report/diagnostics.py::print_report`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add comprehensive unit and formatter tests in `tests/test_crash_diag.py`.
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, tests/test_crash_diag.py, tests/test_report_subpackage_integrity.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Build ranked crash root-cause diagnostics engine under pubrun.report.crash_diag and render compact crash banner in pubrun show
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: iagh4m
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: iagh4m verified (set wave2-diag, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-diag from backlog item 89rslf
