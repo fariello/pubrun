@@ -1160,6 +1160,7 @@ class TestDiagnosticsDataFilesDisplay:
         assert counts == {
             "total": 12,
             "verified": 3,
+            "sampled": 0,
             "asserted": 1,
             "identified_only": 3,
             "over_budget": 1,

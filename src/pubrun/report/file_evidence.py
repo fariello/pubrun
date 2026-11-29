@@ -48,6 +48,8 @@ def _classify_file_record(rec: Dict[str, Any]) -> str:
         return "unavailable"
     if hash_status == "over_budget":
         return "over_budget"
+    if hash_status == "sampled" or evidence_strength == "sampled_content":
+        return "sampled" if _has_nonempty_digest_value(rec) else "identified_only"
     if hash_status == "completed" or evidence_strength == "verified_content":
         return "verified" if _has_nonempty_digest_value(rec) else "identified_only"
     if (

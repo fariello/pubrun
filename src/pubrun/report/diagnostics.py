@@ -151,7 +151,7 @@ def _classify_file_record_display(rec: Dict[str, Any]) -> str:
 
 
 def _extract_display_digest(rec: Dict[str, Any], badge: str) -> Optional[str]:
-    """Return ``<alg>:<prefix12>`` for verified/asserted records only; ``None`` otherwise."""
+    """Return ``<alg>:<prefix12>`` for verified, sampled, or asserted records; ``None`` otherwise."""
     if badge == "verified":
         digest = rec.get("digest")
         if isinstance(digest, dict):
@@ -172,6 +172,18 @@ def _extract_display_digest(rec: Dict[str, Any], badge: str) -> Optional[str]:
             val = _sanitize_inline(raw_md5, max_len=128)
             if val:
                 return f"md5:{val[:12]}"
+        return None
+
+    if badge == "sampled":
+        digest = rec.get("digest")
+        if isinstance(digest, dict):
+            raw_val = digest.get("value")
+            if isinstance(raw_val, str) and raw_val.strip():
+                raw_alg = digest.get("algorithm") or rec.get("hash_algorithm") or "sampled"
+                alg = _sanitize_inline(raw_alg, max_len=32) or "sampled"
+                val = _sanitize_inline(raw_val, max_len=128)
+                if val:
+                    return f"{alg}:{val[:12]}"
         return None
 
     if badge == "asserted":
@@ -195,6 +207,7 @@ def _summarize_data_files(data_files: Any) -> Dict[str, int]:
     counts: Dict[str, int] = {
         "total": 0,
         "verified": 0,
+        "sampled": 0,
         "asserted": 0,
         "identified_only": 0,
         "over_budget": 0,
@@ -207,6 +220,8 @@ def _summarize_data_files(data_files: Any) -> Dict[str, int]:
         counts["total"] += 1
         if badge == "verified":
             counts["verified"] += 1
+        elif badge == "sampled":
+            counts["sampled"] += 1
         elif badge == "asserted":
             counts["asserted"] += 1
         elif badge in ("metadata-only", "path-only"):
@@ -229,6 +244,8 @@ def _format_data_files_summary_line(counts: Dict[str, int]) -> str:
     parts: List[str] = []
     if counts["verified"] > 0:
         parts.append(f"{counts['verified']} verified")
+    if counts.get("sampled", 0) > 0:
+        parts.append(f"{counts['sampled']} sampled")
     if counts["asserted"] > 0:
         parts.append(f"{counts['asserted']} asserted")
     if counts["identified_only"] > 0:
@@ -267,6 +284,7 @@ def _print_data_files_block(
 
     badge_colors = {
         "verified": green,
+        "sampled": cyan,
         "asserted": yellow,
         "metadata-only": cyan,
         "path-only": cyan,
@@ -298,7 +316,20 @@ def _print_data_files_block(
         if digest_txt:
             pieces.append(digest_txt)
 
-        if badge in anomaly_badges:
+        df_meta = rec.get("directory_fingerprint")
+        if isinstance(df_meta, dict):
+            fmt = _sanitize_inline(df_meta.get("dataset_format"), max_len=32) or "directory"
+            dir_parts: List[str] = [fmt]
+            raw_fc = df_meta.get("file_count")
+            if isinstance(raw_fc, int) and not isinstance(raw_fc, bool) and raw_fc >= 0:
+                dir_parts.append(f"{raw_fc} file" if raw_fc == 1 else f"{raw_fc} files")
+            if df_meta.get("truncated") is True:
+                dir_parts.append("truncated")
+            if df_meta.get("content_truncated") is True:
+                dir_parts.append("content-truncated")
+            pieces.append(f"[dir:{', '.join(dir_parts)}]")
+
+        if badge in anomaly_badges or badge == "sampled":
             detail_txt = _sanitize_inline(rec.get("hash_status_detail"), max_len=120)
             if detail_txt:
                 pieces.append(f"({detail_txt})")
