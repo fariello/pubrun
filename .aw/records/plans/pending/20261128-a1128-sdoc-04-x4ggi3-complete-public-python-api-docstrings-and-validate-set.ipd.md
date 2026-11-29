@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/core.py, src/pubrun/tracker.py, src/pubrun/noconsole.py, src/pubrun/report/__init__.py, tests/test_api.py
 - Item-Dependencies: executed:3x0j7d, executed:ykk38s, executed:499yzi
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: simple
 - Work-Kind: feature
 - Priority: low
 - Set: a1128-sdoc
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 5 changes (SD-08, SD-09 safe docstring mitigation, and whole-Set validation)
 
 ## Goal
@@ -86,6 +89,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - **SD-09 (unifying root `import pubrun` vs mode-submodule `pubrun.report` binding in `src/pubrun/__init__.py`)**: Deferred due to **Medium-High** Remediation Risk on **functionality** (cold-import latency and import-isolation constraints). Mitigated via E-03 docstring improvement in `src/pubrun/report/__init__.py`.
+  - Carrier-Declined: mitigated via E-03 docstring improvement in `src/pubrun/report/__init__.py`; unifying root vs submodule binding is declined due to cold-import latency and import-isolation constraints.
 
 ## Scope check
 
@@ -143,4 +147,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed and explicitly approved by a human (`Status: approved`) before execution, and runs after `3x0j7d`, `ykk38s`, and `499yzi` reach `executed`. Do not auto-execute. When executed, commit only the scoped files via `aw commit`, paste real validation output in `V-01` through `V-05`, and move this IPD to `.aw/records/plans/executed/` as a post-gate lifecycle step.
+This plan must be reviewed, have all blocking open questions resolved, and be explicitly approved by a human (`Status: approved`) before execution, and runs after `3x0j7d`, `ykk38s`, and `499yzi` reach `executed`. Do not auto-execute. When executed: stay within `- Scope-Paths:` (if an out-of-scope edit is required or a declared path is unmodified, justify it via `--scope-reason` or `--scope-ack` at finalize); you MUST paste the actual runner output in `V-01` through `V-05` (never claim un-run success); commit only the files you changed via path-scoped `aw commit` and never push without an explicit human request; and leave lifecycle finalization (`aw ipd finalize`) to the runner when executing in a runner lane, or run `aw ipd finalize` as a post-gate step when executing standalone.
