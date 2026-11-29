@@ -7,6 +7,9 @@
 - Scope-Paths: src/pubrun/capture/packages.py, src/pubrun/core.py, src/pubrun/events.py, src/pubrun/capture/file_io.py, src/pubrun/capture/resources.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/_bench/harness.py, benchmarks/scaling_bench.py, src/pubrun/status.py, src/pubrun/reconcile/engine.py, src/pubrun/__main__.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, tests/test_package_resolution.py, tests/test_config.py, tests/test_file_registration.py, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_status.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:8uh9hj, executed:d30p1u, executed:6i97se
 - Status: to-review
+- Coverage: pass
+- Coverage-Fingerprint: 23d7a5846c62571e756aaf45a0ae1e71181ff10ffd01cc4f6f2df19b08c6d2fa
+- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: chore
 - Priority: high
 - Set: a1128-perf
@@ -19,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint 23d7a5846c62, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 9 changes across 3 child IPDs (8uh9hj, d30p1u, 6i97se).
 
 ## Goal
