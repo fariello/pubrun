@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/analysis/diff.py, src/pubrun/analysis/regression.py, src/pubrun/analysis/render.py, tests/test_cli_diff_bugs.py, tests/test_diff_regression.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: medium
 - Set: a1128-edge
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 4 changes covering manifest diffing, regression analysis, and terminal rendering edge cases.
 
 ## Goal
@@ -43,7 +46,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-03 Sanitize untrusted terminal escape sequences and fix negative `max_length`, `wrap=True`, and malformed bucket handling in `src/pubrun/analysis/render.py`.
   - Depends on: none
-  - Expected outcome: `_render_inline` and `_render_table` sanitize untrusted manifest keys and values via `_sanitize_untrusted_text` before applying `pubrun`'s own ANSI color tags; `_summarize_change` and `_render_table` clamp `max_length >= 0` and honor `wrap=True`; and `_render_inline` handles `None` buckets and missing `mod["type"]` keys without raising `AttributeError` or `KeyError`.
+  - Expected outcome: `_render_inline` and `_render_table` sanitize untrusted manifest keys and values via `_sanitize_untrusted_text` (or newline-preserving ANSI/control stripping in `_fmt` for multi-line JSON `dict`/`list` values so pretty-printed indentation is preserved) before applying `pubrun`'s own ANSI color tags; `_summarize_change` and `_render_table` clamp `max_length >= 0` and honor `wrap=True`; and both `_render_inline` and `_render_table` handle `None`/non-dict buckets and missing `mod["type"]` keys without raising `AttributeError` or `KeyError`.
   - Execution state: pending
 
 ### Task group 2: Behavior-based regression tests and validation
@@ -73,7 +76,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 1. **`src/pubrun/analysis/diff.py`:** Guard `not isinstance(v, bool) and math.isfinite(v)` before `_format_epoch`. Convert unhashable list items safely (e.g. canonical JSON string fallback) before `collections.Counter` comparisons in `compare_manifests`. Map `"suppressed"` and `"unavailable"` env representations to distinct sentinels (`"[SUPPRESSED]"`, `"[UNAVAILABLE]"`) instead of `""`.
 2. **`src/pubrun/analysis/regression.py`:** Set `stderr=subprocess.DEVNULL` in `_stream_git_patch`. Catch `(OSError, ValueError)` in `_open_regular_file_binary`. Treat empty/blank string `run_dir_a`/`run_dir_b` as `None` in `diff_phase_timings`. Normalize hex digest values with `.strip().lower()` in `_extract_canonical_digest`.
-3. **`src/pubrun/analysis/render.py`:** Sanitize untrusted keys and values with `_sanitize_untrusted_text` in `_fmt`, `_render_inline`, `_summarize_change`, and `_render_table` before wrapping with `pubrun`'s ANSI color codes. Clamp `max_length = max(0, max_length)`, honor `wrap=True` in `_render_table`, treat non-dict buckets as empty dicts, and use `mod.get("type")` safely in `_render_inline`.
+3. **`src/pubrun/analysis/render.py`:** Sanitize untrusted keys and single-line values with `_sanitize_untrusted_text` in `_render_inline`, `_summarize_change`, and `_render_table` (and strip ANSI/control characters line-by-line in `_fmt` so multi-line `json.dumps(val, indent=2)` formatting is preserved) before wrapping with `pubrun`'s ANSI color codes. Clamp `max_length = max(0, max_length)`, honor `wrap=True` in `_render_table`, treat non-dict/`None` buckets as empty dicts in both `_render_inline` and `_render_table`, and use `mod.get("type")` safely in `_render_inline`.
 4. **`tests/test_cli_diff_bugs.py` & `tests/test_diff_regression.py`:** Add behavior-based regression tests for all fixes above.
 
 ## Deferred / out of scope (with reason)
@@ -126,4 +129,10 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer. Upon execution, commit only scoped paths via `aw commit`, run all validations, and move this plan to `.aw/records/plans/executed/` as the post-gate lifecycle transition.
+Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer and all blocking open questions are resolved.
+
+Execution contract:
+- Scope fence: edits are declared under `- Scope-Paths:`; any out-of-scope file modified or declared file left unmodified must be justified at finalize with `--scope-reason` or `--scope-ack`.
+- Honesty rule: you MUST run every required test and check and paste the actual runner output into `Observed evidence:`; never claim tests or checks passed without running them.
+- Commits and push: commit only the paths you modified via `aw commit <plan> -- <paths>`; never push without an explicit human directive.
+- Lifecycle transition: once all `E-*` items are `performed` and all `V-*` items are `pass`, the plan must be finalized to `.aw/records/plans/executed/` via `aw ipd finalize`. When executed by a runner, the runner owns `aw ipd finalize`; when executed manually, the executor runs `aw ipd finalize`.
