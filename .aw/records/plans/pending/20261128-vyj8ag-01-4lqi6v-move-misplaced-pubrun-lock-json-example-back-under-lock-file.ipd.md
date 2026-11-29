@@ -6,7 +6,7 @@
 - Scope: Move the misplaced `.pubrun.lock` `**Example:**` JSON block from ``## `scheduler` (optional)`` back under ``## Lock File (`.pubrun.lock`)`` in `docs/manifest.md`, and add a dedicated, schema-valid `scheduler` `**Example:**` JSON block under ``## `scheduler` (optional)`` that matches `src/pubrun/capture/scheduler.py::get_scheduler_info` and `$defs.scheduler_section` in `schemas/manifest.schema.json`.
 - Scope-Paths: docs/manifest.md
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: simple
 - Short-Description: Restore the misplaced .pubrun.lock JSON example under ## Lock File (.pubrun.lock) and add a schema-valid scheduler JSON example under ## scheduler (optional) in docs/manifest.md
@@ -19,11 +19,13 @@
 - Highest E allocated: 01
 - Author: Antigravity
 - Id: 4lqi6v
+- Approval: 2026-11-29, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity): APPROVE; no findings
 - 2026-11-29 to-review (aw set): Authored review-ready IPD graduating backlog item vyj8ag
 - 2026-11-29 draft (Antigravity): created.
