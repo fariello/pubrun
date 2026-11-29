@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, tests/test_reconcile_consumers.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: high
 - Set: a1128-func
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 2 changes (`FUNC-01`, `FUNC-05`).
 
 ## Goal
@@ -104,7 +107,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Documentation updates for `pubrun clean` reconciliation semantics are owned by child IPD `cs3zg3` (`Order 03`) so docs stay synchronized after all code changes land.
+  - Carrier: cs3zg3
 - TUI display of `reconciliation.json` metadata is owned by child IPD `h3m06z` (`Order 02`) to keep each child IPD within right-sizing limits (`<= 8` Scope-Paths).
+  - Carrier: h3m06z
 
 ## Scope check
 
@@ -149,4 +154,10 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute until approved by a human. Execute under the repository execution contract: commit only named `Scope-Paths` via `aw commit <plan> -- <paths>`, paste actual test output into `Observed evidence`, write only observable behavior tests, and complete the post-gate lifecycle transition to `.aw/records/plans/executed/` per `.aw/system/workflows/ipd-lifecycle/ipd-lifecycle.md`.
+Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer and all blocking open questions are resolved.
+
+Execution contract:
+- Scope fence: edits are declared under `- Scope-Paths:`; any out-of-scope file modified or declared file left unmodified must be justified at finalize with `--scope-reason` or `--scope-ack`.
+- Honesty rule: you MUST run every required test and check and paste the actual runner output into `Observed evidence:`; never claim tests or checks passed without running them.
+- Commits and push: commit only the paths you modified via `aw commit <plan> -- <paths>`; never push without an explicit human directive.
+- Lifecycle transition: once all `E-*` items are `performed` and all `V-*` items are `pass`, the plan must be finalized to `.aw/records/plans/executed/` via `aw ipd finalize`. When executed by a runner, the runner owns `aw ipd finalize`; when executed manually, the executor runs `aw ipd finalize`.
