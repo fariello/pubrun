@@ -13,7 +13,8 @@
 #      PUBRUN_META_REF, PUBRUN_GROUP, PUBRUN_NO_CONFIG_WALK,
 #      PUBRUN_REGISTER_ROOT, PUBRUN_STATE_DIR, PUBRUN_DEBUG, NO_COLOR,
 #      FORCE_COLOR, PUBRUN_COLOR, PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT,
-#      PUBRUN_GROUP_ARRAYS, PUBRUN_RESULTS_DIR
+#      PUBRUN_GROUP_ARRAYS, PUBRUN_RESULTS_DIR, PUBRUN_PARENT_RUN_ID,
+#      PUBRUN_ALLOW_NESTED
 #   3. Local project overrides (nearest ancestor .pubrun.toml over .config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
@@ -486,6 +487,22 @@ backend = "cprofile"
 # signals (SIGINT, SIGTERM, SIGHUP, etc.) and chain to the previous handler
 # without disrupting the importing script. Also captures the process exit code.
 enabled = true
+
+
+[capture.exec]
+# -----------------------------------------------------------------------------
+# External non-Python executable wrapper (`pubrun exec`) inspection defaults.
+# -----------------------------------------------------------------------------
+
+# Maximum executable or local container image size (bytes) hashed with SHA-256
+# during `pubrun exec` identity inspection. Larger files record sha256_skipped
+# instead. Default is 64 MiB (67108864 bytes); 0 = uncapped.
+max_executable_hash_bytes = 67108864
+
+# Whether `pubrun exec` may probe `<executable> --version` for executables on
+# the static allowlist of known read-only runtimes (Rscript, duckdb, julia,
+# docker, etc.). Arbitrary user binaries are never executed during inspection.
+probe_version = true
 
 
 [capture.determinism]
