@@ -1049,6 +1049,21 @@ def filter_runs(
     """Filter a list of runs by search pattern, status, job/group ID, age limit, limit count, and exit code."""
     _validate_limit(limit)
 
+    # Validate status and age filter inputs before any early return (such as a blank job_id).
+    allowed: Optional[List[str]] = None
+    if status_filter:
+        allowed = [s.strip().lower() for s in status_filter.split(",") if s.strip()]
+        _validate_status_tokens(allowed, flag_name="--status")
+
+    excluded: Optional[List[str]] = None
+    if not_status_filter:
+        excluded = [s.strip().lower() for s in not_status_filter.split(",") if s.strip()]
+        _validate_status_tokens(excluded, flag_name="--not-status")
+
+    older_than_days: Optional[float] = None
+    if older_than is not None:
+        older_than_days = _parse_older_than_days(older_than)
+
     # 0. Filter by scheduler job_id / array_job_id / group_id (exact match after trim)
     if job_id is not None:
         target_job = job_id.strip() if isinstance(job_id, str) else ""
@@ -1063,21 +1078,16 @@ def filter_runs(
             )
         ]
 
-    # 1. Filter by status (validate non-empty tokens against VALID_STATUSES)
-    if status_filter:
-        allowed = [s.strip().lower() for s in status_filter.split(",") if s.strip()]
-        _validate_status_tokens(allowed, flag_name="--status")
+    # 1. Filter by status (tokens already validated against VALID_STATUSES)
+    if allowed is not None:
         if allowed:
             runs = [r for r in runs if r.status.lower() in allowed]
         else:
             runs = []
 
-    # 1b. Exclude by status (validate non-empty tokens against VALID_STATUSES)
-    if not_status_filter:
-        excluded = [s.strip().lower() for s in not_status_filter.split(",") if s.strip()]
-        _validate_status_tokens(excluded, flag_name="--not-status")
-        if excluded:
-            runs = [r for r in runs if r.status.lower() not in excluded]
+    # 1b. Exclude by status (tokens already validated against VALID_STATUSES)
+    if excluded:
+        runs = [r for r in runs if r.status.lower() not in excluded]
 
     # 2. Filter by search string/regex
     if filter_str:
@@ -1115,10 +1125,8 @@ def filter_runs(
                 (r.run_id and q in r.run_id.lower())
             )]
 
-    # 3. Filter by age (older_than). An invalid value raises rather than
-    # silently disabling the filter, which would widen cleanup to every run.
-    if older_than is not None:
-        older_than_days = _parse_older_than_days(older_than)
+    # 3. Filter by age (older_than already validated and parsed above)
+    if older_than_days is not None:
         now = time.time()
         filtered = []
         for r in runs:
