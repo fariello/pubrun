@@ -6,7 +6,9 @@
 - Scope: Move the misplaced `.pubrun.lock` `**Example:**` JSON block from ``## `scheduler` (optional)`` back under ``## Lock File (`.pubrun.lock`)`` in `docs/manifest.md`, and add a dedicated, schema-valid `scheduler` `**Example:**` JSON block under ``## `scheduler` (optional)`` that matches `src/pubrun/capture/scheduler.py::get_scheduler_info` and `$defs.scheduler_section` in `schemas/manifest.schema.json`.
 - Scope-Paths: docs/manifest.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: simple
 - Short-Description: Restore the misplaced .pubrun.lock JSON example under ## Lock File (.pubrun.lock) and add a schema-valid scheduler JSON example under ## scheduler (optional) in docs/manifest.md
 - Work-Kind: bug
 - Priority: low
@@ -22,6 +24,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE; no findings
 - 2026-11-29 to-review (aw set): Authored review-ready IPD graduating backlog item vyj8ag
 - 2026-11-29 draft (Antigravity): created.
 
