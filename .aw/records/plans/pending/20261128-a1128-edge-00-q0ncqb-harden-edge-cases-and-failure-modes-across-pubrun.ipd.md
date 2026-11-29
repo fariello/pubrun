@@ -6,9 +6,11 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/, tests/, benchmarks/, scripts/
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: 575ac7b588294b78b80d2d857509d62892b31414b57f991fbd755b54e7c48c0a
+- Coverage-Fingerprint: 6116946e0219fd1421a9614e137e9c57b885262c3feb6a74c9991badb13f6395
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: bug
 - Priority: high
@@ -22,12 +24,14 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint 6116946e0219, model uri/its_direct/pt3-claude-opus-5.5-1m-us
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-29 coverage pass (aw oc run): fingerprint 575ac7b58829, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 9 child plans (44 execution steps) addressing 70 edge-case findings across pubrun (3 findings deferred on Remediation Risk).
 
 ## Goal
 
-This orchestrator coordinates nine right-sized child plans in Set `a1128-edge` to harden verified input, collection, state, resource, time/ordering, external-failure, error-path, and numeric boundary defects across `pubrun`. Splitting the fixes into nine disjoint child plans keeps each execution pass focused on one subsystem within eight work paths, while child `386ej4` (Order 9) performs whole-Set regression and cross-platform type verification after all sibling plans reach `executed`.
+This orchestrator coordinates nine subsystem-focused child plans in Set `a1128-edge` to harden verified input, collection, state, resource, time/ordering, external-failure, error-path, and numeric boundary defects across `pubrun`. Splitting the fixes into nine child plans keeps each execution pass focused on one subsystem (shared files such as `src/pubrun/tracker.py`, `src/pubrun/core.py`, and docs are isolated per worktree and merged sequentially by the runner), while child `386ej4` (Order 9) performs whole-Set regression and cross-platform type verification after all sibling plans reach `executed`.
 
 ```mermaid
 flowchart TD
@@ -126,8 +130,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - **EC-49 (Ghost Mode singleton replacement on subsequent `pubrun.start(output_dir=writable)`):** Remediation Risk `Medium-High` on `functionality`. `docs/architecture.md` specifies that Ghost Mode publishes `_active_run` safely for nested `start()` calls; replacing the active singleton inside a nested `tracked_run()` would break outer/inner `ref_count` pairing and `stop()` semantics without an explicit recovery contract.
+  - Carrier-Declined: deferred in Set `a1128-edge` due to Medium-High functionality Remediation Risk; requires a separate recovery-contract design before changing Ghost Mode singleton semantics.
 - **EC-50 (`LocalReconciliationAdapter` accepting candidates with blank/missing `hostname`):** Remediation Risk `Medium-High` on `functionality`. Existing contract tests in `tests/test_reconcile_local.py` explicitly require `LocalReconciliationAdapter.can_handle` to accept blank or `None` hostnames for legacy single-host runs; refusing them outright would break backward compatibility on local machines.
+  - Carrier-Declined: deferred in Set `a1128-edge` due to Medium-High functionality Remediation Risk; preserving legacy single-host compatibility is required by existing contract tests.
 - **EC-51 (Unbounded in-memory reads of `events.jsonl` and multi-run archives in `bundle/export.py`):** Remediation Risk `Medium-High` on `complexity` and `functionality`. Switching `export_bundle` from in-memory `members: Dict[str, bytes]` to streaming requires redesigning the five-pass fail-closed pre-write gate (`check_bundle_members_share_safe`), and imposing a hard truncation default on `events.jsonl` changes export completeness guarantees.
+  - Carrier-Declined: deferred in Set `a1128-edge` due to Medium-High complexity and functionality Remediation Risk; streaming export requires a dedicated pre-write gate redesign.
 
 ## Scope check
 
@@ -196,4 +203,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval is required before executing any plan in Set `a1128-edge`. This assessment does not approve or execute any plan. Once approved, each child plan executes in its isolated worktree and moves to `.aw/records/plans/executed/` only after all `E-*` and `V-*` items pass and `aw ipd lint` reports conforming. The orchestrator retires to `.aw/records/plans/executed/` only after every child in `## Child IPDs, sequence, and dependencies` reaches `executed`.
+Human approval is required before executing any plan in Set `a1128-edge`. This assessment does not approve or execute any plan. Once approved, each child plan executes in its isolated worktree and moves to `.aw/records/plans/executed/` only after all `E-*` and `V-*` items pass and `aw ipd lint` reports conforming. Once every child in `## Child IPDs, sequence, and dependencies` reaches `executed`, in a managed lane the runner retires this orchestrator automatically; if finalizing by hand outside a managed lane, run `aw ipd finalize`. Never push without explicit human instruction.
