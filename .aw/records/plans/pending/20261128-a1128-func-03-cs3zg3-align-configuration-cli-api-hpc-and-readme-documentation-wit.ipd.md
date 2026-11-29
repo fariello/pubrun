@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: simple
 - Work-Kind: chore
 - Priority: low
 - Set: a1128-func
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 2 documentation changes (`FUNC-06`, `FUNC-07`) plus documentation sync for `scycky` and `h3m06z`.
 
 ## Goal
@@ -92,6 +95,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Generating hosted Sphinx / MkDocs API documentation remains a separate roadmap item (`README.md` Roadmap #1).
+  - Carrier-Declined: tracked as a separate long-term roadmap item in `README.md` (Roadmap #1); out of scope for Set `a1128-func` documentation parity.
 
 ## Scope check
 
@@ -136,4 +140,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute until approved by a human and both `scycky` and `h3m06z` reach `executed`. Execute under the repository execution contract: commit only named `Scope-Paths` via `aw commit <plan> -- <paths>`, paste actual test output into `Observed evidence`, keep user-facing docs free of em/en dashes, and complete the post-gate lifecycle transition to `.aw/records/plans/executed/` per `.aw/system/workflows/ipd-lifecycle/ipd-lifecycle.md`.
+Do not execute until approved by a human (`- Status: approved`) and both `scycky` and `h3m06z` reach `executed`. Execute under the repository execution contract: commit only named `Scope-Paths` via `aw commit <plan> -- <paths>` (justifying any out-of-scope edit with `--scope-reason` or unmodified path with `--scope-ack` if needed), never push without explicit human instruction, paste actual runner and test outputs into `Observed evidence`, keep user-facing docs free of em/en dashes, and once all `E-*` and `V-*` items pass, let the runner own the post-gate lifecycle transition in a managed lane or run `aw ipd finalize` if executing by hand.
