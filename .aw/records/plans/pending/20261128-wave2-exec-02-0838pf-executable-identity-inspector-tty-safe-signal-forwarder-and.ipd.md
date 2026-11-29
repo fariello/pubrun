@@ -60,7 +60,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Executable identity and container inspector
 
-- [ ] E-01 Create `src/pubrun/exec_wrapper/__init__.py` and `src/pubrun/exec_wrapper/identity.py` using only the Python standard library (Python 3.8+) and existing `pubrun.capture` helpers:
+- [x] E-01 Create `src/pubrun/exec_wrapper/__init__.py` and `src/pubrun/exec_wrapper/identity.py` using only the Python standard library (Python 3.8+) and existing `pubrun.capture` helpers:
   - Implement `resolve_executable(cmd0: str) -> Tuple[Optional[str], Optional[int], Optional[str]]`:
     - Reject empty or whitespace-only `cmd0` with exit `127`.
     - When `cmd0` contains a path separator (`os.sep`, `os.altsep`, `/`, or `\`), inspect the filesystem path directly: return exit `127` if it does not exist, exit `126` if it is a directory or (on Portable Operating System Interface (POSIX)) lacks execute permission (`not os.access(path, os.X_OK)`), else return `(os.path.abspath(cmd0), None, None)`.
@@ -76,11 +76,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Keep `src/pubrun/exec_wrapper/__init__.py` lightweight and never imported from `pubrun/__init__.py` or import-mode modules so `import pubrun` pays zero import cost.
   - Depends on: none
   - Expected outcome: `inspect_executable` and `build_exec_invocation` produce schema-valid `invocation` and `executable` dicts for native binaries, scripts, R/DuckDB/Julia runtimes, and containers without executing arbitrary binaries.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: TTY-safe signal forwarding and POSIX `wait4` reaping
 
-- [ ] E-02 Create `src/pubrun/exec_wrapper/signals.py` implementing TTY-safe process spawning, signal forwarding, and child reaping:
+- [x] E-02 Create `src/pubrun/exec_wrapper/signals.py` implementing TTY-safe process spawning, signal forwarding, and child reaping:
   - Implement `is_interactive_tty() -> bool` checking `sys.stdin`, `sys.stdout`, and `sys.stderr` `.isatty()` defensively (returning `True` if any standard stream is an interactive TTY, handling closed or replaced streams without raising).
   - Implement `ExecSignalForwarder`:
     - Decide session isolation from `is_interactive_tty()` and `sys.platform`:
@@ -105,11 +105,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - `returncode < 0` (POSIX signal `S = -returncode`): `terminating_signal=S`, `exit_code=128 + S`, `outcome="interrupted"` if `S` in `{SIGINT, SIGTERM, SIGHUP}` else `"failed"` (so `SIGKILL`/`SIGSEGV`/`SIGABRT`/`SIGPIPE` record `"failed"` for crash diagnostics), and append signal `S` to `signals_received` if not already recorded.
   - Depends on: none
   - Expected outcome: `ExecSignalForwarder` installs handlers before spawn, avoids `start_new_session=True` on interactive TTYs, forwards signals cleanly in both TTY and non-TTY modes, restores handlers deterministically, and returns exact POSIX `wait4` `rusage` and `128+N` exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: `pubrun exec` runner orchestration and default config
 
-- [ ] E-03 Create `src/pubrun/exec_wrapper/runner.py` and document `[capture.exec]` and `PUBRUN_PARENT_RUN_ID` in `src/pubrun/resources/default.toml`:
+- [x] E-03 Create `src/pubrun/exec_wrapper/runner.py` and document `[capture.exec]` and `PUBRUN_PARENT_RUN_ID` in `src/pubrun/resources/default.toml`:
   - In `src/pubrun/resources/default.toml`:
     - List `PUBRUN_PARENT_RUN_ID` and `PUBRUN_ALLOW_NESTED` in the top environment-variable header comment.
     - Add `[capture.exec]` section with documented defaults: `max_executable_hash_bytes = 67108864` (64 MiB; `0` = uncapped) and `probe_version = true`.
@@ -130,11 +130,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - On child exit: record workload end anchor `t2`, stop `ResourceWatcher`, apply `record_rusage_floor(max_rss_bytes=wait_res.max_rss_bytes)`, join console tee threads (closing pipes in `finally`), call `finalize_pending_registrations(run_rec)`, close `EventStream`, write finalized `manifest.json` atomically via `ArtifactWriter` (which removes `.pubrun.lock`), and return `wait_res.exit_code`.
   - Depends on: E-01, E-02
   - Expected outcome: `run_exec` executes arbitrary commands end-to-end and writes a complete, schema-valid `manifest.json`, `config.resolved.json`, `events.jsonl`, and optional console logs with accurate exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Behavioral unit and integration tests
 
-- [ ] E-04 Create `tests/test_exec_identity.py` testing executable identity inspection and invocation building:
+- [x] E-04 Create `tests/test_exec_identity.py` testing executable identity inspection and invocation building:
   - Test `resolve_executable` for missing executable (`127`), directory or non-executable file (`126`), relative/absolute path, and `PATH` lookup.
   - Test binary format magic detection (`elf`, `mach-o`, `pe`, `script` with `#!` shebang, and `unknown`) using real temporary files in `tmp_path`.
   - Test SHA-256 digest computation and `sha256_skipped` when file size exceeds `[capture.exec].max_executable_hash_bytes`.
@@ -143,9 +143,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test `build_exec_invocation` produces `entrypoint_type="exec"`, redacted `argv`, redacted `inputs` (proving secret flag paths redacted to `[REDACTED]` are never leaked into `invocation.inputs`), non-Python `rerun_command`, and schema-valid output.
   - Depends on: E-01
   - Expected outcome: All tests in `tests/test_exec_identity.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Create `tests/test_exec_runner.py` testing observable `run_exec` execution, resource tree telemetry, file registration, double-tracking guard, and TTY-safe signal forwarding:
+- [x] E-05 Create `tests/test_exec_runner.py` testing observable `run_exec` execution, resource tree telemetry, file registration, double-tracking guard, and TTY-safe signal forwarding:
   - Execute a real non-Python command (for example `/bin/sh -c ...` or compiled/script executable) via `run_exec`, validate the resulting `manifest.json` against `schemas/manifest.schema.json`, and assert `invocation.entrypoint_type == "exec"`, `invocation.executable.sha256` populated, `process.pid != os.getpid()`, `process.ppid == os.getpid()`, `python.capture_state.status == "suppressed"`, `packages.capture_state.status == "suppressed"`, and `status.outcome == "completed"` with `exit_code == 0` (proving `ArtifactWriter` fork guard did not suppress manifest writing).
   - Verify live `.pubrun.lock` contents while a child is running: inspect the lock file during execution and assert `pid == child_pid`, `wrapper_pid == os.getpid()`, `started_at_utc` numeric, `script` non-empty, `run_id`, `hostname`, `exec_wrapper is True`, redacted `argv`/`sys_argv`, and `RunInfo(run_dir).status == "running"`.
   - Verify process-tree RSS/CPU monitoring (`resources.scope == "tree"`, `peak_tree_rss_bytes >= peak_rss_bytes > 0`) on a command that spawns a child worker process, and verify `wait4` `rusage` floor + `timing.cpu_time_seconds` on a fast short-lived command (POSIX).
@@ -159,7 +159,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Verify console capture `off` (default, no log files) vs `standard` (tees high-volume > 128 KiB stdout/stderr without deadlocking and writes timestamped `stdout.log`/`stderr.log`), Ghost Mode fallback on unwritable `output_dir`, and exit codes `127` / `126` for missing / non-executable commands with zero run directories created.
   - Depends on: E-03
   - Expected outcome: All tests in `tests/test_exec_runner.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -217,30 +217,120 @@ None. All file registration, atomic writer, lock-file, redaction, schema, and co
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_identity.py -v` exiting `0`, demonstrating `src/pubrun/exec_wrapper/identity.py::resolve_executable`, `inspect_executable`, and `build_exec_invocation` (`E-01`) handle magic-byte detection, bounded SHA-256, container parsing, allowlisted-only version probes, and secret redaction (including `invocation.inputs`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_identity.py -v
+    collected 27 items
+    tests/test_exec_identity.py::TestResolveExecutable::test_empty_and_whitespace_return_127 PASSED [  3%]
+    tests/test_exec_identity.py::TestResolveExecutable::test_missing_path_returns_127 PASSED [  7%]
+    tests/test_exec_identity.py::TestResolveExecutable::test_directory_path_returns_126 PASSED [ 11%]
+    tests/test_exec_identity.py::TestResolveExecutable::test_non_executable_file_path_returns_126 PASSED [ 14%]
+    tests/test_exec_identity.py::TestResolveExecutable::test_relative_and_absolute_executable_paths PASSED [ 18%]
+    tests/test_exec_identity.py::TestResolveExecutable::test_path_lookup_success_and_missing PASSED [ 22%]
+    tests/test_exec_identity.py::TestResolveExecutable::test_path_lookup_non_executable_returns_126 PASSED [ 25%]
+    tests/test_exec_identity.py::TestInspectExecutableFormatsAndHashing::test_script_shebang_detection_and_redaction PASSED [ 59%]
+    tests/test_exec_identity.py::TestInspectExecutableFormatsAndHashing::test_sha256_cap_skips_oversized_binary_and_zero_uncaps PASSED [ 62%]
+    tests/test_exec_identity.py::TestInspectExecutableFormatsAndHashing::test_symlink_preserves_invoked_basename_while_resolving_real_path PASSED [ 66%]
+    tests/test_exec_identity.py::TestContainerInspection::test_docker_run_skips_value_flags_and_redacts_secrets PASSED [ 70%]
+    tests/test_exec_identity.py::TestContainerInspection::test_podman_run_redacts_credentialed_image_ref PASSED [ 74%]
+    tests/test_exec_identity.py::TestContainerInspection::test_apptainer_exec_local_sif_file_stat_and_hash PASSED [ 77%]
+    tests/test_exec_identity.py::TestVersionProbingSafety::test_allowlisted_runtime_version_probe_succeeds PASSED [ 81%]
+    tests/test_exec_identity.py::TestVersionProbingSafety::test_arbitrary_user_binary_is_never_executed_during_inspection PASSED [ 85%]
+    tests/test_exec_identity.py::TestBuildExecInvocation::test_build_exec_invocation_schema_redaction_and_inputs PASSED [ 88%]
+    tests/test_exec_identity.py::TestBuildExecInvocation::test_empty_and_unresolved_commands_degrade_to_schema_valid_dicts PASSED [ 92%]
+    tests/test_exec_identity.py::TestBuildExecInvocation::test_container_instance_start_and_double_dash_parsing PASSED [ 96%]
+    tests/test_exec_identity.py::TestBuildExecInvocation::test_build_exec_invocation_honors_input_md5_cap_and_ignore_extensions PASSED [100%]
+    ============================== 27 passed in 4.73s ==============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_runner.py -v` and Command 2 (three-platform `mypy`) exiting `0`, demonstrating `src/pubrun/exec_wrapper/signals.py::ExecSignalForwarder` (`E-02`) installs handlers before spawn, avoids `start_new_session=True` on interactive TTYs, forwards signals cleanly in non-TTY and TTY modes, restores handlers, and reaps via POSIX `wait4`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_runner.py -v
+    collected 19 items
+    tests/test_exec_runner.py::TestTtySafeSignalForwarding::test_start_new_session_branches_on_is_interactive_tty PASSED [ 42%]
+    tests/test_exec_runner.py::TestTtySafeSignalForwarding::test_interactive_tty_sigint_and_sigterm_never_call_killpg PASSED [ 47%]
+    tests/test_exec_runner.py::TestTtySafeSignalForwarding::test_non_tty_sigusr1_and_sigterm_forward_to_process_group_and_restore_handlers PASSED [ 52%]
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_is_interactive_tty_handles_true_false_and_broken_streams PASSED [ 84%]
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_buffered_signals_during_spawn_and_status_translation PASSED [ 89%]
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_wait_child_retries_eintr_and_falls_back_on_echild PASSED [ 94%]
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_signals_truncation_respects_cap PASSED [100%]
+    ============================== 19 passed in 4.06s ==============================
+    exit 0
 
-- [ ] V-03 validates E-03
+    $ python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun
+    Success: no issues found in 86 source files
+    Success: no issues found in 86 source files
+    Success: no issues found in 86 source files
+    exit 0
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_runner.py tests/test_config.py -v` exiting `0`, demonstrating `src/pubrun/exec_wrapper/runner.py::run_exec` (`E-03`) writes schema-valid manifests (with `ArtifactWriter` fork guard satisfied and complete live `.pubrun.lock` fields), tree RSS/CPU, `--input`/`--output` provenance, `PUBRUN_PARENT_RUN_ID` guard, deadlock-free console teeing, and `[capture.exec]` defaults in `src/pubrun/resources/default.toml`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_runner.py tests/test_config.py -v
+    collected 62 items
+    tests/test_exec_runner.py::TestDefaultConfigExecSection::test_capture_exec_defaults PASSED [  1%]
+    tests/test_exec_runner.py::TestRunExecEndToEnd::test_real_non_python_command_produces_schema_valid_manifest PASSED [  3%]
+    tests/test_exec_runner.py::TestRunExecEndToEnd::test_live_lock_file_and_run_info_while_child_running PASSED [  4%]
+    tests/test_exec_runner.py::TestRunExecEndToEnd::test_tree_rss_monitoring_and_fast_command_wait4_rusage_floor PASSED [  6%]
+    tests/test_exec_runner.py::TestRunExecEndToEnd::test_input_and_deferred_output_file_provenance_registration PASSED [  8%]
+    tests/test_exec_runner.py::TestParentRunDoubleTrackingGuard::test_wrapping_python_script_with_import_pubrun_creates_single_run PASSED [  9%]
+    tests/test_exec_runner.py::TestParentRunDoubleTrackingGuard::test_run_exec_passthrough_when_parent_set_and_nested_override PASSED [ 11%]
+    tests/test_exec_runner.py::TestConsoleTeeGhostModeAndErrorCodes::test_console_standard_tees_high_volume_stdout_and_stderr_without_deadlock PASSED [ 17%]
+    tests/test_exec_runner.py::TestConsoleTeeGhostModeAndErrorCodes::test_ghost_mode_fallback_on_unwritable_output_dir PASSED [ 19%]
+    tests/test_exec_runner.py::TestConsoleTeeGhostModeAndErrorCodes::test_missing_and_non_executable_commands_return_127_and_126_with_zero_runs PASSED [ 20%]
+    tests/test_exec_runner.py::TestConsoleTeeGhostModeAndErrorCodes::test_empty_command_returns_127_and_basic_console_has_no_timestamps PASSED [ 22%]
+    tests/test_exec_runner.py::TestConsoleTeeGhostModeAndErrorCodes::test_allow_nested_env_and_suppressed_resources_depth PASSED [ 24%]
+    ============================== 62 passed in 4.04s ==============================
+    exit 0
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_exec_identity.py -v` (and `-p randomly` when `pytest-randomly` is installed) confirming every identity, container, redaction, and non-execution safety test passes with exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_identity.py -v
+    collected 27 items
+    ============================== 27 passed in 4.73s ==============================
+    exit 0
 
-- [ ] V-05 validates E-05
+    $ python3 -m pytest tests/test_exec_identity.py tests/test_exec_runner.py -v -p randomly --cov=src/pubrun/exec_wrapper --cov-report=term-missing
+    Using --randomly-seed=1240630082
+    collected 46 items
+    TOTAL 1171 251 79%
+    ============================== 46 passed in 7.16s ==============================
+    exit 0
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Pasted runner output of Commands 1, 2, and 3 from `## Required tests / validation` confirming `tests/test_exec_runner.py`, `tests/test_report_subpackage_integrity.py`, three-platform `mypy`, and `scripts/sanitize_paths.py --check --all` all exit `0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_exec_identity.py tests/test_exec_runner.py tests/test_exec_foundation.py tests/test_manifest_schema.py tests/test_config.py tests/test_report_subpackage_integrity.py -v
+    collected 209 items
+    ============================= 209 passed in 43.76s =============================
+    exit 0
+
+    $ python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun
+    Success: no issues found in 86 source files
+    Success: no issues found in 86 source files
+    Success: no issues found in 86 source files
+    exit 0
+
+    $ python3 scripts/sanitize_paths.py --check --all
+    exit 0
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

@@ -1,0 +1,723 @@
+"""Behavioral integration tests for pubrun.exec_wrapper.runner and signals."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import Any, Dict, List
+
+import pytest
+
+from pubrun.config import load_default_config
+from pubrun.exec_wrapper import signals as exec_signals
+from pubrun.exec_wrapper.runner import run_exec
+from pubrun.exec_wrapper.signals import ExecSignalForwarder
+from pubrun.status import RunInfo, STATUS_RUNNING
+
+_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "manifest.schema.json"
+_SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
+
+
+def _load_schema() -> dict:
+    return json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def _single_run_dir(base_dir: Path) -> Path:
+    runs = sorted(p for p in base_dir.iterdir() if p.is_dir() and p.name.startswith("pubrun-"))
+    assert len(runs) == 1, f"expected 1 run dir in {base_dir}, found {[r.name for r in runs]}"
+    return runs[0]
+
+
+def _make_script(path: Path, body: str) -> Path:
+    path.write_text(body, encoding="utf-8")
+    if os.name != "nt":
+        path.chmod(0o755)
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _clear_parent_run_env(monkeypatch):
+    """Isolate every test from ambient PUBRUN_PARENT_RUN_ID and PUBRUN_ALLOW_NESTED."""
+    monkeypatch.delenv("PUBRUN_PARENT_RUN_ID", raising=False)
+    monkeypatch.delenv("PUBRUN_ALLOW_NESTED", raising=False)
+
+
+class TestDefaultConfigExecSection:
+    """Verify [capture.exec] defaults shipped in src/pubrun/resources/default.toml."""
+
+    def test_capture_exec_defaults(self):
+        cfg = load_default_config()
+        exec_cfg = cfg["capture"]["exec"]
+        assert exec_cfg["max_executable_hash_bytes"] == 67_108_864
+        assert exec_cfg["probe_version"] is True
+
+
+class TestRunExecEndToEnd:
+    """End-to-end manifest, lock-file, tree resource, and file provenance checks."""
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX /bin/sh command execution test")
+    def test_real_non_python_command_produces_schema_valid_manifest(self, tmp_path):
+        jsonschema = pytest.importorskip("jsonschema")
+        runs_dir = tmp_path / "runs"
+        rc = run_exec(
+            ["/bin/sh", "-c", "printf 'hello exec\\n'"],
+            output_dir=str(runs_dir),
+            group="wave2-study",
+            label="baseline-sh",
+            sample_interval=0.05,
+        )
+        assert rc == 0
+
+        run_dir = _single_run_dir(runs_dir)
+        assert not (run_dir / ".pubrun.lock").exists()
+        assert (run_dir / "config.resolved.json").exists()
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+
+        assert manifest["invocation"]["entrypoint_type"] == "exec"
+        assert manifest["invocation"]["executable"]["sha256"]
+        assert manifest["process"]["pid"] != os.getpid()
+        assert manifest["process"]["ppid"] == os.getpid()
+        assert manifest["python"]["capture_state"]["status"] == "suppressed"
+        assert manifest["packages"]["capture_state"]["status"] == "suppressed"
+        assert manifest["status"]["outcome"] == "completed"
+        assert manifest["status"]["exit_code"] == 0
+        assert manifest["run"]["group_id"] == "wave2-study"
+        assert manifest["run"]["run_label"] == "baseline-sh"
+        assert manifest["console"]["capture_mode"] == "off"
+        assert not (run_dir / "stdout.log").exists()
+        assert not (run_dir / "stderr.log").exists()
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX shell script live lock test")
+    def test_live_lock_file_and_run_info_while_child_running(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        ready_file = tmp_path / "child_ready.txt"
+        stop_file = tmp_path / "child_stop.flag"
+        script = _make_script(
+            tmp_path / "live_probe_worker",
+            (
+                "#!/bin/sh\n"
+                f"echo $$ > '{ready_file}'\n"
+                f"while [ ! -f '{stop_file}' ]; do sleep 0.02; done\n"
+                "exit 0\n"
+            ),
+        )
+
+        observed: Dict[str, Any] = {}
+
+        def _inspector() -> None:
+            deadline = time.monotonic() + 10.0
+            try:
+                while time.monotonic() < deadline:
+                    if ready_file.exists() and runs_dir.exists():
+                        dirs = [
+                            p
+                            for p in runs_dir.iterdir()
+                            if p.is_dir() and p.name.startswith("pubrun-")
+                        ]
+                        if dirs:
+                            lock_path = dirs[0] / ".pubrun.lock"
+                            if lock_path.exists():
+                                lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+                                ready_pid_text = ready_file.read_text(encoding="utf-8").strip()
+                                if ready_pid_text:
+                                    observed["child_pid"] = int(ready_pid_text)
+                                    observed["lock_data"] = lock_data
+                                    observed["run_info_status"] = RunInfo(dirs[0]).status
+                                    break
+                    time.sleep(0.02)
+            finally:
+                stop_file.write_text("stop", encoding="utf-8")
+
+        inspector_thread = threading.Thread(target=_inspector, daemon=True)
+        inspector_thread.start()
+        try:
+            rc = run_exec(
+                [str(script), "--api-key=topsecret_lock_value", "--epochs", "5"],
+                output_dir=str(runs_dir),
+                sample_interval=0.1,
+            )
+        finally:
+            stop_file.write_text("stop", encoding="utf-8")
+            inspector_thread.join(timeout=5.0)
+
+        assert rc == 0
+        assert "lock_data" in observed, "failed to observe live .pubrun.lock while child was running"
+        lock = observed["lock_data"]
+        assert lock["pid"] == observed["child_pid"]
+        assert lock["wrapper_pid"] == os.getpid()
+        assert isinstance(lock["started_at_utc"], (int, float))
+        assert lock["script"] == "live_probe_worker"
+        assert lock["run_id"]
+        assert lock["hostname"]
+        assert lock["exec_wrapper"] is True
+        assert "topsecret_lock_value" not in json.dumps(lock["argv"])
+        assert "topsecret_lock_value" not in json.dumps(lock["sys_argv"])
+        assert observed["run_info_status"] == STATUS_RUNNING
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX tree RSS and wait4 rusage test")
+    def test_tree_rss_monitoring_and_fast_command_wait4_rusage_floor(self, tmp_path):
+        jsonschema = pytest.importorskip("jsonschema")
+        # 1. Parent + descendant worker memory monitored under scope="tree".
+        runs_tree = tmp_path / "runs_tree"
+        parent_code = (
+            "import subprocess, sys, time\n"
+            "worker_code = (\n"
+            "    'import time; buf = bytearray(16 * 1024 * 1024); '\n"
+            "    'buf[::4096] = bytes(len(buf[::4096])); time.sleep(0.35)'\n"
+            ")\n"
+            "p = subprocess.Popen([sys.executable, '-c', worker_code])\n"
+            "p.wait()\n"
+        )
+        rc = run_exec(
+            [sys.executable, "-c", parent_code],
+            output_dir=str(runs_tree),
+            resource_scope="tree",
+            sample_interval=0.05,
+        )
+        assert rc == 0
+        m_tree = json.loads((_single_run_dir(runs_tree) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(m_tree, _load_schema())
+        res = m_tree["resources"]
+        assert res["scope"] == "tree"
+        assert res["peak_rss_bytes"] is not None and res["peak_rss_bytes"] > 0
+        assert res["peak_tree_rss_bytes"] is not None
+        assert res["peak_tree_rss_bytes"] >= res["peak_rss_bytes"]
+
+        # 2. Fast short-lived command with slow polling interval relies on wait4 rusage floor.
+        runs_fast = tmp_path / "runs_fast"
+        rc_fast = run_exec(
+            [sys.executable, "-c", "s = sum(i * i for i in range(50000)); assert s > 0"],
+            output_dir=str(runs_fast),
+            resource_scope="tree",
+            sample_interval=60.0,
+        )
+        assert rc_fast == 0
+        m_fast = json.loads((_single_run_dir(runs_fast) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(m_fast, _load_schema())
+        assert m_fast["resources"]["peak_rss_bytes"] is not None
+        assert m_fast["resources"]["peak_rss_bytes"] > 0
+        assert m_fast["resources"]["peak_tree_rss_bytes"] >= m_fast["resources"]["peak_rss_bytes"]
+        assert m_fast["timing"]["cpu_time_seconds"] is not None
+        assert m_fast["timing"]["cpu_time_seconds"] >= 0.0
+
+    def test_input_and_deferred_output_file_provenance_registration(self, tmp_path):
+        jsonschema = pytest.importorskip("jsonschema")
+        runs_dir = tmp_path / "runs"
+        in_file = tmp_path / "input.csv"
+        in_bytes = b"col_a,col_b\n1,2\n3,4\n"
+        in_file.write_bytes(in_bytes)
+
+        created_out = tmp_path / "created_result.txt"
+        overwritten_out = tmp_path / "overwritten_result.txt"
+        overwritten_out.write_bytes(b"old stale bytes")
+        missing_out = tmp_path / "never_created.bin"
+
+        child_code = (
+            "from pathlib import Path; import sys\n"
+            "in_p, out_new, out_over = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])\n"
+            "data = in_p.read_bytes()\n"
+            "out_new.write_bytes(data + b'NEW_OUTPUT\\n')\n"
+            "out_over.write_bytes(b'FRESH_OVERWRITTEN_CONTENT')\n"
+        )
+        rc = run_exec(
+            [sys.executable, "-c", child_code, str(in_file), str(created_out), str(overwritten_out)],
+            inputs=[str(in_file)],
+            outputs=[str(created_out), str(overwritten_out), str(missing_out)],
+            output_dir=str(runs_dir),
+            file_level="hash",
+            sample_interval=1.0,
+        )
+        assert rc == 0
+
+        manifest = json.loads((_single_run_dir(runs_dir) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+
+        inputs = manifest["data_files"]["inputs"]
+        assert len(inputs) == 1
+        assert inputs[0]["sha256"] == hashlib.sha256(in_bytes).hexdigest()
+        assert inputs[0]["registration_source"] == "register_input"
+
+        outputs_by_name = {Path(rec["path"]).name: rec for rec in manifest["data_files"]["outputs"]}
+        assert outputs_by_name["created_result.txt"]["sha256"] == hashlib.sha256(
+            in_bytes + b"NEW_OUTPUT\n"
+        ).hexdigest()
+        assert outputs_by_name["overwritten_result.txt"]["sha256"] == hashlib.sha256(
+            b"FRESH_OVERWRITTEN_CONTENT"
+        ).hexdigest()
+        assert outputs_by_name["never_created.bin"]["entry_type"] == "missing"
+        assert outputs_by_name["never_created.bin"]["sha256"] is None
+
+
+class TestParentRunDoubleTrackingGuard:
+    """Verify PUBRUN_PARENT_RUN_ID suppresses duplicate tracking unless nested=True."""
+
+    def test_wrapping_python_script_with_import_pubrun_creates_single_run(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        env_dump = tmp_path / "observed_parent.txt"
+        child_script = tmp_path / "child_uses_pubrun.py"
+        child_script.write_text(
+            (
+                "import os, pathlib, sys\n"
+                f"sys.path.insert(0, { _SRC_DIR!r })\n"
+                "import pubrun\n"
+                f"pathlib.Path({ str(env_dump)!r }).write_text("
+                "os.environ.get('PUBRUN_PARENT_RUN_ID', ''), encoding='utf-8')\n"
+            ),
+            encoding="utf-8",
+        )
+        # Point PUBRUN_OUTPUT_DIR to runs_dir so an accidental auto-start would land here.
+        prev_out = os.environ.get("PUBRUN_OUTPUT_DIR")
+        os.environ["PUBRUN_OUTPUT_DIR"] = str(runs_dir)
+        try:
+            rc = run_exec(
+                [sys.executable, str(child_script)],
+                output_dir=str(runs_dir),
+                sample_interval=1.0,
+            )
+        finally:
+            if prev_out is None:
+                os.environ.pop("PUBRUN_OUTPUT_DIR", None)
+            else:
+                os.environ["PUBRUN_OUTPUT_DIR"] = prev_out
+
+        assert rc == 0
+        run_dir = _single_run_dir(runs_dir)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert env_dump.read_text(encoding="utf-8") == manifest["run"]["run_id"]
+        assert "PUBRUN_PARENT_RUN_ID" not in os.environ
+
+    def test_run_exec_passthrough_when_parent_set_and_nested_override(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        jsonschema = pytest.importorskip("jsonschema")
+        runs_dir = tmp_path / "runs"
+        monkeypatch.setenv("PUBRUN_PARENT_RUN_ID", "outer999")
+
+        # Default (nested=False): warns to stderr, executes child, creates zero run dirs.
+        rc_pass = run_exec(
+            [sys.executable, "-c", "import sys; sys.exit(7)"],
+            output_dir=str(runs_dir),
+        )
+        assert rc_pass == 7
+        captured = capsys.readouterr()
+        assert "outer999" in captured.err
+        assert "--nested" in captured.err
+        assert not runs_dir.exists() or not list(runs_dir.iterdir())
+
+        # nested=True: creates linked child run recording parent_run_id.
+        rc_nested = run_exec(
+            [sys.executable, "-c", "print('nested ok')"],
+            output_dir=str(runs_dir),
+            nested=True,
+            sample_interval=1.0,
+        )
+        assert rc_nested == 0
+        run_dir = _single_run_dir(runs_dir)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+        assert manifest["run"]["parent_run_id"] == "outer999"
+
+
+class TestTtySafeSignalForwarding:
+    """Verify TTY session isolation rules, signal forwarding, and handler restoration."""
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX start_new_session semantics")
+    def test_start_new_session_branches_on_is_interactive_tty(self, monkeypatch):
+        captured_kwargs: List[Dict[str, Any]] = []
+
+        class _DummyProc:
+            pid = 12345
+            returncode = 0
+
+            def poll(self):
+                return 0
+
+            def wait(self):
+                return 0
+
+        def _fake_popen(cmd, **kwargs):
+            captured_kwargs.append(dict(kwargs))
+            return _DummyProc()
+
+        monkeypatch.setattr(subprocess, "Popen", _fake_popen)
+
+        # Interactive TTY -> start_new_session=False
+        monkeypatch.setattr(exec_signals, "is_interactive_tty", lambda: True)
+        fwd_tty = ExecSignalForwarder()
+        fwd_tty.spawn(["echo", "hi"])
+        assert captured_kwargs[-1]["start_new_session"] is False
+
+        # Non-TTY (pipe / batch / HPC) -> start_new_session=True
+        monkeypatch.setattr(exec_signals, "is_interactive_tty", lambda: False)
+        fwd_batch = ExecSignalForwarder()
+        fwd_batch.spawn(["echo", "hi"])
+        assert captured_kwargs[-1]["start_new_session"] is True
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX TTY signal forwarding semantics")
+    def test_interactive_tty_sigint_and_sigterm_never_call_killpg(self, monkeypatch):
+        sent_direct: List[int] = []
+
+        class _AliveProc:
+            pid = 42424
+
+            def poll(self):
+                return None
+
+            def send_signal(self, sig):
+                sent_direct.append(int(sig))
+
+        def _forbid_killpg(*args, **kwargs):
+            raise AssertionError("os.killpg must never be called in interactive TTY mode")
+
+        monkeypatch.setattr(os, "killpg", _forbid_killpg)
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        fwd.attach_process(_AliveProc())
+
+        # First SIGINT records only (native foreground Ctrl+C reaches child).
+        fwd._on_signal(int(signal.SIGINT), None)
+        assert sent_direct == []
+
+        # Second SIGINT while child is still alive forwards directly to child.
+        fwd._on_signal(int(signal.SIGINT), None)
+        assert sent_direct == [int(signal.SIGINT)]
+
+        # SIGTERM forwards directly to child.send_signal without os.killpg.
+        fwd._on_signal(int(signal.SIGTERM), None)
+        assert sent_direct == [int(signal.SIGINT), int(signal.SIGTERM)]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal forwarding integration test")
+    def test_non_tty_sigusr1_and_sigterm_forward_to_process_group_and_restore_handlers(
+        self, tmp_path, monkeypatch
+    ):
+        jsonschema = pytest.importorskip("jsonschema")
+        monkeypatch.setattr(exec_signals, "is_interactive_tty", lambda: False)
+
+        runs_dir = tmp_path / "runs"
+        ready_file = tmp_path / "pg_ready.flag"
+        usr1_parent_file = tmp_path / "parent_got_usr1.flag"
+        usr1_desc_file = tmp_path / "desc_got_usr1.flag"
+        desc_pid_file = tmp_path / "desc.pid"
+
+        # Parent spawns a descendant that catches SIGUSR1 and inherits the child's
+        # process group; parent catches SIGUSR1 and lets default SIGTERM terminate it.
+        desc_code = (
+            "import os, pathlib, signal, sys, time\n"
+            "usr1_f = pathlib.Path(sys.argv[1])\n"
+            "pid_f = pathlib.Path(sys.argv[2])\n"
+            "signal.signal(signal.SIGUSR1, lambda s, f: usr1_f.write_text('USR1', encoding='utf-8'))\n"
+            "pid_f.write_text(str(os.getpid()), encoding='utf-8')\n"
+            "deadline = time.monotonic() + 15.0\n"
+            "while time.monotonic() < deadline:\n"
+            "    time.sleep(0.05)\n"
+        )
+        parent_code = (
+            "import pathlib, signal, subprocess, sys, time\n"
+            "ready_f, p_usr1, d_usr1, d_pid, d_code = sys.argv[1:6]\n"
+            "signal.signal(signal.SIGUSR1, lambda s, f: pathlib.Path(p_usr1).write_text('USR1', encoding='utf-8'))\n"
+            "child = subprocess.Popen([sys.executable, '-c', d_code, d_usr1, d_pid])\n"
+            "deadline = time.monotonic() + 10.0\n"
+            "while not pathlib.Path(d_pid).exists() and time.monotonic() < deadline:\n"
+            "    time.sleep(0.02)\n"
+            "pathlib.Path(ready_f).write_text('READY', encoding='utf-8')\n"
+            "while time.monotonic() < deadline:\n"
+            "    time.sleep(0.05)\n"
+        )
+
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        prev_sigusr1 = signal.getsignal(signal.SIGUSR1)
+
+        def _send_signals() -> None:
+            deadline = time.monotonic() + 10.0
+            while not ready_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            # Send SIGUSR1 first and verify both parent and descendant receive it
+            # without prematurely SIGKILLing the child.
+            os.kill(os.getpid(), signal.SIGUSR1)
+            usr_deadline = time.monotonic() + 5.0
+            while (
+                not (usr1_parent_file.exists() and usr1_desc_file.exists())
+                and time.monotonic() < usr_deadline
+            ):
+                time.sleep(0.02)
+            # Now send SIGTERM to terminate the child process group.
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        sender = threading.Thread(target=_send_signals, daemon=True)
+        sender.start()
+        try:
+            rc = run_exec(
+                [
+                    sys.executable,
+                    "-c",
+                    parent_code,
+                    str(ready_file),
+                    str(usr1_parent_file),
+                    str(usr1_desc_file),
+                    str(desc_pid_file),
+                    desc_code,
+                ],
+                output_dir=str(runs_dir),
+                sample_interval=0.2,
+            )
+        finally:
+            sender.join(timeout=5.0)
+            # Clean up descendant if somehow still alive.
+            if desc_pid_file.exists():
+                try:
+                    os.kill(int(desc_pid_file.read_text(encoding="utf-8").strip()), signal.SIGKILL)
+                except OSError:
+                    pass
+
+        assert rc == 128 + int(signal.SIGTERM)
+        assert usr1_parent_file.exists(), "SIGUSR1 was not forwarded to wrapped child"
+        assert usr1_desc_file.exists(), "SIGUSR1 was not forwarded to descendant in process group"
+        assert signal.getsignal(signal.SIGTERM) == prev_sigterm
+        assert signal.getsignal(signal.SIGUSR1) == prev_sigusr1
+
+        manifest = json.loads((_single_run_dir(runs_dir) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+        assert manifest["status"]["outcome"] == "interrupted"
+        assert manifest["status"]["exit_code"] == 128 + int(signal.SIGTERM)
+        assert manifest["status"]["signal"] == int(signal.SIGTERM)
+        sig_names = [rec["signal_name"] for rec in manifest["signals"]["signals_received"]]
+        assert "SIGUSR1" in sig_names
+        assert "SIGTERM" in sig_names
+
+
+class TestConsoleTeeGhostModeAndErrorCodes:
+    """Verify deadlock-free console teeing, Ghost Mode fallback, and 126/127 exit codes."""
+
+    def test_console_standard_tees_high_volume_stdout_and_stderr_without_deadlock(self, tmp_path):
+        jsonschema = pytest.importorskip("jsonschema")
+        runs_dir = tmp_path / "runs"
+        # Emit > 128 KiB on BOTH stdout and stderr simultaneously to catch pipe deadlocks.
+        noisy_code = (
+            "import sys\n"
+            "out_line = 'O' * 200 + '\\n'\n"
+            "err_line = 'E' * 200 + '\\n'\n"
+            "for i in range(800):\n"
+            "    sys.stdout.write(f'{i:04d} ' + out_line)\n"
+            "    sys.stderr.write(f'{i:04d} ' + err_line)\n"
+            "sys.stdout.flush()\n"
+            "sys.stderr.flush()\n"
+        )
+        rc = run_exec(
+            [sys.executable, "-c", noisy_code],
+            output_dir=str(runs_dir),
+            console_mode="standard",
+            sample_interval=1.0,
+        )
+        assert rc == 0
+
+        run_dir = _single_run_dir(runs_dir)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+
+        console_sec = manifest["console"]
+        assert console_sec["capture_mode"] == "standard"
+        assert console_sec["stdout"]["captured"] is True
+        assert console_sec["stdout"]["path"] == "stdout.log"
+        assert console_sec["stdout"]["line_timestamps"] is True
+        assert console_sec["stdout"]["lines_captured"] == 800
+        assert console_sec["stderr"]["captured"] is True
+        assert console_sec["stderr"]["path"] == "stderr.log"
+        assert console_sec["stderr"]["line_timestamps"] is True
+        assert console_sec["stderr"]["lines_captured"] == 800
+
+        ts_pattern = re.compile(r"^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\] ")
+        stdout_lines = (run_dir / "stdout.log").read_text(encoding="utf-8").splitlines()
+        stderr_lines = (run_dir / "stderr.log").read_text(encoding="utf-8").splitlines()
+        assert len(stdout_lines) == 800
+        assert len(stderr_lines) == 800
+        assert ts_pattern.match(stdout_lines[0])
+        assert ts_pattern.match(stderr_lines[-1])
+
+    def test_ghost_mode_fallback_on_unwritable_output_dir(self, tmp_path, capsys):
+        # Pass a regular file path as output_dir so mkdir fails with OSError on all OSes.
+        blocker_file = tmp_path / "not_a_directory"
+        blocker_file.write_text("file blocking mkdir", encoding="utf-8")
+
+        rc = run_exec(
+            [sys.executable, "-c", "import sys; sys.exit(11)"],
+            output_dir=str(blocker_file),
+        )
+        assert rc == 11
+        captured = capsys.readouterr()
+        assert "Ghost Mode" in captured.err
+
+    def test_missing_and_non_executable_commands_return_127_and_126_with_zero_runs(
+        self, tmp_path, capsys
+    ):
+        runs_dir = tmp_path / "runs"
+
+        # Missing executable -> 127, no run dir
+        rc_missing = run_exec(
+            [str(tmp_path / "no_such_executable_xyz")],
+            output_dir=str(runs_dir),
+        )
+        assert rc_missing == 127
+        assert not runs_dir.exists()
+
+        # Directory path -> 126, no run dir
+        sub = tmp_path / "dir_not_exe"
+        sub.mkdir()
+        rc_dir = run_exec([str(sub)], output_dir=str(runs_dir))
+        assert rc_dir == 126
+        assert not runs_dir.exists()
+
+        # Non-executable file on POSIX -> 126, no run dir
+        if os.name != "nt":
+            plain = tmp_path / "not_executable_file"
+            plain.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+            plain.chmod(0o644)
+            rc_noexec = run_exec([str(plain)], output_dir=str(runs_dir))
+            assert rc_noexec == 126
+            assert not runs_dir.exists()
+
+        err_out = capsys.readouterr().err
+        assert err_out
+
+    def test_empty_command_returns_127_and_basic_console_has_no_timestamps(self, tmp_path):
+        jsonschema = pytest.importorskip("jsonschema")
+        runs_dir = tmp_path / "runs"
+        assert run_exec([], output_dir=str(runs_dir)) == 127
+        assert not runs_dir.exists()
+
+        rc = run_exec(
+            [sys.executable, "-c", "import sys; print('plain-out'); print('plain-err', file=sys.stderr)"],
+            output_dir=str(runs_dir),
+            console_mode="basic",
+            sample_interval=1.0,
+        )
+        assert rc == 0
+        run_dir = _single_run_dir(runs_dir)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+        assert manifest["console"]["capture_mode"] == "basic"
+        assert manifest["console"]["stdout"]["line_timestamps"] is False
+        assert (run_dir / "stdout.log").read_text(encoding="utf-8").strip() == "plain-out"
+        assert (run_dir / "stderr.log").read_text(encoding="utf-8").strip() == "plain-err"
+
+    def test_allow_nested_env_and_suppressed_resources_depth(self, tmp_path, monkeypatch):
+        jsonschema = pytest.importorskip("jsonschema")
+        runs_dir = tmp_path / "runs"
+        monkeypatch.setenv("PUBRUN_PARENT_RUN_ID", "parent42")
+        monkeypatch.setenv("PUBRUN_ALLOW_NESTED", "1")
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".pubrun.toml").write_text(
+            '[capture.resources]\ndepth = "off"\n', encoding="utf-8"
+        )
+
+        rc = run_exec(
+            [sys.executable, "-c", "print('ok')"],
+            output_dir=str(runs_dir),
+        )
+        assert rc == 0
+        manifest = json.loads((_single_run_dir(runs_dir) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+        assert manifest["run"]["parent_run_id"] == "parent42"
+        assert manifest["resources"]["capture_state"]["status"] == "suppressed"
+
+
+class TestSignalForwarderEdgeCases:
+    """Verify TTY detection, buffered spawn signals, EINTR/ECHILD wait4, and status translation."""
+
+    def test_is_interactive_tty_handles_true_false_and_broken_streams(self, monkeypatch):
+        class _BrokenStream:
+            def isatty(self):
+                raise ValueError("closed file")
+
+        class _TtyStream:
+            def isatty(self):
+                return True
+
+        class _PipeStream:
+            def isatty(self):
+                return False
+
+        monkeypatch.setattr(sys, "stdin", _BrokenStream())
+        monkeypatch.setattr(sys, "stdout", None)
+        monkeypatch.setattr(sys, "stderr", _PipeStream())
+        assert exec_signals.is_interactive_tty() is False
+
+        monkeypatch.setattr(sys, "stderr", _TtyStream())
+        assert exec_signals.is_interactive_tty() is True
+
+    def test_buffered_signals_during_spawn_and_status_translation(self, monkeypatch):
+        forwarded: List[int] = []
+
+        class _FakeProc:
+            pid = 99999
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def send_signal(self, sig):
+                forwarded.append(int(sig))
+
+            def wait(self):
+                self.returncode = 0
+                return 0
+
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        # Signal arrives before attach_process -> buffered until attach.
+        fwd._on_signal(int(signal.SIGTERM), None)
+        assert forwarded == []
+        fwd.attach_process(_FakeProc())
+        assert forwarded == [int(signal.SIGTERM)]
+
+        # Status translation cases.
+        assert fwd._translate_status(0) == (0, "completed", None)
+        assert fwd._translate_status(143) == (143, "interrupted", None)
+        assert fwd._translate_status(130) == (130, "failed", None)  # no SIGINT received
+        if hasattr(signal, "SIGKILL"):
+            sigkill = int(signal.SIGKILL)
+            code, outcome, term_sig = fwd._translate_status(-sigkill)
+            assert code == 128 + sigkill
+            assert outcome == "failed"
+            assert term_sig == sigkill
+            sig_sec = fwd.to_signals_section(exit_code=code)
+            assert any(rec["signal"] == sigkill for rec in sig_sec["signals_received"])
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX wait4 EINTR/ECHILD test")
+    def test_wait_child_retries_eintr_and_falls_back_on_echild(self, monkeypatch):
+        calls = {"n": 0}
+
+        class _ProcEchild:
+            pid = 55555
+            returncode = None
+
+            def wait(self):
+                self.returncode = 3
+                return 3
+
+        def _fake_wait4(pid, opts):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise InterruptedError("EINTR")
+            raise ChildProcessError("ECHILD")
+
+        monkeypatch.setattr(os, "wait4", _fake_wait4)
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        res = fwd.wait_child(_ProcEchild())
+        assert calls["n"] == 2
+        assert res.exit_code == 3
+        assert res.outcome == "failed"
+        assert res.max_rss_bytes is None
+        assert res.cpu_time_seconds is None
+
+    def test_signals_truncation_respects_cap(self):
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        sigterm = int(signal.SIGTERM)
+        for _ in range(exec_signals.MAX_SIGNALS_RECORDED + 5):
+            fwd._record_signal(sigterm)
+        sec = fwd.to_signals_section(exit_code=143)
+        assert len(sec["signals_received"]) == exec_signals.MAX_SIGNALS_RECORDED
+        assert sec["signals_truncated"] == 5
