@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/_bench/share_safety.py, src/pubrun/_bench/harness.py, benchmarks/aggregate.py, benchmarks/pull_submissions.py, scripts/sanitize_paths.py, benchmarks/test_share_safety.py, benchmarks/test_pull_submissions.py, tests/test_sanitize_paths.py
 - Item-Dependencies: executed:8g5pa9, executed:piuxhc, executed:kvwplo, executed:7q60g8, executed:nigkvw, executed:wr3nlm, executed:av9iix, executed:9y3v5i
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-edge
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering benchmark share-safety/aggregation/intake, path-sanitizer fail-closed hardening, and whole-Set verification.
 
 ## Goal
@@ -140,4 +143,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer. Upon execution, commit only scoped paths via `aw commit`, run all validations, and move this plan to `.aw/records/plans/executed/` as the post-gate lifecycle transition.
+Human approval (`- Status: approved`) and resolution of all blocking open questions are required before executing this plan. Scope fence: edits are declared by `- Scope-Paths:`; any out-of-scope edit or unmodified declared path must be justified at finalize time (`--scope-reason` / `--scope-ack`). You MUST paste the actual runner output for every `V-*` item (never claim un-run success), commit only changed paths through `aw commit <plan> -- <paths>`, and never push without explicit human instruction. Lifecycle transition: once every `E-*` is `performed` and every `V-*` is `pass`, finalize via `aw ipd finalize` (owned by the runner when run by a runner, or by the executor when run standalone; never hand-roll `git mv` to `executed/`).
