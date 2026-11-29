@@ -170,7 +170,7 @@ Each capture category is a modular sub-engine responsible for one section of the
 | Resources | `resources` | depth-based |
 | Signals | `signals` | `enabled = true/false` |
 | Inputs | `invocation.inputs` | `enabled = true/false` |
-| File I/O | `data_files` | `[capture.file_io].level`: `none`, `name`, `stat` (default), `realpath`, `hash` |
+| File I/O | `data_files` | `[capture.file_io].level`: `none`, `name`, `stat` (default), `realpath`, `sample_hash`, `hash` |
 | Profiling | none (writes `profile-<phase>.prof` files and `profile_saved` events) | `[capture.profiling].enabled` with backend `cprofile` or `yappi` |
 
 ## 11. Progressive Depth Model
@@ -336,6 +336,8 @@ The execution engine is divided into these key systems:
 - **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files, closes out crashed runs, and renders single-root, multi-root, and run-root registry tables.
 - **Run-Root Registry** (`roots.py`): Standard-library-only, lock-free per-root marker store under `<state_dir>/roots/<sha256[:16]>.json` with single-`stat()` steady-state checks, ephemeral/pytest exclusion, and symlink-safe marker curation (`pubrun roots`).
 - **Scheduler Metadata Capture** (`capture/scheduler.py`): Standard-library-only, zero-subprocess environment capture of Slurm job/array identifiers into `.pubrun.lock` and optional `manifest["scheduler"]`.
+- **File Provenance Engine** (`src/pubrun/capture/file_io.py`): Lazily loaded Python standard-library-only capture module (never loaded on `import pubrun`) implementing `pubrun.open()`, `register_file()` / `register_input()` / `register_output()`, `FileIoBudgetTracker`, full-file streaming/fallback hashing, and deterministic 3x1 MiB `sampled_3x1mib_v1` hashing with `on_over_budget = "sample_hash"` downgrade.
+- **Directory Fingerprinting Engine** (`src/pubrun/capture/dir_fingerprint.py`): Lazily loaded Python standard-library-only capture module (never loaded on `import pubrun`) implementing bounded, `mtime`-free `dir_fingerprint_v1` directory and dataset fingerprinting across Hive Parquet, Parquet, Zarr (v2/v3), Apache Arrow, and general directories.
 - **Diff Engine Package** (`analysis/`): Implements structural manifest diffing (`analysis/diff.py`), inline/table rendering (`analysis/render.py`), and regression delta analyzers (`analysis/regression.py`: phase timing from `events.jsonl`, path-keyed semantic `data_files`, resource/node contention, and opt-in read-only `--git-diff`; CLI/analysis-only and never imported on `import pubrun`).
 - **Reporting and Assessment Package** (`report/`): Implements post-hoc diagnostics (`report/diagnostics.py`), ranked crash root-cause diagnostics and compact formatters (`report/crash_diag.py`: stdlib-only, CLI/report-only and never imported on `import pubrun`), reproducibility checks (`report/reproducibility.py`), hydration, methods rendering, and meta snapshots.
 - **Interactive Dashboard Package** (`tui/`): Implements the optional Textual terminal user interface.

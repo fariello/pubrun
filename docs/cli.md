@@ -262,13 +262,17 @@ verified.
 
 **Preflight (`--preflight`):** compares what the run recorded with the machine you are on now.
 It checks Python version and implementation, platform, recorded package versions, source
-state (Git commit, dirty tree, script digest), accessible input files (existence, size, and
-digest when one was recorded), the working directory, and command redaction. Each check is
-`match`, `mismatch`, `portability_diff` (an expected difference such as a different hostname
-or a newer Python patch release), `unknown`, or `not_checked`. Preflight is read-only and
-offline: it never runs the recorded command, never installs or fetches anything, never
-contacts the network, and never changes files, environment variables, or random seeds. It
-only reads files and runs local `git` queries.
+state (Git commit, dirty tree, script digest), accessible input files and directories
+(existence, size, and digest when one was recorded), the working directory, and command
+redaction. Both `pubrun inspect --preflight` and `pubrun rerun --preflight` share this
+comparison and verify `sampled_3x1mib_v1` files (even when larger than `max_hash_bytes`,
+because sampling reads at most 3 MiB) and `dir_fingerprint_v1` directory copies locally
+using their recorded `directory_fingerprint.bounds`. Each check is `match`, `mismatch`,
+`portability_diff` (an expected difference such as a different hostname or a newer Python
+patch release), `unknown`, or `not_checked`. Preflight is read-only and offline: it never
+runs the recorded command, never installs or fetches anything, never contacts the network,
+and never changes files, environment variables, or random seeds. It only reads files and
+runs local `git` queries.
 
 **Strict thresholds (`--strict` / `--fail-on`):** without either flag, `inspect` exits `0`
 after a successful assessment, whatever it found.
@@ -320,7 +324,7 @@ unchanged script modification time does not prove the dependencies matched. See
 **File-provenance findings:** `inspect` evaluates recorded `data_files` (`inputs`, `outputs`, and `mixed`) by evidence strength and hashing outcome:
 
 - **`WARN` findings (fail `--strict`):** `file_provenance_changed` (a tracked file changed between access and hashing) and `file_provenance_hash_failed` (content hashing failed, a target was unavailable, or a verified caller-supplied digest did not match).
-- **`INFO` findings (do not fail `--strict`):** `no_file_provenance` (no files were recorded), `file_provenance_unverified_paths` (files recorded by path/stat metadata only or pending outputs without content hashes), `file_provenance_asserted_only` (caller-asserted digests not independently verified by pubrun), and `file_provenance_over_budget` (files skipped because hashing size or time budgets were exceeded).
+- **`INFO` findings (do not fail `--strict`):** `no_file_provenance` (no files were recorded), `file_provenance_sampled_only` (tracked files or directory datasets used bounded sampled digests (`sampled_3x1mib_v1`) or directory fingerprints (`dir_fingerprint_v1`) instead of full-file byte-for-byte hashes), `file_provenance_unverified_paths` (files recorded by path/stat metadata only or pending outputs without content hashes), `file_provenance_asserted_only` (caller-asserted digests not independently verified by pubrun), and `file_provenance_over_budget` (files skipped because hashing size or time budgets were exceeded).
 
 **Example:**
 ```bash
@@ -612,7 +616,7 @@ pubrun methods [RUN_DIR] [--dir PATH] [--format markdown|latex] [--all] [-n N] [
 - When `--format` is omitted, `pubrun methods` uses `[methods].format` from resolved configuration (defaulting to `markdown`). Decorative banners are printed to stderr so stdout stays pipe-clean Markdown or LaTeX.
 - If `RUN_DIR` is omitted, automatically uses the **most recent** run in the output directory (the default, single-run behavior). Run filters (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`) still select the most-recent *matching* run.
 - If the manifest references a `meta_ref`, the parent context is hydrated before generating the output.
-- When a run (or aggregated `--all` set) records tracked `data_files`, `methods` adds a concise file-provenance evidence breakdown that distinguishes independently verified content digests from caller-asserted digests, path or stat-only identifications, over-budget skips, pending outputs, and changed or failed hashes. When no `data_files` are recorded, the output is unchanged.
+- When a run (or aggregated `--all` set) records tracked `data_files`, `methods` adds a concise file-provenance evidence breakdown that distinguishes independently verified full-file content digests from bounded sampled digests (`sampled_3x1mib_v1`) and directory fingerprints (`dir_fingerprint_v1`), caller-asserted digests, path or stat-only identifications, over-budget skips, pending outputs, and changed or failed hashes. When no `data_files` are recorded, the output is unchanged.
 
 **Aggregating many runs (`--all`):** for a study run many times (sweeps, seeds, folds), `pubrun methods --all` aggregates the whole matching set into **one** representative paragraph plus a variance note listing only the fields that differ across runs (OS, CPU, RAM, Python, git commit, pubrun version, packages). If the runs are environment-homogeneous, the output reads like the single-run paragraph with "across N runs" added.
 
@@ -661,7 +665,7 @@ pubrun show config [--all] | show run config [<id>] [--dir PATH] [--all] | show 
 |---|---|
 | `--basic` | Timing and outcome only |
 | `--standard` | Hardware, Git, Python, dependency summary, and `Data Files` evidence-category counts when tracked files exist (default) |
-| `--deep` | Full environment variables, complete package list, subprocesses, and `[ Data Files ]` per-file listing with evidence badges (`[verified]`, `[asserted]`, `[metadata-only]`, `[path-only]`, `[over-budget]`, `[pending]`, `[changed]`, `[unavailable]`, `[failed]`), abbreviated digests, and anomaly details |
+| `--deep` | Full environment variables, complete package list, subprocesses, and `[ Data Files ]` per-file listing with evidence badges (`[verified]`, `[sampled]`, `[asserted]`, `[metadata-only]`, `[path-only]`, `[over-budget]`, `[pending]`, `[changed]`, `[unavailable]`, `[failed]`), abbreviated digests, dataset-format annotations, and anomaly details |
 
 **Reproducibility summary:** `--standard` and `--deep` reports include a short
 `--- Reproducibility ---` block from the same assessment `pubrun inspect` uses: the summary, the
