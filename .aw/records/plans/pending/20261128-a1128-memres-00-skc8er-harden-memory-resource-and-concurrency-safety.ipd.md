@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/capture/console.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/hardware.py, src/pubrun/capture/signals.py, src/pubrun/bundle/export.py, src/pubrun/core.py, src/pubrun/report/diagnostics.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/tui/widgets/actions.py, tests/test_exec_runner.py, tests/test_runtime_safety.py, tests/test_writer.py, tests/test_capture_engine_bugs.py, tests/test_hardware.py, tests/test_signals.py, tests/test_bundle_export.py, tests/test_dir_fingerprint.py, tests/test_tui_widgets.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Coverage: pass
 - Coverage-Fingerprint: 06cc92df87c264445a2c623e7d6639a5023fe0026cf2b09ea701cca6ff867c10
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -22,6 +23,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 coverage pass (aw oc run): fingerprint 06cc92df87c2, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess memory-resources (Antigravity): assessed; proposed 10 changes across 3 child IPDs (561xy8, 7et7z8, 15v5mh)
 
@@ -86,6 +88,7 @@ All three child plans modify disjoint source and test files, so they have no cro
 ## Deferred / out of scope (with reason)
 
 - `MEM-11` (`src/pubrun/capture/file_io.py`, `hash_file_checked` / `sample_hash_file_checked`): TOCTOU window between `os.stat()` regular-file check and `builtins.open()` where a concurrent actor replacing a regular file with a POSIX FIFO could block hashing. Deferred because Remediation Risk is Medium-High on Complexity and Functionality: switching from `builtins.open()` to `os.open(O_RDONLY | O_NONBLOCK)` plus `fstat` and `fcntl(F_SETFL)` breaks callers and tests that patch `builtins.open`, adds POSIX-only `fcntl` branching, and introduces cross-platform edge cases for an adversarial local-race scenario. See `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`.
+  - Carrier-Declined: deferred due to Medium-High Complexity and Functionality Remediation Risk (breaking `builtins.open` patching and adding POSIX-only `fcntl` branching for an adversarial local-race scenario); documented in `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`.
 
 ## Scope check
 
@@ -127,4 +130,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute any child plan until a human reviews this orchestrator and its three child plans (`561xy8`, `7et7z8`, `15v5mh`) and sets `- Status: approved`. Once all three children reach `executed` on disk, the runner retires this orchestrator to `.aw/records/plans/executed/` per the `ipd-lifecycle` post-gate transaction.
+Human approval (`- Status: approved`) and resolution of all blocking open questions are required before executing any child plan (`561xy8`, `7et7z8`, `15v5mh`). Scope fence: child edits are declared by each child's `- Scope-Paths:`; any out-of-scope edit or unmodified declared path must be justified at finalize time (`--scope-reason` / `--scope-ack`). Executors MUST paste actual runner outputs for every `V-*` item, commit only changed paths through `aw commit <plan> -- <paths>`, and never push without explicit human instruction. Lifecycle transition: once all three children reach `executed` on disk, finalize this orchestrator via `aw ipd finalize` (owned by the runner when run by a runner, or by the executor when run standalone; never hand-roll `git mv` to `executed/`).
