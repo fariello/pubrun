@@ -163,6 +163,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - Batched Slurm `squeue`/`sacct` reconciliation is implemented in parallel sibling child `9w4aqx` (Order 03) with disjoint `Scope-Paths`.
   - Carrier: 9w4aqx
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-wave2-recon-03-9w4aqx-batched-slurm-squeue-and-sacct-reconciliation-adapter.ipd.md
 - Registering `LocalReconciliationAdapter` in `get_default_registry()` and wiring `pubrun status --reconcile` are handled in child `rn56i7` (Order 04) once both adapters land.
   - Carrier: rn56i7
 - Documentation updates and whole-Set verification are handled in child `xjcuxd` (Order 05).

@@ -241,9 +241,10 @@ pubrun self-check --strict           # exit non-zero if any warning fired
 ```
 
 ### `pubrun inspect`
-Diagnose a completed run: what was captured, what wasn't, and how to capture more. Pass `--preflight` to run a read-only offline comparison of the recorded requirements against the current environment.
+Assess a run's reproducibility evidence and diagnose failed or crashed runs (GPU OOM, host OOM, disk space/quota, timeout, signal abort, and network I/O wait, including lock-only crashes without a `manifest.json`). Pass `--last-failed` to target the most recent failed or crashed run automatically, `-v` for full itemized evidence, or `--preflight` for a read-only offline comparison against the current environment.
 ```bash
 pubrun inspect [RUN_DIR] [--show-suggestions] [--preflight]
+pubrun inspect --last-failed -v
 ```
 
 ### `pubrun bench`
@@ -283,10 +284,11 @@ pubrun combined [RUN_ID ...] --output combined.log
 ```
 
 ### `pubrun diff`
-Generates a semantic comparison between two execution traces. `--standard` (the default) filters volatile noise and **summarizes** high-volume sections (e.g. subprocess counts) so it stays concise; `--basic` shows only high-signal user-facing changes; `--deep` shows everything. Add `--table` for a compact aligned view.
+Generates a semantic comparison between two execution traces, highlighting phase timing (`events.jsonl`), path-keyed `data_files`, and resource/node contention deltas alongside structural manifest changes. `--standard` (the default) filters volatile noise and **summarizes** high-volume sections (e.g. subprocess counts) so it stays concise; `--basic` shows only high-signal user-facing changes; `--deep` shows everything. Add `--table` for a compact aligned view or `--git-diff` for an opt-in read-only code diff between recorded commits.
 ```bash
 pubrun diff ./runs/pubrun-A ./runs/pubrun-B          # standard (default)
 pubrun diff A B --basic --table                      # concise, tabular
+pubrun diff A B --git-diff                           # include read-only git code diff
 ```
 
 ### `pubrun meta`

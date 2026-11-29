@@ -145,9 +145,10 @@ def test_adequate_evidence_still_carries_non_guarantee_disclaimer(repo: Path, tm
     run = _track(repo, "train.py")
 
     a = _cli_json(repo, "inspect", str(run), "--json")
-    assert _EXPECTED_KEYS.issubset(set(a))
+    assert set(a) == _EXPECTED_KEYS | {"pubrun_version", "crash_diagnosis"}
     assert a["schema_version"] == "1.0"
     assert a["pubrun_version"] == __version__
+    assert a["crash_diagnosis"]["applicable"] is False
     assert a["mode"] == "manifest"
     assert a["disclaimer"] == NON_GUARANTEE_DISCLAIMER
     assert _cat(a, "source")["status"] == "adequate"
