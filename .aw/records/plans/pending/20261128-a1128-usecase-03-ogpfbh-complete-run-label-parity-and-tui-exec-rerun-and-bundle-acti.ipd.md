@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/config.py, src/pubrun/tracker.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, docs/api.md, tests/test_label_and_tui_parity.py
 - Item-Dependencies: executed:ll3flk
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
 - Set: a1128-usecase
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 draft (Antigravity): created.
 - 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 5 changes closing UC-05 and UC-06.
 
@@ -46,7 +49,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-03 Update `src/pubrun/tui/widgets/actions.py` (`_build_rerun_command`) to detect `lock_data.get("exec_wrapper") is True` (matching `src/pubrun/__main__.py::_run_rerun`) and reconstruct the wrapped executable command directly without prepending `"python"`.
   - Depends on: none
-  - Expected outcome: For a lock-only `pubrun exec` run (such as `./target/release/solver --iters 100`), `_build_rerun_command` returns `["./target/release/solver", "--iters", "100"]` instead of `["python", "./target/release/solver", "--iters", "100"]`, while Python lock-only runs retain existing `"python"` behavior.
+  - Expected outcome: For a lock-only `pubrun exec` run (such as `./target/release/solver --iters 100`), `_build_rerun_command` preserves its `str` return type and emits `"./target/release/solver --iters 100"` (with `cd <cwd> && ` / PowerShell newline prefix when `cwd` is set) instead of prepending `"python"`, while Python lock-only runs retain existing `"python"` behavior.
   - Execution state: pending
 
 - [ ] E-04 Update `src/pubrun/tui/widgets/actions.py` (`ActionsPanel`) to clearly label local raw archiving as unredacted/local-only (`Archive Local Copy (Unredacted)`) with an explicit notification that it is not share-safe, add an `Export Share-Safe Bundle` action delegating to `pubrun.bundle.export.export_bundle`, and update `src/pubrun/tui/widgets/details.py` (`RunDetailsView.update_general_pane`) to display `run_label`, `parent_run_id`, and `invocation.executable` identity for `exec` runs.
@@ -86,7 +89,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Bundling arbitrary `pubrun.report()` / `pubrun.artifact()` user files inside share-safe bundles is deferred in orchestrator `vyqd2t` (UC-10, High Security risk).
+  - Carrier-Declined: deferred in orchestrator `vyqd2t` due to High security risk (arbitrary user files cannot be safely redacted automatically).
 - Automatic `PUBRUN_PARENT_RUN_ID` injection into `os.environ` from Python `Run` is deferred in orchestrator `vyqd2t` (UC-09, Medium-High Functionality risk).
+  - Carrier-Declined: deferred in orchestrator `vyqd2t` due to Medium-High functionality risk (mutating `os.environ` in-process can affect user code and nested threads).
 
 ## Scope check
 
@@ -140,4 +145,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute until a human approves this plan (`- Status: approved`) and `ll3flk` reaches `executed`. Commit only the scoped paths via `aw commit ogpfbh -- <paths>` after all `E-*` and `V-*` items pass with pasted empirical evidence, then perform the post-gate lifecycle transition to `.aw/records/plans/executed/`.
+Do not execute until this plan is reviewed, all blocking open questions are resolved, a human approves it (`Status: approved`), and `ll3flk` reaches `executed`. When executed: execute each `E-*` item and verify every `V-*` item in a separate pass; stay within `- Scope-Paths:` (if an out-of-scope edit is required or a declared path is unmodified, justify it via `--scope-reason` or `--scope-ack` at finalize); you MUST paste the actual runner outputs into `V-01` through `V-05` (never claim un-run success); commit only the files you changed via path-scoped `aw commit ogpfbh -- <paths>` and never push without an explicit human request; and leave lifecycle finalization (`aw ipd finalize`) to the runner when executing in a runner lane, or run `aw ipd finalize` as a post-gate step when executing standalone.
