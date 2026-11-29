@@ -7,6 +7,9 @@
 - Scope-Paths: none
 - Item-Dependencies: executed:3x0j7d, executed:ykk38s, executed:499yzi, executed:x4ggi3
 - Status: to-review
+- Coverage: pass
+- Coverage-Fingerprint: 9a3dc9a11c2ed6f7be6a5eab29f43cf5db983be57aff495fad466a2822e2212b
+- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: medium
 - Set: a1128-sdoc
@@ -19,6 +22,7 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint 9a3dc9a11c2e, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 8 changes across 4 child IPDs (1 finding deferred)
 
 ## Goal
