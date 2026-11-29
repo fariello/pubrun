@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/bundle/export.py, src/pubrun/core.py, src/pubrun/report/diagnostics.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/tui/widgets/actions.py, tests/test_bundle_export.py, tests/test_dir_fingerprint.py, tests/test_tui_widgets.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: medium
 - Set: a1128-memres
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess memory-resources (Antigravity): assessed; proposed 3 changes (MEM-08, MEM-09, MEM-10)
 
 ## Goal
@@ -98,8 +101,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - `MEM-01`, `MEM-02`, `MEM-03`, `MEM-05`: owned by child plan `561xy8`.
+  - Carrier: 561xy8
 - `MEM-04`, `MEM-06`, `MEM-07`: owned by child plan `7et7z8`.
-- `MEM-11`: deferred at Set level (see orchestrator `skc8er` and `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`).
+  - Carrier: 7et7z8
+- `MEM-11`: deferred at Set level in orchestrator `skc8er` (see `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`).
+  - Carrier: skc8er
 
 ## Scope check
 
@@ -154,4 +160,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not modify code or commit until a human sets `- Status: approved`. Execute only the listed Scope-Paths, commit via `aw commit`, and move this plan to `.aw/records/plans/executed/` only after every `E-*` is `performed` and every `V-*` is `pass`.
+Do not modify code or commit until a human sets `- Status: approved` and all blocking open questions are resolved. Scope fence: edits should stay within `- Scope-Paths:`; any out-of-scope edit or unmodified declared path must be justified at finalization (`--scope-reason` / `--scope-ack`). Hard-MUST honesty rule: paste the actual runner output for every test and validation check (never claim success you did not run). Commit only the paths you modified via `aw commit` and never push without explicit human instruction. Lifecycle transition: when run by a runner, the runner owns `aw ipd finalize`; when executed directly by an agent, run `aw ipd finalize` only after every `E-*` is `performed` and every `V-*` is `pass`.
