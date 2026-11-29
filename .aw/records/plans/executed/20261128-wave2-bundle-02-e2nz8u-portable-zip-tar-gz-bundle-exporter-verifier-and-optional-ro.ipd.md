@@ -6,7 +6,7 @@
 - Scope: Add `src/pubrun/bundle/rocrate.py` (RO-Crate 1.1 JSON-LD builder and graph validator) and `src/pubrun/bundle/export.py` (self-contained run collector with policy-checked `meta_ref` hydration, fail-closed share-safety gate, atomic `.zip` and `.tar.gz` archive writer with scrubbed tar headers, and safe in-memory archive verifier), re-export public symbols from `src/pubrun/bundle/__init__.py`, and add behavioral tests in `tests/test_bundle_rocrate.py` and `tests/test_bundle_export.py`. Command-Line Interface (CLI) wiring and documentation sync are handled by `9po32s`.
 - Scope-Paths: src/pubrun/bundle/__init__.py, src/pubrun/bundle/rocrate.py, src/pubrun/bundle/export.py, tests/test_bundle_rocrate.py, tests/test_bundle_export.py
 - Item-Dependencies: executed:tni9ek
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Export and verify self-contained share-safe zip/tar.gz provenance bundles with optional RO-Crate 1.1 JSON-LD metadata
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: e2nz8u
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: e2nz8u verified (set wave2-bundle, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
