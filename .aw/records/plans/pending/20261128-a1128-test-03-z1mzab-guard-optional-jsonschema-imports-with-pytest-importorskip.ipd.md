@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: tests/test_bundle_export.py, tests/test_bundle_redact.py, tests/test_dir_fingerprint.py, tests/test_exec_cli.py, tests/test_reconcile_cli.py, tests/test_reconcile_core.py, tests/test_reconcile_local.py, tests/test_reconcile_slurm.py
 - Item-Dependencies: executed:8h0pq4
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: simple
 - Work-Kind: chore
 - Priority: low
 - Set: a1128-test
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 2 changes covering TEST-09
 
 ## Goal
@@ -98,4 +101,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed (optionally via `/plan-review`) and explicitly approved by a human before execution. When executing after approval, commit only the paths listed in `Scope-Paths` via `aw commit`, paste real runner outputs into `V-01` and `V-02`, and move this IPD to `.aw/records/plans/executed/` only after all gates pass per `ipd-lifecycle`.
+This plan must be reviewed, have all blocking open questions resolved, and be explicitly approved by a human (`Status: approved`) before execution. Do not auto-execute. When executed: stay within `- Scope-Paths:` (if an out-of-scope edit is required or a declared path is unmodified, justify it via `--scope-reason` or `--scope-ack` at finalize); you MUST paste the actual runner outputs into `V-01` and `V-02` (never claim un-run success); commit only the files you changed via path-scoped `aw commit` and never push without an explicit human request; and leave lifecycle finalization (`aw ipd finalize`) to the runner when executing in a runner lane, or run `aw ipd finalize` as a post-gate step when executing standalone.
