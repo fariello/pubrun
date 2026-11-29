@@ -6,7 +6,9 @@
 - Scope: TUI responsive layout, modal keyboard ergonomics, and destructive-action safeguards (`src/pubrun/tui/`)
 - Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, tests/test_tui_widgets.py, tests/test_tui_bugs.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-uiux
@@ -17,6 +19,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 4 changes (`UX-01` through `UX-04`).
 
 ## Goal
@@ -47,7 +50,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-02 Compact `DiffView` controls and ensure `#diff-output-area` stays visible and reachable across `80x24`, `100x30`, and `120x40` viewports in `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/css/style.css`.
   - Depends on: none
-  - Expected outcome: `#select-diff-depth` uses concise single-line option labels with a compact one-line description caption, `#diff-controls-card` takes compact vertical space, and `#diff-output-area` is visible inside the viewport (height >= 6 rows) at `80x24`, `100x30`, and `120x40` (with scrollability on very short terminals).
+  - Expected outcome: `#select-diff-depth` uses concise single-line option labels with a compact one-line description caption, `#diff-controls-card` takes compact vertical space, and `#diff-output-area` is visible inside the viewport (height >= 4 rows) at `80x24`, `100x30`, and `120x40` (with scrollability on very short terminals).
   - Execution state: pending
 
 ### Task group 2: Modal keyboard shortcuts and destructive-action safety (`UX-03`, `UX-04`)
@@ -104,6 +107,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Full multi-root TUI switcher and interactive share-safe bundle wizard (`UX-17`) are deferred at Set level (`6ypa0q`) due to Medium-High Complexity risk.
+  - Carrier-Declined: deferred at Set level (`6ypa0q`) due to Medium-High complexity risk; no standalone backlog item is planned.
 
 ## Scope check
 
@@ -152,4 +156,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed and explicitly approved by a human (`- Status: approved`) before execution. Do not auto-execute. When approved, execute each `E-*` item, verify every `V-*` item in a separate pass with pasted evidence, commit only scoped paths via `aw commit`, and move this IPD to `.aw/records/plans/executed/` as a post-gate step.
+This plan must be reviewed, have all blocking open questions resolved, and be explicitly approved by a human (`Status: approved`) before execution. Do not auto-execute. When executed: execute each `E-*` item and verify every `V-*` item in a separate pass; stay within `- Scope-Paths:` (if an out-of-scope edit is required or a declared path is unmodified, justify it via `--scope-reason` or `--scope-ack` at finalize); you MUST paste the actual runner outputs into `V-01` through `V-04` (never claim un-run success); commit only the files you changed via path-scoped `aw commit` and never push without an explicit human request; and leave lifecycle finalization (`aw ipd finalize`) to the runner when executing in a runner lane, or run `aw ipd finalize` as a post-gate step when executing standalone.
