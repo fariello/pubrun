@@ -4,11 +4,13 @@
 - Kind: child
 - Concern: edge-cases
 - Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/reconcile/engine.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/slurm.py, src/pubrun/reconcile/local.py, src/pubrun/roots.py, tests/test_reconcile_core.py, tests/test_reconcile_slurm.py, tests/test_roots.py
+- Scope-Paths: src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/slurm.py, src/pubrun/roots.py, docs/manifest.md, docs/hpc.md, tests/test_reconcile_core.py, tests/test_reconcile_slurm.py, tests/test_roots.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: complex
 - Work-Kind: bug
-- Priority: high
+- Priority: medium
 - Set: a1128-edge
 - Order: 4
 - Highest E allocated: 05
@@ -19,100 +21,168 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (OpenCode / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014, PR-015
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering out-of-band reconciliation and run-root registry boundaries.
 
 ## Goal
 
-Prevent false immutable `reconciliation.json` sidecars on runs that finalized cleanly (with a lingering lock or during an in-band race), harden Slurm `squeue`/`sacct` decoding and aggregation, isolate non-JSON adapter evidence errors, tighten sidecar validation and local PID checks, and make `roots.register_root` symmetric with `remove_root`.
+Close the edge cases where `pubrun status --reconcile` (out-of-band reconciliation, which writes an immutable `reconciliation.json` sidecar for a run that died without finalizing) or the run-root registry (`pubrun roots`, one marker file per registered output directory) crashes, drops a whole batch, or accepts a record it should refuse. After this plan:
+
+1. A non-UTF-8 byte in `squeue` or `sacct` output no longer makes the Slurm adapter fail for every candidate in the batch.
+2. Adapter evidence that holds a value JSON cannot encode (for example a `pathlib.Path`) or keys of mixed types is stored as strings, so building and writing the sidecar never raises `TypeError`.
+3. `load_reconciliation` refuses a sidecar whose `confidence` or `detail` does not match `schemas/reconciliation.schema.json`, so the engine reports it as malformed and never overwrites it.
+4. `roots.register_root` called directly from Python with `source="manual"` expands `~` and `$VAR` (as `remove_root` already does) and refuses a blank path. A run root whose path cannot be encoded as UTF-8 is refused with a clear message by `register_root` and reported as not registered by `remove_root`, instead of raising `UnicodeEncodeError`.
+
+Sibling plan `hm25wu` (Set `a1128-bugs`, Order 4) already owns four fixes the assessment also proposed here: the finalized-manifest skip and re-check before `write_reconciliation` in the engine, the engine's per-run `TypeError` catch, the `squeue` terminal fallback after an `.extern`-only `sacct` result, and `adapter`/`reason` validation in `load_reconciliation`. This plan does not repeat them (see Deferred).
+
+Run-root registration in `register_root` after E-03:
 
 ```mermaid
 flowchart TD
-    CAND[Inspect run_dir] --> FIN1{manifest.json already finalized?}
-    FIN1 -->|Yes| SKIP[Skip as skipped_finalized even if .pubrun.lock lingers]
-    FIN1 -->|No| ADAPTER[Run adapters in priority order]
-    ADAPTER --> TERM{Terminal observation?}
-    TERM -->|Yes| FIN2{Re-check manifest.json finalized?}
-    FIN2 -->|Yes| SKIP2[Skip without writing reconciliation.json]
-    FIN2 -->|No| WRITE[Write immutable reconciliation.json]
+    START[register_root path, source] --> BLANK{path string is blank or whitespace?}
+    BLANK -->|Yes, manual| ERR[raise ValueError]
+    BLANK -->|Yes, auto| SKIP[return False, no marker]
+    BLANK -->|No| EXP{source is manual?}
+    EXP -->|Yes| EXPAND[expand tilde and $VAR]
+    EXP -->|No| CANON
+    EXPAND --> CANON[canonicalize with realpath]
+    CANON --> UTF{canonical path encodes as strict UTF-8?}
+    UTF -->|No, manual| ERR
+    UTF -->|No, auto| SKIP
+    UTF -->|Yes| REST[existing auto-mode checks, then write marker]
 ```
 
 ## Detailed Implementation Checklist (TODO)
 
-Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: each `E-*` item covers one focused change and its matching `V-*` item verifies concrete pasted evidence. Accepted execution states: blocked, failed, pending, performed; terminal gate demands `performed`.
+Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
-### Task group 1: Reconciliation engine and sidecar safety
+### Task group 1: Reconciliation sidecar and Slurm adapter
 
-- [ ] E-01 Close finalized-manifest races and isolate adapter `TypeError` serialization failures in `src/pubrun/reconcile/engine.py`.
+- [ ] E-01 Validate `confidence` and `detail` in `load_reconciliation` and normalize `evidence` in `build_reconciliation_record`, in `src/pubrun/reconcile/sidecar.py`; add regression tests to `tests/test_reconcile_core.py`.
   - Depends on: none
-  - Expected outcome: `reconcile_runs` skips any run whose `manifest.json` already holds a finalized outcome regardless of a lingering `.pubrun.lock`, re-checks `manifest.json` immediately before calling `write_reconciliation()`, and catches `TypeError` alongside `(ReconciliationWriteError, OSError, ValueError)` per-run so one bad adapter observation never aborts the batch.
+  - Expected outcome:
+    1. `load_reconciliation` returns `None` when `confidence` is missing, is not a string, or is not in `CONFIDENCE_LEVELS` (`"high"`, `"medium"`, `"low"`, imported from `pubrun.reconcile.base` and already used by `build_reconciliation_record`), and when `detail` is missing, is not a string, or is longer than `_DETAIL_MAX_LENGTH` (500, the schema `maxLength`). Add these checks after the existing `reconciled_at_utc` check. Sibling plan `hm25wu` E-03 adds `adapter` and `reason` checks to the same function; keep both changes.
+    2. Effect on callers: `reconcile_runs` in `src/pubrun/reconcile/engine.py` already treats a sidecar that `load_reconciliation` rejects as malformed ("is malformed or invalid; refusing to overwrite.") and never rewrites it. `pubrun status` reads sidecars through its own `_load_reconciliation_sidecar` in `src/pubrun/status.py`, which this item does not change.
+    3. A new module-level helper `_normalize_evidence(value)` in `sidecar.py` is applied to the result of `_sanitize_json_value(observation.evidence)` in `build_reconciliation_record`. It returns `str`, `int`, `float`, `bool`, and `None` unchanged; turns a `list` or `tuple` into a list of normalized items; turns a `dict` into a dict whose keys are strings (a `str` key unchanged, `True`/`False` as `"true"`/`"false"`, `None` as `"null"`, an `int` or `float` as `json.dumps` writes it, any other key as `str(key)`) and whose values are normalized; and turns any other value into `str(value)`. When a converted key equals a key that was already a string, keep the entry with the string key. A review probe showed that `json.dumps(..., sort_keys=True, allow_nan=False)`, as `write_reconciliation` calls it, raises `TypeError` for `{"p": Path("x")}` and for `{1: "a", "b": 2}`, because `_sanitize_json_value` in `src/pubrun/writer.py` returns non-float objects untouched. Do not change `writer.py`.
+    4. The existing rule that a non-`dict` `evidence` raises `ValueError` stays.
+    5. Tests in `tests/test_reconcile_core.py`:
+       - A record from `build_reconciliation_record`, written to `reconciliation.json` with `json.dumps`, loads as not `None`. The same record with `confidence` removed, set to `"certain"`, or set to `1`, or with `detail` removed, set to `5`, or set to a 501-character string, loads as `None`.
+       - `reconcile_runs` on a run directory holding `.pubrun.lock` and a sidecar whose `confidence` is `"certain"` returns an outcome with `action == "error"`, and the sidecar bytes are unchanged afterwards.
+       - `build_reconciliation_record` with evidence `{"path": Path("x"), 1: "a", "b": 2, "nested": {"t": (1, Path("y"))}}` returns evidence `{"path": str(Path("x")), "1": "a", "b": 2, "nested": {"t": [1, str(Path("y"))]}}`; `write_reconciliation` with that record succeeds and `load_reconciliation` returns the same evidence. Evidence `{1: "int", "1": "str"}` becomes `{"1": "str"}`.
   - Execution state: pending
 
-- [ ] E-02 Tighten `load_reconciliation` field validation and `observation.evidence` JSON normalization in `src/pubrun/reconcile/sidecar.py`.
+- [ ] E-02 Decode Slurm command output as UTF-8 with replacement in `src/pubrun/reconcile/slurm.py` (`SlurmReconciliationAdapter._run_slurm_cmd`); add regression tests to `tests/test_reconcile_slurm.py`.
   - Depends on: none
-  - Expected outcome: `load_reconciliation` rejects sidecars missing or having non-string/invalid `adapter`, `reason`, `confidence`, or `detail` (matching `build_reconciliation_record`); `build_reconciliation_record` / `write_reconciliation` safely handle non-JSON objects and non-string/mixed-type dict keys in `evidence` without raising uncaught `TypeError`.
+  - Expected outcome:
+    1. Both `self._runner(...)` calls in `_run_slurm_cmd` (with and without `disable_spy`) pass `encoding="utf-8", errors="replace"` beside the existing `text=True`. A review probe showed that `subprocess.run(..., capture_output=True, text=True)` on output containing byte `0xff` raises `UnicodeDecodeError`, a `ValueError` subclass that the `except subprocess.TimeoutExpired` and `except OSError` handlers around the calls do not catch; the engine's `except Exception` around `adapter.reconcile_batch` then logs a warning and leaves every Slurm candidate in the batch unresolved. With the two arguments the same output decoded to `"a\ufffdb"`. Naming UTF-8 is correct here: without it, `text=True` decodes with the pubrun process's own locale codec, which varies by host, while the child runs under `LC_ALL=C` and writes the job names and reasons Slurm stored, unchanged.
+    2. Sibling plan `hm25wu` E-02 changes the `env` mapping in the same function (it pins `SLURM_TIME_FORMAT` and removes `SQUEUE_*`/`SACCT_*` variables); keep both changes.
+    3. Tests in `tests/test_reconcile_slurm.py`, using the `fake_runner(cmd, **kwargs)` pattern already in that file. The fake builds its output as bytes and decodes it with `kwargs.get("encoding") or "utf-8"` and `kwargs.get("errors") or "strict"`, so it raises `UnicodeDecodeError` when no `errors` value is passed, as `subprocess.run` does:
+       - With `squeue_bin=""` and a `sacct` line for job `70001` with state `FAILED`, exit code `2:0`, and byte `0xff` in the `Reason` field, `reconcile_batch` returns a terminal observation for that candidate with `status == "failed"` and `exit_code == 2`.
+       - With a `squeue` line for job `70002` in state `RUNNING` with byte `0xff` in the reason field, `reconcile_batch` returns a non-terminal observation with `status == "running"` and the `sacct` fake is not called for that job.
   - Execution state: pending
 
-### Task group 2: Slurm, local adapter, and run-root registry boundaries
+### Task group 2: Run-root registry
 
-- [ ] E-03 Harden `SlurmReconciliationAdapter` decoding, `DerivedExitCode` / requeue aggregation, and `squeue` terminal fallback in `src/pubrun/reconcile/slurm.py`.
+- [ ] E-03 Make `register_root` expand manual paths, refuse blank paths, and refuse paths that are not UTF-8-encodable, and make `remove_root` report such a path as not registered, in `src/pubrun/roots.py`; add regression tests to `tests/test_roots.py`.
   - Depends on: none
-  - Expected outcome: `_run_slurm_cmd` passes `encoding="utf-8", errors="replace"` so non-UTF-8 or `LC_ALL=C` output never aborts the batch; `_build_sacct_observation` selects the latest allocation row for requeued jobs and consults non-zero `DerivedExitCode` when allocation `ExitCode` is `0:0` (including step-OOM elevation); and `reconcile_batch` falls back to `squeue_terminal_fallbacks` when `_build_sacct_observation` returns `None`.
+  - Expected outcome:
+    1. In `register_root`, `_do_register` first reads `raw = os.fspath(root_path)`. When `raw.strip()` is empty it raises `ValueError("Run root path is empty")`. The existing `if is_auto:` wrapper already turns that into a debug log and `False`; in manual mode it propagates.
+    2. When `source == "manual"`, `_do_register` passes `_expand_path_str(raw)` to `_canonical_path`; in `auto` mode it passes `raw` unchanged. Auto callers (`Run` in `src/pubrun/tracker.py` with `self.output_base_dir`, and `run_exec` in `src/pubrun/exec_wrapper/runner.py` with `base_dir`) pass a directory the configuration loader already expanded, so expanding again would register the wrong directory when a path contains a literal `$`. The CLI `pubrun roots add` already expands before it calls `register_root`, so its behavior does not change.
+    3. A new helper `_is_utf8_encodable(text)` returns `True` when `text.encode("utf-8")` succeeds and `False` on `UnicodeEncodeError`. `_do_register` raises `ValueError(f"Run root path cannot be encoded as UTF-8: {canonical!r}")` when the canonical path fails it, before it reads the registry directory. In `remove_root`, the first loop skips `_marker_filename` for a candidate that fails it; the second loop, which compares paths read from existing markers, needs no change, so such a path returns `False` because no marker can hold it. A review probe with a POSIX directory whose name contains byte `0xff`: `pubrun roots add` exited `1` with "surrogates not allowed", and `pubrun roots remove` exited `1` with a `UnicodeEncodeError` traceback from `_marker_filename`. Do not make `_marker_filename` accept such paths: the same probe, with hashing made surrogate-safe, registered the root, and `pubrun roots` then exited `1` with a `UnicodeEncodeError` traceback from `print(render_roots_table(entries))`.
+    4. Sibling plan `t2hiym` E-04 changes `_is_auto_registration_enabled` in the same module; keep both changes.
+    5. Tests in `tests/test_roots.py` `TestRootsRegistryStore`, setting `PUBRUN_STATE_DIR`, removing `PYTEST_CURRENT_TEST`, and patching `roots.is_ephemeral_root` to return `False`, as `test_register_root_markers_idempotency_and_permissions` does:
+       - With `PUBRUN_TEST_ROOT` set to an existing directory, `register_root("$PUBRUN_TEST_ROOT", source="manual")` returns `True`, `list_roots()` holds one entry whose `path` equals `os.path.realpath` of that directory, and `remove_root("$PUBRUN_TEST_ROOT")` returns `True`.
+       - `register_root(d, source="auto")` for an existing directory `d` whose name contains the literal text `$PUBRUN_TEST_ROOT` (with that variable set) records `os.path.realpath(d)` unchanged.
+       - `register_root("", source="manual")` and `register_root("   ", source="manual")` raise `ValueError`; `register_root("   ", source="auto")` returns `False`; the registry directory holds no marker afterwards.
+       - Skipped on Windows: for `bad = str(tmp_path / "runs") + "\udcff"`, `register_root(bad, source="manual")` raises `ValueError` whose message contains `"UTF-8"`, `register_root(bad, source="auto")` returns `False`, and, with one other root registered, `remove_root(bad)` returns `False` and `list_roots()` still holds that other root.
   - Execution state: pending
 
-- [ ] E-04 Harden missing-start-time PID verification in `src/pubrun/reconcile/local.py` and path expansion/encoding in `src/pubrun/roots.py`.
-  - Depends on: none
-  - Expected outcome: When `started_at_utc` is missing but `raw_script` is present, `LocalReconciliationAdapter` still verifies script identity (or downgrades confidence when process identity cannot be confirmed); `roots.register_root` expands `~` and `$VAR` symmetrically with `remove_root`, rejects empty/whitespace manual paths, and hashes surrogate-escaped POSIX paths safely in `_marker_filename`.
+### Task group 3: Documentation and validation
+
+- [ ] E-04 Update the documented behavior in `docs/manifest.md` and `docs/hpc.md`.
+  - Depends on: E-01, E-02
+  - Expected outcome:
+    1. `docs/manifest.md` reconciliation field table, `evidence` row: add that evidence keys are always strings and that a value JSON cannot represent is stored as its string form.
+    2. `docs/hpc.md` "Out-of-band reconciliation" section, the "Batched Slurm queries" bullet: after `(TZ=UTC, LC_ALL=C)`, add that command output is decoded as UTF-8 and bytes that are not valid UTF-8 are replaced, so one unusual job name or reason does not stop reconciliation.
+    3. No change to `docs/cli.md`: its `pubrun roots add PATH` row and the CLI already expand and refuse blank paths, and E-03 changes only direct Python calls and the refusal of non-UTF-8 paths, which the CLI already reports as an error. No change to `docs/functional_spec.md`: it states the Slurm environment, not how output is decoded, and it lists no `load_reconciliation` field rules.
   - Execution state: pending
 
-### Task group 3: Behavior-based regression tests and validation
-
-- [ ] E-05 Add behavior-based regression tests in `tests/test_reconcile_core.py`, `tests/test_reconcile_slurm.py`, and `tests/test_roots.py`, and run targeted `pytest` and `mypy`.
+- [ ] E-05 Run the targeted test suites and the three `mypy` platform checks.
   - Depends on: E-01, E-02, E-03, E-04
-  - Expected outcome: Regression tests verify every reconciliation and roots boundary fix and pass alongside existing suites and `mypy`.
+  - Expected outcome: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_roots.py tests/test_status.py tests/test_bundle_export.py` exits `0` (303 tests were collected before this plan), and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` each exit `0`.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- `src/pubrun/reconcile/` is CLI-only, Python 3.8+ standard-library-only, never imported on `import pubrun`, and must never mutate `manifest.json`.
-- `src/pubrun/roots.py` is standard-library-only and lock-free.
-- `tests/test_reconcile_local.py` explicitly tests that `LocalReconciliationAdapter.can_handle` accepts missing/blank `hostname`; preserve that contract here.
+- `src/pubrun/reconcile/` is CLI-only, Python 3.8+ standard-library-only, never imported on `import pubrun`, and must never mutate `manifest.json`. Existing valid or malformed `reconciliation.json` files are never overwritten.
+- `src/pubrun/roots.py` is standard-library-only and lock-free. In `auto` mode `register_root` fails open (debug log, returns `False`); in `manual` mode errors propagate.
+- Executed plan `9w4aqx` defines the Slurm state map: a `COMPLETED` allocation with exit `0:0` stays `completed` even when a step reports `OUT_OF_MEMORY`, and `DerivedExitCode` is consulted only when the allocation `ExitCode` is missing or carries no signal under step OOM.
+- `tests/test_reconcile_local.py` tests that `LocalReconciliationAdapter.can_handle` accepts a missing or blank `hostname`; this plan preserves that contract.
+- `.github/workflows/ci.yml` runs `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
+- Tests assert observable behavior and return values without code-pinning.
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Persona | Finding |
 |---|---|---|---|---|
-| EC-23 | High | Low (functionality) | QA / Software Engineer | `src/pubrun/reconcile/engine.py` (`reconcile_runs`): skips finalized-manifest check when `.pubrun.lock` lingers and does not re-check `manifest.json` before `write_reconciliation()`, writing an immutable false `crashed` sidecar for cleanly completed runs. |
-| EC-24 | High | Low (functionality) | QA Engineer | `src/pubrun/reconcile/slurm.py` (`SlurmReconciliationAdapter._run_slurm_cmd`): passes `text=True` without `encoding="utf-8", errors="replace"`, so any non-UTF-8 byte in `squeue`/`sacct` output raises `UnicodeDecodeError` and drops all Slurm observations for the entire batch. |
-| EC-25 | High | Low-Medium (functionality) | QA / Software Engineer | `src/pubrun/reconcile/slurm.py` (`_build_sacct_observation`, `reconcile_batch`): `ExitCode=0:0` shadows non-zero `DerivedExitCode` (e.g. step-OOM `0:9` under `COMPLETED`), requeued jobs read the first/stale allocation row instead of the latest, and `.extern`-only `sacct` rows hit an unconditional `continue` that drops `squeue_terminal_fallbacks`. |
-| EC-26 | Medium | Low (functionality) | QA Engineer | `src/pubrun/reconcile/engine.py` (`reconcile_runs`) and `src/pubrun/reconcile/sidecar.py` (`write_reconciliation`): non-JSON-serializable values or mixed-type dict keys in `observation.evidence` raise uncaught `TypeError` that aborts the entire reconciliation batch. |
-| EC-27 | Low | Low (functionality) | Security / QA Engineer | `src/pubrun/reconcile/sidecar.py` (`load_reconciliation`): accepts tampered/corrupt sidecars with missing or non-string `adapter`, `reason`, `confidence`, or `detail`. |
-| EC-28 | Low | Low (functionality) | QA Engineer | `src/pubrun/reconcile/local.py` (`LocalReconciliationAdapter.reconcile_batch`): skips `is_same_process` entirely when `started_at_utc` is missing, reporting `status="running", confidence="high"` for a recycled PID even when `raw_script` mismatches. |
-| EC-29 | Medium | Low (functionality) | QA Engineer | `src/pubrun/roots.py` (`register_root`, `_marker_filename`): omits `_expand_path_str` (breaking symmetry with `remove_root("~/my_runs")`), accepts empty manual paths as CWD, and raises `UnicodeEncodeError` on surrogate-escaped POSIX paths. |
+| EC-23 | High | Low (functionality) | QA / Software Engineer | `src/pubrun/reconcile/engine.py` (`reconcile_runs`): skips the finalized-manifest check when `.pubrun.lock` lingers and does not re-check `manifest.json` before `write_reconciliation()`, so a cleanly completed run can get an immutable false `crashed` sidecar. Owned by `hm25wu` E-01 (`BUG-25`); not fixed here. |
+| EC-24 | Medium | Low (functionality) | QA Engineer | `src/pubrun/reconcile/slurm.py` (`SlurmReconciliationAdapter._run_slurm_cmd`): passes `text=True` without `encoding` or `errors`, so a non-UTF-8 byte raises `UnicodeDecodeError`, which the engine catches as an adapter failure, leaving every Slurm candidate in the batch unresolved (reproduced in review). Medium, not High: nothing crashes and no wrong sidecar is written. |
+| EC-25 | Medium | Medium-High (functionality) | QA / Software Engineer | `src/pubrun/reconcile/slurm.py` (`_build_sacct_observation`, `reconcile_batch`): the assessment proposed using a non-zero `DerivedExitCode` for a `COMPLETED` `0:0` job with a step OOM, which reverses the executed `9w4aqx` contract and the tests that assert it; claimed that requeued jobs read a stale row, which the `sacct` command (no `--duplicates`) cannot return; and found that an `.extern`-only result skips the `squeue` fallback, owned by `hm25wu` E-02 (`BUG-28`). None is fixed here. |
+| EC-26 | Low | Low (functionality) | QA Engineer | `src/pubrun/reconcile/sidecar.py` (`build_reconciliation_record`, `write_reconciliation`): evidence holding a non-JSON value or mixed-type keys raises `TypeError` from `json.dumps` (reproduced in review). Low because built-in adapters produce JSON-safe evidence; only a third-party adapter registered through the `pubrun.reconcile_adapters` entry point can trigger it. The engine's `TypeError` catch is owned by `hm25wu` E-01 (`BUG-26`). |
+| EC-27 | Low | Low (functionality) | Security / QA Engineer | `src/pubrun/reconcile/sidecar.py` (`load_reconciliation`): accepts a corrupt or edited sidecar with missing or invalid `confidence` or `detail`. The `adapter` and `reason` checks are owned by `hm25wu` E-03 (`BUG-30`). |
+| EC-28 | Low | Low (functionality) | QA Engineer | `src/pubrun/reconcile/local.py` (`LocalReconciliationAdapter.reconcile_batch`): skips `is_same_process` when `started_at_utc` is missing, so a recycled PID reads as `running`. Not fixed here (see Deferred): every lock writer records `started_at_utc`, and the result is non-terminal, so no sidecar is written. |
+| EC-29 | Low | Low (functionality) | QA Engineer | `src/pubrun/roots.py` (`register_root`, `remove_root`, `_marker_filename`): direct Python calls to `register_root` do not expand `~`/`$VAR` (unlike `remove_root`) and accept a blank path as the current directory; a path that is not UTF-8-encodable makes `pubrun roots remove` exit with a `UnicodeEncodeError` traceback (reproduced in review). Low because the CLI already expands and refuses blank input. |
 
 ## Proposed changes (ordered, validatable)
 
-1. **`src/pubrun/reconcile/engine.py` (`reconcile_runs`):** Inspect `manifest.json` for `_FINALIZED_MANIFEST_OUTCOMES` unconditionally (even when `.pubrun.lock` still exists) and re-check `manifest.json` immediately before `write_reconciliation()`. If the run finalized concurrently, record `action="skipped_finalized"` without writing a sidecar. Include `TypeError` in the per-run exception handler around `build_reconciliation_record`/`write_reconciliation`.
-2. **`src/pubrun/reconcile/sidecar.py` (`load_reconciliation`, `build_reconciliation_record`, `write_reconciliation`):** Validate `adapter`, `reason`, `confidence`, and `detail` types/patterns in `load_reconciliation`. Normalize dict keys and unsupported values in `evidence` (or raise `ValueError`) so `json.dumps(..., sort_keys=True)` never throws an unhandled `TypeError`.
-3. **`src/pubrun/reconcile/slurm.py` (`_run_slurm_cmd`, `_build_sacct_observation`, `reconcile_batch`):** Pass `encoding="utf-8", errors="replace"` in `_run_slurm_cmd`. Select the latest allocation row (last row with `step_suffix is None`, falling back to last `.batch` row) for requeued jobs. When `auth_exit` is `(0, None, None)` and `derived_exit` has a non-zero exit code or signal, use `derived_exit` so `COMPLETED` + step-OOM (`0:9`) elevates properly. Move `continue` inside `if obs is not None:` so `squeue_terminal_fallbacks` runs whenever `_build_sacct_observation` returns `None`.
-4. **`src/pubrun/reconcile/local.py` & `src/pubrun/roots.py`:** In `LocalReconciliationAdapter.reconcile_batch`, when `cand_started is None` and `candidate.raw_script` is present, verify script match via `_is_same_process_fn` (or downgrade confidence to `"medium"`/`"low"` when neither start time nor script can confirm identity). In `roots.register_root`, expand `~`/`$VAR` with `_expand_path_str`, reject blank paths in manual mode, and encode `_path_key(canonical)` with `errors="surrogateescape"` / `"replace"` in `_marker_filename`.
-5. **`tests/test_reconcile_core.py`, `tests/test_reconcile_slurm.py`, `tests/test_roots.py`:** Add targeted behavior-based regression tests for all fixes above.
+1. **`src/pubrun/reconcile/sidecar.py` (E-01):** validate `confidence` and `detail` in `load_reconciliation`; normalize `evidence` to JSON-safe keys and values in `build_reconciliation_record`.
+2. **`src/pubrun/reconcile/slurm.py` (E-02):** pass `encoding="utf-8", errors="replace"` in `_run_slurm_cmd`.
+3. **`src/pubrun/roots.py` (E-03):** refuse blank paths; expand manual paths; refuse paths that are not UTF-8-encodable in `register_root` and skip them in `remove_root`.
+4. **Documentation (E-04):** update `docs/manifest.md` and `docs/hpc.md`.
+5. **Validation (E-05):** run the seven suites and three `mypy` platforms.
 
 ## Deferred / out of scope (with reason)
 
-- **`LocalReconciliationAdapter` refusing blank/missing `hostname` outright (EC-50):** Deferred (`Medium-High` Remediation Risk on `functionality`; tracked in orchestrator `q0ncqb`) because `tests/test_reconcile_local.py` intentionally tests missing-hostname local candidates.
+- **Finalized-manifest skip with a lingering lock and the re-check before `write_reconciliation` (`EC-23`):** not fixed here. Sibling plan `hm25wu` E-01 (`BUG-25`) makes exactly this change in `reconcile_runs`.
+  - Carrier: hm25wu
+- **Engine per-run `TypeError` catch around `build_reconciliation_record`/`write_reconciliation` (`EC-26` part):** not fixed here. `hm25wu` E-01 (`BUG-26`) adds it. E-01 of this plan removes the cause for evidence values.
+  - Carrier: hm25wu
+- **`squeue` terminal fallback after an `.extern`-only `sacct` result (`EC-25` part):** not fixed here. `hm25wu` E-02 (`BUG-28`) moves the `continue` in `reconcile_batch`.
+  - Carrier: hm25wu
+- **`adapter` and `reason` validation in `load_reconciliation` (`EC-27` part):** not fixed here. `hm25wu` E-03 (`BUG-30`) adds it.
+  - Carrier: hm25wu
+- **Use `DerivedExitCode` for a `COMPLETED` `0:0` job with a step OOM (`EC-25` part):**
+  - Carrier-Declined: reverses an approved contract. Executed plan `9w4aqx` specifies that a `COMPLETED` allocation with exit `0:0` stays `completed`, and `tests/test_reconcile_slurm.py` asserts it (`_map_slurm_state("COMPLETED", exit_code=0, step_oom=True)` returns `completed`, and the `c_clean` case is commented "must stay completed"). Slurm reports `COMPLETED` with `0:0` when the batch script itself returned `0`, which means the script handled the failed step. Changing that classification is a product decision for a new spec or plan, not an edge-case fix.
+- **Pick the latest allocation row for a requeued job (`EC-25` part):**
+  - Carrier-Declined: not reproducible. The `sacct` call in `reconcile_batch` passes no `--duplicates` (`-D`) option, and `sacct` documents that without it only the most recent record of a requeued job is returned (`https://slurm.schedmd.com/sacct.html`, option `--duplicates`).
+- **Verify script identity when `started_at_utc` is missing (`EC-28`):**
+  - Carrier-Declined: unreachable through pubrun's own writers. `Run` (`src/pubrun/tracker.py`) and `_write_exec_lock_file` (`src/pubrun/exec_wrapper/runner.py`) always record `started_at_utc` in `.pubrun.lock`, and `engine` falls back to `manifest.json` `timing.started_at_utc`. The outcome is a non-terminal `still_running`, so no immutable record is written. A fix would call `is_same_process` with no start time, which is only safe after `kvwplo` E-03 makes a non-finite start inconclusive, adding a cross-plan dependency for an unreachable case.
+- **`LocalReconciliationAdapter` refusing a blank or missing `hostname` outright (`EC-50`):**
+  - Carrier-Declined: `tests/test_reconcile_local.py` intentionally accepts a blank or `None` hostname for single-host runs recorded before hostnames were captured; refusing them would leave those runs unreconcilable. The orchestrator `q0ncqb` lists this deferral without a carrier.
+- **`CHANGELOG.md` is not edited here.**
+  - Carrier-Declined: the release-notes workflow drafts changelog entries from the executed changes at release time, as sibling plans `hs7ist`, `piuxhc`, and `kvwplo` also record.
 
 ## Scope check
 
-- Over-scope: none.
-- Under-scope: none for this subsystem.
+- Over-scope: none. Each E-item traces to one finding row (EC-26 and EC-27 to E-01, EC-24 to E-02, EC-29 to E-03) or to the documentation they change (E-04).
+- Under-scope: none after review. Review removed `src/pubrun/reconcile/engine.py` and `src/pubrun/reconcile/local.py` (their fixes are carried by `hm25wu` or declined), and added `docs/manifest.md` and `docs/hpc.md` (E-04). `tests/test_reconcile_local.py`, `tests/test_reconcile_cli.py`, `tests/test_status.py`, and `tests/test_bundle_export.py` still run in E-05.
 
 ## Required tests / validation
 
-Run `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_roots.py` and `mypy src/pubrun/reconcile/engine.py src/pubrun/reconcile/sidecar.py src/pubrun/reconcile/slurm.py src/pubrun/reconcile/local.py src/pubrun/roots.py`.
+1. Add the regression tests named in each E-item to its test file: E-01 to `tests/test_reconcile_core.py`, E-02 to `tests/test_reconcile_slurm.py`, E-03 to `tests/test_roots.py`. Every test calls the code and asserts returned values, records loaded from disk, file bytes, or raised exceptions.
+2. Run the `python -m pytest` command in E-05.
+3. Run `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
+4. Report every skipped test as skipped, not as passed. The non-UTF-8 path test in E-03 is skipped on Windows.
+5. Matrix validation: E-03 behaves differently on Windows (path encoding and `os.path.expandvars`). The executor does not push. After a human pushes the Set, the CI matrix must pass before the Set is complete. Child `386ej4` owns whole-Set verification.
 
 ## Spec / documentation sync
 
-N/A: changes align implementation with existing reconciliation and run-root contracts in `docs/architecture.md` and `schemas/reconciliation.schema.json`.
+E-04 changes two user-facing documents:
+
+- `docs/manifest.md`: the `evidence` row of the reconciliation field table (string keys, string form for non-JSON values).
+- `docs/hpc.md`: the "Batched Slurm queries" bullet (UTF-8 decoding with replacement).
+
+`docs/cli.md` and `docs/functional_spec.md` need no change (E-04 item 3). `schemas/reconciliation.schema.json` does not change: E-01 enforces rules the schema already states. No `.spec.md` file is amended.
 
 ## Open questions
 
@@ -123,27 +193,27 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted `git diff src/pubrun/reconcile/engine.py` and pasted `pytest` output confirming finalized manifests with lingering `.pubrun.lock` or concurrent in-band finalization are skipped without writing `reconciliation.json`, and `TypeError` in one adapter observation is isolated per-run.
+  - Required evidence: pasted `git diff src/pubrun/reconcile/sidecar.py`, and pasted `pytest` output for the E-01 tests with test names showing: (1) the unmodified record loads and each of the six `confidence`/`detail` variants loads as `None`; (2) `reconcile_runs` reports `action == "error"` and leaves the invalid sidecar's bytes unchanged; (3) the mixed evidence is returned, written, and reloaded with string keys and string paths; (4) `{1: "int", "1": "str"}` becomes `{"1": "str"}`. Also paste the passing result lines for `test_load_reconciliation_rejects_invalid_payloads_safely` and `test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted `git diff src/pubrun/reconcile/sidecar.py` and pasted `pytest` output confirming `load_reconciliation` rejects missing/non-string required fields and `evidence` with `Path`/mixed keys does not crash serialization.
+  - Required evidence: pasted `git diff src/pubrun/reconcile/slurm.py`, and pasted `pytest` output for the E-02 tests showing the non-UTF-8 `sacct` line yields a terminal `failed` observation with exit code `2`, and the non-UTF-8 `squeue` line yields a non-terminal `running` observation with no `sacct` call for that job.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted `git diff src/pubrun/reconcile/slurm.py` and pasted `pytest` output confirming non-UTF-8 `squeue`/`sacct` output decodes cleanly, requeued jobs use the latest allocation row, `COMPLETED` + `ExitCode=0:0` + `DerivedExitCode=0:9` with step OOM elevates to `oom_killed`, and `.extern`-only `sacct` falls back to `squeue_terminal_fallbacks`.
+  - Required evidence: pasted `git diff src/pubrun/roots.py`, and pasted `pytest` output for the E-03 tests showing: (1) the `$PUBRUN_TEST_ROOT` manual register, list, and remove round trip; (2) the auto path containing a literal `$PUBRUN_TEST_ROOT` is recorded unchanged; (3) blank manual paths raise `ValueError` and a blank auto path returns `False` with no marker; (4) the non-UTF-8 path is refused by `register_root` in both modes and `remove_root` returns `False` while the other root stays listed (or the skip line on Windows). Also paste the passing result line for `test_register_root_markers_idempotency_and_permissions`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted `git diff src/pubrun/reconcile/local.py src/pubrun/roots.py` and pasted `pytest` output confirming local missing-start-time handling and `register_root("~/my_runs")` / `remove_root("~/my_runs")` round-trip plus empty-path rejection and surrogate-escaped hashing.
+  - Required evidence: pasted `git diff docs/manifest.md docs/hpc.md` showing the two changes listed in E-04 items 1 and 2. Also paste the command `git diff docs/manifest.md docs/hpc.md | grep -n "^+.*[–—]"` with its empty output, showing that no added line contains an em or en dash.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted `pytest` and `mypy` runner output across all targeted test suites and modules showing exit code 0.
+  - Required evidence: pasted final summary line of the `python -m pytest` command in E-05 with exit code `0` and the passed and skipped counts, plus the skip list; and the pasted final line of each of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with exit code `0`.
   - Observed evidence:
   - Result: pending
 
@@ -152,4 +222,10 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer. Upon execution, commit only scoped paths via `aw commit`, run all validations, and move this plan to `.aw/records/plans/executed/` as the post-gate lifecycle transition.
+Execution contract (applies once a human approves):
+
+1. **Open questions gate:** all open questions are resolved (zero open questions). This plan has no prerequisite plans.
+2. **Scope fence:** the declared scope is the eight paths in `- Scope-Paths:`. If another path must be edited to complete the task correctly, make the edit and justify it with `--scope-reason` at finalization. Acknowledge any declared but unmodified path with `--scope-ack`. Stop only for a genuinely unsafe condition, such as an unresolvable concurrent-edit conflict.
+3. **Honesty rule:** paste the actual command output in every `V-*` `Observed evidence:` field. Never claim that tests or type checks passed without running them. Report tests skipped on a platform as skipped.
+4. **Path-scoped commits:** commit only this plan's changed files with `aw commit 7q60g8 -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push.
+5. **Lifecycle transition:** after every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` passes: in a managed lane, report the completed work and evidence so the runner finalizes the transition; in a direct execution outside a managed lane, run `aw ipd finalize 7q60g8`.
