@@ -57,7 +57,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Crash root-cause diagnostics engine
 
-- [ ] E-01 Create `src/pubrun/report/crash_diag.py` using only the Python standard library and existing `pubrun.report` / `pubrun.capture.redaction` / `pubrun.capture.liveness` helpers (report/CLI-only; never imported by `import pubrun`):
+- [x] E-01 Create `src/pubrun/report/crash_diag.py` using only the Python standard library and existing `pubrun.report` / `pubrun.capture.redaction` / `pubrun.capture.liveness` helpers (report/CLI-only; never imported by `import pubrun`):
   - Define stable constants:
     - `CRASH_DIAG_SCHEMA_VERSION = "1.0"`.
     - `RULE_IDS = ("gpu_oom", "host_oom", "disk_space_or_quota", "timeout", "signal_abort", "network_iowait", "python_exception", "unknown_crash")`.
@@ -109,26 +109,26 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `format_crash_banner(diagnosis: Dict[str, Any], *, run_ref: Optional[str] = None, use_color: bool = False) -> str` (compact 2-to-3-line ASCII-safe banner for `pubrun show`, naming the top cause, confidence badge, active phase when present, and sanitized `pubrun inspect <run_ref> -v` hint; returns `""` when `applicable` is `False`).
   - Depends on: none
   - Expected outcome: `src/pubrun/report/crash_diag.py` implements all six ranked crash rules, both fallbacks, dead-PID unfinalized manifest handling, bounded O(1)-memory regular-file readers, diagnostic-level redaction/sanitization of evidence excerpts, strict RFC 8259 JSON-safe output, and ASCII-safe terse/detail/banner formatters with zero non-stdlib dependencies.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Compact crash banner in `pubrun show`
 
-- [ ] E-02 Integrate the compact crash banner into `src/pubrun/report/diagnostics.py::print_report`:
+- [x] E-02 Integrate the compact crash banner into `src/pubrun/report/diagnostics.py::print_report`:
   - After hydrating the manifest and printing any header warnings (and ONLY when `section is None`, never for `logs`, `env`, or `packages` extracts), resolve `run = _as_dict(manifest.get("run"))` BEFORE the banner block (currently assigned at line 784 after `--- Basic Information ---`, so moving it above avoids an `UnboundLocalError` inside the defensive `try/except`), then lazily import `diagnose_run` and `format_crash_banner` from `pubrun.report.crash_diag` inside a defensive `try/except` block.
   - Call `diagnose_run(Path(manifest_path).parent, manifest)`. When `diagnosis.get("applicable")` is `True`, format the compact banner with `run_ref = run.get("run_id") or Path(manifest_path).parent.name` and `use_color = use_color`, and print it to `stream` immediately before `--- Basic Information ---`.
   - Leave output for healthy `completed` runs and for all `section in SHOW_SECTIONS` extracts byte-for-byte unchanged, and preserve ASCII-stream compatibility (`tests/test_diagnostics_seams.py::test_ascii_stream_gets_ascii_glyphs`).
   - Depends on: E-01
   - Expected outcome: `print_report` prints a compact, accessible crash diagnosis banner on failed, crashed (including dead-PID `outcome="running"`), or interrupted runs and emits zero extra lines on completed runs or section extracts.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Subpackage isolation guard and unit test suite
 
-- [ ] E-03 Update `tests/test_report_subpackage_integrity.py` to add `"crash_diag"` to `_REPORT_SUBMODULES` and `"pubrun.report.crash_diag"` to `_REPORT_ONLY_MODULES`, ensuring all six import modes (`auto`, `noauto`, `full`, `nopatch`, `noconsole`, `minimal`) verify that `import pubrun.<mode>` never loads `pubrun.report.crash_diag` and never shadows the `pubrun.report` subpackage.
+- [x] E-03 Update `tests/test_report_subpackage_integrity.py` to add `"crash_diag"` to `_REPORT_SUBMODULES` and `"pubrun.report.crash_diag"` to `_REPORT_ONLY_MODULES`, ensuring all six import modes (`auto`, `noauto`, `full`, `nopatch`, `noconsole`, `minimal`) verify that `import pubrun.<mode>` never loads `pubrun.report.crash_diag` and never shadows the `pubrun.report` subpackage.
   - Depends on: E-01
   - Expected outcome: `tests/test_report_subpackage_integrity.py` passes across all six import modes with `crash_diag` guarded.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Create `tests/test_crash_diag.py` exercising observable behavior of `pubrun.report.crash_diag` and `pubrun.report.diagnostics.print_report`:
+- [x] E-04 Create `tests/test_crash_diag.py` exercising observable behavior of `pubrun.report.crash_diag` and `pubrun.report.diagnostics.print_report`:
   - Test all six primary diagnostic rules with realistic manifests, `events.jsonl`, and console log fixtures:
     - `gpu_oom` (CUDA, PyTorch `OutOfMemoryError`, XLA `RESOURCE_EXHAUSTED`, VRAM enrichment, and precedence over generic Python exception).
     - `host_oom` (`MemoryError`, Slurm `oom-kill` log, exit code `137` + `peak_rss_bytes` >= 85% host RAM, `SLURM_MEM_PER_NODE` MiB/unit parsing + `"0"` ignored, `system_memory.min_available` <= 5%, rising `events.jsonl` RSS trajectory meeting the `>= 1.25x` and `>= 70%` ceiling bar while ignoring `0`-byte polls, and dead-PID unfinalized `outcome="running"` startup manifest).
@@ -144,7 +144,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test `print_report` compact banner rendering: present on failed, crashed, and dead-PID `outcome="running"` runs (across `--basic`, `--standard`, `--deep`, and both UTF-8 and ASCII streams), absent on healthy `completed` runs, absent on `section="logs"|"env"|"packages"`, honors `NO_COLOR`, and emits zero ANSI `DIM` (`\033[2m`).
   - Depends on: E-01, E-02
   - Expected outcome: All tests in `tests/test_crash_diag.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -201,25 +201,25 @@ None. All manifest fields (`signals`, `errors`, `resources`, `hardware`, `filesy
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_crash_diag.py -v` output confirming all six primary rules (`gpu_oom`, `host_oom`, `disk_space_or_quota`, `timeout`, `signal_abort`, `network_iowait`), both fallbacks, ranking precedence, dead-PID unfinalized startup manifests, lock-only runs, bounded regular-file tail reads, symlink rejection, diagnostic-level redaction, strict RFC 8259 JSON serialization, and non-applicability pass, plus pasted 3-platform `mypy` (`linux`, `win32`, `darwin`) output on `src/pubrun/report/crash_diag.py` with 0 errors.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_crash_diag.py -v` -> `collected 25 items` ... `25 passed in 0.36s` (covering `TestGpuOomRule`, `TestHostOomRule`, `TestDiskSpaceTimeoutSignalNetworkRules`, `TestFallbacksLockOnlyAndSecurity`, `TestNonApplicability`, and `TestPrintReportCrashBanner`). Three-platform `mypy` (`linux`, `--platform win32`, `--platform darwin`) on `src/pubrun/report/crash_diag.py` and `src/pubrun/report/diagnostics.py`: `Success: no issues found in 2 source files` (x3, exit 0).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_crash_diag.py tests/test_show_sections.py tests/test_diagnostics_seams.py -v` output confirming `print_report` renders the compact crash banner on failed, crashed, and dead-PID `outcome="running"` runs (on both UTF-8 and ASCII streams) without `Colors.DIM` and emits zero crash banner lines on completed runs or `logs`/`env`/`packages` section extracts, plus pasted 3-platform `mypy` (`linux`, `win32`, `darwin`) output on `src/pubrun/report/diagnostics.py` with 0 errors.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_crash_diag.py tests/test_show_sections.py tests/test_diagnostics_seams.py -v` -> `collected 62 items` ... `62 passed in 2.52s` (0 failed, 0 skipped). Combined required suite (`tests/test_crash_diag.py tests/test_report_subpackage_integrity.py tests/test_show_sections.py tests/test_diagnostics_seams.py -v`) -> `76 passed in 6.66s`. Three-platform `mypy` (`linux`, `--platform win32`, `--platform darwin`) on `src/pubrun/report/crash_diag.py` and `src/pubrun/report/diagnostics.py`: `Success: no issues found in 2 source files` (x3, exit 0).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_report_subpackage_integrity.py -v` output confirming all six import modes pass with `pubrun.report.crash_diag` unimported on the host path and `pubrun.report` callable and intact.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_report_subpackage_integrity.py -v` -> `collected 14 items` ... `14 passed in 4.05s` (all 6 modes `auto`, `noauto`, `full`, `nopatch`, `noconsole`, `minimal` plus `test_bare_import_pubrun_isolates_report_only_modules` and `test_report_call_and_submodule_coexist_same_process` passed with `pubrun.report.crash_diag` guarded in `_REPORT_SUBMODULES` and `_REPORT_ONLY_MODULES`).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted `python3 -m pytest tests/test_crash_diag.py -v` summary showing zero failures and zero skips across all unit, edge-case, redaction, and banner tests (and `-p randomly` when `pytest-randomly` is installed).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_crash_diag.py -v` -> `25 passed in 0.36s` (0 failed, 0 skipped). `python3 -m pytest tests/test_crash_diag.py -v -p randomly` (`Using --randomly-seed=732176670`, `plugins: randomly-4.1.0`) -> `25 passed in 0.40s` (0 failed, 0 skipped). Combined required suite (`tests/test_crash_diag.py tests/test_report_subpackage_integrity.py tests/test_show_sections.py tests/test_diagnostics_seams.py`) -> `76 passed in 6.45s`. Full suite `aw suite` -> `2891 passed in 163.05s (0:02:43)`. Full 3-platform `mypy src/pubrun` (`linux`, `--platform win32`, `--platform darwin`): `Success: no issues found in 80 source files` (x3, exit 0). `python3 scripts/sanitize_paths.py --check --all`: exit 0. Fresh-subprocess host-import isolation check (`import pubrun`): `ISOLATED_OK`.
+  - Result: pass
 
 ## Approval and execution gate
 

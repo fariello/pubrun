@@ -792,8 +792,29 @@ def print_report(
             else:
                 print(f"{lead}{yellow}[WARN ]{rst} Capture errors truncated.", file=stream)
 
-    print(f"\n{blue}{bold}--- Basic Information ---{rst}", file=stream)
     run = _as_dict(manifest.get("run"))
+
+    # Compact crash root-cause banner for failed, crashed, or interrupted full reports.
+    try:
+        from pubrun.report.crash_diag import diagnose_run, format_crash_banner
+
+        crash_diag = diagnose_run(Path(manifest_path).parent, manifest)
+        if crash_diag.get("applicable"):
+            raw_run_id = run.get("run_id")
+            run_ref = (
+                raw_run_id
+                if isinstance(raw_run_id, str) and raw_run_id.strip()
+                else Path(manifest_path).parent.name
+            )
+            banner = format_crash_banner(
+                crash_diag, run_ref=run_ref, use_color=use_color
+            )
+            if banner:
+                print(f"\n{banner}", file=stream)
+    except Exception:
+        pass
+
+    print(f"\n{blue}{bold}--- Basic Information ---{rst}", file=stream)
     timing = _as_dict(manifest.get("timing"))
     status = _as_dict(manifest.get("status"))
     python = _as_dict(manifest.get("python"))
