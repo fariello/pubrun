@@ -935,11 +935,18 @@ class IdentityContext:
                     usernames.add(live_user)
             except Exception:
                 pass
-            for host_fn in (platform.node, socket.gethostname, socket.getfqdn):
+            # Use strictly local hostname syscalls and env vars; avoid socket.getfqdn(),
+            # which triggers blocking reverse DNS / mDNS lookups (30-60s stalls on macOS
+            # and unwanted network I/O on air-gapped HPC nodes).
+            for host_fn in (platform.node, socket.gethostname):
                 try:
                     _add_hostname_needles(host_fn(), hostnames)
                 except Exception:
                     pass
+            for env_host_key in ("HOSTNAME", "HOST", "COMPUTERNAME"):
+                env_host = os.environ.get(env_host_key, "").strip()
+                if env_host:
+                    _add_hostname_needles(env_host, hostnames)
 
         cleaned_literals = [
             lit
