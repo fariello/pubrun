@@ -119,3 +119,12 @@ AW-TIER: complex
 - Checked: whether the review's edits need another pass. E-05 was split (`- Highest E allocated:` advanced to 06, V-06 written), four Scope-Paths were added, OQ-01 was added, and E-01 to E-04 were rewritten, so another pass was required. I re-read the revised plan against R1 to R4 and R7, confirmed each V-item maps to exactly one E-item, and corrected one rationale I had written wrongly (non-finite numbers in JSON are already sanitized by `dumps_strict_json`, so E-02's subset is justified by contract shape, not by a crash). `aw ipd lint --phase review-finalize` reports only `IPD-Q501` for the intentionally open blocking OQ-01, plus two `IPD-Z603` advisories (6 E-items, 10 Scope-Paths) addressed in Step R6. No further finding.
 
 AW-REVIEW: DONE
+
+## Round 2
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+| --- | -------- | ----- | ---- | -------- | ------- | ---------------- | -------- | ---------- |
+| PR-005 | high | IN-SCOPE | R3 data safety | `src/pubrun/status.py` `safe_delete_run_dir` guard 4; `_load_reconciliation_sidecar` has no `run_id` check; `src/pubrun/reconcile/slurm.py` squeue fallback `confidence="medium"` | Original E-03 let any valid sidecar replace `--force-remote-locks`. A copied, forged or medium-confidence sidecar would authorize an irreversible delete of a run that may still be running. | C:Low; U:Medium; S:Medium-High; F:Medium; Overall:Medium-High | fixed | STALE ESCALATION CLOSED 2026-11-29 by Antigravity. The question this finding was escalated as (OQ-01) is `- Status: resolved`, so the finding it gated on has been answered and the record is caught up. NO FINDING WAS RE-DERIVED and no plan content was re-critiqued: the match was made on the question's declared `- Finding: PR-005` back-reference, not on a judgement about what the question was about. Previous decision: open. |
+| PR-014 | low | IN-SCOPE | R7 cross-plan | Orchestrator `vyqd2t` `- Scope-Paths:` | The orchestrator's union lacks `docs/functional_spec.md` and `CHANGELOG.md`, which this review added. This review may edit only `ll3flk`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | deferred | The orchestrator's own review adds the two paths. Below the gate threshold; does not affect execution of `ll3flk`. Carrier: vyqd2t. Recommendation strength: medium. |
