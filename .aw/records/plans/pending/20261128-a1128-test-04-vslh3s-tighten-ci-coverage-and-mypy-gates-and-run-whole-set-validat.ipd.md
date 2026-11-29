@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: .github/workflows/ci.yml, pyproject.toml, CONTRIBUTING.md
 - Item-Dependencies: executed:nnx2ae, executed:8h0pq4, executed:z1mzab
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: simple
 - Work-Kind: chore
 - Priority: medium
 - Set: a1128-test
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 4 changes covering TEST-07 and whole-Set validation
 
 ## Goal
@@ -81,7 +84,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Raising `--cov-fail-under` above `82` before observing a live Python 3.12 CI run is intentionally left out to avoid brittle Python-version statement-counting noise; maintainers may raise it further after CI confirms the post-Set Python 3.12 percentage.
+  - Carrier-Declined: intentionally deferred until a live Python 3.12 CI run confirms the post-Set coverage floor.
 - `TEST-10` (subprocess `.pth` coverage injection and `pytest-xdist`) is deferred at the Set level (`q2nrrq`).
+  - Carrier: q2nrrq
 
 ## Scope check
 
@@ -110,7 +115,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Paste `git diff -- pyproject.toml` confirming `"hatch_build.py"` in `[tool.mypy].files`, plus pasted outputs of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` showing exit code 0 and `93 source files` checked.
+  - Required evidence: Paste `git diff -- pyproject.toml` confirming `"hatch_build.py"` in `[tool.mypy].files`, plus pasted outputs of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` showing exit code 0 and `Success: no issues found in <N> source files` (with `<N>` re-derived at execution time, 1 more than before adding `hatch_build.py`).
   - Observed evidence:
   - Result: pending
 
@@ -129,4 +134,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed (optionally via `/plan-review`) and explicitly approved by a human before execution. When executing after approval, commit only the paths listed in `Scope-Paths` via `aw commit`, paste real runner outputs into `V-01` through `V-04`, and move this IPD to `.aw/records/plans/executed/` only after all gates pass per `ipd-lifecycle`.
+This plan requires explicit human approval (`Status: approved`) and zero open blocking questions before execution. Commit only the paths listed in `Scope-Paths` via `aw commit` (justifying any deviation with `--scope-reason` or `--scope-ack`), never push, paste actual runner outputs into `V-01` through `V-04`, and complete the terminal lifecycle transition into `.aw/records/plans/executed/` through `aw ipd finalize` (owned by the runner when executed in a runner lane, or by the executor when run interactively).
