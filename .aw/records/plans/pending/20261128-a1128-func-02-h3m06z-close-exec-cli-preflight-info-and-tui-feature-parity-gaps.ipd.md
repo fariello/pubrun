@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/report/reproducibility.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_exec_consumers.py, tests/test_tui.py
 - Item-Dependencies: executed:scycky
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
 - Set: a1128-func
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 4 changes (`FUNC-02`, `FUNC-03`, `FUNC-04`, `FUNC-08`).
 
 ## Goal
@@ -100,7 +103,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Documentation updates for `pubrun exec --file-level sample_hash` (`docs/cli.md`, `docs/functional_spec.md`) are owned by child IPD `cs3zg3` (`Order 03`).
+  - Carrier: cs3zg3
 - Replacing TUI's local raw ZIP archive action with full `pubrun bundle` export options is out of scope unless requested as a dedicated TUI enhancement.
+  - Carrier-Declined: out of scope for this functionality parity pass; no current requirement to replace TUI raw ZIP archiving with `pubrun bundle`.
 
 ## Scope check
 
@@ -149,4 +154,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute until approved by a human and child IPD `scycky` reaches `executed`. Execute under the repository execution contract: commit only named `Scope-Paths` via `aw commit <plan> -- <paths>`, paste actual test output into `Observed evidence`, write only observable behavior tests, and complete the post-gate lifecycle transition to `.aw/records/plans/executed/` per `.aw/system/workflows/ipd-lifecycle/ipd-lifecycle.md`.
+Human approval (`- Status: approved`), resolution of all blocking open questions, and completion of child IPD `scycky` (`executed`) are required before executing this plan. Scope fence: edits are declared by `- Scope-Paths:`; any out-of-scope edit or unmodified declared path must be justified at finalize time (`--scope-reason` / `--scope-ack`). You MUST paste the actual runner output for every `V-*` item (never claim un-run success), write only observable behavior tests, commit only changed paths through `aw commit <plan> -- <paths>`, and never push without explicit human instruction. Lifecycle transition: once every `E-*` is `performed` and every `V-*` is `pass`, finalize via `aw ipd finalize` (owned by the runner when run by a runner, or by the executor when run standalone; never hand-roll `git mv` to `executed/`).
