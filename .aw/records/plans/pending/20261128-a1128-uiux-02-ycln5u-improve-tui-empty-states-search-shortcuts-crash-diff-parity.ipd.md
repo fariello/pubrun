@@ -6,7 +6,9 @@
 - Scope: TUI empty states, keyboard navigation, CLI parity, config provenance, and safe rendering (`src/pubrun/tui/`)
 - Scope-Paths: src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/resources.py, src/pubrun/tui/widgets/actions.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:dri5dn
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
 - Set: a1128-uiux
@@ -17,6 +19,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 5 changes (`UX-05` through `UX-09`).
 
 ## Goal
@@ -25,17 +28,19 @@ Eliminate blank and ambiguous terminal user interface (TUI) empty states, add `E
 
 ```mermaid
 flowchart LR
-    S[RunsSidebar search] -->|Enter| T[Focus #runs-tree and select match]
-    S -->|Escape| C[Clear query or return focus to #runs-tree]
-    T --> D[RunDetailsView: crash banner + package/subprocess empty states]
-    T --> F[DiffView: manifest diff + regression deltas + wrap toggle]
-    T --> R[RunResourcesView: markup-safe Text updates]
-    Cfg[ConfigPanel] --> Prov[resolve_config_with_provenance: env override banner]
+    S["RunsSidebar search"] -->|Enter| T["Focus #runs-tree and select match"]
+    S -->|Escape| C["Clear query or return focus to #runs-tree"]
+    T --> D["RunDetailsView: crash banner + package/subprocess empty states"]
+    T --> F["DiffView: manifest diff + regression deltas + wrap toggle"]
+    T --> R["RunResourcesView: markup-safe Text updates"]
+    Cfg["ConfigPanel"] --> Prov["resolve_config_with_provenance: env override banner"]
 ```
 
 ## Detailed Implementation Checklist (TODO)
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
+
+Sibling overlap rule (applies to E-01): sibling plan `499yzi` (Set `a1128-sdoc`, Order 03) E-03 adds `#pkg-empty-state` and `#sub-empty-state` in `src/pubrun/tui/widgets/details.py`. Before editing `details.py`, read the current code; if those widgets already exist, reuse them rather than adding duplicates, and add only any missing messages or `Escape` handling.
 
 ### Task group 1: Empty states and search keyboard navigation (`UX-05`, `UX-06`)
 
@@ -110,6 +115,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Multi-root TUI switcher and interactive bundle wizard (`UX-17`) remain deferred at Set level (`6ypa0q`).
+  - Carrier: 6ypa0q
 
 ## Scope check
 
@@ -163,4 +169,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed and explicitly approved by a human (`- Status: approved`) before execution, and executes only after `dri5dn` reaches `executed`. Do not auto-execute. When approved, execute each `E-*` item, verify every `V-*` item in a separate pass with pasted evidence, commit only scoped paths via `aw commit`, and move this IPD to `.aw/records/plans/executed/` as a post-gate step.
+This plan requires explicit human approval (`- Status: approved`), zero open blocking questions, and `dri5dn` at `executed` before execution. Do not auto-execute. When approved, execute each `E-*` item, verify every `V-*` item in a separate pass with pasted actual runner outputs, commit only scoped paths via `aw commit` (justifying any deviation with `--scope-reason` or `--scope-ack`), never push, and complete the terminal lifecycle transition into `.aw/records/plans/executed/` through `aw ipd finalize` (owned by the runner when executed in a runner lane, or by the executor when run interactively).
