@@ -2332,5 +2332,9 @@ class TestTuiSecurityAndMarkupHardening:
         (proj / ".pubrun.toml").write_text('[core]\noutput_dir = "runs"\n', encoding="utf-8")
         monkeypatch.chdir(sub)
         monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
-        panel = ConfigPanel()
-        assert panel._target_path() == proj / ".pubrun.toml"
+
+        async def _resolve_target() -> Path:
+            panel = ConfigPanel()
+            return panel._target_path()
+
+        assert asyncio.run(_resolve_target()) == proj / ".pubrun.toml"
