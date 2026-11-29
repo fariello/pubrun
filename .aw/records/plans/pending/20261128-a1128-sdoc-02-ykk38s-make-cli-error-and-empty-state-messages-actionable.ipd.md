@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/report/diagnostics.py, tests/test_cli_negative_paths.py, tests/test_bundle_cli.py, tests/test_cli_diff_bugs.py, tests/test_reports.py
 - Item-Dependencies: executed:3x0j7d
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
 - Set: a1128-sdoc
@@ -19,89 +21,97 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 5 changes (SD-04)
 
 ## Goal
 
-Upgrade six Command-Line Interface (CLI) error and empty-state paths so every failure or empty-data message explains what happened and tells the user the exact next command or flag to recover, without altering exit codes or JSON output contracts.
+Make five command-line interface (CLI) error and empty-state messages tell the user what happened and which command or flag to use next. Exit codes, stdout content, and JSON output stay unchanged. Each new hint is appended after the existing first sentence, so existing tests that match that sentence keep passing. The five messages are:
+
+1. The "no runs" error that `show`, `combined`, `methods --all`, `bundle`, and other read commands print through `src/pubrun/__main__.py::_format_no_runs_error`.
+2. The `pubrun diff` errors for fewer than two comparable runs when no filter option is given (`src/pubrun/__main__.py::_run_diff`).
+3. The `pubrun show <selector>` error for a selector that matches no run, which today is wrapped as `Failed to generate diagnostic report: ...` (`src/pubrun/__main__.py::_run_report`).
+4. The `pubrun bundle` refusal by the share-safety gate (`BundleShareSafetyError` in `src/pubrun/__main__.py::_run_bundle`).
+5. The `pubrun res`, `cpu`, and `mem` text notices for a run with no `events.jsonl` or no resource samples (`src/pubrun/report/diagnostics.py::print_resources_report`).
+
+The sixth message the assessment found (unknown-command errors in `_SubcommandAwareArgumentParser.error`) is owned by sibling plan `26vvpj`; see Deferred.
 
 ## Detailed Implementation Checklist (TODO)
 
-Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: each E-item updates one cohesive error/empty-state surface and is validated with observable CLI behavior. Accepted execution states: blocked, failed, pending, performed; terminal gate demands `performed`.
+Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: each E-item updates one cohesive error/empty-state surface, adds its own tests, and is validated with observable CLI behavior. Accepted execution states: blocked, failed, pending, performed; terminal gate demands `performed`.
 
 ### Task group 1: Actionable CLI errors and empty-state guidance
 
-- [ ] E-01 Enrich `_format_no_runs_error` and `_run_diff` insufficient-runs errors in `src/pubrun/__main__.py`
+- [ ] E-01 Add recovery hints to `_format_no_runs_error` and to the unfiltered `_run_diff` insufficient-runs errors in `src/pubrun/__main__.py`, with tests in `tests/test_cli_negative_paths.py` and `tests/test_cli_diff_bugs.py`
   - Depends on: none
-  - Expected outcome: `_format_no_runs_error` appends actionable recovery hints (when 0 total runs: suggest running a tracked script, `pubrun exec -- <command>`, or `--dir <PATH>`; when 0 matched filters: suggest `pubrun status` or relaxing filter flags). `_run_diff` when fewer than 2 runs exist includes the same recovery hint or passing two explicit run paths. Existing exit codes remain unchanged.
+  - Expected outcome:
+    1. `_format_no_runs_error(0, ...)` keeps `No runs found in '<dir>'.` and appends a hint that names all three recovery paths: record a run (add `import pubrun` to a Python script, or run `pubrun exec -- <command>`, the wording sibling `3x0j7d` E-03 adds to `pubrun.status._NO_RUNS_GUIDANCE`), or point to another runs directory with `--dir <PATH>`. Every command that calls this function accepts `--dir`.
+    2. `_format_no_runs_error(n, ...)` for `n > 0` keeps `0 of <n> runs matched the filter criteria.` and appends `Run 'pubrun status' to list all runs, or relax the filter options.` The first part matches the filtered empty-state text that `pubrun.status` already prints.
+    3. In `_run_diff`, the two messages printed when no filter option is given gain a hint: `Only one run was provided, and no other runs with a manifest.json were found to compare against.` and `Need at least 2 runs with manifest.json to perform default diff (found <n>).` Each hint says to record another run or to pass two run directories explicitly, and the second also names `--dir <PATH>`. The two filtered messages already contain a hint and stay unchanged. Exit code stays `1`.
+    4. Tests: extend `TestDiagnosticsNegativePaths.test_empty_dir_vs_zero_match_messages` in `tests/test_cli_negative_paths.py` to assert exit code `1`, the original sentence, and the tokens `pubrun exec`, `--dir`, and `pubrun status` in the matching cases. Add a test in `tests/test_cli_diff_bugs.py` that runs `diff` against a runs directory with zero runs and with one run, and asserts exit code `1`, the original sentence, and the hint tokens.
   - Execution state: pending
 
-- [ ] E-02 Handle `FileNotFoundError` explicitly in `pubrun.__main__._run_report`
+- [ ] E-02 Report a missing run selector cleanly in `src/pubrun/__main__.py::_run_report`, with a test in `tests/test_cli_negative_paths.py`
   - Depends on: E-01
-  - Expected outcome: `_run_report` catches `FileNotFoundError` separately from generic `Exception` so missing run selectors no longer print `"Failed to generate diagnostic report: ..."` and instead print the clean error plus guidance: `"Use 'pubrun status' to list available runs, or pass a valid section (logs, env, packages) or 'config'."`.
+  - Expected outcome: `_run_report` adds `except FileNotFoundError as e:` before its final `except Exception as e:` handler. The new handler prints `str(e)` through `_print_error` without the `Failed to generate diagnostic report:` prefix, then the hint `Use 'pubrun status' to list available runs, or pass a valid section (<sections>) or 'config'.`, where `<sections>` is built from `pubrun.report.diagnostics.SHOW_SECTIONS` (today `logs, env, packages`). Exit code stays `1`, and stdout stays empty (including with `--json` and `--jsonl`). The `DiagnosticsError` and generic handlers are unchanged. A test runs `pubrun show bogus_token` with `--dir` pointing at a runs directory that holds one run, and asserts exit code `1`, the text `does not exist or does not contain a manifest.json`, the absence of `Failed to generate diagnostic report`, and the presence of `pubrun status` and `logs, env, packages`.
   - Execution state: pending
 
-- [ ] E-03 Add recovery hints to `BundleShareSafetyError` output in `pubrun.__main__._run_bundle`
+- [ ] E-03 Add recovery hints to the `BundleShareSafetyError` refusal in `src/pubrun/__main__.py::_run_bundle`, with a test in `tests/test_bundle_cli.py`
   - Depends on: E-02
-  - Expected outcome: When `pubrun bundle` refuses export due to `BundleShareSafetyError`, stderr prints a concise recovery hint after listing the non-echoing findings: suggest passing `--redact-literal TEXT` or `--redact-pattern REGEX` for custom sensitive strings, or omitting `--include-logs` / passing `--no-events` if leaks originated in console logs or events.
+  - Expected outcome: after the existing refusal line and the per-finding lines, `_run_bundle` prints to stderr: (a) always, one line suggesting `--redact-literal TEXT` or `--redact-pattern REGEX` to scrub a project-specific sensitive string; (b) only when `--include-logs` was given and a finding's `member` ends with `stdout.log`, `stderr.log`, or `console.log`, a line suggesting to rerun without `--include-logs`; (c) only when a finding's `member` ends with `events.jsonl`, a line suggesting `--no-events`. The hint lines print no finding value, path, username, or hostname. Exit code stays `1`, zero archive files are written, and stdout stays empty in both human and `--json` modes. Extend `tests/test_bundle_cli.py::test_real_gate_share_safety_refusal_in_process` to assert that stderr contains `--redact-literal` and `--redact-pattern` in both modes, does not contain `--no-events` or `--include-logs` for its manifest-only finding, and still does not contain the injected secret or home path.
   - Execution state: pending
 
-- [ ] E-04 Sort `_PRIMARY_COMMANDS` and add close-match suggestions in `_SubcommandAwareArgumentParser.error` (`src/pubrun/__main__.py`)
+- [ ] E-05 Explain empty resource data in `src/pubrun/report/diagnostics.py::print_resources_report`, with tests in `tests/test_reports.py` and `tests/test_cli_negative_paths.py`
   - Depends on: E-03
-  - Expected outcome: Unknown-command errors list primary commands in alphabetical order (matching `pubrun --help`) and include `did you mean '<match>'?` via `difflib.get_close_matches` when a close match exists (for example, `pubrun stats` suggests `status`). Exit code remains `2`.
-  - Execution state: pending
-
-- [ ] E-05 Enrich empty resource-sample guidance in `src/pubrun/report/diagnostics.py` (`print_resources_report`) and add behavioral tests across CLI test modules
-  - Depends on: E-04
-  - Expected outcome: When `events.jsonl` is absent or contains zero resource samples in `pubrun res`, `pubrun cpu`, or `pubrun mem`, `print_resources_report` explains likely causes (the run completed faster than `[capture.resources].sample_interval_seconds`, `[capture.resources].depth = "off"`, or `[events].enabled = false`) and suggests lowering `sample_interval_seconds` in `.pubrun.toml`. Behavioral tests in `tests/test_cli_negative_paths.py`, `tests/test_bundle_cli.py`, `tests/test_cli_diff_bugs.py`, and `tests/test_reports.py` cover all five items.
+  - Expected outcome: the text notices `No events.jsonl file found. Cannot generate utilization graphs.` and `No resource samples found in events.jsonl.` (both sites) keep their first sentence and gain the likely causes: the run ended before the first sample (`[capture.resources].sample_interval_seconds`, default 15 seconds in `src/pubrun/resources/default.toml`), sampling was off (`[capture.resources].depth = "off"`), or events were off (`[events].enabled = false`). The notice suggests lowering `sample_interval_seconds` in `.pubrun.toml` (or `pubrun exec --sample-interval` for an `exec` run). The notices still go to the same stream, and the command still exits `0`. The JSON warnings that `build_resources_payload` returns stay unchanged. Tests: extend the `No events.jsonl file found` assertion in `tests/test_reports.py` (the `print_resources_report` test that writes a manifest without `events.jsonl`) and `TestDiagnosticsNegativePaths.test_resource_commands_empty_events_jsonl` in `tests/test_cli_negative_paths.py` to assert the original sentence, `sample_interval_seconds`, and `depth`, for `res`, `cpu`, and `mem`.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- CLI errors route to stderr through `pubrun.report.output.error` (`_print_error`) and preserve deterministic exit codes (`1` for runtime/missing-data errors, `2` for CLI usage/flag errors).
-- `pubrun.bundle.share_safety` errors must never echo raw leaked secrets, home paths, usernames, or hostnames.
+- CLI errors go to stderr through `pubrun.report.output.error` (`src/pubrun/__main__.py::_print_error`). Exit codes are `1` for runtime and missing-data errors and `2` for CLI usage and flag errors.
+- `pubrun.bundle.share_safety` errors must never echo raw leaked secrets, home paths, usernames, or hostnames (`tests/test_bundle_cli.py::test_real_gate_share_safety_refusal_in_process`).
 - Tests exercise CLI commands and assert on real outputs and exit codes; no code-pinning tests.
+- Existing tests match the current messages as substrings (`tests/test_cli_negative_paths.py`, `tests/test_cli.py`, `tests/test_reports.py`, `tests/test_json_cli_output.py`), so appending a hint after the first sentence keeps them passing.
+- `pubrun.status._NO_RUNS_GUIDANCE` and the filtered empty-state text in `pubrun.status` are the existing onboarding vocabulary; sibling `3x0j7d` (this plan's prerequisite) adds `pubrun exec -- <command>` to it.
 - Code references use module and symbol names rather than bare line numbers.
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Persona | Finding |
 |---|---|---|---|---|
-| SD-04 | Medium | Low (usability) | Complete novice, UI/UX engineer | Six CLI error and empty-state messages fail to guide recovery: `_format_no_runs_error`, `_run_diff` (< 2 runs), `_run_report` missing-run `FileNotFoundError`, `_run_bundle` `BundleShareSafetyError`, `_SubcommandAwareArgumentParser.error` unsorted commands without typo suggestion, and `diagnostics.print_resources_report` bare no-samples notices. |
+| SD-04 | Medium | Low (usability) | Complete novice, UI/UX engineer | Six CLI error and empty-state messages fail to guide recovery: `_format_no_runs_error`, `_run_diff` (\< 2 runs), `_run_report` missing-run `FileNotFoundError`, `_run_bundle` `BundleShareSafetyError`, `_SubcommandAwareArgumentParser.error` unsorted commands without typo suggestion, and `diagnostics.print_resources_report` bare no-samples notices. |
 
 ## Proposed changes (ordered, validatable)
 
-1. **`src/pubrun/__main__.py` (`_format_no_runs_error`, `_run_diff`) - Remediation Risk: Low (usability):**
-   - Update `_format_no_runs_error` so empty-directory errors suggest recording a run or passing `--dir`, and zero-match filter errors suggest `pubrun status` or widening filters.
-   - Update `_run_diff` insufficient-runs error messages to suggest recording another run, passing `--dir`, or providing explicit run paths.
-2. **`src/pubrun/__main__.py` (`_run_report`) - Remediation Risk: Low (usability):**
-   - Add `except FileNotFoundError as e:` before `except Exception as e:` in `_run_report`, emitting the error cleanly with a pointer to `pubrun status` and valid section keywords (`logs`, `env`, `packages`, `config`).
-3. **`src/pubrun/__main__.py` (`_run_bundle`) - Remediation Risk: Low (usability):**
-   - After printing the structured non-echoing `BundleShareSafetyError` findings, emit one hint line pointing to `--redact-literal`, `--redact-pattern`, and `--no-events` / omitting `--include-logs`.
-4. **`src/pubrun/__main__.py` (`main`, `_SubcommandAwareArgumentParser.error`) - Remediation Risk: Low (usability):**
-   - Sort `_PRIMARY_COMMANDS` alphabetically and use `difflib.get_close_matches(bad_cmd, _PRIMARY_COMMANDS, n=1, cutoff=0.6)` to prepend `did you mean '<match>'?` when a close match is found.
-5. **`src/pubrun/report/diagnostics.py` (`print_resources_report`) - Remediation Risk: Low (usability):**
-   - Expand the missing-`events.jsonl` and zero-sample messages to explain short-run vs `[capture.resources].sample_interval_seconds` (default 15s) and `[capture.resources].depth` / `[events].enabled`.
-6. **Tests (`tests/test_cli_negative_paths.py`, `tests/test_bundle_cli.py`, `tests/test_cli_diff_bugs.py`, `tests/test_reports.py`) - Remediation Risk: Low (functionality):**
-   - Add behavioral assertions for each updated error/empty-state path while confirming existing exit codes and non-echoing share-safety invariants remain intact.
+1. **`src/pubrun/__main__.py` (`_format_no_runs_error`, `_run_diff`) - Remediation Risk: Low (usability):** append recovery hints to the empty-directory, zero-match, and unfiltered insufficient-runs messages (E-01).
+2. **`src/pubrun/__main__.py` (`_run_report`) - Remediation Risk: Low (usability):** handle `FileNotFoundError` before the generic handler and point to `pubrun status` and the valid sections from `SHOW_SECTIONS` (E-02).
+3. **`src/pubrun/__main__.py` (`_run_bundle`) - Remediation Risk: Low (usability):** after the non-echoing findings, print the redaction-flag hint and, only when they apply, the logs and events hints (E-03).
+4. **`src/pubrun/report/diagnostics.py` (`print_resources_report`) - Remediation Risk: Low (usability):** explain the sampling interval, `depth`, and `[events].enabled` causes in the two text notices (E-05).
+
+Each item adds its own tests in the files named in that item.
 
 ## Deferred / out of scope (with reason)
 
-- None within SD-04; all six error/empty-state surfaces carry Low Remediation Risk and are proposed in full.
+- Sorting `_PRIMARY_COMMANDS` and adding close-match suggestions to `_SubcommandAwareArgumentParser.error` (part of SD-04 as assessed). Sibling plan `26vvpj` (Set `a1128-uiux`, finding `UX-12`) E-01 makes the same change with different output (`Did you mean: <up to 3 matches>?`), and neither plan depends on the other. Keeping both would make whichever runs second rewrite or contradict the first. `26vvpj` owns it. Its executor must also update `tests/test_cli_negative_paths.py` and `tests/test_cli_seams.py`, which assert the current unsorted order (`choose from: init, report-bug,` and `choose from: init,`).
+  - Carrier: 26vvpj
+- The same `Failed to generate diagnostic report:` wrapper in `_run_report_multi`. That path receives runs that `filter_runs` already resolved, so a missing selector does not reach it.
+  - Carrier-Declined: no missing-selector path reaches `_run_report_multi`.
+- The TUI resources-tab empty message (`src/pubrun/tui/widgets/resources.py`) and the JSON warnings of `build_resources_payload`. Changing those would affect the TUI and machine-read output, which this plan keeps unchanged.
+  - Carrier-Declined: outside this plan's CLI text scope; no defect was reported for them.
 
 ## Scope check
 
-- Over-scope: none.
-- Under-scope: none.
+- Over-scope: none after review. The unknown-command change was removed as a duplicate of `26vvpj` E-01.
+- Under-scope: none. Each E-item now names its own tests.
 
 ## Required tests / validation
 
-- Run: `python -m pytest tests/test_cli_negative_paths.py tests/test_bundle_cli.py tests/test_cli_diff_bugs.py tests/test_reports.py tests/test_cli.py`
-- Run `mypy src/pubrun/__main__.py src/pubrun/report/diagnostics.py`.
+- Run: `python -m pytest tests/test_cli_negative_paths.py tests/test_bundle_cli.py tests/test_cli_diff_bugs.py tests/test_reports.py tests/test_cli.py tests/test_json_cli_output.py -v`
+- Run `mypy` (the command CI runs, configured by `[tool.mypy]` in `pyproject.toml`).
 
 ## Spec / documentation sync
 
-- N/A: error/empty-state text improvements preserve all CLI flags, exit codes, and JSON schemas.
+- N/A: the changes append guidance text to stderr errors and to text-mode notices. CLI flags, exit codes, stdout content, and JSON schemas stay unchanged. No document under `docs/` or `README.md` quotes these messages verbatim (checked at review for `No runs found in`, `Failed to generate diagnostic report`, and `No resource samples found`; `docs/cli.md#Fail-closed share-safety gate` describes the gate and its exit code `1` but not the refusal text).
 
 ## Open questions
 
@@ -109,30 +119,25 @@ None.
 
 ## Validation and cross-check (verify before reporting done)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting, name the code path that produces the observation or the sibling `E-*` that creates it.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Paste stderr and exit codes from running `python -m pubrun show` and `python -m pubrun diff` against an empty `PUBRUN_OUTPUT_DIR` (code path: `pubrun.__main__._format_no_runs_error` and `pubrun.__main__._run_diff`), confirming actionable recovery hints and exit code `1`.
+  - Required evidence: (1) Pasted stderr and exit codes of `python -m pubrun show --dir <empty_dir>` and `python -m pubrun diff --dir <empty_dir>`, run in a temporary directory where `<empty_dir>` exists and holds no runs, each showing exit code `1`, the original first sentence, and the recovery hint (code path: `main` show branch -> `_format_no_runs_error`; `_run_diff` unfiltered branch). (2) The same for `python -m pubrun show --dir <dir_with_one_run> -f nomatch`, showing `0 of 1 runs matched the filter criteria.` and `pubrun status`. (3) Pasted output of `python -m pytest tests/test_cli_negative_paths.py tests/test_cli_diff_bugs.py -v` with the E-01 tests passing.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Paste stderr and exit code from `python -m pubrun show bogus_token` (code path: `pubrun.__main__._run_report`), confirming no `"Failed to generate diagnostic report:"` wrapper and presence of `pubrun status` and valid section hints.
+  - Required evidence: Pasted stderr, stdout, and exit code of `python -m pubrun show bogus_token --dir <dir_with_one_run>` (code path: `_run_report` -> `_get_manifest_path` raises `FileNotFoundError`), showing exit code `1`, empty stdout, no `Failed to generate diagnostic report:` text, and the `pubrun status` and `logs, env, packages` hint. Also paste the passing E-02 test from `python -m pytest tests/test_cli_negative_paths.py -v`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Paste passing `python -m pytest tests/test_bundle_cli.py` output including a test asserting that `BundleShareSafetyError` CLI output displays recovery flags (`--redact-literal` / `--redact-pattern`) without echoing any leaked value.
-  - Observed evidence:
-  - Result: pending
-
-- [ ] V-04 validates E-04
-  - Required evidence: Paste stderr and exit code `2` from `python -m pubrun stats` (code path: `_SubcommandAwareArgumentParser.error`), confirming `did you mean 'status'?` and alphabetically sorted primary command choices.
+  - Required evidence: Pasted output of `python -m pytest tests/test_bundle_cli.py -v` with `test_real_gate_share_safety_refusal_in_process` passing, including its new assertions: `--redact-literal` and `--redact-pattern` present in stderr in human and `--json` modes, no `--no-events` or `--include-logs` hint for the manifest-only finding, empty stdout, and no injected secret or home path in either stream.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Paste passing output of `python -m pytest tests/test_cli_negative_paths.py tests/test_bundle_cli.py tests/test_cli_diff_bugs.py tests/test_reports.py` and `mypy src/pubrun/__main__.py src/pubrun/report/diagnostics.py`, including behavioral verification of empty resource-sample guidance in `print_resources_report`.
+  - Required evidence: (1) Pasted stdout and exit code of `python -m pubrun res <run_dir>` for a run whose `events.jsonl` is empty (code path: `_run_resources` -> `print_resources_report`), showing exit code `0`, `No resource samples found in events.jsonl.`, `sample_interval_seconds`, and `depth`. (2) Pasted output of `python -m pytest tests/test_cli_negative_paths.py tests/test_bundle_cli.py tests/test_cli_diff_bugs.py tests/test_reports.py tests/test_cli.py tests/test_json_cli_output.py -v` with every test passing (skips reported as skips). (3) Pasted `mypy` output with no errors.
   - Observed evidence:
   - Result: pending
 
@@ -141,4 +146,9 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed and explicitly approved by a human (`Status: approved`) before execution, and executes after `3x0j7d` reaches `executed`. Do not auto-execute. When executed, commit only the scoped files via `aw commit`, paste real validation output in `V-01` through `V-05`, and move this IPD to `.aw/records/plans/executed/` as a post-gate lifecycle step.
+Execution contract (applies once a human approves):
+1. **Open questions gate:** This plan has zero open questions. Do not start until `3x0j7d` is executed (`- Item-Dependencies:`), so the `pubrun exec -- <command>` onboarding wording already exists.
+2. **Scope fence:** Declared scope is the six paths in `- Scope-Paths:`. If another path must be edited to complete the task correctly, make the edit and justify it with `--scope-reason` at finalization, and acknowledge any declared but unmodified path with `--scope-ack`. If a planned assertion fails because the code behaves differently than this plan states, record the observed behavior in the V-item and report it rather than weakening the test.
+3. **Honesty rule:** Paste the actual command output in every `V-*` `Observed evidence:` field. Never claim that tests passed without running them, and report skipped tests as skipped.
+4. **Path-scoped commits:** Commit only this plan's changed files with `aw commit ykk38s -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push or tag without an explicit human request.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` passes: in a managed lane, report the completed work and evidence so the runner finalizes the transition; in a direct execution outside a managed lane, run `aw ipd finalize ykk38s`.
