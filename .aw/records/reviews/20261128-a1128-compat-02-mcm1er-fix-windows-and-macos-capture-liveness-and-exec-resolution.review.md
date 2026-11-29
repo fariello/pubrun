@@ -2,8 +2,8 @@
 
 - Subject-Id: mcm1er
 - Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity (Claude Opus 5.5)
+- Reviewed-At: 2026-11-29
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -125,5 +125,101 @@ AW-TIER: complex
 ### Step S6
 
 - Checked: whether the review's edits need another pass. E-06 and E-07 were added, so rule 1 required one. I re-read the full revised plan against R1 through R7 and swept for stale wording (`removed`, `shutil.which(cmd0)`, `os.path.splitdrive`, `per PID`, every `E-0n` in dependencies, diagrams, Proposed changes, and V-items). The sweep found one more defect: E-04 cited a test class that does not exist (`TestFilesystemPlatformSeams`). I corrected it to `TestWindowsFilesystemClassification` in the same pass. No further findings. `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, one `info` advisory `IPD-Z603`, addressed in D-6).
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete revised text of `.aw/records/plans/pending/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, one `info` `IPD-Z603`). Both Mermaid diagrams match the text (requirement 12(d), (e)). Precision fixes applied across E-02, E-03, E-05, E-06, Project conventions, Required tests, V-02..V-07, and the gate.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| E-02, V-02 | "Split on `os.pathsep` and skip empty entries." | "Split on literal `";"` (not `os.pathsep`, which is `":"` on Linux and macOS and breaks mocked-`win32` tests)" | PR-201 |
+| E-03, E-05 (3), V-03 | Unspecified basename/stem splitting and direct `QueryFullProcessImageNameW` attribute access | Specified `ntpath.basename`/`ntpath.splitext` (or `PureWindowsPath`) and `getattr(kernel32, "QueryFullProcessImageNameW", None)` guard; explicit Windows backslash path in E-05 (3) | PR-202 |
+| E-03, E-06, Project conventions, V-06, Gate | No mention of `ohej4n` overlaps | Documented `ohej4n` E-07 (`LC_ALL=C`) and E-08 (`_split_windows_cmdline`/`windows=True` in `_check_command_windows`) overlap rules | PR-203 |
+| E-05 (4), V-04, V-05 | Tested `_classify_windows_path` only and omitted `_WIN_KERNEL32` cache reset | Added `filesystem._WIN_KERNEL32` reset via `monkeypatch` and `_statvfs_metrics` check | PR-204 |
+| Required tests, V-02..V-07 | Bare `pytest` and single-file `--platform darwin` `mypy` | Updated to `python -m pytest ... -p randomly` and four-module three-platform `mypy` | PR-205 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-compat`, `- Order: 2`, `- Item-Dependencies: none`), `- Scope-Paths:` (6 files), 7 E-items in 3 task groups, and orchestrator `d6gyw9`.
+
+1. Yes: changes `pubrun exec` exit codes for path-qualified Windows tokens, `resources.peak_cpu_percent` on Windows/macOS exec runs, and Windows liveness verdicts.
+2. Yes, by consequence: `liveness.is_same_process` verdicts drive `pubrun status` crash classification and `pubrun clean` `stale_local` classification.
+3. Yes: four independent modules (`capture/resources.py`, `capture/liveness.py`, `capture/filesystem.py`, `exec_wrapper/identity.py`) plus two test files.
+4. Yes: `- Scope-Paths:` lists all six files.
+5. Yes: wrong liveness verdicts can mark live runs crashed/deletable, and wrong `PATHEXT` splitting breaks mocked and native resolution.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: `src/pubrun/exec_wrapper/identity.py` (`_has_path_separator`:260, `resolve_executable`:269-315); `src/pubrun/capture/resources.py` (`ResourceWatcher._poll_cpu`:671-735); `src/pubrun/capture/liveness.py` (`_check_command_windows`:200-217, `is_same_process`:220-255, `get_cpu_percent`:298-314, `_get_win_kernel32`:523-575, `_get_cpu_windows`:729-779); `src/pubrun/capture/filesystem.py` (`_classify_windows_path`:205-235, `_statvfs_metrics`:326-349); `tests/test_liveness.py`:384-415; `tests/test_platform_capture_seams.py`:39-85; `tests/test_capture_engine_bugs.py`:825-865; `.aw/records/plans/pending/20261128-a1128-bugs-02-ohej4n-*.ipd.md`:75-85; `.aw/records/plans/pending/20261128-a1128-compat-00-d6gyw9-*.ipd.md`.
+- Verified with targeted check: `python -m mypy`, `python -m mypy --platform win32`, and `python -m mypy --platform darwin` on all four changed modules exited `0` (`Success: no issues found in 4 source files`).
+- Found: E-02 specified splitting `PATHEXT` on `os.pathsep` (`":"` on Linux/macOS), directly contradicting E-07's mocked-`win32` test setting `PATHEXT=".exe;.cmd"` and the `".COM;.EXE;.BAT;.CMD"` fallback on non-Windows hosts (PR-201); E-03 omitted `ntpath`/`PureWindowsPath` for Windows backslash image paths on Linux (PR-202).
+
+### Step R2
+
+- Checked: E/V bijection (E-01..E-07 to V-01..V-07), `- Scope-Paths:` completeness, dependencies, execution contract, and runtime-demonstration reachability (all V-items demand diffs, pytest runs, or mypy checks; reachable by construction).
+- Found: E-02/E-07 `os.pathsep` contradiction (PR-201), E-03/E-05 Windows backslash path parsing on Linux (PR-202), and E-05 (4) cache isolation under `-p randomly` plus `_statvfs_metrics` coverage (PR-204).
+
+### Step R3
+
+- Checked: B. Security and privacy, full form.
+- Confirmed E-03's confirm-only image check (`True` or fall through to `wmic`), E-01/E-03 `PROCESS_QUERY_LIMITED_INFORMATION` + `finally: CloseHandle`, and E-02's no-shell boundary remain intact. No new security or privacy defects found.
+
+### Step R4
+
+- Checked: A, C, D, E, F, right-sizing (7 focused single-file E-items; Round 1 D-6 holds), and spec/doc sync (`README.md` and `docs/cli.md` verified).
+- Found: PR-201 (`PATHEXT` delimiter), PR-202 (`ntpath`/`PureWindowsPath` + `getattr` guard), PR-204 (`_WIN_KERNEL32` reset + `_statvfs_metrics` test), and PR-205 (`-p randomly` + four-module `--platform darwin` `mypy`).
+
+### Step R5
+
+- Checked: all eight reviewer personas in `.aw/system/workflows/release-review/00-run-protocol.md#Review mindset: the eight reviewer personas`.
+- QA/QC and Testing caught the mocked-`win32` Linux failure modes (PR-201, PR-202) and `-p randomly` cache-pollution hazard (PR-204).
+- Software engineer and Architect caught the missing `ohej4n` overlap preservation rules (PR-203) and defensive `getattr` on `QueryFullProcessImageNameW` (PR-202).
+
+### Step R6
+
+- Checked: decomposition. Round 1 D-6 remains sound (7 focused single-file E-items sharing one platform-seam theme and test module; `IPD-Z603` info advisory only). No split recommended.
+
+### Step R7
+
+- Checked: Set `a1128-compat` orchestrator `d6gyw9` and sibling `hs7ist` (disjoint Scope-Paths, `hs7ist` depends on `executed:mcm1er`), plus cross-Set plans touching these modules (`ohej4n`, `kvwplo`, `7et7z8`, `4bmoz0`).
+- Found: `ohej4n` E-07 (`LC_ALL=C` in `_get_cpu_percent_darwin`) and `ohej4n` E-08 (`_split_windows_cmdline` and `windows=True` in `_check_command_windows`) edit the exact same two functions as `mcm1er` E-06 and E-03 (PR-203). `kvwplo` deferred `EC-17` (`LC_ALL=C`) to `mcm1er`/`ohej4n`, `4bmoz0` deferred `BUG-35b` (`PATHEXT`) to `mcm1er`, and `7et7z8` touches `hardware.py`/`subprocesses.py`/`signals.py` (disjoint).
+
+### Step S5
+
+- Checked: all 5 Round 2 findings have Low Remediation Risk and were fixed directly from repository evidence. Zero open questions remain and no human decision is needed.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | BLOCKER | IN-SCOPE | R1 / R2 contradiction | `.aw/records/plans/pending/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md:79,98` (E-02 `os.pathsep`, E-07 `PATHEXT=".exe;.cmd"`) | E-02 split Windows `PATHEXT` (and fallback `".COM;.EXE;.BAT;.CMD"`) on `os.pathsep`, which is `":"` on Linux and macOS, causing E-07's mocked-`win32` test to fail unconditionally on non-Windows hosts. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Changed E-02 and V-02 to split `PATHEXT` on literal `";"` rather than `os.pathsep`. Recommendation strength: very strong. |
+| PR-202 | HIGH | IN-SCOPE | R2 / R4 portability | `.aw/records/plans/pending/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md:83,94`; `src/pubrun/capture/liveness.py:564-571` | E-03 extracted basename/stem from `QueryFullProcessImageNameW` without specifying `ntpath`/`PureWindowsPath`, so `os.path.basename` fails on Linux for Windows backslash paths in E-05 (3); `_get_win_kernel32()` should also guard `QueryFullProcessImageNameW` via `getattr` matching `K32GetProcessMemoryInfo`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Specified `ntpath.basename`/`ntpath.splitext` (or `PureWindowsPath`) and `getattr` guard in E-03, E-05 (3), and V-03. Recommendation strength: very strong. |
+| PR-203 | MEDIUM | IN-SCOPE | R7 cross-plan overlap | `.aw/records/plans/pending/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md:75-83`; `.aw/records/plans/pending/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md:70-84` | Sibling plan `ohej4n` E-07 (`LC_ALL=C` in `_get_cpu_percent_darwin`) and E-08 (`_split_windows_cmdline` and `windows=True` in `_check_command_windows`) edit the same two functions as `mcm1er` E-06 and E-03, with no cross-plan note in `mcm1er`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Documented `ohej4n` E-07 and E-08 overlap preservation rules in Project conventions, E-03, E-06, V-06, and the gate. Recommendation strength: strong. |
+| PR-204 | MEDIUM | IN-SCOPE | R4 E test isolation & coverage | `.aw/records/plans/pending/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md:87,94`; `src/pubrun/capture/filesystem.py:326-340` | E-05 (4) tested the cached `WinDLL` branch in `filesystem._get_win_kernel32()` without resetting `filesystem._WIN_KERNEL32` via `monkeypatch` (test-order hazard under `-p randomly`), and did not exercise E-04's second caller `_statvfs_metrics`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `monkeypatch` reset of `filesystem._WIN_KERNEL32` and `_statvfs_metrics` check in E-05 (4), V-04, and V-05. Recommendation strength: strong. |
+| PR-205 | LOW | UNDER-SCOPE | R4 E CI parity | `.aw/records/plans/pending/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md:149,179-190`; `.github/workflows/ci.yml:257-262`; `pyproject.toml:103` | Required tests and V-items ran bare `pytest` without `-p randomly` and ran `mypy --platform darwin` on `resources.py` only instead of all four changed modules. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated Required tests and V-02..V-07 to `python -m pytest ... -p randomly` and four-module three-platform `mypy` (verified clean at review). Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | How should E-02 split `PATHEXT` inside the `sys.platform == "win32"` branch? | Split on literal `";"` | Keep `os.pathsep` (breaks on Linux/macOS mocked-`win32` tests) | Windows `PATHEXT` is always `;`-delimited, matching E-02's explicit `ntpath.splitdrive` convention | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits need another pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read all edited sections (front matter, Workflow history, E-02, E-03, E-05, E-06, Project conventions, Required tests, V-02..V-07, and the gate) to confirm consistency and absence of stale `os.pathsep` wording. No further findings.
 
 AW-REVIEW: DONE
