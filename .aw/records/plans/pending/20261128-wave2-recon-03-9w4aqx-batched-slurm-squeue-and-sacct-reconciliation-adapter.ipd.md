@@ -60,7 +60,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Slurm ID validation, batching, and parser helpers
 
-- [ ] E-01 Create `src/pubrun/reconcile/slurm.py` defining constants and pure, side-effect-free parsing helpers using only the Python standard library (`from __future__ import annotations`, Python `>=3.8` compatible):
+- [x] E-01 Create `src/pubrun/reconcile/slurm.py` defining constants and pure, side-effect-free parsing helpers using only the Python standard library (`from __future__ import annotations`, Python `>=3.8` compatible):
   - Define constants:
     - `SLURM_MAX_BATCH_SIZE = 200` (hard upper bound enforcing `<= 200` IDs/call).
     - `SLURM_DEFAULT_TIMEOUT_SECONDS = 15.0`.
@@ -84,11 +84,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Any unrecognized state -> `(False, "unresolved", "slurm_unknown")` (never invent a terminal outcome for an unknown scheduler state).
   - Depends on: none
   - Expected outcome: All Slurm parsing, validation, chunking, timestamp conversion, exit-code, memory-size, and state-mapping helpers are pure, well-typed, and Python 3.8+ compatible.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: `SlurmReconciliationAdapter` batched `squeue` and `sacct` execution
 
-- [ ] E-02 Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` conforming to `pubrun.reconcile.base.ReconciliationAdapter`:
+- [x] E-02 Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` conforming to `pubrun.reconcile.base.ReconciliationAdapter`:
   - Set `name: str = "slurm"` and `priority: int = 10` (runs ahead of `LocalReconciliationAdapter` at priority `20`).
   - Validate constructor arguments: `batch_size: int = SLURM_MAX_BATCH_SIZE` (raise `ValueError` if `isinstance(batch_size, bool)` or not `isinstance(batch_size, int)` or `batch_size < 1` or `batch_size > SLURM_MAX_BATCH_SIZE`), `timeout_seconds: float = SLURM_DEFAULT_TIMEOUT_SECONDS` (raise `ValueError` if `isinstance(timeout_seconds, bool)` or not `isinstance(timeout_seconds, (int, float))` or not `math.isfinite(timeout_seconds)` or `timeout_seconds <= 0`), plus optional `squeue_bin: Optional[str] = None`, `sacct_bin: Optional[str] = None` (where `None` resolves via `shutil.which` and an explicit empty string `""` treats that binary as unavailable without probing `PATH`), and injectable `runner: Optional[Callable[..., Any]] = None` (defaulting to `subprocess.run`).
   - Implement `can_handle(self, candidate: ReconciliationCandidate) -> bool`: return `True` if and only if `_extract_slurm_query_ids(candidate)[0]` is not `None`.
@@ -118,11 +118,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Never raise on malformed `squeue`/`sacct` output lines, timeouts, or missing binaries; report bounded warnings and leave unqueried or unknown-state candidates unresolved.
   - Depends on: E-01
   - Expected outcome: `SlurmReconciliationAdapter.reconcile_batch` reconciles Slurm jobs and array tasks in bounded chunks (`<= 200` IDs/call), produces POSIX epoch float timestamps and normalized exit/signal/OOM evidence, and degrades cleanly when Slurm is absent or failing.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Unit and schema-conformance tests for `SlurmReconciliationAdapter`
 
-- [ ] E-03 Create `tests/test_reconcile_slurm.py` exercising all observable behaviors of `SlurmReconciliationAdapter` via an injectable fake `runner` (no live Slurm daemon required):
+- [x] E-03 Create `tests/test_reconcile_slurm.py` exercising all observable behaviors of `SlurmReconciliationAdapter` via an injectable fake `runner` (no live Slurm daemon required):
   - Test constructor validation: `batch_size` accepts `1..200` and rejects `0`, `-1`, `201`, and `True` with `ValueError`; `timeout_seconds` accepts positive finite numbers and rejects `0`, `-1.0`, `float("nan")`, `float("inf")`, and `True` with `ValueError`.
   - Test strict `<= 200` IDs/call batching invariant and shared-job fanout: create 450 distinct Slurm job IDs with two candidates sharing one of those IDs (451 candidates total), run `reconcile_batch`, and assert `squeue` (with `--array`) is called 3 times (`200`, `200`, `50` IDs), `sacct` is called 3 times (`200`, `200`, `50` IDs) with zero calls exceeding 200 IDs, duplicate job IDs are deduplicated, and both runs sharing the same `job_id` receive observations.
   - Test job ID injection rejection and non-Slurm skipping: candidates with `-o`, `12345;rm`, or whitespace job IDs return `can_handle() == False` and never reach `squeue` or `sacct`; a direct `reconcile_batch` call with only non-Slurm candidates makes zero subprocess calls and emits zero warnings.
@@ -134,7 +134,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test end-to-end persistence via `reconcile_runs` with `SlurmReconciliationAdapter`: validate persisted `reconciliation.json` against `schemas/reconciliation.schema.json` and confirm `manifest.json` stays byte-for-byte unchanged.
   - Depends on: E-01, E-02
   - Expected outcome: All tests in `tests/test_reconcile_slurm.py` pass with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -188,20 +188,161 @@ None. Slurm metadata fields (`scheduler.kind`, `job_id`, `array_job_id`, `array_
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_slurm.py -v` output confirming strict job ID validation, `<= 200` batch validation, Python 3.8-compatible UTC POSIX epoch float parsing (including `"Z"`, fractional seconds, and offsets), `ExitCode`/`MaxRSS` parsing, UID/username/ANSI stripping, and state mapping, plus pasted `python3 -m mypy src/pubrun/reconcile/slurm.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_slurm.py -v
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_array_canonical_and_aliases PASSED [  1%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[None] PASSED [  3%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler1] PASSED [  5%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler2] PASSED [  6%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler3] PASSED [  8%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler4] PASSED [ 10%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler5] PASSED [ 11%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler6] PASSED [ 13%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler7] PASSED [ 15%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler8] PASSED [ 16%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler9] PASSED [ 18%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler10] PASSED [ 20%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler11] PASSED [ 22%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler12] PASSED [ 23%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler13] PASSED [ 25%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler14] PASSED [ 27%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_chunk_ids_deduplicates_preserves_order_and_enforces_bounds PASSED [ 28%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_parse_slurm_timestamp_utc_python38_formats PASSED [ 30%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_parse_slurm_exit_code PASSED [ 32%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_parse_slurm_memory_bytes PASSED [ 33%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_sanitize_and_normalize_slurm_state PASSED [ 35%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_map_slurm_state_active_terminal_and_unknown PASSED [ 37%]
+    ============================== 59 passed in 2.62s ==============================
 
-- [ ] V-02 validates E-02
+    $ python3 -m mypy src/pubrun/reconcile/slurm.py
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_slurm.py -v` output confirming constructor validation, 450-job chunking (`<= 200` IDs/call) with shared-job fanout, two-phase `squeue` (`--array`) -> `sacct` filtering, `squeue` terminal fallback, dual-key `JobID`/`JobIDRaw` step OOM elevation and `MaxRSS` aggregation, and non-fatal degradation on missing binaries or timeouts.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_slurm.py -v
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_defaults_and_protocol_conformance PASSED [ 38%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_batch_sizes[1] PASSED [ 40%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_batch_sizes[50] PASSED [ 42%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_batch_sizes[200] PASSED [ 44%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[0] PASSED [ 45%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[-1] PASSED [ 47%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[201] PASSED [ 49%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[True] PASSED [ 50%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[False] PASSED [ 52%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[200] PASSED [ 54%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[10.5] PASSED [ 55%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[0.1] PASSED [ 57%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[1] PASSED [ 59%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[15.0] PASSED [ 61%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[60] PASSED [ 62%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[0] PASSED [ 64%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[0.0] PASSED [ 66%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[-1.0] PASSED [ 67%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[nan] PASSED [ 69%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[inf] PASSED [ 71%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[-inf] PASSED [ 72%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[True] PASSED [ 74%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[False] PASSED [ 76%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[15] PASSED [ 77%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_450_unique_jobs_with_shared_job_fanout_capped_at_200_per_call PASSED [ 79%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_injection_rejection_and_non_slurm_skipping PASSED [ 81%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_two_phase_squeue_active_excluded_from_sacct_and_invalid_job_id_benign PASSED [ 83%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_squeue_terminal_fallback_when_sacct_unavailable PASSED [ 84%]
+    tests/test_reconcile_slurm.py::TestSlurmStateMappingsAndMultiRowAggregation::test_all_terminal_state_mappings_and_uid_username_stripping PASSED [ 86%]
+    tests/test_reconcile_slurm.py::TestSlurmStateMappingsAndMultiRowAggregation::test_sacct_multi_row_step_oom_elevation_max_rss_and_job_id_raw PASSED [ 88%]
+    tests/test_reconcile_slurm.py::TestSlurmStateMappingsAndMultiRowAggregation::test_completed_nonzero_step_oom_and_derived_exit_code_fallbacks PASSED [ 89%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_utc_timestamps_elapsed_raw_fallback_and_disable_spy_hook PASSED [ 91%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_missing_binaries_explicit_and_via_which PASSED [ 93%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_timeout_and_nonzero_sacct_error_degrade_non_fatally PASSED [ 94%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_oserror_stops_remaining_chunks_and_malformed_lines_are_ignored PASSED [ 96%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_squeue_unexpected_error_and_sacct_timeout_fallback PASSED [ 98%]
+    ============================== 59 passed in 2.62s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted outputs from both commands in `## Required tests / validation` (full `python3 -m pytest tests/test_reconcile_slurm.py -v` showing zero failures and zero skips including `schemas/reconciliation.schema.json` validation and manifest non-mutation verification, plus three-platform `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/reconcile/slurm.py` with 0 errors).
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_slurm.py -v
+    collected 59 items
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_array_canonical_and_aliases PASSED [  1%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[None] PASSED [  3%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler1] PASSED [  5%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler2] PASSED [  6%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler3] PASSED [  8%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler4] PASSED [ 10%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler5] PASSED [ 11%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler6] PASSED [ 13%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler7] PASSED [ 15%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler8] PASSED [ 16%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler9] PASSED [ 18%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler10] PASSED [ 20%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler11] PASSED [ 22%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler12] PASSED [ 23%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler13] PASSED [ 25%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_extract_slurm_query_ids_rejects_invalid_and_non_slurm[scheduler14] PASSED [ 27%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_chunk_ids_deduplicates_preserves_order_and_enforces_bounds PASSED [ 28%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_parse_slurm_timestamp_utc_python38_formats PASSED [ 30%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_parse_slurm_exit_code PASSED [ 32%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_parse_slurm_memory_bytes PASSED [ 33%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_sanitize_and_normalize_slurm_state PASSED [ 35%]
+    tests/test_reconcile_slurm.py::TestSlurmHelpers::test_map_slurm_state_active_terminal_and_unknown PASSED [ 37%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_defaults_and_protocol_conformance PASSED [ 38%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_batch_sizes[1] PASSED [ 40%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_batch_sizes[50] PASSED [ 42%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_batch_sizes[200] PASSED [ 44%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[0] PASSED [ 45%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[-1] PASSED [ 47%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[201] PASSED [ 49%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[True] PASSED [ 50%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[False] PASSED [ 52%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[200] PASSED [ 54%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_batch_sizes[10.5] PASSED [ 55%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[0.1] PASSED [ 57%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[1] PASSED [ 59%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[15.0] PASSED [ 61%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_accepts_valid_timeouts[60] PASSED [ 62%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[0] PASSED [ 64%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[0.0] PASSED [ 66%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[-1.0] PASSED [ 67%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[nan] PASSED [ 69%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[inf] PASSED [ 71%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[-inf] PASSED [ 72%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[True] PASSED [ 74%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[False] PASSED [ 76%]
+    tests/test_reconcile_slurm.py::TestSlurmAdapterConstructor::test_rejects_invalid_timeouts[15] PASSED [ 77%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_450_unique_jobs_with_shared_job_fanout_capped_at_200_per_call PASSED [ 79%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_injection_rejection_and_non_slurm_skipping PASSED [ 81%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_two_phase_squeue_active_excluded_from_sacct_and_invalid_job_id_benign PASSED [ 83%]
+    tests/test_reconcile_slurm.py::TestSlurmBatchingAndTwoPhaseFlow::test_squeue_terminal_fallback_when_sacct_unavailable PASSED [ 84%]
+    tests/test_reconcile_slurm.py::TestSlurmStateMappingsAndMultiRowAggregation::test_all_terminal_state_mappings_and_uid_username_stripping PASSED [ 86%]
+    tests/test_reconcile_slurm.py::TestSlurmStateMappingsAndMultiRowAggregation::test_sacct_multi_row_step_oom_elevation_max_rss_and_job_id_raw PASSED [ 88%]
+    tests/test_reconcile_slurm.py::TestSlurmStateMappingsAndMultiRowAggregation::test_completed_nonzero_step_oom_and_derived_exit_code_fallbacks PASSED [ 89%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_utc_timestamps_elapsed_raw_fallback_and_disable_spy_hook PASSED [ 91%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_missing_binaries_explicit_and_via_which PASSED [ 93%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_timeout_and_nonzero_sacct_error_degrade_non_fatally PASSED [ 94%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_oserror_stops_remaining_chunks_and_malformed_lines_are_ignored PASSED [ 96%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_squeue_unexpected_error_and_sacct_timeout_fallback PASSED [ 98%]
+    tests/test_reconcile_slurm.py::TestSlurmEndToEndPersistence::test_reconcile_runs_writes_schema_valid_sidecar_without_mutating_manifest PASSED [100%]
+    ============================== 59 passed in 2.62s ==============================
+
+    $ for p in linux win32 darwin; do echo "platform=$p"; python3 -m mypy --platform "$p" src/pubrun/reconcile/slurm.py || exit 1; done
+    platform=linux
+    Success: no issues found in 1 source file
+    platform=win32
+    Success: no issues found in 1 source file
+    platform=darwin
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
