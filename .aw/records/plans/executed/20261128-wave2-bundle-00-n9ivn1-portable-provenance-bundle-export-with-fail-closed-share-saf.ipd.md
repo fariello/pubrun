@@ -6,7 +6,7 @@
 - Scope: Coordination of three right-sized child plans for Set `wave2-bundle`: `tni9ek` (Order 01: generalized structural share-safety gate and schema-preserving run-artifact redaction engine under `src/pubrun/bundle/`), `e2nz8u` (Order 02: portable `.zip` and `.tar.gz` bundle exporter with policy-checked `meta_ref` hydration, scrubbed tar headers, archive verifier, and optional RO-Crate 1.1 JSON-LD metadata builder), and `9po32s` (Order 03: `pubrun bundle` Command-Line Interface (CLI) subcommand in `src/pubrun/__main__.py`, documentation updates across `docs/` and `README.md`, end-to-end CLI tests, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-bundle-00-n9ivn1-portable-provenance-bundle-export-with-fail-closed-share-saf.ipd.md
 - Item-Dependencies: executed:tni9ek, executed:e2nz8u, executed:9po32s
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -21,12 +21,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: n9ivn1
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-bundle reached executed, so the runner (run run-20261128T230834Z-4181817) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: tni9ek, e2nz8u, 9po32s.
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 coverage pass (aw agy run): fingerprint d1d2c7115649, model by host-default
@@ -58,6 +58,9 @@ flowchart TD
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
