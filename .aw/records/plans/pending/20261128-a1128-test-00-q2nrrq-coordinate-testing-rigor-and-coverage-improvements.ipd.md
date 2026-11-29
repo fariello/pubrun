@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: none
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
 - Coverage-Fingerprint: c6e0ed0b76c2245e76c4ef5738838e65d9cead8bf64aa4c36df27d70c90f2781
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -22,6 +24,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 coverage pass (aw oc run): fingerprint c6e0ed0b76c2, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 9 changes across 4 child plans (1 finding deferred)
 
@@ -85,6 +88,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - `TEST-10` (Subprocess coverage `.pth` instrumentation for `src/pubrun/__main__.py` and mode shims, plus enabling `pytest-xdist` parallel test execution across all 3,404 tests): Remediation Risk is Medium-High on **Complexity** and **Functionality** because global subprocess coverage `.pth` injection alters Python startup behavior inside isolation and startup-overhead tests, and parallel `pytest-xdist` execution requires auditing every signal/filesystem/subprocess test for worker races and adding a new dev/CI dependency. Full rationale is recorded in `.aw/workflow-artifacts/assess-testing/20261128-230700/decisions.md`.
+  - Carrier-Declined: deferred in Set `a1128-test` due to Medium-High Complexity and Functionality Remediation Risk (global `.pth` startup-behavior side effects and `pytest-xdist` worker-race audit); full rationale in `.aw/workflow-artifacts/assess-testing/20261128-230700/decisions.md`.
 
 ## Scope check
 
@@ -128,4 +132,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This orchestrator and its four child plans must be reviewed (optionally via `/plan-review`) and explicitly approved by a human before execution. No code, tests, or CI configurations are modified during assessment. Once all four children (`nnx2ae`, `8h0pq4`, `z1mzab`, `vslh3s`) reach `executed` on disk, the runner or maintainer retires this orchestrator to `.aw/records/plans/executed/` per `ipd-lifecycle`.
+This orchestrator and its four child plans must be reviewed and explicitly approved by a human (`- Status: approved`) before execution. No code, tests, or CI configurations are modified during assessment. Once all four children (`nnx2ae`, `8h0pq4`, `z1mzab`, `vslh3s`) reach `executed` on disk, in a managed lane the runner retires this orchestrator automatically; if finalizing by hand outside a managed lane, run `aw ipd finalize`. Never push without explicit human instruction.
