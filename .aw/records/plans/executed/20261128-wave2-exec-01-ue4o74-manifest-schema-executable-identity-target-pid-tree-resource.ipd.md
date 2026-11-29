@@ -6,7 +6,7 @@
 - Scope: Extend `schemas/manifest.schema.json` with `"exec"` entrypoint type and `$defs.executable_identity`; parameterize `src/pubrun/capture/resources.py` and `src/pubrun/capture/system_metrics.py` for an optional target `root_pid` (with `rusage` peak floor for short-lived commands); implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `run.parent_run_id` recording in `src/pubrun/tracker.py`; and add unit and schema tests in `tests/test_manifest_schema.py` and `tests/test_exec_foundation.py`.
 - Scope-Paths: schemas/manifest.schema.json, src/pubrun/capture/resources.py, src/pubrun/capture/system_metrics.py, src/pubrun/core.py, src/pubrun/tracker.py, tests/test_manifest_schema.py, tests/test_exec_foundation.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Extend manifest schema for exec identity, add target-PID tree RSS/CPU polling to ResourceWatcher, and add PUBRUN_PARENT_RUN_ID double-tracking guard
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: ue4o74
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ue4o74 verified (set wave2-exec, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 reviewed (/plan-review): Round 1 complex review applied 7 low-risk revisions (zero-argument monkeypatch and Win32 _WIN_RSS_API compatibility, post-stop record_rusage_floor and capture_state invariants, container sub-property schema types, PID validation and platform CPU/fallback fixes, Ghost Mode parent_run_id and lock-file test coverage, broadened regression validation commands, and technical-writing/IPD-C802 polish); Verdict: APPROVE WITH REVISIONS APPLIED; Readiness: go-pending-approval.
 - 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
