@@ -6,7 +6,7 @@
 - Scope: Update `src/pubrun/report/file_evidence.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/report/methods.py`, and `src/pubrun/report/reproducibility.py` to support `"sampled"` / `"sampled_content"` classification, display badges and dataset-format annotations, Markdown/LaTeX methods notes, reproducibility assessment findings, and `inspect --preflight` / `rerun --preflight` verification of `sampled_3x1mib_v1` files and `dir_fingerprint_v1` directories, verified by behavioral tests in `tests/test_sample_hash_and_dir_consumers.py` and the updated `_summarize_data_files()` expectation in `tests/test_reports.py`. Does not modify capture engines (`b1wbi4`, `x7p3mx`) or user documentation (`c80qz6`).
 - Scope-Paths: src/pubrun/report/file_evidence.py, src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, src/pubrun/report/reproducibility.py, tests/test_sample_hash_and_dir_consumers.py, tests/test_reports.py
 - Item-Dependencies: executed:b1wbi4, executed:x7p3mx
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Support sampled_content evidence, badges, methods notes, inspect findings, and rerun preflight verification for sampled_3x1mib_v1 and dir_fingerprint_v1
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: i31cy8
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: i31cy8 verified (set wave2-prov, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
