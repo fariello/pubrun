@@ -33,6 +33,9 @@ class TestProcessFallbacks:
 
 class TestHostFallbacks:
     def test_empty_node_falls_back_to_socket_hostname(self, monkeypatch):
+        # Warm platform._uname_cache before patching socket.gethostname so Windows
+        # platform.uname() cannot cache "fallback-host" for later tests in this session.
+        platform.uname()
         monkeypatch.setattr(platform, "node", lambda: "")
         monkeypatch.setattr(socket, "gethostname", lambda: "fallback-host")
         res = get_host({})
