@@ -662,6 +662,9 @@ class TestSignalForwarderEdgeCases:
             def send_signal(self, sig):
                 forwarded.append(int(sig))
 
+            def terminate(self):
+                forwarded.append(int(signal.SIGTERM))
+
             def wait(self):
                 self.returncode = 0
                 return 0

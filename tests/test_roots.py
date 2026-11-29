@@ -151,16 +151,23 @@ class TestRootsRegistryStore:
         assert payload2["source"] == "manual"
 
     def test_ephemeral_exclusion_component_based(self, tmp_path, monkeypatch):
+        import tempfile
+
         monkeypatch.setenv("PYTEST_CURRENT_TEST", "test_x")
         assert roots.is_ephemeral_root("/project/lab/runs") is True
 
         monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
         assert roots.is_ephemeral_root(tmp_path / "runs") is True
-        assert roots.is_ephemeral_root("/tmp/my_runs") is True
-        assert roots.is_ephemeral_root("/var/tmp/my_runs") is True
+        sys_tmp = tempfile.gettempdir()
+        assert roots.is_ephemeral_root(Path(sys_tmp) / "my_runs") is True
         assert roots.is_ephemeral_root("/work/pytest-of-user/runs") is True
-        # Sibling path sharing string prefix '/tmp' must NOT be skipped
-        assert roots.is_ephemeral_root("/tmp_project/runs") is False
+        # Sibling path sharing string prefix with tempdir must NOT be skipped
+        sibling_tmp = Path(os.path.realpath(sys_tmp).rstrip("/\\") + "_project") / "runs"
+        assert roots.is_ephemeral_root(sibling_tmp) is False
+        if sys.platform != "win32":
+            assert roots.is_ephemeral_root("/tmp/my_runs") is True
+            assert roots.is_ephemeral_root("/var/tmp/my_runs") is True
+            assert roots.is_ephemeral_root("/tmp_project/runs") is False
 
     def test_pubrun_register_root_bool_parsing_and_invalid_warning(self, monkeypatch, caplog):
         monkeypatch.setenv("PUBRUN_REGISTER_ROOT", "0")

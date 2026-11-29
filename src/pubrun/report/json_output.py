@@ -5,6 +5,8 @@ This module uses only the Python standard library (with a lazy lookup of
 ``pubrun.core``, ``pubrun.writer``, ``pubrun.capture``, or ``pubrun.tui``.
 """
 
+import errno
+import io
 import json
 import math
 import os
@@ -178,6 +180,17 @@ def dumps_strict_jsonl_line(payload: Any) -> str:
     )
 
 
+def _is_broken_pipe_error(exc: OSError) -> bool:
+    """Return True for broken-pipe write errors across POSIX and Windows."""
+    if isinstance(exc, BrokenPipeError):
+        return True
+    if exc.errno == errno.EPIPE:
+        return True
+    if sys.platform == "win32" and exc.errno == errno.EINVAL:
+        return True
+    return False
+
+
 def _neutralize_broken_stdout(out: TextIO) -> None:
     """Redirect a broken ``sys.stdout`` descriptor to ``os.devnull``.
 
@@ -185,9 +198,12 @@ def _neutralize_broken_stdout(out: TextIO) -> None:
     """
     if out is not sys.stdout:
         return
-    devnull_fd: Optional[int] = None
     try:
         stdout_fd = out.fileno()
+    except (OSError, ValueError, AttributeError):
+        return
+    devnull_fd: Optional[int] = None
+    try:
         devnull_fd = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull_fd, stdout_fd)
     except (OSError, ValueError, AttributeError):
@@ -198,6 +214,17 @@ def _neutralize_broken_stdout(out: TextIO) -> None:
                 os.close(devnull_fd)
             except OSError:
                 pass
+    flush_failed = False
+    try:
+        out.flush()
+    except (OSError, ValueError):
+        flush_failed = True
+    if sys.platform == "win32" or flush_failed:
+        try:
+            out.close()
+        except (OSError, ValueError):
+            pass
+        sys.stdout = io.StringIO()
 
 
 def emit_json(
@@ -219,7 +246,9 @@ def emit_json(
     try:
         out.write(rendered)
         out.flush()
-    except BrokenPipeError:
+    except OSError as exc:
+        if not _is_broken_pipe_error(exc):
+            raise
         _neutralize_broken_stdout(out)
 
 
@@ -249,7 +278,9 @@ def emit_jsonl(
         try:
             out.write(line)
             out.flush()
-        except BrokenPipeError:
+        except OSError as exc:
+            if not _is_broken_pipe_error(exc):
+                raise
             _neutralize_broken_stdout(out)
             return
 

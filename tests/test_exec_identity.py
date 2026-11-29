@@ -83,7 +83,8 @@ class TestResolveExecutable:
     def test_path_lookup_success_and_missing(self, tmp_path, monkeypatch):
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
-        tool = _make_executable(bin_dir / "custom_lookup_bin", b"#!/bin/sh\nexit 0\n")
+        exe_name = "custom_lookup_bin.cmd" if os.name == "nt" else "custom_lookup_bin"
+        tool = _make_executable(bin_dir / exe_name, b"#!/bin/sh\nexit 0\n")
         monkeypatch.setenv("PATH", str(bin_dir))
 
         res, code, msg = resolve_executable("custom_lookup_bin")

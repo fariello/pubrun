@@ -119,9 +119,9 @@ def _write_run(
         (run_dir / "events.jsonl").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
     if stdout_text is not None:
-        (run_dir / "stdout.log").write_text(stdout_text, encoding="utf-8")
+        (run_dir / "stdout.log").write_bytes(stdout_text.encode("utf-8"))
     if stderr_text is not None:
-        (run_dir / "stderr.log").write_text(stderr_text, encoding="utf-8")
+        (run_dir / "stderr.log").write_bytes(stderr_text.encode("utf-8"))
     if resolved_config is not None:
         if isinstance(resolved_config, str):
             (run_dir / "config.resolved.json").write_text(resolved_config, encoding="utf-8")

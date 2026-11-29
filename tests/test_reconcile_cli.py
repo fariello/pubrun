@@ -124,14 +124,22 @@ def _install_fake_bin(bin_dir: Path, name: str, py_body: str) -> Path:
     """Install a cross-platform executable Python shim named ``name`` inside ``bin_dir``."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
-        py_file = bin_dir / f"_{name}_impl.py"
-        py_file.write_text(py_body, encoding="utf-8")
-        cmd_file = bin_dir / f"{name}.cmd"
-        cmd_file.write_text(
-            f'@echo off\r\n"{sys.executable}" "{py_file}" %*\r\n',
-            encoding="utf-8",
-        )
-        return cmd_file
+        # Use a native PE launcher (.exe) via distlib so cmd.exe never parses
+        # pipe (`|`) or percent (`%`) characters in Slurm --delimiter/--format args.
+        src_dir = bin_dir / "_src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        py_src = src_dir / f"{name}.py"
+        py_src.write_text(f"#!python\n{py_body}", encoding="utf-8")
+        try:
+            from distlib.scripts import ScriptMaker
+        except ImportError:
+            from pip._vendor.distlib.scripts import ScriptMaker  # type: ignore[no-redef]
+        maker = ScriptMaker(str(src_dir), str(bin_dir))
+        maker.executable = sys.executable
+        maker.variants = {""}
+        maker.clobber = True
+        maker.make(f"{name}.py")
+        return bin_dir / f"{name}.exe"
     script_path = bin_dir / name
     script_path.write_text(f"#!{sys.executable}\n{py_body}", encoding="utf-8")
     script_path.chmod(script_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)

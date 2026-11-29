@@ -142,5 +142,5 @@ class TestShowConfigFromSubdirectory:
         r = run_pubrun("show", "config", cwd=str(deep))
         assert r.returncode == 0, r.stderr
         expected_dir = os.path.normpath(str(proj / "proj_runs"))
-        assert expected_dir in r.stdout
+        assert repr(expected_dir) in r.stdout
         assert "local" in r.stdout

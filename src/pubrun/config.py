@@ -464,12 +464,13 @@ def _expand_output_dir(
     raw = core.get("output_dir")
     if isinstance(raw, str) and raw:
         expanded = _expand_env_with_defaults(raw)
-        if (
+        is_abs = Path(expanded).is_absolute() or os.path.isabs(expanded)
+        if is_abs:
+            expanded = os.path.normpath(expanded)
+        elif (
             winning_layer == "local"
             and anchor_dir is not None
             and expanded.strip()
-            and not Path(expanded).is_absolute()
-            and not os.path.isabs(expanded)
         ):
             expanded = os.path.normpath(os.path.join(str(anchor_dir), expanded))
         core["output_dir"] = expanded
@@ -480,7 +481,10 @@ def _expand_registry_state_dir(config: Dict[str, Any]) -> None:
     registry = _section(config, "registry")
     raw = registry.get("state_dir")
     if isinstance(raw, str) and raw.strip():
-        registry["state_dir"] = os.path.expanduser(os.path.expandvars(raw.strip()))
+        expanded = os.path.expanduser(os.path.expandvars(raw.strip()))
+        if Path(expanded).is_absolute() or os.path.isabs(expanded):
+            expanded = os.path.normpath(expanded)
+        registry["state_dir"] = expanded
 
 
 def resolve_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

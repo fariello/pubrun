@@ -788,12 +788,33 @@ class TestDiffRegressionExtensionsAndGitDiff:
         stub_dir = tmp_path / "stub-bin"
         stub_dir.mkdir()
         git_log = tmp_path / "git_calls.log"
-        git_stub = stub_dir / "git"
-        git_stub.write_text(
-            f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {git_log}\necho GIT_STUB_CALLED >&2\nexit 99\n",
-            encoding="utf-8",
-        )
-        git_stub.chmod(git_stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        if sys.platform == "win32":
+            stub_py = (
+                "import sys\n"
+                f"with open({str(git_log)!r}, 'a', encoding='utf-8') as fh:\n"
+                "    fh.write(' '.join(sys.argv[1:]) + '\\n')\n"
+                "sys.stderr.write('GIT_STUB_CALLED\\n')\n"
+                "sys.exit(99)\n"
+            )
+            src_dir = stub_dir / "_src"
+            src_dir.mkdir(parents=True, exist_ok=True)
+            (src_dir / "git.py").write_text(f"#!python\n{stub_py}", encoding="utf-8")
+            try:
+                from distlib.scripts import ScriptMaker
+            except ImportError:
+                from pip._vendor.distlib.scripts import ScriptMaker  # type: ignore[no-redef]
+            maker = ScriptMaker(str(src_dir), str(stub_dir))
+            maker.executable = sys.executable
+            maker.variants = {""}
+            maker.clobber = True
+            maker.make("git.py")
+        else:
+            git_stub = stub_dir / "git"
+            git_stub.write_text(
+                f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {git_log}\necho GIT_STUB_CALLED >&2\nexit 99\n",
+                encoding="utf-8",
+            )
+            git_stub.chmod(git_stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
         shadow_path = f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"
         res_json = _run_cli(
