@@ -1260,6 +1260,131 @@ class TestFilterRunsValidationAndLimit:
             assert filter_runs([], status_filter=status) == []
             assert filter_runs([], not_status_filter=status) == []
 
+    @pytest.mark.parametrize("blank_job_id", ["", "   ", "\t\n", 123])
+    @pytest.mark.parametrize(
+        "kwarg,flag_name",
+        [("status_filter", "--status"), ("not_status_filter", "--not-status")],
+    )
+    @pytest.mark.parametrize("bad_status", ["bogus_status", "completed,bogus_status"])
+    def test_blank_or_non_string_job_id_still_validates_status_filters(
+        self, tmp_path, blank_job_id, kwarg, flag_name, bad_status
+    ):
+        from pubrun.status import VALID_STATUSES, filter_runs, scan_runs
+
+        runs_dir = tmp_path / "runs"
+        _write_manifest(runs_dir, "pubrun-a", "aaaa1111", 1000.0)
+        populated = scan_runs(str(runs_dir))
+
+        for candidate_runs in (populated, []):
+            with pytest.raises(ValueError) as exc_info:
+                filter_runs(candidate_runs, job_id=blank_job_id, **{kwarg: bad_status})
+            msg = str(exc_info.value)
+            assert "bogus_status" in msg
+            assert flag_name in msg
+            for valid in VALID_STATUSES:
+                assert valid in msg
+
+    @pytest.mark.parametrize("blank_job_id", ["", "   "])
+    @pytest.mark.parametrize("bad_older_than", ["bogus", "", "-5d", "nan"])
+    def test_blank_job_id_still_validates_older_than(
+        self, tmp_path, blank_job_id, bad_older_than
+    ):
+        from pubrun.status import filter_runs, scan_runs
+
+        runs_dir = tmp_path / "runs"
+        _write_manifest(runs_dir, "pubrun-a", "aaaa1111", 1000.0)
+        populated = scan_runs(str(runs_dir))
+
+        for candidate_runs in (populated, []):
+            with pytest.raises(ValueError, match="Invalid --older-than"):
+                filter_runs(candidate_runs, job_id=blank_job_id, older_than=bad_older_than)
+
+    def test_blank_job_id_with_valid_filters_and_padded_job_id(self, tmp_path):
+        from pubrun.status import filter_runs, scan_runs
+
+        runs_dir = tmp_path / "runs"
+        _write_manifest(runs_dir, "pubrun-job", "job00001", 1000.0)
+        _write_manifest(runs_dir, "pubrun-arr", "arr00002", 2000.0)
+        _write_manifest(runs_dir, "pubrun-grp", "grp00003", 3000.0)
+        _write_manifest(runs_dir, "pubrun-other", "oth00004", 4000.0)
+        runs = scan_runs(str(runs_dir))
+        by_id = {r.run_id: r for r in runs}
+        by_id["job00001"].job_id = "2352979"
+        by_id["arr00002"].array_job_id = "2352979"
+        by_id["grp00003"].group_id = "2352979"
+        by_id["oth00004"].job_id = "9999999"
+
+        for blank_job in ("", "   "):
+            assert filter_runs(runs, job_id=blank_job) == []
+            assert (
+                filter_runs(
+                    runs,
+                    job_id=blank_job,
+                    status_filter="completed",
+                    not_status_filter="failed",
+                    older_than="1d",
+                    limit=5,
+                )
+                == []
+            )
+
+        matched = filter_runs(runs, job_id=" 2352979 ")
+        assert {r.run_id for r in matched} == {"job00001", "arr00002", "grp00003"}
+
+        # Commas-only status_filter still matches zero runs when other inputs are valid,
+        # and still validates older_than before filtering.
+        assert filter_runs(runs, status_filter=",,,") == []
+        with pytest.raises(ValueError, match="Invalid --older-than"):
+            filter_runs(runs, status_filter=",,,", older_than="bogus")
+
+    def test_cli_status_blank_job_id_fails_closed_on_invalid_filters(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        from pubrun.__main__ import main as cli_main
+
+        runs_dir = tmp_path / "runs"
+        _write_manifest(runs_dir, "pubrun-a", "aaaa1111", 1000.0)
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        monkeypatch.setenv("PUBRUN_ICONS", "never")
+
+        invalid_cases = [
+            (
+                ["pubrun", "status", "--dir", str(runs_dir), "--job", "", "-s", "bogus_status"],
+                ("bogus_status", "--status"),
+            ),
+            (
+                [
+                    "pubrun",
+                    "status",
+                    "--dir",
+                    str(runs_dir),
+                    "--job",
+                    "   ",
+                    "--not-status",
+                    "bogus_status",
+                ],
+                ("bogus_status", "--not-status"),
+            ),
+            (
+                ["pubrun", "status", "--dir", str(runs_dir), "--job", "", "--older-than", "bogus"],
+                ("Invalid --older-than", "bogus"),
+            ),
+        ]
+        for argv, expected_err_tokens in invalid_cases:
+            with pytest.raises(SystemExit) as exc_info:
+                cli_main(argv)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert captured.out == ""
+            for token in expected_err_tokens:
+                assert token in captured.err
+
+        cli_main(["pubrun", "status", "--dir", str(runs_dir), "--job", "", "-s", "completed"])
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        assert "0 of 1 runs matched job ''." in captured.out
+
 
 class TestSafeDeleteAndRemoteLocks:
     """Regression tests for safe_delete_run_dir, remote-host lock handling, and clean_runs."""

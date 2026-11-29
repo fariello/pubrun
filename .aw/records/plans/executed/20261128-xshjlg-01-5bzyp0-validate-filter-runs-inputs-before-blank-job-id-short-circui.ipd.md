@@ -6,7 +6,7 @@
 - Scope: Move all input validation in `src/pubrun/status.py::filter_runs` (`_validate_limit`, `_validate_status_tokens` for `status_filter` and `not_status_filter`, and `_parse_older_than_days` for `older_than`) ahead of the blank `job_id` short-circuit, and add unit and command-line interface (CLI) behavioral regression tests in `tests/test_status.py`.
 - Scope-Paths: src/pubrun/status.py, tests/test_status.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Validate status_filter, not_status_filter, and older_than in filter_runs before returning early on blank job_id
@@ -19,12 +19,12 @@
 - Highest E allocated: 02
 - Author: Antigravity
 - Id: 5bzyp0
-- Approval: 2026-11-29, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 5bzyp0 verified (set xshjlg, attempt 1).
 - 2026-11-29 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity): APPROVE; no findings
 - 2026-11-29 to-review (aw set): Authored review-ready IPD graduating backlog item xshjlg
@@ -64,7 +64,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Validate all inputs before blank `job_id` short-circuiting in `filter_runs`
 
-- [ ] E-01 Reorder input validation ahead of blank `job_id` short-circuiting in `src/pubrun/status.py::filter_runs`:
+- [x] E-01 Reorder input validation ahead of blank `job_id` short-circuiting in `src/pubrun/status.py::filter_runs`:
   - Keep `_validate_limit(limit)` first.
   - Validate and parse `status_filter` before filtering:
     - Initialize `allowed: Optional[List[str]] = None`.
@@ -88,11 +88,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Keep the signature, parameter defaults, return type, and `ValueError` messages of `filter_runs`, `_validate_limit`, `_validate_status_tokens`, and `_parse_older_than_days` unchanged.
   - Depends on: none
   - Expected outcome: `filter_runs` raises `ValueError` whenever `limit`, `status_filter`, `not_status_filter`, or `older_than` is invalid even when `job_id` is `""`, whitespace-only, or non-string, and returns `[]` on blank `job_id` only when all validated inputs are valid.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Behavioral regression tests and validation
 
-- [ ] E-02 Add behavioral unit and CLI regression tests for blank `job_id` validation order in `tests/test_status.py` and run all required validation commands:
+- [x] E-02 Add behavioral unit and CLI regression tests for blank `job_id` validation order in `tests/test_status.py` and run all required validation commands:
   - Extend `tests/test_status.py::TestFilterRunsValidationAndLimit` with tests that call `filter_runs` and `pubrun.__main__.main` directly and assert observable return values, exceptions, exit codes, and `stderr` / `stdout` output (do not inspect production source code with `ast`, `inspect`, regular expressions, or substring matching):
     1. **Blank `job_id` with invalid `status_filter` or `not_status_filter`:** Parametrize over blank and non-string `job_id` values (`""`, `"   "`, `"\t\n"`, and a non-string value such as `123`) and both `status_filter` and `not_status_filter` (`"bogus_status"` and `"completed,bogus_status"`). Call `filter_runs` on both populated and empty `runs` lists, and assert `ValueError` is raised with a message containing `"bogus_status"`, the corresponding flag name (`"--status"` or `"--not-status"`), and every status in `VALID_STATUSES`.
     2. **Blank `job_id` with invalid `older_than`:** Parametrize over blank `job_id` values (`""`, `"   "`) and invalid `older_than` values (`"bogus"`, `""`, `"-5d"`, `"nan"`). Call `filter_runs` on both populated and empty `runs` lists, and assert `ValueError` is raised with `"Invalid --older-than"` in the message.
@@ -105,7 +105,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Run all commands in `## Required tests / validation`.
   - Depends on: E-01
   - Expected outcome: The new regression tests in `tests/test_status.py`, existing status and Slurm grouping test suites, randomized `-p randomly` runs, and three-platform `mypy` checks all pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -154,15 +154,140 @@ None. Backlog item `xshjlg` names the exact function (`src/pubrun/status.py::fil
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of (1) `git diff -- src/pubrun/status.py` showing `filter_runs` running `_validate_limit`, `_validate_status_tokens` for `status_filter` and `not_status_filter`, and `_parse_older_than_days` for `older_than` before the blank `job_id` early return (`if not target_job: return []`), and (2) Command 3 (`mypy` on Linux, `win32`, and `darwin`) exiting `0` with zero issues.
   - Observed evidence:
-  - Result: pending
+    1. `git diff -- src/pubrun/status.py` (exit 0):
+       ```diff
+       diff --git a/src/pubrun/status.py b/src/pubrun/status.py
+       index dbb0c90..c7ed0a5 100644
+       --- a/src/pubrun/status.py
+       +++ b/src/pubrun/status.py
+       @@ -1049,6 +1049,21 @@ def filter_runs(
+            """Filter a list of runs by search pattern, status, job/group ID, age limit, limit count, and exit code."""
+            _validate_limit(limit)
 
-- [ ] V-02 validates E-02
+       +    # Validate status and age filter inputs before any early return (such as a blank job_id).
+       +    allowed: Optional[List[str]] = None
+       +    if status_filter:
+       +        allowed = [s.strip().lower() for s in status_filter.split(",") if s.strip()]
+       +        _validate_status_tokens(allowed, flag_name="--status")
+       +
+       +    excluded: Optional[List[str]] = None
+       +    if not_status_filter:
+       +        excluded = [s.strip().lower() for s in not_status_filter.split(",") if s.strip()]
+       +        _validate_status_tokens(excluded, flag_name="--not-status")
+       +
+       +    older_than_days: Optional[float] = None
+       +    if older_than is not None:
+       +        older_than_days = _parse_older_than_days(older_than)
+       +
+            # 0. Filter by scheduler job_id / array_job_id / group_id (exact match after trim)
+            if job_id is not None:
+                target_job = job_id.strip() if isinstance(job_id, str) else ""
+       @@ -1063,21 +1078,16 @@ def filter_runs(
+                    )
+                ]
+
+       -    # 1. Filter by status (validate non-empty tokens against VALID_STATUSES)
+       -    if status_filter:
+       -        allowed = [s.strip().lower() for s in status_filter.split(",") if s.strip()]
+       -        _validate_status_tokens(allowed, flag_name="--status")
+       +    # 1. Filter by status (tokens already validated against VALID_STATUSES)
+       +    if allowed is not None:
+                if allowed:
+                    runs = [r for r in runs if r.status.lower() in allowed]
+                else:
+                    runs = []
+
+       -    # 1b. Exclude by status (validate non-empty tokens against VALID_STATUSES)
+       -    if not_status_filter:
+       -        excluded = [s.strip().lower() for s in not_status_filter.split(",") if s.strip()]
+       -        _validate_status_tokens(excluded, flag_name="--not-status")
+       -        if excluded:
+       -            runs = [r for r in runs if r.status.lower() not in excluded]
+       +    # 1b. Exclude by status (tokens already validated against VALID_STATUSES)
+       +    if excluded:
+       +        runs = [r for r in runs if r.status.lower() not in excluded]
+
+            # 2. Filter by search string/regex
+            if filter_str:
+       @@ -1115,10 +1125,8 @@ def filter_runs(
+                        (r.run_id and q in r.run_id.lower())
+                    )]
+
+       -    # 3. Filter by age (older_than). An invalid value raises rather than
+       -    # silently disabling the filter, which would widen cleanup to every run.
+       -    if older_than is not None:
+       -        older_than_days = _parse_older_than_days(older_than)
+       +    # 3. Filter by age (older_than already validated and parsed above)
+       +    if older_than_days is not None:
+                now = time.time()
+                filtered = []
+                for r in runs:
+       ```
+    2. `python3 -m mypy && python3 -m mypy --platform win32 && python3 -m mypy --platform darwin` (exit 0):
+       ```text
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted output of Commands 1, 2, and 3 from `## Required tests / validation` all exiting `0`, with the new blank-`job_id` unit and CLI regression tests in `tests/test_status.py::TestFilterRunsValidationAndLimit` (exercising `src/pubrun/status.py::filter_runs` updated in `E-01` both directly and via `pubrun.__main__.main`) visibly listed as `PASSED`.
   - Observed evidence:
-  - Result: pending
+    1. Command 1 (`python3 -m pytest tests/test_status.py tests/test_status_bugs.py tests/test_slurm_grouping.py tests/test_cli_negative_paths.py -v`, exit 0):
+       ```text
+       collected 263 items
+       ...
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-status_filter---status-] PASSED [ 34%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-status_filter---status-   ] PASSED [ 34%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-status_filter---status-\t\n] PASSED [ 34%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-status_filter---status-123] PASSED [ 35%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-not_status_filter---not-status-] PASSED [ 35%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-not_status_filter---not-status-   ] PASSED [ 36%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-not_status_filter---not-status-\t\n] PASSED [ 36%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[bogus_status-not_status_filter---not-status-123] PASSED [ 36%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-status_filter---status-] PASSED [ 37%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-status_filter---status-   ] PASSED [ 37%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-status_filter---status-\t\n] PASSED [ 38%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-status_filter---status-123] PASSED [ 38%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-not_status_filter---not-status-] PASSED [ 38%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-not_status_filter---not-status-   ] PASSED [ 39%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-not_status_filter---not-status-\t\n] PASSED [ 39%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_or_non_string_job_id_still_validates_status_filters[completed,bogus_status-not_status_filter---not-status-123] PASSED [ 39%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[bogus-] PASSED [ 40%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[bogus-   ] PASSED [ 40%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[-] PASSED [ 41%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[-   ] PASSED [ 41%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[-5d-] PASSED [ 41%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[-5d-   ] PASSED [ 42%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[nan-] PASSED [ 42%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_still_validates_older_than[nan-   ] PASSED [ 42%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_with_valid_filters_and_padded_job_id PASSED [ 43%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_cli_status_blank_job_id_fails_closed_on_invalid_filters PASSED [ 43%]
+       ...
+       ============================= 263 passed in 16.93s =============================
+       ```
+    2. Command 2 (`python3 -m pytest tests/test_status.py tests/test_status_bugs.py tests/test_slurm_grouping.py -v -p randomly`, exit 0):
+       ```text
+       Using --randomly-seed=1514766206
+       collected 215 items
+       ...
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_cli_status_blank_job_id_fails_closed_on_invalid_filters PASSED [ 58%]
+       tests/test_status.py::TestFilterRunsValidationAndLimit::test_blank_job_id_with_valid_filters_and_padded_job_id PASSED [ 60%]
+       ...
+       ============================= 215 passed in 9.37s ==============================
+       ```
+    3. Command 3 (`python3 -m mypy && python3 -m mypy --platform win32 && python3 -m mypy --platform darwin`, exit 0):
+       ```text
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       ```
+    4. Focused `python3 -m pytest tests/test_status.py::TestFilterRunsValidationAndLimit -v` (exit 0): `36 passed in 0.23s`.
+  - Result: pass
 
 ## Approval and execution gate
 
