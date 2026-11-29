@@ -5,8 +5,9 @@
 - Concern: Orders 01 (`iagh4m`) and 02 (`9e14zx`) build the crash diagnostics engine (`src/pubrun/report/crash_diag.py`), compact `print_report` banner, and `pubrun.analysis` regression delta analyzers and renderers, but `pubrun inspect` does not yet expose crash diagnostics or `--last-failed`, `pubrun show` does not yet render a compact banner on lock-only crashed runs, `pubrun diff` does not yet wire regression deltas or `--git-diff`, and documentation plus whole-Set verification remain to be updated.
 - Scope: Wire ranked crash diagnostics, `--last-failed`, and lock-only crashed-run handling into `pubrun inspect` (without adding a duplicate `diagnose` verb), wire the compact crash banner into `pubrun show`'s lock-only crash path, wire phase timing, `data_files`, contention, and opt-in `--git-diff` into `pubrun diff` in `src/pubrun/__main__.py`; add end-to-end Command-Line Interface (CLI) tests in `tests/test_diag_diff_cli.py`; synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md`; and execute the whole-Set test, coverage, three-platform `mypy`, leak-sanitization, and host-import isolation verification suite for Set `wave2-diag`.
 - Scope-Paths: src/pubrun/__main__.py, tests/test_diag_diff_cli.py, docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
+- Scope-Exceeded: tests/test_reproducibility_e2e.py (Update pre-existing exact-key inspect --json assertion for additive crash_diagnosis key required by bq9ba7 E-01/E-02)
 - Item-Dependencies: executed:iagh4m, executed:9e14zx
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Wire crash diagnostics, --last-failed, lock-only crash banner, and diff regression extensions into CLI, sync docs, and run whole-Set verification
@@ -18,12 +19,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: bq9ba7
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: bq9ba7 verified (set wave2-diag, attempt 1). [Scope reconciliation - out-of-scope tests/test_reproducibility_e2e.py: Update pre-existing exact-key inspect --json assertion for additive crash_diagnosis key required by bq9ba7 E-01/E-02]
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-diag from backlog item 89rslf
