@@ -3,7 +3,7 @@
 - Subject-Id: d4fpad
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -117,5 +117,90 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. Every E-item and V-item was rewritten, so rule 1 required one. I re-read the revised plan and swept for stale wording: `BUG-46` without suffix, "five defects", `HOME="/"` as a test mechanism, "fake git", `stderr=subprocess.PIPE`, the E-05 file list, the diagram, Proposed changes, and every V-item. The sweep found two more defects, fixed in the same pass: the `_stream_git_patch` child printed text, which adds `\r` on Windows and breaks the expected tuple, so it now writes binary; and the `C:` drive case did not say what value it checks, so it now names `C:\tmp\x` and the probed HEAD outputs. No further findings. `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, no findings), and `aw check plans` does not list `d4fpad`.
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete revised text of `.aw/records/plans/pending/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 0 findings). Writing and diagram adjustments: expanded `High-Performance Computing (HPC)` on first use in Goal, updated the Goal diagram to include `tests/test_cli_negative_paths.py` and three-platform `mypy` (requirement 12(d)), and reconciled the Scope-Paths count ("seven paths") and `386ej4` reference across the gate.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `- Scope-Paths:`, Goal diagram, E-04, E-05, V-04, V-05, Gate | Omitted `tests/test_cli_negative_paths.py` (six paths) | Added `tests/test_cli_negative_paths.py` (seven paths) and updated `test_diff_table_and_max_length` for `--no-wrap` plus untruncated default | PR-201 |
+| E-04, V-04 | `_summarize_change` "takes a `wrap` argument" | Specified optional `wrap: bool = False` and confirmed `tests/test_render.py::test_summarize_change_truncation_and_empty_list_diff` passes | PR-202 |
+| E-01, Project conventions, Gate | Mentioned only `av9iix` overlap; filtered only `expanduser("~")` | Added `386ej4` E-01 overlap note and required filtering every home candidate including `os.path.realpath(home)` | PR-203 |
+| E-03 | Directory check used `entry_type == "directory"` or `directory_fingerprint` | Also treats legacy `rec.get("is_dir") is True` as a directory record | PR-204 |
+| Goal, Goal diagram, E-05, Required tests, V-05 | Ran bare `mypy` only; unexpanded `HPC` | Added `mypy --platform win32` and `mypy --platform darwin` for CI parity; expanded `High-Performance Computing (HPC)` | PR-205 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-bugs`, `- Order: 7`, `- Item-Dependencies: none`), `- Scope-Paths:` (7 files after adding `tests/test_cli_negative_paths.py`), 5 E-items across 5 task groups, and sibling plans `u658v4`, `yr2aww`, `av9iix`, and `386ej4`.
+
+1. No: no spec, CLI flag, configuration key, or manifest schema change (`--table` honoring default `wrap=True` restores documented behavior).
+2. No: `redact_result` scrubs benchmark results only; degenerate-needle rejection leaves real home paths and share-safety checks intact.
+3. Moderately: five E-items across four source modules in two subsystems (`analysis` and `_bench`) plus three test files.
+4. Yes: `- Scope-Paths:` lists all seven files.
+5. Low: every change is local and reversible.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: `src/pubrun/_bench/harness.py` (`_run_baseline_pass`:381-416, `_scrub_pii_substrings`:690-712, `redact_result`:715-755); `src/pubrun/_bench/scenarios.py`:181-240; `src/pubrun/_bench/workloads/file_read.py`; `src/pubrun/bundle/share_safety.py`:713-736; `src/pubrun/analysis/diff.py`:1-230, 440-515; `src/pubrun/analysis/regression.py`:1-120, 472-625, 1107-1255; `src/pubrun/analysis/render.py`:1-200, 715-840; `src/pubrun/report/reproducibility.py:4321`; `src/pubrun/__main__.py`:1146-1166; `docs/cli.md`:635-638; `tests/test_cli_diff_bugs.py`:375-520; `tests/test_cli_negative_paths.py`:210-265; `tests/test_render.py`:249-256; `tests/test_diag_diff_cli.py`:735-765; `tests/test_timing_consumers.py`:625-645; `tests/test_diff_usability.py`:120-160; `tests/test_bench_command.py`:1-100; `tests/test_benchmark_intake_bugs.py`:175-215; `benchmarks/test_benchmarks.py`:125-170; `.github/workflows/ci.yml`:256-263.
+- Verified with targeted check: `python -m mypy src/pubrun/analysis/ src/pubrun/_bench/`, `python -m mypy --platform win32 src/pubrun/analysis/ src/pubrun/_bench/`, and `python -m mypy --platform darwin src/pubrun/analysis/ src/pubrun/_bench/` all exited `0` (`Success: no issues found in 15 source files`).
+- Found: `tests/test_cli_negative_paths.py:231-237` (`test_diff_table_and_max_length`) relies on `BUG-46a` (`--table --max-length 5` without `--no-wrap`) and breaks once E-04 lands (PR-201); `tests/test_render.py:249-256` calls `_summarize_change` with two positional arguments (PR-202); `reproducibility.py:4321` also checks `rec.get("is_dir") is True` for legacy directory records (PR-204).
+
+### Step R2
+
+- Checked: E/V bijection (E-01..E-05 to V-01..V-05), `- Scope-Paths:` completeness (now 7 paths including `tests/test_cli_negative_paths.py`), dependencies, execution contract (five-point gate), and runtime-demonstration reachability (all V-items demand diffs, pytest runs, or mypy checks; reachable by construction).
+- Found: `tests/test_cli_negative_paths.py` was missing from `- Scope-Paths:`, E-04, E-05, V-04, and V-05 (PR-201), and `_summarize_change` needed default `wrap: bool = False` (PR-202).
+
+### Step R3
+
+- Checked: E-01 home-needle filtering when combined with `386ej4` E-01 (`os.path.realpath(home)`), ensuring neither `HOME="/"` nor a symlink resolving to `/` becomes a needle while real home directories remain scrubbed; E-03 `subprocess.DEVNULL` safety; E-02 sentinel handling. No new security or privacy defects found.
+
+### Step R4
+
+- Checked: A, C, D, E, F, right-sizing (5 E-items, 7 Scope-Paths), and spec/doc sync (`docs/cli.md` and `print_diff` docstring already state `--wrap`/`--no-wrap` and `max_length` ignored when `wrap=True`).
+- Found: `test_diff_table_and_max_length` regression (PR-201), two-argument `_summarize_change` caller compatibility (PR-202), legacy `is_dir` check (PR-204), and three-platform `mypy` parity with CI (PR-205).
+
+### Step R7
+
+- Checked: Set `a1128-bugs` orchestrator `u658v4` (E-07) and `yr2aww` (depends on `executed:d4fpad`), plus cross-Set plans `av9iix` (`a1128-edge` Order 7) and `386ej4` (`a1128-edge` Order 9).
+- Found: `386ej4` E-01 also edits `src/pubrun/_bench/harness.py::redact_result` to add `os.path.realpath(home)` needles, which `d4fpad` did not previously cross-reference (PR-203). `av9iix` notes remain accurate.
+
+### Step S5
+
+- Checked: all 5 Round 2 findings have Low Remediation Risk and were fixed directly from repository evidence. Zero open questions remain and no human decision is needed.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | HIGH | UNDER-SCOPE | R1 / R4 D existing test breakage | `tests/test_cli_negative_paths.py:223-238` (`test_diff_table_and_max_length`), `:250-262`; `src/pubrun/resources/default.toml:645`; `src/pubrun/__main__.py:1163` | `test_diff_table_and_max_length` invokes `pubrun diff ... --table --max-length 5` without `--no-wrap` and asserts truncation, relying on `BUG-46a` (`_render_table` ignoring default `[diff].wrap = true`). Fixing E-04 breaks that test in full-suite runs (`yr2aww` and CI), yet `tests/test_cli_negative_paths.py` was omitted from `- Scope-Paths:`, E-04, E-05, V-04, and V-05. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `tests/test_cli_negative_paths.py` to `- Scope-Paths:`, Goal diagram, E-04 (update test to pass `--no-wrap` for truncation and assert untruncated default), E-05, V-04, and V-05. Recommendation strength: very strong. |
+| PR-202 | HIGH | IN-SCOPE | R2 / R4 D caller compatibility | `.aw/records/plans/pending/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md:103`; `tests/test_render.py:249-256` (`test_summarize_change_truncation_and_empty_list_diff`) | E-04 stated `_summarize_change` takes a `wrap` argument without specifying default `wrap: bool = False`; existing `tests/test_render.py` calls `_summarize_change(mod, max_length)` with two positional arguments, which would raise `TypeError` if `wrap` were required. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Specified `wrap: bool = False` in E-04 and pinned `test_summarize_change_truncation_and_empty_list_diff` in E-04 and V-04. Recommendation strength: very strong. |
+| PR-203 | MEDIUM | IN-SCOPE | R7 cross-plan overlap | `.aw/records/plans/pending/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md:62,128`; `.aw/records/plans/pending/20261128-a1128-edge-09-386ej4-harden-benchmark-intake-path-sanitizer-and-run-whole-set-ver.ipd.md:37-40,79,85` | Sibling plan `386ej4` E-01 also modifies `src/pubrun/_bench/harness.py::redact_result` to add `os.path.realpath(home)` (and POSIX-slash Windows variant) to `needles`, but `d4fpad` only noted `av9iix`. If `386ej4` lands first, `d4fpad` must keep `realpath` needles and filter every home candidate so `realpath("/")` cannot reintroduce `BUG-43`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01, Project conventions, and the gate to document `386ej4` E-01 and filter every home candidate. Recommendation strength: strong. |
+| PR-204 | LOW | IN-SCOPE | R4 D legacy record support | `.aw/records/plans/pending/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md:87`; `src/pubrun/report/reproducibility.py:4321`; `tests/test_sample_hash_and_dir_consumers.py:118-119` | E-03's `_extract_effective_size_bytes(rec)` checked `entry_type == "directory"` and `directory_fingerprint`, omitting `rec.get("is_dir") is True` used for legacy directory records. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `rec.get("is_dir") is True` to E-03's directory check. Recommendation strength: medium. |
+| PR-205 | LOW | UNDER-SCOPE | R4 E CI parity & writing | `.aw/records/plans/pending/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md:32,118,164,199`; `.github/workflows/ci.yml:257-262` | E-05 and V-05 ran only bare `mypy`, omitting `mypy --platform win32` and `mypy --platform darwin` from CI's three-platform typecheck matrix. Goal also used `HPC` without first-use expansion. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `mypy --platform win32` and `mypy --platform darwin` to E-05 and V-05 (verified clean at review) and expanded `High-Performance Computing (HPC)` in Goal. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | Update `tests/test_cli_negative_paths.py::test_diff_table_and_max_length` to pass `--no-wrap`, or change `--table` CLI default to `wrap=False`? | Update the test to pass `--no-wrap` for truncation and assert untruncated default | Make `--table` ignore `[diff].wrap = true` | `print_diff` docstring ("ignored when wrap=True"), `docs/cli.md` `--wrap`/`--no-wrap`, `test_diff_max_length_wrap_and_no_wrap` directly below in the same file | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits need another pass. `- Scope-Paths:` changed (added `tests/test_cli_negative_paths.py`), so rule 1 required a second pass. Re-read the entire revised plan from line 1 to 219 and swept for stale tokens (`six paths`, `two commands`, `both commands`, `mypy`, `av9iix`, `386ej4`, `test_cli_negative_paths.py`). All references across front matter, Goal diagram, E-01..E-05, Project conventions, Required tests, V-01..V-05, and the Approval gate are aligned. No further findings.
 
 AW-REVIEW: DONE
