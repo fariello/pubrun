@@ -107,8 +107,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Deferred / out of scope (with reason)
 
-- `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file`: Out of scope because `_ExecRunRecord` is an internal record class initialized by `run_exec()` in the same module, and backlog item `3uoyb4` scopes strictly to `src/pubrun/tracker.py::Run._write_lock_file`.
-- `tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed`: Left unchanged because it already tests fail-closed `argv` redaction on a minimal `Run.__new__(Run)` instance and passes; the new defensive-attribute matrix belongs in `tests/test_runtime_safety.py` beside `test_write_lock_file_survives_deleted_cwd`.
+None. All requirements of backlog item `3uoyb4` are covered in this plan. Both `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file` and `tests/test_redaction.py::TestValueHeuristics::test_lock_file_argv_redaction_fails_closed` require no changes and are out of scope: `_ExecRunRecord` is an internal record class initialized by `run_exec()` in the same module, backlog item `3uoyb4` scopes strictly to `src/pubrun/tracker.py::Run._write_lock_file`, and `test_lock_file_argv_redaction_fails_closed` already tests fail-closed `argv` redaction on a minimal `Run.__new__(Run)` instance and passes.
 
 ## Scope check
 
