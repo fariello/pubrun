@@ -65,6 +65,16 @@ class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
 
 _WIN_RSS_LOCK = threading.Lock()
 _WIN_RSS_API: Optional[Tuple[Any, Any]] = None
+_WIN_FOREIGN_RSS_API: Optional[Tuple[Any, Any, Any]] = None
+
+
+def _is_valid_pid(pid: Any, *, max_pid: Optional[int] = None) -> bool:
+    """Return True if ``pid`` is a positive non-bool integer within optional bounds."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    if max_pid is not None and pid > max_pid:
+        return False
+    return True
 
 
 def _get_win32_rss_api() -> Tuple[Any, Any]:
@@ -99,6 +109,43 @@ def _get_win32_rss_api() -> Tuple[Any, Any]:
         return _WIN_RSS_API
 
 
+def _get_win32_foreign_rss_api() -> Tuple[Any, Any, Any]:
+    """Lazily initialize and cache private WinDLL handles for foreign-PID Windows RSS polling."""
+    global _WIN_FOREIGN_RSS_API
+    cached = _WIN_FOREIGN_RSS_API
+    if cached is not None:
+        return cached
+    with _WIN_RSS_LOCK:
+        cached = _WIN_FOREIGN_RSS_API
+        if cached is not None:
+            return cached
+        win_dll_cls = getattr(ctypes, "WinDLL", None)
+        if win_dll_cls is None:
+            raise AttributeError("ctypes.WinDLL is unavailable on this platform")
+        kernel32 = win_dll_cls("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        open_process.restype = ctypes.c_void_p
+
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [ctypes.c_void_p]
+        close_handle.restype = ctypes.c_int
+
+        get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+        if get_mem_info is None:
+            psapi = win_dll_cls("psapi", use_last_error=True)
+            get_mem_info = psapi.GetProcessMemoryInfo
+        get_mem_info.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+            ctypes.c_ulong,
+        ]
+        get_mem_info.restype = ctypes.c_int
+
+        _WIN_FOREIGN_RSS_API = (open_process, close_handle, get_mem_info)
+        return _WIN_FOREIGN_RSS_API
+
+
 def set_poll_timeout(seconds: float) -> None:
     """Set the module-level subprocess poll timeout (seconds)."""
     global _poll_timeout
@@ -131,45 +178,102 @@ def set_poll_timeout(seconds: float) -> None:
     _poll_timeout = val
 
 
-def _get_rss_windows() -> int:
+def _get_rss_windows(pid: Optional[int] = None) -> int:
+    if pid is not None and not _is_valid_pid(pid, max_pid=0xFFFFFFFF):
+        return -1
+    self_pid = os.getpid()
+    target_pid = self_pid if pid is None else pid
+    is_foreign = pid is not None and pid != self_pid
+
     # Primary path: Win32 GetProcessMemoryInfo via ctypes (in-process, no subprocess,
     # works on Windows Server 2025+ where wmic was removed).
     if sys.platform == "win32":
-        try:
-            windll: Any = getattr(ctypes, "windll", _MISSING)
-            if windll is not _MISSING and not isinstance(windll, ctypes.LibraryLoader):
-                # Honor explicit test patches of ctypes.windll (fake namespace or None).
-                if windll is None:
-                    raise RuntimeError("ctypes.windll disabled")
-                kernel32 = windll.kernel32
-                get_current_process = kernel32.GetCurrentProcess
-                get_current_process.restype = ctypes.c_void_p
+        if not is_foreign:
+            try:
+                windll: Any = getattr(ctypes, "windll", _MISSING)
+                if windll is not _MISSING and not isinstance(windll, ctypes.LibraryLoader):
+                    # Honor explicit test patches of ctypes.windll (fake namespace or None).
+                    if windll is None:
+                        raise RuntimeError("ctypes.windll disabled")
+                    kernel32 = windll.kernel32
+                    get_current_process = kernel32.GetCurrentProcess
+                    get_current_process.restype = ctypes.c_void_p
 
-                get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
-                if get_mem_info is None:
-                    get_mem_info = windll.psapi.GetProcessMemoryInfo
-                get_mem_info.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
-                    ctypes.c_ulong,
-                ]
-                get_mem_info.restype = ctypes.c_int
-            else:
-                get_current_process, get_mem_info = _get_win32_rss_api()
+                    get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+                    if get_mem_info is None:
+                        get_mem_info = windll.psapi.GetProcessMemoryInfo
+                    get_mem_info.argtypes = [
+                        ctypes.c_void_p,
+                        ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+                        ctypes.c_ulong,
+                    ]
+                    get_mem_info.restype = ctypes.c_int
+                else:
+                    get_current_process, get_mem_info = _get_win32_rss_api()
 
-            counters = _PROCESS_MEMORY_COUNTERS()
-            counters.cb = ctypes.sizeof(counters)
-            if get_mem_info(get_current_process(), ctypes.byref(counters), counters.cb):
-                return int(counters.WorkingSetSize)
-        except Exception as e:
-            logger.debug(f"pubrun failed Windows ctypes RSS poll: {e}")
+                counters = _PROCESS_MEMORY_COUNTERS()
+                counters.cb = ctypes.sizeof(counters)
+                if get_mem_info(get_current_process(), ctypes.byref(counters), counters.cb):
+                    return int(counters.WorkingSetSize)
+            except Exception as e:
+                logger.debug(f"pubrun failed Windows ctypes RSS poll: {e}")
+        else:
+            try:
+                windll = getattr(ctypes, "windll", _MISSING)
+                if windll is not _MISSING and not isinstance(windll, ctypes.LibraryLoader):
+                    if windll is None:
+                        raise RuntimeError("ctypes.windll disabled")
+                    kernel32 = windll.kernel32
+                    open_process = kernel32.OpenProcess
+                    open_process.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+                    open_process.restype = ctypes.c_void_p
+
+                    close_handle = kernel32.CloseHandle
+                    close_handle.argtypes = [ctypes.c_void_p]
+                    close_handle.restype = ctypes.c_int
+
+                    get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+                    if get_mem_info is None:
+                        get_mem_info = windll.psapi.GetProcessMemoryInfo
+                    get_mem_info.argtypes = [
+                        ctypes.c_void_p,
+                        ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+                        ctypes.c_ulong,
+                    ]
+                    get_mem_info.restype = ctypes.c_int
+                else:
+                    open_process, close_handle, get_mem_info = _get_win32_foreign_rss_api()
+
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                PROCESS_VM_READ = 0x0010
+                handle = open_process(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+                    0,
+                    target_pid,
+                )
+                if not handle:
+                    handle = open_process(
+                        PROCESS_QUERY_LIMITED_INFORMATION,
+                        0,
+                        target_pid,
+                    )
+                if handle:
+                    try:
+                        counters = _PROCESS_MEMORY_COUNTERS()
+                        counters.cb = ctypes.sizeof(counters)
+                        if get_mem_info(handle, ctypes.byref(counters), counters.cb):
+                            return int(counters.WorkingSetSize)
+                    finally:
+                        close_handle(handle)
+            except Exception as e:
+                logger.debug(f"pubrun failed Windows ctypes RSS poll for pid {target_pid}: {e}")
 
     # Fallback path: legacy wmic subprocess for older Windows environments.
     try:
         import subprocess
         with _disable_spy_if_loaded():
             out = subprocess.check_output(
-                ["wmic", "process", "where", f"processid={os.getpid()}", "get", "WorkingSetSize"],
+                ["wmic", "process", "where", f"processid={target_pid}", "get", "WorkingSetSize"],
                 text=True, stderr=subprocess.DEVNULL, timeout=_poll_timeout
             )
         lines = [l.strip() for l in out.splitlines() if l.strip()]
@@ -181,9 +285,12 @@ def _get_rss_windows() -> int:
     return -1
 
 
-def _get_rss_linux() -> int:
+def _get_rss_linux(pid: Optional[int] = None) -> int:
+    if pid is not None and not _is_valid_pid(pid):
+        return -1
+    target_pid = os.getpid() if pid is None else pid
     try:
-        with open('/proc/self/statm', 'r', encoding="utf-8") as f:
+        with open(f"/proc/{target_pid}/statm", "r", encoding="utf-8") as f:
             # Second column in statm is Resident Set Size in pages
             pages = int(f.read().split()[1])
             # SC_PAGE_SIZE maps to physical RAM bytes
@@ -193,24 +300,53 @@ def _get_rss_linux() -> int:
         return -1  # unreadable (distinct from a legitimate 0); see EC-12
 
 
-def _get_rss_darwin() -> int:
+def _get_rss_darwin(pid: Optional[int] = None) -> int:
     """Get current RSS on macOS via ps.
 
     Note: resource.getrusage(RUSAGE_SELF).ru_maxrss returns the PEAK RSS
     (high-water mark), not the current RSS. We use ps -o rss= for the
     actual current resident size. See BUG-01.
     """
+    if pid is not None and not _is_valid_pid(pid):
+        return -1
+    target_pid = os.getpid() if pid is None else pid
     try:
         import subprocess
         with _disable_spy_if_loaded():
             out = subprocess.check_output(
-                ['ps', '-o', 'rss=', '-p', str(os.getpid())],
+                ['ps', '-o', 'rss=', '-p', str(target_pid)],
                 text=True, stderr=subprocess.DEVNULL, timeout=_poll_timeout
             )
         return int(out.strip()) * 1024  # ps output is in KB
     except Exception as e:
         logger.debug(f"pubrun failed Mac RSS poll: {e}")
         return -1  # unreadable (distinct from a legitimate 0); see EC-12
+
+
+def _get_cpu_percent_darwin(pid: int) -> float:
+    """Return CPU% for one macOS process via ``ps -o %cpu= -p <pid>``."""
+    if not _is_valid_pid(pid):
+        return 0.0
+    try:
+        import subprocess
+        with _disable_spy_if_loaded():
+            out = subprocess.check_output(
+                ["ps", "-o", "%cpu=", "-p", str(pid)],
+                text=True, stderr=subprocess.DEVNULL, timeout=_poll_timeout
+            )
+        raw = out.strip()
+        if not raw:
+            return 0.0
+        cpu_pct = float(raw)
+        if not math.isfinite(cpu_pct) or cpu_pct < 0.0:
+            return 0.0
+        ceiling = 100.0 * (os.cpu_count() or 1)
+        if cpu_pct > ceiling:
+            cpu_pct = ceiling
+        return float(round(cpu_pct, 1))
+    except Exception as e:
+        logger.debug(f"pubrun failed Mac CPU poll for pid {pid}: {e}")
+        return 0.0
 
 
 def _get_linux_child_pids(pid: int) -> list:
@@ -235,13 +371,15 @@ def _get_linux_child_pids(pid: int) -> list:
     return children
 
 
-def _get_tree_rss_linux() -> int:
+def _get_tree_rss_linux(pid: Optional[int] = None) -> int:
     """Sum RSS across the process tree on Linux via /proc."""
+    if pid is not None and not _is_valid_pid(pid):
+        return 0
     try:
-        pid = os.getpid()
+        target_pid = os.getpid() if pid is None else pid
         total_rss = 0
-        # Collect self + all descendants
-        pids_to_check = [pid]
+        # Collect target + all descendants
+        pids_to_check = [target_pid]
         visited = set()
         while pids_to_check:
             p = pids_to_check.pop()
@@ -263,16 +401,18 @@ def _get_tree_rss_linux() -> int:
         return 0
 
 
-def _get_tree_rss_darwin() -> int:
+def _get_tree_rss_darwin(pid: Optional[int] = None) -> int:
     """Sum RSS across the entire process tree on macOS.
 
     Uses a single `ps -eo pid,ppid,rss` call to get all processes, then
-    walks the tree in Python to find all descendants. Always includes self
-    RSS even if there are no children. (BUG2-01 + BUG2-06)
+    walks the tree in Python to find all descendants. Always includes root
+    PID RSS even if there are no children. (BUG2-01 + BUG2-06)
     """
+    if pid is not None and not _is_valid_pid(pid):
+        return 0
     try:
         import subprocess
-        my_pid = os.getpid()
+        target_pid = os.getpid() if pid is None else pid
 
         # Single subprocess call: get pid, ppid, rss for ALL processes
         with _disable_spy_if_loaded():
@@ -289,18 +429,18 @@ def _get_tree_rss_darwin() -> int:
             if len(parts) < 3:
                 continue
             try:
-                pid = int(parts[0])
+                proc_pid = int(parts[0])
                 ppid = int(parts[1])
                 rss_kb = int(parts[2])
-                rss_of[pid] = rss_kb * 1024
-                children_of.setdefault(ppid, []).append(pid)
+                rss_of[proc_pid] = rss_kb * 1024
+                children_of.setdefault(ppid, []).append(proc_pid)
             except (ValueError, IndexError):
                 continue
 
-        # Walk the tree from our PID to collect all descendants
-        total_rss = rss_of.get(my_pid, 0)
-        to_visit = list(children_of.get(my_pid, []))
-        visited = {my_pid}
+        # Walk the tree from target_pid to collect all descendants
+        total_rss = rss_of.get(target_pid, 0)
+        to_visit = list(children_of.get(target_pid, []))
+        visited = {target_pid}
         while to_visit:
             p = to_visit.pop()
             if p in visited:
@@ -312,24 +452,47 @@ def _get_tree_rss_darwin() -> int:
         return total_rss
     except Exception as e:
         logger.debug(f"pubrun failed Mac tree RSS poll: {e}")
-        # Graceful fallback: return at least self RSS (clamp the -1 unreadable
+        # Graceful fallback: return at least root PID RSS (clamp the -1 unreadable
         # sentinel to 0, since the tree consumer only checks > 0).
-        return max(0, _get_rss_darwin())
+        fallback = _get_rss_darwin() if pid is None else _get_rss_darwin(pid=pid)
+        return max(0, fallback)
 
 
-def _get_tree_cpu_jiffies_linux() -> int:
+def _get_process_cpu_jiffies_linux(pid: int) -> int:
+    """Read cumulative CPU time (utime+stime in clock ticks/jiffies) for one Linux PID."""
+    if not _is_valid_pid(pid):
+        return -1
+    try:
+        with open(f"/proc/{pid}/stat", "r", encoding="utf-8") as f:
+            data = f.read()
+        rparen = data.rfind(")")
+        if rparen == -1:
+            return -1
+        fields = data[rparen + 2:].split()
+        # After '(comm)' the fields are 0-indexed: state=0, ..., utime=11, stime=12
+        utime = int(fields[11])
+        stime = int(fields[12])
+        return utime + stime
+    except Exception as e:
+        logger.debug(f"pubrun failed Linux process CPU poll for pid {pid}: {e}")
+        return -1
+
+
+def _get_tree_cpu_jiffies_linux(pid: Optional[int] = None) -> int:
     """Sum CPU time (utime+stime, in clock ticks/jiffies) across the process tree on Linux.
 
-    Reads fields 14 (utime) + 15 (stime) from /proc/<pid>/stat for self + all descendants.
+    Reads fields 14 (utime) + 15 (stime) from /proc/<pid>/stat for root + all descendants.
     This is CUMULATIVE CPU TIME, not an instantaneous percentage — the watcher turns the
     delta between two samples into a percentage over the wall interval (the correct way to
     measure tree CPU; a sum of per-process instantaneous %% would be window-sensitive and
     can mislead). Returns total jiffies, or -1 if unreadable.
     """
+    if pid is not None and not _is_valid_pid(pid):
+        return -1
     try:
-        pid = os.getpid()
+        target_pid = os.getpid() if pid is None else pid
         total = 0
-        to_visit = [pid]
+        to_visit = [target_pid]
         visited = set()
         while to_visit:
             p = to_visit.pop()
@@ -359,9 +522,21 @@ def _get_tree_cpu_jiffies_linux() -> int:
 
 class ResourceWatcher(threading.Thread):
     def __init__(self, run_tracker: Any, interval_seconds: float, max_failures: int = 3,
-                 scope: str = "process", system_metrics: bool = True):
+                 scope: str = "process", system_metrics: bool = True,
+                 root_pid: Optional[int] = None):
         super().__init__(daemon=True)
         self.run_tracker = run_tracker
+
+        if root_pid is None:
+            self._root_pid: Optional[int] = None
+        elif _is_valid_pid(root_pid):
+            self._root_pid = root_pid
+        else:
+            logger.warning(
+                "pubrun: invalid root_pid %r; falling back to current process",
+                root_pid,
+            )
+            self._root_pid = None
 
         if isinstance(interval_seconds, bool):
             logger.warning(
@@ -425,6 +600,8 @@ class ResourceWatcher(threading.Thread):
         self.peak_tree_cpu_percent = 0.0
         self._last_times: Optional[Any] = None
         self._last_clock: Optional[float] = None
+        self._last_proc_jiffies: Optional[int] = None
+        self._last_proc_clock: Optional[float] = None
         # Tree CPU is computed from the delta of summed CPU-TIME (jiffies) over the wall
         # interval — NOT a sum of per-process instantaneous cpu_percent.
         self._last_tree_jiffies: Optional[int] = None
@@ -438,6 +615,7 @@ class ResourceWatcher(threading.Thread):
         self._consecutive_failures = 0
         self._aborted_due_to_failures = False
         self._successful_samples = 0
+        self._rusage_floor_recorded = False
         self._stopped = False
 
         # System-wide dynamic metrics (available RAM, load average, node iowait).
@@ -463,11 +641,23 @@ class ResourceWatcher(threading.Thread):
         (error/timeout/unsupported platform). A return of 0 means a genuine
         zero, which must NOT count as a failure. (IPD 20260705 EC-12.)"""
         if self._sys_plat == "win32":
-            return _get_rss_windows()
+            return (
+                _get_rss_windows()
+                if self._root_pid is None
+                else _get_rss_windows(pid=self._root_pid)
+            )
         elif self._sys_plat.startswith("linux"):
-            return _get_rss_linux()
+            return (
+                _get_rss_linux()
+                if self._root_pid is None
+                else _get_rss_linux(pid=self._root_pid)
+            )
         elif self._sys_plat == "darwin":
-            return _get_rss_darwin()
+            return (
+                _get_rss_darwin()
+                if self._root_pid is None
+                else _get_rss_darwin(pid=self._root_pid)
+            )
         return -1
 
     def run(self) -> None:
@@ -489,6 +679,40 @@ class ResourceWatcher(threading.Thread):
         not the main-process CPU%. Result is clamped to a sane ceiling
         (100% * logical cores) as defense-in-depth against clock/counter jitter.
         """
+        if self._root_pid is not None and self._root_pid != os.getpid():
+            if self._sys_plat.startswith("linux"):
+                if not self._clk_tck:
+                    return 0.0
+                try:
+                    jiffies = _get_process_cpu_jiffies_linux(self._root_pid)
+                    clock = time.perf_counter()
+                    cpu_pct = 0.0
+                    if (
+                        jiffies >= 0
+                        and self._last_proc_jiffies is not None
+                        and self._last_proc_clock is not None
+                    ):
+                        jiffy_delta = jiffies - self._last_proc_jiffies
+                        wall_delta = clock - self._last_proc_clock
+                        if wall_delta > 0 and jiffy_delta > 0:
+                            cpu_seconds = jiffy_delta / self._clk_tck
+                            cpu_pct = (cpu_seconds / wall_delta) * 100.0
+                    if jiffies >= 0:
+                        self._last_proc_jiffies = jiffies
+                        self._last_proc_clock = clock
+                    if cpu_pct < 0.0:
+                        cpu_pct = 0.0
+                    ceiling = 100.0 * (os.cpu_count() or 1)
+                    if cpu_pct > ceiling:
+                        cpu_pct = ceiling
+                    return float(round(cpu_pct, 1))
+                except Exception as e:
+                    logger.debug(f"pubrun failed target process CPU poll: {e}")
+                    return 0.0
+            if self._sys_plat == "darwin":
+                return _get_cpu_percent_darwin(self._root_pid)
+            return 0.0
+
         try:
             current_times = os.times()
             current_clock = time.perf_counter()
@@ -520,9 +744,17 @@ class ResourceWatcher(threading.Thread):
     def _poll_tree_rss(self) -> int:
         """Poll the total RSS across the process tree."""
         if self._sys_plat.startswith("linux"):
-            return _get_tree_rss_linux()
+            return (
+                _get_tree_rss_linux()
+                if self._root_pid is None
+                else _get_tree_rss_linux(pid=self._root_pid)
+            )
         elif self._sys_plat == "darwin":
-            return _get_tree_rss_darwin()
+            return (
+                _get_tree_rss_darwin()
+                if self._root_pid is None
+                else _get_tree_rss_darwin(pid=self._root_pid)
+            )
         # Windows tree not yet implemented; return 0 (graceful fallback).
         return 0
 
@@ -539,7 +771,11 @@ class ResourceWatcher(threading.Thread):
         if not self._sys_plat.startswith("linux") or not self._clk_tck:
             return 0.0
         try:
-            jiffies = _get_tree_cpu_jiffies_linux()
+            jiffies = (
+                _get_tree_cpu_jiffies_linux()
+                if self._root_pid is None
+                else _get_tree_cpu_jiffies_linux(pid=self._root_pid)
+            )
             clock = time.perf_counter()
             pct = 0.0
             if jiffies >= 0 and self._last_tree_jiffies is not None and self._last_tree_clock is not None:
@@ -563,7 +799,11 @@ class ResourceWatcher(threading.Thread):
             self._sysmem_start = _sm.get_system_memory()
             self._load_start = _sm.get_load_average()
             self._iowait_prev_raw = _sm.read_proc_stat_cpu_times()
-            self._proc_io_start = _sm.get_proc_io()
+            self._proc_io_start = (
+                _sm.get_proc_io()
+                if self._root_pid is None
+                else _sm.get_proc_io(pid=self._root_pid)
+            )
         except Exception as e:  # never let baseline capture abort the run
             logger.debug(f"pubrun failed system-metrics baseline: {e}")
 
@@ -586,7 +826,11 @@ class ResourceWatcher(threading.Thread):
             load = _sm.get_load_average()
             curr_raw = _sm.read_proc_stat_cpu_times()
             iowait_pct = _sm.iowait_pct_between(self._iowait_prev_raw, curr_raw)
-            proc_io = _sm.get_proc_io()
+            proc_io = (
+                _sm.get_proc_io()
+                if self._root_pid is None
+                else _sm.get_proc_io(pid=self._root_pid)
+            )
 
             with self._lock:
                 if proc_io is not None:
@@ -732,6 +976,27 @@ class ResourceWatcher(threading.Thread):
             except Exception as e:
                 logger.debug(f"pubrun failed final resource measurement on stop: {e}")
 
+    def record_rusage_floor(self, *, max_rss_bytes: Optional[int] = None) -> None:
+        """Raise peak RSS floors using an authoritative child rusage reading.
+
+        Intended for callers holding POSIX ``os.wait4`` ``ru_maxrss`` after a
+        short-lived target process exits before or between polling intervals.
+        Safe to call either before or after ``stop()``.
+        """
+        if (
+            max_rss_bytes is None
+            or isinstance(max_rss_bytes, bool)
+            or not isinstance(max_rss_bytes, int)
+            or max_rss_bytes <= 0
+        ):
+            return
+        with finalization_lock(self._lock, 0.25):
+            if max_rss_bytes > self.peak_rss_bytes:
+                self.peak_rss_bytes = max_rss_bytes
+            if self._scope == "tree" and max_rss_bytes > self.peak_tree_rss_bytes:
+                self.peak_tree_rss_bytes = max_rss_bytes
+            self._rusage_floor_recorded = True
+
     def to_manifest_dict(self) -> Dict[str, Any]:
         """Build the ``resources`` manifest section dict."""
         with finalization_lock(self._lock, 0.25):
@@ -743,12 +1008,19 @@ class ResourceWatcher(threading.Thread):
             peak_tree_cpu = self.peak_tree_cpu_percent
             aborted = self._aborted_due_to_failures
             successful_samples = self._successful_samples
+            rusage_floor_recorded = self._rusage_floor_recorded
 
+        has_valid_data = successful_samples > 0 or rusage_floor_recorded
         if aborted:
-            if successful_samples > 0:
+            if has_valid_data:
                 capture_state: Dict[str, Any] = {
                     "status": "partial",
-                    "detail": "resource polling stopped after consecutive failures",
+                    "detail": (
+                        "resource polling stopped after consecutive failures "
+                        "(rusage floor recorded)"
+                        if rusage_floor_recorded and successful_samples == 0
+                        else "resource polling stopped after consecutive failures"
+                    ),
                 }
             else:
                 capture_state = {

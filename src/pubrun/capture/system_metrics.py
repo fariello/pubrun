@@ -79,19 +79,33 @@ def read_proc_stat_cpu_times(path: str = "/proc/stat") -> Optional[Tuple[int, in
         return None
 
 
-def get_proc_io(path: str = "/proc/self/io") -> Optional[Dict[str, int]]:
-    """Cumulative I/O byte counters for THIS process from /proc/self/io (Linux only).
+def get_proc_io(
+    path: str = "/proc/self/io",
+    pid: Optional[int] = None,
+) -> Optional[Dict[str, int]]:
+    """Cumulative I/O byte counters for a process from ``/proc/<pid>/io`` (Linux only).
+
+    Defaults to ``/proc/self/io``. When ``pid`` is provided and ``path`` is the
+    default ``"/proc/self/io"``, reads ``f"/proc/{pid}/io"``. Invalid ``pid``
+    values (``bool``, non-``int``, or ``<= 0``) return ``None``. Explicit
+    non-default ``path`` values take precedence over ``pid``.
 
     Returns rchar/wchar (bytes passed to read()/write(), incl. cache hits) and
     read_bytes/write_bytes (bytes actually fetched from/sent to the storage layer).
     None on non-Linux or on any read failure. Zero interception — a single cheap read.
     """
+    resolved_path = path
     try:
-        if not sys.platform.startswith("linux") or not os.path.exists(path):
+        if pid is not None:
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+                return None
+            if path == "/proc/self/io":
+                resolved_path = f"/proc/{pid}/io"
+        if not sys.platform.startswith("linux") or not os.path.exists(resolved_path):
             return None
         wanted = {"rchar", "wchar", "read_bytes", "write_bytes", "syscr", "syscw"}
         out: Dict[str, int] = {}
-        with open(path, "r", encoding="utf-8") as f:
+        with open(resolved_path, "r", encoding="utf-8") as f:
             for line in f:
                 key, _, val = line.partition(":")
                 if key in wanted:
@@ -101,7 +115,7 @@ def get_proc_io(path: str = "/proc/self/io") -> Optional[Dict[str, int]]:
                         pass
         return out or None
     except Exception as e:
-        logger.debug(f"pubrun failed reading /proc/self/io: {e}")
+        logger.debug(f"pubrun failed reading {resolved_path}: {e}")
         return None
 
 

@@ -990,6 +990,18 @@ def _is_multiprocessing_worker() -> bool:
     return False
 
 
+_NESTED_TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _has_parent_run_guard() -> bool:
+    """Return True when ``PUBRUN_PARENT_RUN_ID`` suppresses auto-start tracking."""
+    parent_id = os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip()
+    if not parent_id:
+        return False
+    allow_nested = os.environ.get("PUBRUN_ALLOW_NESTED", "").strip().lower()
+    return allow_nested not in _NESTED_TRUTHY_VALUES
+
+
 def _execute_boot_sequence(selected_by: str = "pubrun") -> None:
     """Resolve import mode, register selection, and auto-start if configured.
 
@@ -1026,6 +1038,14 @@ def _execute_boot_sequence(selected_by: str = "pubrun") -> None:
 
     if _should_auto and not get_current_run():
         if _is_pubrun_cli_invocation() or _is_multiprocessing_worker():
+            return
+        if _has_parent_run_guard():
+            parent_id = os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip()
+            logging.getLogger("pubrun").info(
+                "pubrun: skipping auto-start because PUBRUN_PARENT_RUN_ID=%r is active; "
+                "call pubrun.start() explicitly or set PUBRUN_ALLOW_NESTED=1 to create a linked child run",
+                parent_id,
+            )
             return
 
         try:
