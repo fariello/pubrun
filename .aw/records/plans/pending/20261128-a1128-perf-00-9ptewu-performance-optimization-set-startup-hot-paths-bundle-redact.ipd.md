@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/packages.py, src/pubrun/core.py, src/pubrun/events.py, src/pubrun/capture/file_io.py, src/pubrun/capture/resources.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/_bench/harness.py, benchmarks/scaling_bench.py, src/pubrun/status.py, src/pubrun/reconcile/engine.py, src/pubrun/__main__.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, tests/test_package_resolution.py, tests/test_config.py, tests/test_file_registration.py, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_status.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:8uh9hj, executed:d30p1u, executed:6i97se
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Coverage: pass
 - Coverage-Fingerprint: 23d7a5846c62571e756aaf45a0ae1e71181ff10ffd01cc4f6f2df19b08c6d2fa
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -22,6 +23,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 coverage pass (aw oc run): fingerprint 23d7a5846c62, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 9 changes across 3 child IPDs (8uh9hj, d30p1u, 6i97se).
 
@@ -85,7 +87,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - **PERF-10 (Streaming two-pass bundle archive assembly in `src/pubrun/bundle/export.py::export_bundle`)**: Deferred (Remediation Risk: Medium-High, axis: `complexity` and `security`). Buffering redacted members in memory is bounded by `_DEFAULT_MAX_LOG_BYTES` (50 MiB) and `_DEFAULT_MAX_UNCOMPRESSED_BYTES` (256 MiB) and directly enforces the fail-closed guarantee that zero archive bytes are written if `check_bundle_members_share_safe` reports any finding.
+  - Carrier-Declined: Medium-High complexity/security remediation risk; current bounded in-memory buffering preserves fail-closed share-safety guarantee.
 - **PERF-11 (Persistent on-disk run-index cache for `src/pubrun/status.py::scan_runs`)**: Deferred (Remediation Risk: Medium-High, axis: `functionality` and `usability`). Maintaining a sidecar or SQLite index across shared HPC filesystems (NFS/Lustre with concurrent writers and out-of-band deletions) introduces cache staleness and lock-contention risks; evaluate only after PERF-04 lazy stats and fast scanning are measured on large HPC run directories.
+  - Carrier-Declined: Medium-High functionality/usability remediation risk on shared HPC filesystems; defer until PERF-04 is measured.
 
 ## Scope check
 
@@ -124,4 +128,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Execution of this Set requires explicit human approval (`- Status: approved`) on the orchestrator and each child IPD. Execute `8uh9hj` and `d30p1u` first (disjoint Scope-Paths; safe in parallel), then `6i97se` (which performs whole-Set validation), committing each child path-scoped via `aw commit` and retiring this orchestrator to `.aw/records/plans/executed/` only after all three children reach `executed`. Never create git tags or releases.
+Execution of this Set requires explicit human approval (`- Status: approved`) on the orchestrator and each child IPD, with all blocking open questions resolved. Scope fence: child edits should stay within each child's `- Scope-Paths:` (any out-of-scope edit or unmodified declared path must be justified at finalization via `--scope-reason` / `--scope-ack`). Hard-MUST honesty rule: paste the actual runner output for every test and validation check (never claim success you did not run). Execute `8uh9hj` and `d30p1u` first (disjoint Scope-Paths; safe in parallel), then `6i97se` (which performs whole-Set validation), committing each child path-scoped via `aw commit` and never pushing without explicit human instruction. Lifecycle transition: when run by a runner, the runner owns retiring this orchestrator via `aw ipd finalize` once all three children reach `executed`; when executed directly by an agent, run `aw ipd finalize` only after all three children reach `executed`. Never create git tags or releases.
