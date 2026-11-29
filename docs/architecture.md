@@ -336,12 +336,12 @@ The execution engine is divided into these key systems:
 - **Run Status and Lock Manager** (`status.py`): Inspects live processes via lock files, closes out crashed runs, and renders single-root, multi-root, and run-root registry tables.
 - **Run-Root Registry** (`roots.py`): Standard-library-only, lock-free per-root marker store under `<state_dir>/roots/<sha256[:16]>.json` with single-`stat()` steady-state checks, ephemeral/pytest exclusion, and symlink-safe marker curation (`pubrun roots`).
 - **Scheduler Metadata Capture** (`capture/scheduler.py`): Standard-library-only, zero-subprocess environment capture of Slurm job/array identifiers into `.pubrun.lock` and optional `manifest["scheduler"]`.
-- **Diff Engine Package** (`analysis/`): Implements structural manifest diffing and normalization rules.
-- **Reporting and Assessment Package** (`report/`): Implements post-hoc diagnostics, reproducibility checks, hydration, methods rendering, and meta snapshots.
+- **Diff Engine Package** (`analysis/`): Implements structural manifest diffing (`analysis/diff.py`), inline/table rendering (`analysis/render.py`), and regression delta analyzers (`analysis/regression.py`: phase timing from `events.jsonl`, path-keyed semantic `data_files`, resource/node contention, and opt-in read-only `--git-diff`; CLI/analysis-only and never imported on `import pubrun`).
+- **Reporting and Assessment Package** (`report/`): Implements post-hoc diagnostics (`report/diagnostics.py`), ranked crash root-cause diagnostics and compact formatters (`report/crash_diag.py`: stdlib-only, CLI/report-only and never imported on `import pubrun`), reproducibility checks (`report/reproducibility.py`), hydration, methods rendering, and meta snapshots.
 - **Interactive Dashboard Package** (`tui/`): Implements the optional Textual terminal user interface.
 - **Packaged Benchmark Runtime** (`_bench/`): Ships the stdlib-only measurement harness, declarative scenarios, micro-workloads, structural share-safety validator, and HPC scheduler submit scripts (`Slurm`, `PBS`, `LSF`, `SGE`) inside the wheel so `pubrun bench` runs without a source checkout or extra dependencies.
-- **Diagnostics Analyzer** (`pubrun show`, with hidden alias `report`): Evaluates and renders execution metrics from manifests.
-- **Reproducibility Inspector** (`pubrun inspect`): Assesses a completed run's reproducibility evidence and runs optional offline preflight checks.
+- **Diagnostics Analyzer** (`pubrun show`, with hidden alias `report`): Evaluates and renders execution metrics from manifests, plus a compact `[CRASH ]` banner on failed, crashed, or interrupted full reports (both finalized and lock-only crashes; omitted on completed runs and `logs`/`env`/`packages` extracts).
+- **Reproducibility and Crash Inspector** (`pubrun inspect`): Assesses a run's reproducibility evidence, ranks crash root causes on failed/crashed/interrupted runs (including lock-only crashes and `--last-failed` selection), and runs optional offline preflight checks.
 - **Environment Self-Check** (`pubrun self-check`): Checks the current machine for configuration, filesystem, and installation pitfalls.
 - **Overhead Benchmark Runner** (`pubrun bench`): Runs the overhead benchmark suite and detects HPC schedulers.
 - **Interactive Dashboard** (`pubrun ui`, with aliases `tui` and `gui`): Launches the interactive Textual dashboard.
@@ -352,7 +352,7 @@ The execution engine is divided into these key systems:
 - **Issue and Feedback Helpers** (`pubrun report-bug`, `pubrun feedback`): Print environment diagnostics and open links for bug reports or general feedback.
 - **Methods Generator** (`pubrun methods`): Compiles manifest data into prose methodology paragraphs.
 - **Global Context Snapshotter** (`pubrun meta`): Generates standalone environment snapshots for HPC hydration.
-- **Diff Semantic Analyzer** (`pubrun diff`): Generates side-by-side structural comparisons with configurable depth filtering.
+- **Diff Semantic Analyzer** (`pubrun diff`): Generates structural comparisons with configurable depth filtering, plus phase timing, semantic `data_files`, resource/contention, and opt-in read-only `--git-diff` regression deltas.
 - **Reproducibility Extractor** (`pubrun rerun`): Extracts cross-platform replay commands from historical manifests.
 - **Run Monitor** (`pubrun status`): Lists and inspects runs with live PID liveness checking, signal detection, and resource usage queries.
 - **Run Cleanup** (`pubrun clean`): Interactive deletion of old run directories with safety constraints and explicit confirmation.

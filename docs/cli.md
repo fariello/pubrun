@@ -183,8 +183,8 @@ See [Research Use & HPC](hpc.md) for guidance on diagnosing slow runs on cluster
 
 ### `inspect`: Post-hoc Run Diagnosis
 
-Report-only reproducibility assessment of a **completed run's** manifest. `inspect` reads
-the recorded manifest, first fills in sections from a parent snapshot when the manifest
+Report-only reproducibility assessment and crash root-cause diagnosis of a recorded run. `inspect` reads
+the recorded manifest (or lock, log, and event artifacts for a lock-only crashed run), first fills in sections from a parent snapshot when the manifest
 names one in `meta_ref` (see **Parent snapshots** below), and then
 sorts the recorded evidence into seven categories:
 
@@ -210,7 +210,7 @@ step, and the non-guarantee note); use `--show-suggestions` for per-category, pe
 and per-finding detail, or `--json` for the complete structured assessment.
 
 ```bash
-pubrun inspect [RUN_DIR] [--dir PATH] [--show-suggestions|-v] [--preflight] [--json] [--strict] [--fail-on {warn,mismatch,unknown}] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE]
+pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [--preflight] [--json] [--strict] [--fail-on {warn,mismatch,unknown}] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE]
 ```
 
 **Options:**
@@ -219,12 +219,31 @@ pubrun inspect [RUN_DIR] [--dir PATH] [--show-suggestions|-v] [--preflight] [--j
 |---|---|
 | `RUN_DIR` | Run directory to inspect. Defaults to the most recent matching run. |
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). |
-| `--show-suggestions`, `-v` | Show per-category status, preflight checks, and per-finding detail with next steps. |
+| `--last-failed` | Automatically select and diagnose the most recent failed, crashed, interrupted, or non-zero-exit run (skips newer completed runs). Cannot be combined with `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status` (exits `2`). |
+| `--show-suggestions`, `-v` | Show per-category status, preflight checks, full itemized crash evidence, and per-finding detail with next steps. |
 | `--preflight` | Also compare supported recorded requirements against the current machine (read-only and offline; see below). |
-| `--json` | Emit the full structured reproducibility assessment as JSON (top-level `findings` is preserved). |
+| `--json` | Emit the full structured reproducibility assessment and `crash_diagnosis` as strict JSON (all ten existing keys including top-level `findings` are preserved). |
 | `--strict` | Exit `1` when the strict threshold triggers. The threshold is `warn` unless `--fail-on` is given. |
 | `--fail-on {warn,mismatch,unknown}` | Set the strict threshold. Passing `--fail-on` turns on strict exit checking by itself (no `--strict` needed) and works with or without `--preflight`. |
-| `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run selectors (which single run to inspect). |
+| `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run selectors (which single run to inspect). With `--last-failed`, `-f`, `-F`, `--older-than`, and `--exit-code` narrow the failed-run search. |
+
+**Crash root-cause diagnostics:** when the selected run failed, crashed, was interrupted, exited non-zero, or died as a lock-only run without writing `manifest.json`, `inspect` evaluates bounded console log tails, `events.jsonl`, lock metadata, and manifest signals to rank candidate root causes across six primary rule families plus explicit fallbacks:
+
+| Rule ID | What it detects |
+|---|---|
+| `gpu_oom` | Graphics Processing Unit (GPU) out-of-memory errors (CUDA, ROCm/HIP, JAX, XLA) enriched with recorded GPU memory details. |
+| `host_oom` | Host or cgroup Out of Memory (OOM) kills (`SIGKILL`/exit `137`, Slurm `oom_kill`, kernel OOM messages, or near-limit memory pressure). |
+| `disk_space_or_quota` | Disk space (`ENOSPC`) or quota (`EDQUOT`) failures, enriched with recorded run and temp mount points. |
+| `timeout` | Execution timeouts (Slurm `DUE TO TIME LIMIT`, `TimeoutError`, GNU `timeout` exit `124`, `SIGXCPU`, `SIGALRM`, or `SIGUSR1` followed by `SIGTERM`). |
+| `signal_abort` | Native crashes (`SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGILL`), termination signals (`SIGTERM`, `SIGINT`, `SIGKILL`), or failing child subprocesses. |
+| `network_iowait` | Network filesystem stalls (`ESTALE`, network `EIO`) or elevated `system_iowait_pct` (explicitly marked as a node-wide counter, indicative only). |
+| `python_exception` / `unknown_crash` | Fallbacks for an unhandled Python exception or an inconclusive crash with explicit missing-evidence notes. |
+
+In text mode, terse output prints the top ranked cause and next step before the reproducibility summary, while `-v`/`--show-suggestions` prints all ranked candidates with itemized evidence and suggestions. Healthy `completed` runs produce unchanged text output and `"applicable": false` in `--json`.
+
+**Lock-only crashed runs:** if a run died before finalizing `manifest.json` (dead local Process Identifier (PID) or corrupt lock), `inspect` still diagnoses the crash from `.pubrun.lock`, logs, and `events.jsonl`, emits a degraded reproducibility payload carrying a `run_not_finalized` material warning (which triggers `--strict` and `--fail-on mismatch`), and preserves all ten top-level `--json` keys plus `crash_diagnosis`. Live `running` runs without a manifest still exit `1` cleanly without being misdiagnosed as crashed.
+
+**`--last-failed`:** scans the runs directory (applying `-f`, `-F`, `--older-than`, and `--exit-code` when provided) and picks the most recent failed, crashed, interrupted, broken-pipe, or non-zero-exit run (finalized or lock-only dead PID). Exits `1` if no matching failed run exists or `--dir` does not exist; exits `2` if combined with a positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`. Auto-detection notices are written to stderr so `--json` stdout stays pure JSON.
 
 **Evidence statuses:** every category, finding, and preflight check says where its evidence
 came from:
@@ -260,7 +279,7 @@ after a successful assessment, whatever it found.
 | `mismatch` | Any finding or preflight check is a `mismatch`, or any `warn` finding has `material` impact. Portability-only warnings pass. |
 | `unknown` | Anything `mismatch` catches, plus any preflight check that is `unknown` or `not_checked`. Without `--preflight`, also any category that is `uncertain` or `not_checked`. |
 
-**JSON output (`--json`):** a single object with these ten top-level keys:
+**JSON output (`--json`):** a single object preserving the ten core reproducibility keys plus additive `crash_diagnosis`:
 
 | Key | Contents |
 |---|---|
@@ -270,10 +289,11 @@ after a successful assessment, whatever it found.
 | `next_action` | The single highest-value next step. |
 | `next_actions` | All suggested next steps, highest priority first. |
 | `disclaimer` | The non-guarantee note (always present). |
-| `categories` | Seven objects with `name`, `label`, `status`, `evidence_status`, `summary`, `finding_codes`, `warn_count`, and `info_count`. |
+| `categories` | Seven objects with `name`, `label`, `status`, `evidence_status`, `summary`, `finding_codes`, `warn_count`, and `info_count` (empty list on lock-only crashed runs). |
 | `findings` | Objects with `severity`, `code`, `message`, `suggestion`, `category`, `evidence_status`, `impact` (`material`, `portability`, `incidental`, or `informational`), `comparison`, and `details`. |
-| `parent_metadata` | The parent snapshot report: `meta_ref`, `resolved_path`, `status`, `inherited_sections`, `direct_sections`, `parent_started_at_utc`, `child_started_at_utc`, `age_seconds`, `script_modified_after_parent`, `identity_mismatches`, and `warnings`. |
+| `parent_metadata` | The parent snapshot report: `meta_ref`, `resolved_path`, `status`, `inherited_sections`, `direct_sections`, `parent_started_at_utc`, `child_started_at_utc`, `age_seconds`, `script_modified_after_parent`, `identity_mismatches`, and `warnings` (`null` when not hydrated). |
 | `preflight` | `requested`, `status`, `counts` per outcome, and `checks`. When `--preflight` is not given, `requested` is `false` and `status` is `"not_checked"`. |
+| `crash_diagnosis` | Ranked crash root-cause report (`schema_version`, `applicable`, `status`, `active_phase`, `top_cause`, `candidates`, `evidence_sources_checked`, `missing_evidence`). On healthy completed runs, `applicable` is `false` and `candidates` is empty. |
 
 > **Not a guarantee:** recorded provenance and an absence of findings support reproduction
 > analysis, but they do not guarantee equivalent scientific or bitwise results, especially for
@@ -305,6 +325,9 @@ unchanged script modification time does not prove the dependencies matched. See
 **Example:**
 ```bash
 pubrun inspect                          # diagnose the most recent run
+pubrun inspect --last-failed            # diagnose the most recent failed or crashed run
+pubrun inspect --last-failed -v         # full itemized crash evidence and suggestions
+pubrun inspect --last-failed -f train.py --json
 pubrun inspect runs/pubrun-XYZ -v       # full detail for a specific run
 pubrun inspect -f train.py --json       # latest run matching "train.py", as JSON
 pubrun inspect runs/pubrun-XYZ --preflight                    # compare against this machine
@@ -514,14 +537,22 @@ pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [OPTIONS]
 | Flag | Description |
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`) |
-| `--json` | Emit the structured diff report (`run_a`, `run_b`, `depth`, `diff`) as strict JSON to stdout (cannot be combined with `--export`) |
+| `--json` | Emit the structured diff report (`run_a`, `run_b`, `depth`, `diff`, `extensions`) as strict JSON to stdout (cannot be combined with `--export`) |
+| `--git-diff` | Include a read-only `git` diff summary and bounded unified patch between the two runs' recorded commits (cannot be combined with `--export`; exits `2`) |
 | `--table` | Render a compact aligned table (`change / field / A → B`) instead of the default git-style `+/-/~` lines. |
 | `--same` / `--no-same` | Show or hide unchanged values |
 | `--wrap` / `--no-wrap` | Wrap long strings or truncate with ellipsis |
 | `--max-length N` | Maximum character length before truncation |
 | `--color` / `--no-color` | Force or disable ANSI color output |
-| `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code) |
+| `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code); cannot be combined with `--json` or `--git-diff` |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run filters. When run directories are omitted, the auto-selected pair is drawn from the runs matching these filters (with no filters, from all runs - the historical behavior) |
+
+**Regression delta sections:** alongside the structural manifest diff, `pubrun diff` computes and renders four regression-focused sections (in both inline and `--table` views when changes exist, and under `extensions` in `--json`):
+
+- **Phase Timing Deltas** (`phase_timing`): streams `events.jsonl` from both run directories to report per-phase duration, call-count, error-count, and clock-source deltas.
+- **Data Files Deltas** (`data_files`): compares recorded `data_files` (`inputs`, `outputs`, `mixed`) semantically by path and same-algorithm digest, separating added/removed files, content changes, evidence-strength changes, and metadata-only (`mtime`, `inode`, `mode`) changes without index-shift noise.
+- **Contention & Resource Deltas** (`contention`): compares load average, available host memory, local-versus-network filesystem shifts, and `system_iowait_pct`. Because `system_iowait_pct` is measured across the whole node rather than the single process, it is always labeled as a node-wide counter, indicative only.
+- **Git Code Diff** (`git_diff`, opt-in via `--git-diff`): validates both recorded commit hashes and runs read-only `git diff --no-ext-diff --no-textconv` to display file stats, binary markers, dirty-tree warnings, and a bounded patch. When `--git-diff` is omitted, `git_diff` is excluded from `extensions` and `diff` spawns no `git` diff subprocesses.
 
 **Run arguments:** `diff` accepts zero, one, or two run arguments:
 - **Zero arguments:** compares the two most recent runs with a `manifest.json` (drawn from runs matching the standard run filters when given).
@@ -539,6 +570,8 @@ If a filter matches fewer than two runs (or no other run when one argument is gi
 **Example:**
 ```bash
 pubrun diff ./runs/pubrun-A ./runs/pubrun-B --same --wrap
+pubrun diff ./runs/pubrun-A ./runs/pubrun-B --git-diff          # include read-only git code diff
+pubrun diff ./runs/pubrun-A ./runs/pubrun-B --git-diff --json   # JSON with extensions.git_diff
 pubrun diff -f train.py            # diff the two most recent runs whose command matches "train.py"
 pubrun diff A B --table            # compact aligned table view
 ```
@@ -637,6 +670,14 @@ evidence categories that need attention, sections inherited from a `meta_ref` pa
 dependencies), the next step, and the non-guarantee note. `show` never runs a preflight
 comparison; the block points to `pubrun inspect --preflight` for that. The block is omitted
 from `--basic` and from section extracts (`logs`, `env`, `packages`).
+
+**Compact crash banner:** on failed, crashed, or interrupted full reports (both finalized manifests
+and lock-only crashed runs without a `manifest.json`), `pubrun show` renders a compact 2-to-3-line
+`[CRASH ]` banner showing the top ranked cause, active phase (when recorded), and a pointer to
+`pubrun inspect <run> -v`. On finalized runs the banner appears above `--- Basic Information ---`;
+on lock-only crashed runs it is printed to stderr after `Status: CRASHED` and before the log tail.
+The banner honors `NO_COLOR`, never emits ANSI dim styling, and is omitted on healthy completed runs
+and on `logs`, `env`, and `packages` section extracts.
 
 #### `show config`: inspect resolved configuration
 
