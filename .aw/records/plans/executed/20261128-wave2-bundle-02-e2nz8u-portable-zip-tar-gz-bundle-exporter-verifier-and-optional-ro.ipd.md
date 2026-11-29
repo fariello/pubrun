@@ -6,7 +6,7 @@
 - Scope: Add `src/pubrun/bundle/rocrate.py` (RO-Crate 1.1 JSON-LD builder and graph validator) and `src/pubrun/bundle/export.py` (self-contained run collector with policy-checked `meta_ref` hydration, fail-closed share-safety gate, atomic `.zip` and `.tar.gz` archive writer with scrubbed tar headers, and safe in-memory archive verifier), re-export public symbols from `src/pubrun/bundle/__init__.py`, and add behavioral tests in `tests/test_bundle_rocrate.py` and `tests/test_bundle_export.py`. Command-Line Interface (CLI) wiring and documentation sync are handled by `9po32s`.
 - Scope-Paths: src/pubrun/bundle/__init__.py, src/pubrun/bundle/rocrate.py, src/pubrun/bundle/export.py, tests/test_bundle_rocrate.py, tests/test_bundle_export.py
 - Item-Dependencies: executed:tni9ek
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Export and verify self-contained share-safe zip/tar.gz provenance bundles with optional RO-Crate 1.1 JSON-LD metadata
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: e2nz8u
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: e2nz8u verified (set wave2-bundle, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
@@ -57,7 +57,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: RO-Crate 1.1 JSON-LD generator and validator
 
-- [ ] E-01 Create `src/pubrun/bundle/rocrate.py` implementing RO-Crate 1.1 JSON-LD metadata generation and structural graph validation using Python standard-library modules only (adding zero new third-party dependencies):
+- [x] E-01 Create `src/pubrun/bundle/rocrate.py` implementing RO-Crate 1.1 JSON-LD metadata generation and structural graph validation using Python standard-library modules only (adding zero new third-party dependencies):
   - **Imports and typing:** Use `from __future__ import annotations` and Python `>=3.8`-compatible standard-library typing. Access `pubrun.__version__` lazily inside `build_rocrate_metadata(...)` (never triggering `pubrun.core` or auto-start side effects at module import time).
   - **Metadata builder (`build_rocrate_metadata(bundle_manifest, redacted_manifests, file_entries, *, created_at_utc, bundle_name=None, license_id=None) -> Dict[str, Any]`):** Emit a conforming RO-Crate 1.1 document (`"@context": "https://w3id.org/ro/crate/1.1/context"`, `"@graph": [...]`):
     - **RO-Crate Metadata File Descriptor:** `@id: "ro-crate-metadata.json"`, `@type: "CreativeWork"`, `conformsTo: {"@id": "https://w3id.org/ro/crate/1.1"}`, `about: {"@id": "./"}`.
@@ -73,11 +73,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - **Graph validator (`validate_rocrate_graph(doc: Dict[str, Any], *, expected_files: Optional[Sequence[str]] = None) -> Tuple[bool, List[str]]`):** Verify `@context == "https://w3id.org/ro/crate/1.1/context"`, `@graph` is a non-empty list of dicts each carrying non-empty string `@id` and `@type`, Metadata Descriptor (`ro-crate-metadata.json` with `conformsTo` and `about: {"@id": "./"}`), Root Data Entity (`./` with `Dataset` type), unique `@id` values, resolution of every internal `{"@id": ...}` reference (treating `http://`, `https://`, and `urn:` URIs as external references), and (when `expected_files` is provided) complete `hasPart` and `File` coverage for every expected file.
   - Depends on: none
   - Expected outcome: `src/pubrun/bundle/rocrate.py` generates valid RO-Crate 1.1 JSON-LD graphs strictly from redacted inputs and deterministically detects structural or referential graph defects.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Self-contained bundle exporter and archive verifier
 
-- [ ] E-02 Create `src/pubrun/bundle/export.py` and re-export the public bundle Application Programming Interface (API) from `src/pubrun/bundle/__init__.py`:
+- [x] E-02 Create `src/pubrun/bundle/export.py` and re-export the public bundle Application Programming Interface (API) from `src/pubrun/bundle/__init__.py`:
   - **Imports and typing:** Use `from __future__ import annotations` and Python `>=3.8`-compatible standard-library typing. Import `pubrun.bundle.redact`, `pubrun.bundle.share_safety`, and `pubrun.bundle.rocrate` directly (preserving the `pubrun.bundle.export.redact_manifest_for_bundle` monkeypatch seam for `E-04`), and import `pubrun.writer._sanitize_json_value`, `pubrun.report.utils.hydrate_manifest_with_report`, `pubrun.report.methods.generate_report`, and `pubrun.config.resolve_config` lazily inside functions so `import pubrun.bundle` incurs zero extra startup overhead or auto-start side effects.
   - **Exceptions and public dataclasses (aligned with `9po32s`):**
     - Exceptions: `BundleError`, `BundleShareSafetyError` (carrying `.report: ShareSafetyReport` without echoing any raw leaked value in `str(exc)`), and `BundleVerificationError`.
@@ -108,20 +108,20 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Update `src/pubrun/bundle/__init__.py` to export the new public classes, functions, and exceptions via `__all__`.
   - Depends on: E-01
   - Expected outcome: `export_bundle` produces deterministic, self-contained, share-safe `.zip` and `.tar.gz` bundles atomically and refuses unsafe bundles with zero disk side effects; `verify_bundle` detects tampering, traversal, header leaks, RO-Crate errors, and share-safety violations in memory without crashing.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral tests for RO-Crate, export, and verification
 
-- [ ] E-03 Create `tests/test_bundle_rocrate.py` covering observable RO-Crate 1.1 generation and validation behavior:
+- [x] E-03 Create `tests/test_bundle_rocrate.py` covering observable RO-Crate 1.1 generation and validation behavior:
   - Test single-run and multi-run `build_rocrate_metadata` output against `validate_rocrate_graph` (`@context`, Metadata Descriptor, Root Data Entity, `hasPart` including `bundle_manifest.json`, `File` entities, all `status.outcome` -> `actionStatus` mappings, non-finite/`bool` timestamp safety, `SoftwareApplication`, `SoftwareSourceCode` linked from `CreateAction`, `data_files.{inputs,outputs,mixed}`, `artifacts[*].hash`, and cross-platform Windows/POSIX path basenames).
   - Verify optional `license_id` is omitted by default, emitted as `{"@id": url}` for URLs, and emitted as a plain SPDX string for bare SPDX IDs without creating dangling internal `@id` references.
   - Verify `ro-crate-metadata.json` passes `check_json_document_share_safe(...)` with zero leaked paths, hostnames, usernames, or tokens.
   - Test negative graph validation cases: wrong `@context`, missing Metadata Descriptor, duplicate `@id`, dangling internal `@id` reference, external URI tolerance (`conformsTo`), and missing `File` entry for an expected bundled file.
   - Depends on: E-01
   - Expected outcome: All tests in `tests/test_bundle_rocrate.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Create `tests/test_bundle_export.py` and run targeted validation commands:
+- [x] E-04 Create `tests/test_bundle_export.py` and run targeted validation commands:
   - Test end-to-end single-run and multi-run export (including colliding `run_id` deduplication and optional `reconciliation.json`) to both `.zip` and `.tar.gz` (with and without `ro_crate=True`, `include_logs=True`, and `include_events=False`), verifying `verify_bundle(...)` returns `valid=True`, `share_safe=True`, and `ro_crate_valid` matches.
   - Verify extracted `runs/<safe_run_id>/manifest.json` validates against `schemas/manifest.schema.json` using `jsonschema`.
   - Verify `.tar.gz` archive headers carry `uid == 0`, `gid == 0`, `uname == ""`, `gname == ""` and gzip header has zero FNAME flag/filename, and `.zip` entries carry `0o100644` Unix file mode in `external_attr`.
@@ -133,7 +133,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Run all commands in `## Required tests / validation`.
   - Depends on: E-02, E-03
   - Expected outcome: All bundle, RO-Crate, hydration, subpackage-integrity, and 3-platform `mypy` checks pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -188,25 +188,25 @@ None. Archive layout (`bundle_manifest.json`, optional root `ro-crate-metadata.j
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of a fresh-subprocess Python check run with `PYTHONPATH=src` and `PUBRUN_IMPORT_MODE=minimal` (with `PUBRUN_AUTO_START` and `PUBRUN_RUN_MODE_OVERRIDE` unset, exercising `src/pubrun/bundle/rocrate.py::build_rocrate_metadata` and `validate_rocrate_graph` created in `E-01` plus `check_json_document_share_safe` from `tni9ek`) confirming a generated RO-Crate 1.1 JSON-LD document (covering `bundle_manifest.json`, `data_files.mixed`, `artifacts[*].hash`, and both URL and bare SPDX `license_id`) passes both `validate_rocrate_graph` and `check_json_document_share_safe`, plus Command 3 (3-platform `mypy`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh-subprocess check (`env -u PUBRUN_AUTO_START -u PUBRUN_RUN_MODE_OVERRIDE PYTHONPATH=src PUBRUN_IMPORT_MODE=minimal python3 -c ...`) exited `0` with `pubrun.get_current_run() is None` and zero eager imports of `pubrun.writer`, `pubrun.config`, `pubrun.report.utils`, or `pubrun.report.methods`: `V-01 url: valid=True share_safe=True nodes=10` and `V-01 spdx: valid=True share_safe=True nodes=10`; Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`) -> `Success: no issues found in 90 source files` x3 (exit `0`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted output of a fresh-subprocess Python check run with `PYTHONPATH=src` and `PUBRUN_IMPORT_MODE=minimal` (with `PUBRUN_AUTO_START` and `PUBRUN_RUN_MODE_OVERRIDE` unset, exercising `src/pubrun/bundle/export.py::export_bundle` and `verify_bundle` created in `E-02`) exporting both a `.zip` and a `.tar.gz` bundle with `ro_crate=True`, confirming `verify_bundle` returns `valid=True` and `share_safe=True`, confirming `.tar.gz` `TarInfo` members have `uid == 0`, `gid == 0`, `uname == ""`, `gname == ""` and zero gzip FNAME flag, and confirming an injected redaction leak raises `BundleShareSafetyError` with zero raw leaked text in `str(exc)` and zero output file created, plus Command 3 (3-platform `mypy`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh-subprocess check (`env -u PUBRUN_AUTO_START -u PUBRUN_RUN_MODE_OVERRIDE PYTHONPATH=src PUBRUN_IMPORT_MODE=minimal python3 -c ...`) exited `0` with `pubrun.get_current_run() is None` and zero eager imports of `pubrun.writer`, `pubrun.config`, `pubrun.report.utils`, or `pubrun.report.methods`: `V-02 zip: valid=True share_safe=True ro_crate_valid=True files=4`, `V-02 tar.gz: valid=True share_safe=True ro_crate_valid=True files=4` (confirmed `uid == 0`, `gid == 0`, `uname == ""`, `gname == ""`, and `(hdr[3] & 0x08) == 0`), `V-02 leak_refusal: refused=True findings=1 file_exists=False` (confirmed leaked token absent from `str(exc)`); Command 3 (`mypy` on `linux`, `win32`, `darwin`) -> `Success: no issues found in 90 source files` x3 (exit `0`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of `python3 -m pytest tests/test_bundle_rocrate.py -v` showing all RO-Crate unit tests passing with exit `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_bundle_rocrate.py -v` -> `collected 21 items ... 21 passed in 0.28s` (exit `0`).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of Commands 1, 2 (when `pytest-randomly` is installed; otherwise note absence and run without `-p randomly`), and 3 from `## Required tests / validation` showing all tests and 3-platform `mypy` exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`python3 -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_bundle_rocrate.py tests/test_bundle_export.py tests/test_hpc_hydration_e2e.py tests/test_report_subpackage_integrity.py -v`) -> `collected 150 items ... 150 passed in 10.36s` (exit `0`, 0 warnings); Command 2 (`python3 -m pytest tests/test_bundle_rocrate.py tests/test_bundle_export.py -v -p randomly`) -> `Using --randomly-seed=4083384513 ... collected 35 items ... 35 passed in 2.27s` (exit `0`, 0 warnings); Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`) -> `Success: no issues found in 90 source files` x3 (exit `0`); coverage check (`pytest tests/test_bundle_rocrate.py tests/test_bundle_export.py --cov=pubrun.bundle`) -> `__init__.py` 100%, `rocrate.py` 84%, `export.py` 83%; `python3 scripts/sanitize_paths.py --check --all` exited `0`.
+  - Result: pass
 
 ## Approval and execution gate
 
