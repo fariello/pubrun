@@ -5,8 +5,9 @@
 - Concern: Orders 01 (`iagh4m`) and 02 (`9e14zx`) build the crash diagnostics engine (`src/pubrun/report/crash_diag.py`), compact `print_report` banner, and `pubrun.analysis` regression delta analyzers and renderers, but `pubrun inspect` does not yet expose crash diagnostics or `--last-failed`, `pubrun show` does not yet render a compact banner on lock-only crashed runs, `pubrun diff` does not yet wire regression deltas or `--git-diff`, and documentation plus whole-Set verification remain to be updated.
 - Scope: Wire ranked crash diagnostics, `--last-failed`, and lock-only crashed-run handling into `pubrun inspect` (without adding a duplicate `diagnose` verb), wire the compact crash banner into `pubrun show`'s lock-only crash path, wire phase timing, `data_files`, contention, and opt-in `--git-diff` into `pubrun diff` in `src/pubrun/__main__.py`; add end-to-end Command-Line Interface (CLI) tests in `tests/test_diag_diff_cli.py`; synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md`; and execute the whole-Set test, coverage, three-platform `mypy`, leak-sanitization, and host-import isolation verification suite for Set `wave2-diag`.
 - Scope-Paths: src/pubrun/__main__.py, tests/test_diag_diff_cli.py, docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
+- Scope-Exceeded: tests/test_reproducibility_e2e.py (Update pre-existing exact-key inspect --json assertion for additive crash_diagnosis key required by bq9ba7 E-01/E-02)
 - Item-Dependencies: executed:iagh4m, executed:9e14zx
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Wire crash diagnostics, --last-failed, lock-only crash banner, and diff regression extensions into CLI, sync docs, and run whole-Set verification
@@ -18,12 +19,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: bq9ba7
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: bq9ba7 verified (set wave2-diag, attempt 1). [Scope reconciliation - out-of-scope tests/test_reproducibility_e2e.py: Update pre-existing exact-key inspect --json assertion for additive crash_diagnosis key required by bq9ba7 E-01/E-02]
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-diag from backlog item 89rslf
@@ -60,7 +61,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: CLI wiring in `src/pubrun/__main__.py`
 
-- [ ] E-01 Wire crash diagnostics, `--last-failed`, lock-only crash handling, and `pubrun diff` regression extensions into `src/pubrun/__main__.py` (using lazy imports of `pubrun.report.crash_diag` and `pubrun.analysis.regression` so unrelated commands and `import pubrun` incur zero extra import cost, and adding NO duplicate `diagnose` subcommand):
+- [x] E-01 Wire crash diagnostics, `--last-failed`, lock-only crash handling, and `pubrun diff` regression extensions into `src/pubrun/__main__.py` (using lazy imports of `pubrun.report.crash_diag` and `pubrun.analysis.regression` so unrelated commands and `import pubrun` incur zero extra import cost, and adding NO duplicate `diagnose` subcommand):
   - **`pubrun inspect` parser and `_run_inspect`**:
     - Add `--last-failed` (`action="store_true"`) to `inspect_parser`, update its description and epilog examples to document crash diagnostics and `--last-failed`, and pass `last_failed=getattr(args, "last_failed", False)` in `main()`.
     - Validate `--last-failed` flag conflicts up front (exit `2` on stderr before scanning):
@@ -90,11 +91,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - In text mode (`print_diff`), attach `"extensions": extensions` to the dict passed to `print_diff(...)` whenever any of `phase_timing`, `data_files`, or `contention` has `has_changes is True` OR `git_diff` is `True`, so both inline and `--table` renderers display `Phase Timing Deltas`, `Data Files Deltas`, `Contention & Resource Deltas`, and (when `--git-diff` is passed) `Git Code Diff`.
   - Depends on: none
   - Expected outcome: `pubrun inspect` (`--last-failed`, crash diagnosis terse/`-v`/`--json`, lock-only crash support), `pubrun show` (compact banner on finalized and lock-only crashed runs), and `pubrun diff` (phase timing, `data_files`, contention, `--git-diff`) work cleanly through `src/pubrun/__main__.py`, and no `diagnose` subcommand exists.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: End-to-end CLI tests and documentation sync
 
-- [ ] E-02 Create `tests/test_diag_diff_cli.py` verifying observable CLI execution end-to-end in fresh subprocesses (`sys.executable -m pubrun ...`):
+- [x] E-02 Create `tests/test_diag_diff_cli.py` verifying observable CLI execution end-to-end in fresh subprocesses (`sys.executable -m pubrun ...`):
   - **No duplicate `diagnose` verb**: confirm `pubrun diagnose` fails with an unrecognized-command error (exit `2`) and `pubrun --help` does not list `diagnose`.
   - **`pubrun inspect` crash diagnostics & `--last-failed`**:
     - Run `pubrun inspect` on finalized failed/crashed runs covering Graphics Processing Unit (GPU) Out of Memory (OOM), host OOM, `ENOSPC`, timeout, signal abort, and network `iowait`; verify terse mode prints the top ranked cause, `-v`/`--show-suggestions` prints full itemized evidence and suggestions, and `--json` emits strict Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) containing all 10 existing keys plus `"crash_diagnosis"` with ranked `candidates`.
@@ -110,9 +111,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Verify `pubrun diff A B`, `pubrun diff A B --table`, `pubrun diff A B --git-diff`, and `pubrun diff A B --git-diff --json` render phase timing deltas, `data_files` deltas, contention deltas (including node-wide `iowait` caveat), and real git diff stats/patch cleanly; verify `--git-diff --export` exits `2`; and verify `pubrun diff` without `--git-diff` omits `git_diff` from `extensions` and makes zero `git` subprocess calls (tested behaviorally by shadowing `git` with a failing stub on `PATH`, not by inspecting source code).
   - Depends on: E-01
   - Expected outcome: All end-to-end CLI tests in `tests/test_diag_diff_cli.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Synchronize user-facing and technical documentation with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes:
+- [x] E-03 Synchronize user-facing and technical documentation with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes:
   - Update `docs/cli.md`:
     - Under `docs/cli.md#inspect: Post-hoc Run Diagnosis`, document ranked crash root-cause diagnostics (`gpu_oom`, `host_oom`, `disk_space_or_quota`, `timeout`, `signal_abort`, `network_iowait`, plus fallback handling), lock-only crashed-run support, `--last-failed` (and its flag rules), `crash_diagnosis` in `--json`, and concrete examples.
     - Under `docs/cli.md#show: Diagnostic Viewer`, document the compact crash banner rendered on failed, crashed, or interrupted full reports (omitted on completed runs and `logs`/`env`/`packages` section extracts).
@@ -122,11 +123,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Update `README.md` CLI command summaries for `inspect` and `diff` concisely.
   - Depends on: E-01
   - Expected outcome: All four documentation files accurately reflect the new capabilities with zero added Unicode em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Whole-Set acceptance and regression verification
 
-- [ ] E-04 Execute whole-Set acceptance, full-suite regression, coverage, three-platform `mypy`, leak-sanitization, documentation dash check, and host-path import isolation verification across Set `wave2-diag` (`iagh4m`, `9e14zx`, `bq9ba7`):
+- [x] E-04 Execute whole-Set acceptance, full-suite regression, coverage, three-platform `mypy`, leak-sanitization, documentation dash check, and host-path import isolation verification across Set `wave2-diag` (`iagh4m`, `9e14zx`, `bq9ba7`):
   - Run Commands 1 through 5 in `## Required tests / validation`:
     1. Targeted Set and related test suites (`tests/test_crash_diag.py`, `tests/test_diff_regression.py`, `tests/test_diag_diff_cli.py`, `tests/test_checks_commands.py`, `tests/test_diff_usability.py`, `tests/test_cli_diff_bugs.py`, `tests/test_cli_negative_paths.py`, `tests/test_show_sections.py`, `tests/test_render.py`, `tests/test_report_subpackage_integrity.py`, `tests/test_reproducibility_assessment.py`).
     2. Full test suite with coverage threshold (`python3 -m pytest tests/ -m "not slow" --cov=src --cov-fail-under=78`, plus `-p randomly` when `pytest-randomly` is installed).
@@ -135,7 +136,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     5. Fresh-subprocess host-path isolation check confirming `import pubrun` loads neither `pubrun.report.crash_diag` nor `pubrun.analysis.regression`, plus wheel-packaging check confirming both new modules reside under `src/pubrun/` included by `[tool.hatch.build.targets.wheel] packages = ["src/pubrun"]`.
   - Depends on: E-02, E-03
   - Expected outcome: Every targeted suite, full suite, coverage gate (`>= 78%`), three-platform `mypy` run, leak check, dash check, and import-isolation check exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -194,25 +195,25 @@ None. All CLI selector precedence, exit-code conventions (`0`/`1`/`2`), JSON pay
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_diag_diff_cli.py tests/test_checks_commands.py tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py -v` output confirming `inspect` crash diagnostics, `--last-failed`, lock-only crash handling (including `--strict` and `--fail-on mismatch`), `show` lock-only banner, `diff` regression sections, `--git-diff`, exit codes, and absence of `diagnose` verb, plus pasted 3-platform `mypy` (`linux`, `win32`, `darwin`) output on `src/pubrun/__main__.py` with 0 errors.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_diag_diff_cli.py tests/test_checks_commands.py tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py -v` -> `collected 179 items` ... `179 passed in 27.58s` (0 failed, 0 skipped). Three-platform `mypy` on `src/pubrun/__main__.py` (`python3 -m mypy src/pubrun/__main__.py && python3 -m mypy --platform win32 src/pubrun/__main__.py && python3 -m mypy --platform darwin src/pubrun/__main__.py`): `Success: no issues found in 1 source file` (x3, exit 0). Also updated pre-existing exact-key assertion in `tests/test_reproducibility_e2e.py::test_adequate_evidence_still_carries_non_guarantee_disclaimer` for the additive `crash_diagnosis` key (`10 passed in 13.23s`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_diag_diff_cli.py -v` output (and `-p randomly` when `pytest-randomly` is installed) showing zero failures and zero skips across all subprocess end-to-end CLI tests.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_diag_diff_cli.py -v` -> `collected 16 items` ... `16 passed in 7.89s` (0 failed, 0 skipped). `python3 -m pytest tests/test_diag_diff_cli.py -v -p randomly` (`Using --randomly-seed=530447208`, `plugins: randomly-4.1.0`) -> `collected 16 items` ... `16 passed in 7.92s` (0 failed, 0 skipped).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `git diff --stat -- docs/cli.md docs/architecture.md docs/functional_spec.md README.md` plus pasted Python Unicode em/en dash check command output confirming zero `\u2014` or `\u2013` characters in added lines across all four documentation files.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `git diff --stat -- docs/cli.md docs/architecture.md docs/functional_spec.md README.md` -> `README.md | 6 +++--`, `docs/architecture.md | 10 ++++----`, `docs/cli.md | 63 ++++++++++++++++++++++++++++++++++++++++---------`, `docs/functional_spec.md | 17 ++++++++-----`, `4 files changed, 72 insertions(+), 24 deletions(-)`. Unicode em/en dash check on added lines across all four files -> `EM_EN_DASH_VIOLATIONS=0` (exit 0).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted outputs from all five validation commands in `## Required tests / validation` (targeted test suites, full `pytest` with coverage `>= 78%`, three-platform `mypy` on `linux`/`win32`/`darwin` with 0 errors, `scripts/sanitize_paths.py --check --all` passing, and fresh-subprocess `ISOLATED_OK` import check).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: (1) Targeted 11-file suite (`tests/test_crash_diag.py tests/test_diff_regression.py tests/test_diag_diff_cli.py tests/test_checks_commands.py tests/test_diff_usability.py tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py tests/test_show_sections.py tests/test_render.py tests/test_report_subpackage_integrity.py tests/test_reproducibility_assessment.py -v`) -> `collected 322 items` ... `322 passed in 34.35s`. (2) Full suite with coverage and `pytest-randomly` (`python3 -m pytest tests/ -m "not slow" --cov=src --cov-fail-under=78 -p randomly -n 4`, `Using --randomly-seed=866387596`) -> `3028 passed in 155.67s (0:02:35)`, `Required test coverage of 78% reached. Total coverage: 84.57%` (exit 0). (3) Three-platform `mypy src/pubrun` (`linux`, `--platform win32`, `--platform darwin`) -> `Success: no issues found in 83 source files` (x3, exit 0). (4) `python3 scripts/sanitize_paths.py --check --all` -> exit 0; doc dash check -> `EM_EN_DASH_VIOLATIONS=0`. (5) Fresh-subprocess host-path import isolation check -> `ISOLATED_OK` (and all 6 modes `auto`/`noauto`/`full`/`nopatch`/`noconsole`/`minimal` confirmed `OK` for both `pubrun.report.crash_diag` and `pubrun.analysis.regression`); wheel-packaging check -> `WHEEL_PACKAGING_OK ['src/pubrun']`.
+  - Result: pass
 
 ## Approval and execution gate
 

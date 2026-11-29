@@ -499,6 +499,7 @@ pubrun show run config [RUN_ID] [--dir PATH] [--all]
 - `--utc` formats displayed timestamps in UTC instead of local time.
 - Config subforms display the current resolved config (`show config`), shipped defaults (`show default config`), or a recorded run's resolved config (`show run config [RUN_ID]`); `--all` annotates every key with its source layer instead of only overridden keys.
 - Supports parent-child manifest hydration (Section 18) and detects script drift against the parent snapshot timestamp.
+- For failed, crashed, or interrupted full reports (both finalized manifests and lock-only crashed runs without a `manifest.json`), renders a compact `[CRASH ]` root-cause banner pointing to `pubrun inspect <run> -v` (above `--- Basic Information ---` for finalized runs; on stderr after `Status: CRASHED` and before auto-closeout and log tail for lock-only crashes). The banner is omitted on completed runs and on `logs`, `env`, and `packages` section extracts.
 - `report` remains a hidden compatibility alias for `show`, omitting `--all` and the optional third positional `RUN_ID` in `show run config <id>`.
 
 ### 11.7 Academic Methodology Exporter (`methods`)
@@ -540,16 +541,18 @@ pubrun diff [RUN_DIR_A] [RUN_DIR_B] [--dir PATH] [OPTIONS]
 - Hydrates both manifests before comparing.
 
 Options:
-- `--basic` / `--standard` (default) / `--deep`: Controls filtering via `[diff].ignore_*` lists.
+- `--basic` / `--standard` (default) / `--deep`: Controls filtering via `[diff].ignore_*` lists. Below `--deep`, `data_files` is summarized semantically rather than diffed by list index.
 - `--same` / `--no-same`: Show or hide unchanged values.
 - `--wrap` / `--no-wrap`: Wrap long strings or truncate with ellipsis.
 - `--max-length N`: Maximum character length before truncation.
 - `--table`: Render a compact aligned table instead of the default git-style `+`/`-`/`~` lines.
 - `--no-color`: Disable ANSI color output.
+- `--json`: Emit strict RFC 8259 JSON (`run_a`, `run_b`, `depth`, `diff`, `extensions`); cannot be combined with `--export` (exit 2).
+- `--git-diff`: Opt in to a read-only `git` diff summary and bounded patch between the two runs' recorded commits (cannot be combined with `--export`, exit 2). Without `--git-diff`, `git_diff` is omitted and no `git` diff subprocess is invoked.
 - `--export [txt|json]`: Export flattened output for external diff tools.
 - Shared run-filter options (`-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`; does not accept `-n`/`--limit`) narrow auto-selection when fewer than two positionals are given.
 
-Terminal output uses the built-in inline ANSI renderer with color, truncation, wrapping, and path-split diffs.
+Terminal output uses the built-in inline or `--table` ANSI renderer with color, truncation, wrapping, path-split diffs, and regression delta sections for phase timings (`events.jsonl`), semantic path-keyed `data_files` changes, resource and node contention deltas (explicitly noting that `system_iowait_pct` is a node-wide counter, indicative only), and opt-in `--git-diff` code diffs.
 
 ### 11.10 Academic Citation (`cite`)
 
@@ -633,16 +636,18 @@ pubrun init [DEST]
 
 ### 11.16 Post-Hoc Reproducibility Assessment (`inspect`)
 
-Evaluates a completed run's manifest (with parent `meta_ref` hydration) across structured reproducibility categories and runs optional offline preflight checks.
+Evaluates a run's reproducibility evidence (with parent `meta_ref` hydration), ranks crash root causes for failed or crashed runs (including lock-only crashes), and runs optional offline preflight checks. No separate `diagnose` subcommand is defined.
 
 ```
-pubrun inspect [RUN_DIR] [--dir PATH] [-v|--show-suggestions] [--preflight] [--json] [--strict] [--fail-on warn|mismatch|unknown] [FILTERS]
+pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [-v|--show-suggestions] [--preflight] [--json] [--strict] [--fail-on warn|mismatch|unknown] [FILTERS]
 ```
 
 - Read-only and offline: evaluates recorded network filesystems, capture completeness, parent-snapshot checks, and optional `--preflight` comparisons against the current host.
+- For failed, crashed, interrupted, broken-pipe, or non-zero-exit runs (finalized manifests or dead-PID/corrupt lock-only crashed runs), ranks candidate root causes across `gpu_oom`, `host_oom`, `disk_space_or_quota`, `timeout`, `signal_abort`, `network_iowait` (marking `system_iowait_pct` as node-wide and indicative only), plus `python_exception` and `unknown_crash` fallbacks. Live `running` lock-only runs continue to exit 1 without being misdiagnosed as crashed.
+- `--last-failed` selects the most recent failed or crashed run (skipping newer completed runs) while honoring `-f`, `-F`, `--older-than`, and `--exit-code`. Exits 1 when no failed run matches or `--dir` is missing; exits 2 when combined with positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`.
 - Prints a prominent banner when the inspecting host differs from the host where the run executed.
-- `--show-suggestions` (`-v`) prints per-category status, preflight checks, and per-finding remediation steps; `--json` emits the full structured assessment.
-- `--strict` (default threshold `warn`) and `--fail-on {warn,mismatch,unknown}` exit 1 when findings meet the threshold.
+- `--show-suggestions` (`-v`) prints per-category status, preflight checks, full itemized crash evidence, and per-finding remediation steps; `--json` emits the full structured assessment preserving all ten existing keys plus additive `crash_diagnosis` (and a `run_not_finalized` material warning on lock-only crashes).
+- `--strict` (default threshold `warn`) and `--fail-on {warn,mismatch,unknown}` exit 1 when findings meet the threshold (including `run_not_finalized` on lock-only crashes).
 - Supports shared run-filter options (`-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`; does not accept `-n`/`--limit`).
 
 ### 11.17 Live Machine Health Check (`self-check`)

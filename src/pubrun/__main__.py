@@ -845,6 +845,7 @@ def _run_diff(
     table: bool = False,
     output_dir: Optional[str] = None,
     as_json: bool = False,
+    git_diff: bool = False,
 ) -> None:
     """Run the semantic diff engine comparing two execution traces.
 
@@ -857,6 +858,9 @@ def _run_diff(
         sys.exit(2)
     if as_json and export_format:
         _print_error("--json cannot be combined with --export.")
+        sys.exit(2)
+    if git_diff and export_format:
+        _print_error("--git-diff cannot be combined with --export.")
         sys.exit(2)
 
     try:
@@ -967,7 +971,17 @@ def _run_diff(
             _out.ok(f"Successfully exported semantic baseline A to: {out_a}")
             _out.ok(f"Successfully exported semantic target B to: {out_b}")
         elif as_json:
+            from pubrun.analysis.regression import build_regression_deltas
+
             diff_report = compare_manifests(manifest_a, manifest_b, ignores, show_same=ss_target, depth=depth)
+            extensions = build_regression_deltas(
+                manifest_a,
+                manifest_b,
+                run_dir_a=Path(manifest_path_a).parent,
+                run_dir_b=Path(manifest_path_b).parent,
+                include_git_diff=git_diff,
+                cwd=os.getcwd(),
+            )
             name_a = Path(manifest_path_a).parent.name
             name_b = Path(manifest_path_b).parent.name
             payload = {
@@ -975,13 +989,29 @@ def _run_diff(
                 "run_b": name_b,
                 "depth": depth,
                 "diff": diff_report,
+                "extensions": extensions,
             }
             print(_dump_strict_json(payload, indent=2))
         else:
+            from pubrun.analysis.regression import build_regression_deltas
+
             diff_report = compare_manifests(manifest_a, manifest_b, ignores, show_same=ss_target, depth=depth)
+            extensions = build_regression_deltas(
+                manifest_a,
+                manifest_b,
+                run_dir_a=Path(manifest_path_a).parent,
+                run_dir_b=Path(manifest_path_b).parent,
+                include_git_diff=git_diff,
+                cwd=os.getcwd(),
+            )
+            has_ext = git_diff or any(
+                isinstance(extensions.get(k), dict) and extensions[k].get("has_changes") is True
+                for k in ("phase_timing", "data_files", "contention")
+            )
+            render_report = {**diff_report, "extensions": extensions} if has_ext else diff_report
             wrap_target = wrap_config if wrap_config is not None else conf.get("wrap", True)
             mlen_target = max_length if max_length is not None else conf.get("max_string_length", 300)
-            print_diff(diff_report, no_color=no_color, wrap=wrap_target, max_length=mlen_target, depth=depth, table=table)
+            print_diff(render_report, no_color=no_color, wrap=wrap_target, max_length=mlen_target, depth=depth, table=table)
 
     except AmbiguousRunSelectorError as e:
         _emit_ambiguous_selector(e)
@@ -1236,6 +1266,34 @@ def _run_report(
         _print_error(f"Run directory '{run_dir_path.name}' is currently {status} and does not contain a manifest.json.")
         print(file=sys.stderr)
 
+        def _emit_lock_only_crash_banner() -> None:
+            if section is not None:
+                return
+            try:
+                from pubrun.report.crash_diag import diagnose_run, format_crash_banner
+
+                diag = diagnose_run(
+                    run_dir_path,
+                    manifest=None,
+                    lock_data=(run_info.lock_data if run_info else None),
+                    run_status="crashed",
+                )
+                run_ref = (
+                    run_info.run_id
+                    if run_info is not None and run_info.run_id
+                    else run_dir_path.name
+                )
+                banner_text = format_crash_banner(
+                    diag,
+                    run_ref=run_ref,
+                    use_color=_out.use_color(sys.stderr),
+                )
+                if banner_text:
+                    print(banner_text, file=sys.stderr)
+                    print("", file=sys.stderr)
+            except Exception:
+                pass
+
         if run_info:
             print("Run Details (from lock file):", file=sys.stderr)
             print(f"  - Run ID:    {run_info.run_id or '-'}", file=sys.stderr)
@@ -1284,12 +1342,15 @@ def _run_report(
                 print(f"Status: {bold}{yellow}STILL RUNNING{rst}\n", file=sys.stderr)
             else:
                 print(f"Status: {bold}{red}CRASHED{rst}\n", file=sys.stderr)
+                _emit_lock_only_crash_banner()
                 from pubrun.status import (
                     can_safely_auto_close_crashed_run,
                     close_out_crashed_run,
                 )
                 if can_safely_auto_close_crashed_run(run_dir_path, run_info.lock_data):
                     close_out_crashed_run(run_dir_path, run_info.lock_data)
+        elif status != "running":
+            _emit_lock_only_crash_banner()
 
         # Tail error logs (last 10 lines in O(1) memory)
         log_file = None
@@ -1526,56 +1587,200 @@ def _run_inspect(
     preflight: bool = False,
     fail_on: Optional[str] = None,
     output_dir: Optional[str] = None,
+    last_failed: bool = False,
 ) -> None:
-    """Assess a completed run's reproducibility evidence and optional offline preflight.
+    """Assess a run's reproducibility evidence, crash root cause, and optional offline preflight.
 
     Hydrates parent ``meta_ref`` context via ``hydrate_manifest_with_report``, delegates
-    to the shared reproducibility assessment engine, and renders terse summary, detailed
-    category/finding output, or structured JSON preserving top-level ``findings``.
+    to the shared reproducibility assessment and crash diagnostics engines, supports
+    lock-only crashed runs and ``--last-failed`` selection, and renders terse summary,
+    detailed category/finding output, or structured JSON preserving top-level ``findings``.
     """
-    try:
-        manifest_path = _get_manifest_path(
-            run_dir or "", filter_str=filter_str, status_filter=status_filter,
-            older_than=older_than, exit_code=exit_code, not_filter_str=not_filter_str,
-            not_status_filter=not_status_filter, output_dir=output_dir,
+    if last_failed:
+        if run_dir:
+            _print_error("--last-failed cannot be combined with a positional RUN selector.")
+            sys.exit(2)
+        if status_filter is not None or not_status_filter is not None:
+            _print_error("--last-failed cannot be combined with -s/--status or -S/--not-status.")
+            sys.exit(2)
+
+    manifest_path: Optional[str] = None
+    crashed_run_dir: Optional[Path] = None
+    crashed_run_info: Optional[Any] = None
+
+    if last_failed:
+        runs_dir = _resolve_output_base_dir(output_dir)
+        if not runs_dir.exists() or not runs_dir.is_dir():
+            _print_error(
+                f"Runs directory '{runs_dir}' not found. "
+                "Run a tracked script first or pass --dir (use 'pubrun status' to list runs)."
+            )
+            sys.exit(1)
+
+        from pubrun.status import (
+            STATUS_BROKEN_PIPE,
+            STATUS_CRASHED,
+            STATUS_FAILED,
+            STATUS_INTERRUPTED,
+            filter_runs,
+            scan_runs,
         )
-    except RunInProgressOrCrashedError as e:
-        _print_error(f"Run '{e.run_dir.name}' is still running or crashed (no manifest.json yet).")
-        sys.exit(1)
-    except FileNotFoundError as e:
-        _print_error(str(e))
-        sys.exit(1)
 
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as fh:
-            manifest = json.load(fh)
-    except Exception as e:
-        _print_error(f"Failed to read manifest: {e}")
-        sys.exit(1)
+        all_runs = scan_runs(str(runs_dir), keep_manifest=False)
+        try:
+            candidates = filter_runs(
+                all_runs,
+                filter_str=filter_str,
+                older_than=older_than,
+                exit_code=exit_code,
+                not_filter_str=not_filter_str,
+            )
+        except ValueError as e:
+            _print_error(str(e))
+            sys.exit(1)
 
-    import socket
-    try:
-        current_hostname = socket.gethostname()
-    except Exception:
-        current_hostname = None
+        failed_statuses = (
+            STATUS_FAILED,
+            STATUS_CRASHED,
+            STATUS_INTERRUPTED,
+            STATUS_BROKEN_PIPE,
+        )
+        selected_run = None
+        for candidate in candidates:
+            if candidate.status in failed_statuses or (
+                candidate.exit_code is not None and candidate.exit_code != 0
+            ):
+                selected_run = candidate
+                break
 
-    from pubrun.report.utils import hydrate_manifest_with_report
+        if selected_run is None:
+            _print_error(f"No failed or crashed runs found in '{runs_dir}'.")
+            sys.exit(1)
+
+        _out.info(f"Auto-detected last failed run: {selected_run.run_dir}")
+        cand_manifest = selected_run.run_dir / "manifest.json"
+        if cand_manifest.exists():
+            manifest_path = str(cand_manifest)
+        else:
+            crashed_run_dir = selected_run.run_dir
+            crashed_run_info = selected_run
+    else:
+        try:
+            manifest_path = _get_manifest_path(
+                run_dir or "", filter_str=filter_str, status_filter=status_filter,
+                older_than=older_than, exit_code=exit_code, not_filter_str=not_filter_str,
+                not_status_filter=not_status_filter, output_dir=output_dir,
+            )
+        except RunInProgressOrCrashedError as e:
+            if e.run_info is not None and e.run_info.status == "running":
+                _print_error(f"Run '{e.run_dir.name}' is still running or crashed (no manifest.json yet).")
+                sys.exit(1)
+            crashed_run_dir = e.run_dir
+            crashed_run_info = e.run_info
+        except FileNotFoundError as e:
+            _print_error(str(e))
+            sys.exit(1)
+
     from pubrun.report.checks import should_fail_strict
+    from pubrun.report.crash_diag import (
+        diagnose_run,
+        format_crash_diagnosis_detail,
+        format_crash_diagnosis_terse,
+    )
     from pubrun.report.reproducibility import (
+        NON_GUARANTEE_DISCLAIMER,
         format_reproducibility_detail,
         format_reproducibility_summary,
     )
 
-    hydrated, _hydration_warnings, hydration_report = hydrate_manifest_with_report(
-        manifest_path, manifest
-    )
-    assessment = _assess_cli_run(
-        hydrated,
-        manifest_path=manifest_path,
-        hydration_report=hydration_report,
-        current_hostname=current_hostname,
-        preflight=preflight,
-    )
+    if manifest_path is None:
+        assert crashed_run_dir is not None
+        if crashed_run_info is not None and crashed_run_info.status == "running":
+            _print_error(f"Run '{crashed_run_dir.name}' is still running or crashed (no manifest.json yet).")
+            sys.exit(1)
+
+        crash_diagnosis = diagnose_run(
+            crashed_run_dir,
+            manifest=None,
+            lock_data=(crashed_run_info.lock_data if crashed_run_info else None),
+            run_status="crashed",
+        )
+        top_cause = crash_diagnosis.get("top_cause") if isinstance(crash_diagnosis, dict) else None
+        raw_sugs = top_cause.get("suggestions") if isinstance(top_cause, dict) else None
+        diag_sugs = [
+            s for s in (raw_sugs or []) if isinstance(s, str) and s.strip()
+        ]
+        default_next = (
+            "Review the crash root-cause diagnosis and run logs, then re-run once the failure is resolved."
+        )
+        next_actions = diag_sugs if diag_sugs else [default_next]
+        assessment: Dict[str, Any] = {
+            "schema_version": "1.0",
+            "mode": "preflight" if preflight else "manifest",
+            "summary": (
+                f"Run '{crashed_run_dir.name}' crashed before writing manifest.json; "
+                "reproducibility evidence could not be fully assessed."
+            ),
+            "next_action": next_actions[0],
+            "next_actions": next_actions,
+            "disclaimer": NON_GUARANTEE_DISCLAIMER,
+            "categories": [],
+            "findings": [
+                {
+                    "severity": "warn",
+                    "impact": "material",
+                    "code": "run_not_finalized",
+                    "evidence_status": "missing",
+                    "message": (
+                        f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json); "
+                        "only lock, log, and event crash diagnostics are available."
+                    ),
+                    "suggestion": default_next,
+                }
+            ],
+            "parent_metadata": None,
+            "preflight": {
+                "requested": bool(preflight),
+                "status": "not_checked",
+                "counts": {
+                    "match": 0,
+                    "mismatch": 0,
+                    "portability_diff": 0,
+                    "unknown": 0,
+                    "not_checked": 0,
+                },
+                "checks": [],
+            },
+            "crash_diagnosis": crash_diagnosis,
+        }
+    else:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as fh:
+                manifest = json.load(fh)
+        except Exception as e:
+            _print_error(f"Failed to read manifest: {e}")
+            sys.exit(1)
+
+        import socket
+        try:
+            current_hostname = socket.gethostname()
+        except Exception:
+            current_hostname = None
+
+        from pubrun.report.utils import hydrate_manifest_with_report
+
+        hydrated, _hydration_warnings, hydration_report = hydrate_manifest_with_report(
+            manifest_path, manifest
+        )
+        assessment = _assess_cli_run(
+            hydrated,
+            manifest_path=manifest_path,
+            hydration_report=hydration_report,
+            current_hostname=current_hostname,
+            preflight=preflight,
+        )
+        crash_diagnosis = diagnose_run(Path(manifest_path).parent, hydrated)
+        assessment["crash_diagnosis"] = crash_diagnosis
 
     if as_json:
         print(_dump_strict_json(assessment, indent=2))
@@ -1595,6 +1800,16 @@ def _run_inspect(
 
         header = "pubrun inspect --preflight" if preflight else "pubrun inspect"
         print(f"{header}:")
+        if isinstance(crash_diagnosis, dict) and crash_diagnosis.get("applicable"):
+            crash_text = (
+                format_crash_diagnosis_detail(crash_diagnosis, use_color=use_color)
+                if show_suggestions
+                else format_crash_diagnosis_terse(crash_diagnosis, use_color=use_color)
+            )
+            if crash_text:
+                print(crash_text)
+                print()
+
         if show_suggestions:
             detail_assessment = (
                 {
@@ -3803,17 +4018,24 @@ def main(argv: Optional[List[str]] = None) -> None:
     # ---------------- Inspect Subparser ----------------
     inspect_parser = subparsers.add_parser(
         "inspect",
-        help="Assess a completed run's reproducibility evidence and optional offline preflight.",
+        help="Assess a run's reproducibility evidence, crash root cause, and optional offline preflight.",
         description=(
-            "Report-only, post-hoc reproducibility assessment of a completed run's manifest. "
-            "If the run references a parent meta.json snapshot (created by `pubrun meta` and "
-            "linked via PUBRUN_META_REF or [core].meta_ref), inspect hydrates shared hardware, "
-            "host, git, and package metadata from that parent snapshot before evaluating seven "
-            "structured evidence categories. Pass --preflight to run a read-only offline "
-            "comparison against the current machine. Prints a prominent banner when the "
-            "inspecting host differs from where the run executed (e.g. HPC head node vs compute node)."
+            "Report-only, post-hoc reproducibility assessment and crash root-cause diagnosis of a run. "
+            "For failed, crashed, or interrupted runs (including lock-only crashed runs without a "
+            "manifest.json), inspect evaluates ranked crash root causes (GPU OOM, host OOM, disk "
+            "space or quota exhaustion, timeout, signal abort, and network I/O wait) alongside "
+            "reproducibility evidence. Use --last-failed to automatically select and diagnose the "
+            "most recent failed or crashed run. If the run references a parent meta.json snapshot "
+            "(created by `pubrun meta` and linked via PUBRUN_META_REF or [core].meta_ref), inspect "
+            "hydrates shared hardware, host, git, and package metadata from that parent snapshot "
+            "before evaluating seven structured evidence categories. Pass --preflight to run a "
+            "read-only offline comparison against the current machine. Prints a prominent banner "
+            "when the inspecting host differs from where the run executed (e.g. HPC head node vs "
+            "compute node)."
         ),
-        epilog=f"Examples:\n  {prog_name} inspect\n  {prog_name} inspect 1 --show-suggestions\n"
+        epilog=f"Examples:\n  {prog_name} inspect\n  {prog_name} inspect --last-failed\n"
+               f"  {prog_name} inspect --last-failed -v\n"
+               f"  {prog_name} inspect 1 --show-suggestions\n"
                f"  {prog_name} inspect runs/pubrun-XYZ --preflight\n"
                f"  {prog_name} inspect runs/pubrun-XYZ --preflight --fail-on mismatch\n"
                f"  {prog_name} inspect -f train.py --json",
@@ -3821,9 +4043,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
     inspect_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help=_RUN_HELP)
     inspect_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
-    inspect_parser.add_argument("--show-suggestions", "-v", action="store_true", help="Show per-category status, preflight checks, and per-finding detail with next steps.")
+    inspect_parser.add_argument(
+        "--last-failed",
+        action="store_true",
+        help="Automatically select and diagnose the most recent failed, crashed, or interrupted run (cannot be combined with RUN, -s/--status, or -S/--not-status).",
+    )
+    inspect_parser.add_argument("--show-suggestions", "-v", action="store_true", help="Show per-category status, preflight checks, full crash evidence, and per-finding detail with next steps.")
     inspect_parser.add_argument("--preflight", action="store_true", help="Run read-only offline comparison of supported recorded requirements against the current environment.")
-    inspect_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the full structured reproducibility assessment as JSON (preserving top-level 'findings').")
+    inspect_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the full structured reproducibility assessment and crash_diagnosis as JSON (preserving top-level 'findings').")
     inspect_parser.add_argument("--strict", action="store_true", help="Exit 1 when the strict threshold triggers (defaults to 'warn' unless --fail-on is given).")
     inspect_parser.add_argument(
         "--fail-on",
@@ -3953,12 +4180,17 @@ def main(argv: Optional[List[str]] = None) -> None:
     # ---------------- Diff Subparser ----------------
     diff_parser = subparsers.add_parser(
         "diff",
-        help="Compare two execution traces and highlight differences.",
-        description="Compare two execution traces and highlight differences.",
+        help="Compare two execution traces and highlight semantic and regression differences.",
+        description=(
+            "Compare two execution traces and highlight manifest differences along with "
+            "phase timing deltas (from events.jsonl), semantic data_files deltas, resource "
+            "and node contention deltas, and optional read-only git code diffs (--git-diff)."
+        ),
         epilog=(
             "Examples:\n"
             f"  {prog_name} diff\n"
             f"  {prog_name} diff 2 1 --deep --same\n"
+            f"  {prog_name} diff runs/pubrun-A runs/pubrun-B --git-diff\n"
             f"  {prog_name} diff runs/pubrun-A runs/pubrun-B --json"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter
@@ -3972,7 +4204,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         const=True,
         help="Export cleaned manifests to .pubrun_diff_A_<run>_clean.<fmt> and .pubrun_diff_B_<run>_clean.<fmt> in the current directory ('txt' or 'json'; default from [diff].export_format, which defaults to 'txt').",
     )
-    diff_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the structured diff report as strict JSON to stdout (cannot be combined with --export).")
+    diff_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit the structured diff report and regression extensions as strict JSON to stdout (cannot be combined with --export).")
+    diff_parser.add_argument("--git-diff", action="store_true", help="Include a read-only git diff summary and bounded patch between the two runs' recorded commits (cannot be combined with --export).")
     diff_parser.add_argument("--no-color", action="store_true", help="Disable ANSI color output.")
     diff_parser.add_argument("--color", action="store_true", help="Force ANSI color output.")
 
@@ -4468,6 +4701,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             table=getattr(args, "table", False),
             output_dir=getattr(args, "dir", None),
             as_json=getattr(args, "as_json", False),
+            git_diff=getattr(args, "git_diff", False),
         )
         executed = True
 
@@ -4504,6 +4738,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             preflight=getattr(args, "preflight", False),
             fail_on=getattr(args, "fail_on", None),
             output_dir=getattr(args, "dir", None),
+            last_failed=getattr(args, "last_failed", False),
         )
         executed = True
 
