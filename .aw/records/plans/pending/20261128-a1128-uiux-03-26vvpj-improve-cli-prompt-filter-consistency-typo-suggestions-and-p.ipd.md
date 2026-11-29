@@ -6,7 +6,9 @@
 - Scope: CLI ergonomics, prompt/warning consistency, and Python API `diff()` usability (`src/pubrun/`)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/core.py, tests/test_cli_negative_paths.py, tests/test_cli_seams.py, tests/test_combined.py, tests/test_explicit_api.py
 - Item-Dependencies: executed:ycln5u
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
 - Set: a1128-uiux
@@ -17,8 +19,9 @@
 
 ## Workflow history
 
-- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 7 changes (`UX-10` through `UX-16`).
+- 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`); updated `E-02`, proposed changes, and `V-02`/`V-05` accordingly.
+- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 7 changes (`UX-10` through `UX-16`).
 
 ## Goal
 
@@ -86,7 +89,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 | UX-11 | Medium | Low (Usability) | Novice, Power user | Live verification on closed stdin (`input=""`): `pubrun roots prune` exits `1` with `[ERROR]` naming `--yes`/`--dry-run`, whereas `pubrun clean` dumps the candidate table, prints `"Cleanup cancelled."`, and exits `0`; `pubrun --create-config` prints `"Configuration abandoned."` without suggesting `pubrun init` or a path; and `_run_combined` (>250 MB) cancels with exit `0` without naming `-y/--yes`. |
 | UX-12 | Medium | Low (Usability) | Novice, UI/UX engineer | Live verification (`python3 -m pubrun stats`): `_SubcommandAwareArgumentParser.error` in `src/pubrun/__main__.py` lists `_PRIMARY_COMMANDS` in unsorted parser-registration order (`init, report-bug, cite, ...`) and offers no close-match suggestion (unlike `pubrun.start()` in `src/pubrun/core.py`, which uses `difflib.get_close_matches`). |
 | UX-13 | Low | Low (Usability) | Power user, UI/UX engineer | `src/pubrun/__main__.py` (`exec_parser`, `--file-level`) restricts `choices` to `["none", "name", "stat", "realpath", "hash"]`, omitting `"sample_hash"`, even though `src/pubrun/core.py` (`_FILE_IO_LEVELS`) and `src/pubrun/exec_wrapper/runner.py` (`run_exec`) pass `file_level` straight through to `register_file_provenance`. |
-| UX-14 | Low | Low (Usability) | Novice, Power user | `parse_duration` in `src/pubrun/report/diagnostics.py` rejects whitespace between number and unit (such as `"10 m"`), whereas `_parse_older_than_days` in `src/pubrun/status.py` accepts it. Also `--last` help in `src/pubrun/__main__.py` omits that bare numbers mean seconds and that `'d'` is valid. |
+| UX-14 | Low | Low (Usability) | Novice, Power user | `parse_duration` in `src/pubrun/report/diagnostics.py` currently relies on `float()` whitespace tolerance rather than explicit `.strip()` normalization on `raw[:-1]` (unlike `_parse_older_than_days` in `src/pubrun/status.py`) and lacks behavioral test coverage for `"10 m"`. Also `--last` help in `src/pubrun/__main__.py` omits that bare numbers mean seconds and that `'d'` is valid. |
 | UX-15 | Low | Low (Usability) | Power user, UI/UX engineer | `src/pubrun/__main__.py` (`main` `--show-config`) prints raw `"[WARN ] ..."` instead of `_out.warn(...)`, and `_run_combined` prints raw `"Warning: ..."` instead of `_out.warn(...)`. In `src/pubrun/status.py` (`clean_runs`), the confirmation table switches to left-aligned unstyled columns that misalign against the candidate table printed above it. |
 | UX-16 | Medium | Low (Usability) | Power user, Novice | `pubrun.diff()` in `src/pubrun/core.py` annotates `run_dir_a: str, run_dir_b: str` (failing `mypy` when callers pass `run.run_dir`, which is a `Path`) and unconditionally computes `Path(d) / "manifest.json"` (raising `FileNotFoundError` on `.../manifest.json/manifest.json` when given a manifest file path directly, unlike CLI `pubrun diff`). |
 
@@ -105,11 +108,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
    - In `src/pubrun/status.py` (`clean_runs`), format the confirmation summary table with the same column alignment (`#`, `EXIT`, `AGE`, `SIZE` right-aligned) and styling as the candidate table.
    - Remediation Risk: Low.
 3. **`src/pubrun/report/diagnostics.py` and `src/pubrun/__main__.py` (`UX-14`):**
-   - In `parse_duration`, strip whitespace around `num_str = raw[:-1].strip()` so `"10 m"` parses cleanly like `_parse_older_than_days`.
+   - In `parse_duration`, explicitly strip whitespace around `num_str = raw[:-1].strip()` (matching `_parse_older_than_days` rather than relying on `float()` whitespace tolerance) and pin `"10 m"` with a behavioral test.
    - Update `--last` help on `res_parser`, `cpu_parser`, and `mem_parser` to read `"Only show the last X seconds, minutes, hours, or days of data (e.g. '30s', '10m', '2h', '1d'; bare numbers are seconds)."`
    - Remediation Risk: Low.
 4. **`src/pubrun/core.py` (`UX-16`):**
-   - Widen `diff()` parameter annotations to `run_dir_a: Union[str, os.PathLike[str]]` (using `Union[str, os.PathLike]` for Python 3.8 compatibility!) and `run_dir_b: Union[str, os.PathLike]`.
+   - Widen `diff()` parameter annotations to `run_dir_a: Union[str, os.PathLike]` and `run_dir_b: Union[str, os.PathLike]` (Python 3.8 compatible), and widen the inner helper `_load(d: Union[str, os.PathLike]) -> dict` to match.
    - In `diff._load()`, resolve `raw_path = Path(os.fspath(d))`; if `raw_path.is_file() and raw_path.name == "manifest.json"`, load `raw_path` directly instead of appending `"/manifest.json"`.
    - Remediation Risk: Low.
 5. **`tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_combined.py`, and `tests/test_explicit_api.py`:**
@@ -120,6 +123,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Unifying bare-number duration units between `--last` (seconds) and `--older-than` (days) (`UX-18`) is deferred due to Medium-High Functionality risk; only whitespace parity and explicit help text are in scope here.
+  - Carrier-Declined: Breaking CLI change for existing scripts; intentionally not scheduled unless a future major version unifies duration flags.
 
 ## Scope check
 
@@ -178,4 +182,8 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan must be reviewed and explicitly approved by a human (`- Status: approved`) before execution, and executes only after `ycln5u` reaches `executed`. Do not auto-execute. When approved, execute each `E-*` item, verify every `V-*` item in a separate pass with pasted evidence, commit only scoped paths via `aw commit`, and move this IPD to `.aw/records/plans/executed/` as a post-gate step.
+This plan must be reviewed and explicitly approved by a human (`- Status: approved`) with all blocking open questions resolved before execution, and executes only after `ycln5u` reaches `executed`. Do not auto-execute. When approved:
+1. Execute each `E-*` item within `- Scope-Paths:`; any edit outside `- Scope-Paths:` or any declared path left unmodified must be justified at finalize time with `--scope-reason` / `--scope-ack`.
+2. Verify every `V-*` item in a separate pass; you MUST paste the actual runner output for every test and type-check command (never claim success without running it).
+3. Commit only scoped paths via `aw commit` and never push.
+4. Complete the lifecycle transition through `aw ipd finalize` (never a hand-rolled `git mv` to `.aw/records/plans/executed/`): when running under a runner (`aw oc run` / `aw agy run`), the runner owns `aw ipd finalize`; in a standalone execution, the executor runs `aw ipd finalize 26vvpj` after all `E-*` items are `performed` and all `V-*` items are `pass`.
