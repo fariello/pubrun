@@ -211,7 +211,7 @@ The `pubrun` CLI (and its convenient shorthand alias `pbr`) provides a family of
 
 **Selecting a run.** Any command that takes a run accepts a **recency index** (`1` = most recent run, `2` = second most recent, and so on), a run-id prefix, or a directory path, e.g. `pubrun show 1`, `pubrun res 2`, `pubrun diff 1 2`. `pubrun status` prints the index in a leading `#` column.
 
-**Output conventions.** Status lines use consistent, `NO_COLOR`-aware prefixes (`[INFO ]`, `[ OK  ]`, `[WARN ]`, `[ERROR]`, `[DEBUG]`) so output is easy to scan and grep (match on the level word, not the brackets).
+**Output conventions.** Status lines use consistent, `NO_COLOR`-aware prefixes (`[INFO ]`, `[ OK  ]`, `[WARN ]`, `[ERROR]`, `[DEBUG]`) so output is easy to scan and grep (match on the level word, not the brackets). All seven read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, and `res`) also support strict Request for Comments (RFC) 8259 `--json` and `--jsonl` output carrying top-level `schema_version` (`"1.0"`) and `pubrun_version` on `stdout`, with warnings routed to `stderr` and deterministic `0`/`1`/`2` exit codes (`--json` and `--jsonl` cannot be combined; exits `2`).
 
 ### `pubrun init`
 Initialize pubrun in the current project (writes a commented `.pubrun.toml`) and prints getting-started guidance.
@@ -243,9 +243,9 @@ pubrun self-check --strict           # exit non-zero if any warning fired
 ```
 
 ### `pubrun inspect`
-Assess a run's reproducibility evidence and diagnose failed or crashed runs (GPU OOM, host OOM, disk space/quota, timeout, signal abort, and network I/O wait, including lock-only crashes without a `manifest.json`). Pass `--last-failed` to target the most recent failed or crashed run automatically, `-v` for full itemized evidence, or `--preflight` for a read-only offline comparison against the current environment.
+Assess a run's reproducibility evidence and diagnose failed or crashed runs (GPU OOM, host OOM, disk space/quota, timeout, signal abort, and network I/O wait, including lock-only crashes without a `manifest.json`). Pass `--last-failed` to target the most recent failed or crashed run automatically, `-v` for full itemized evidence, `--preflight` for a read-only offline comparison against the current environment, or `--json`/`--jsonl` for versioned machine-readable output.
 ```bash
-pubrun inspect [RUN_DIR] [--show-suggestions] [--preflight]
+pubrun inspect [RUN_DIR] [--show-suggestions] [--preflight] [--json | --jsonl]
 pubrun inspect --last-failed -v
 ```
 
@@ -295,11 +295,12 @@ pubrun combined [RUN_ID ...] --output combined.log
 ```
 
 ### `pubrun diff`
-Generates a semantic comparison between two execution traces, highlighting phase timing (`events.jsonl`), path-keyed `data_files`, and resource/node contention deltas alongside structural manifest changes. `--standard` (the default) filters volatile noise and **summarizes** high-volume sections (e.g. subprocess counts) so it stays concise; `--basic` shows only high-signal user-facing changes; `--deep` shows everything. Add `--table` for a compact aligned view or `--git-diff` for an opt-in read-only code diff between recorded commits.
+Generates a semantic comparison between two execution traces, highlighting phase timing (`events.jsonl`), path-keyed `data_files`, and resource/node contention deltas alongside structural manifest changes. `--standard` (the default) filters volatile noise and **summarizes** high-volume sections (e.g. subprocess counts) so it stays concise; `--basic` shows only high-signal user-facing changes; `--deep` shows everything. Add `--table` for a compact aligned view, `--git-diff` for an opt-in read-only code diff between recorded commits, or `--json`/`--jsonl` for versioned machine-readable output.
 ```bash
 pubrun diff ./runs/pubrun-A ./runs/pubrun-B          # standard (default)
 pubrun diff A B --basic --table                      # concise, tabular
 pubrun diff A B --git-diff                           # include read-only git code diff
+pubrun diff A B --json                               # versioned JSON report (--jsonl for per-change lines)
 ```
 
 ### `pubrun exec`
@@ -317,26 +318,26 @@ pubrun meta --out ./runs/meta.json --deep
 ```
 
 ### `pubrun methods`
-Translates raw JSON diagnostic payloads into publication-ready methodology paragraphs.
+Translates raw JSON diagnostic payloads into publication-ready methodology paragraphs (Markdown or LaTeX), or emits versioned structured output with `--json` / `--jsonl`.
 ```bash
-pubrun methods [RUN_DIR] --format markdown|latex
+pubrun methods [RUN_DIR] --format markdown|latex [--json | --jsonl]
 ```
 
 ### `pubrun show`
-A diagnostic viewer that surfaces execution timing, hardware, dependencies, and codebase drift. Pass an optional section (`logs`, `env`, or `packages`) before or after the run selector (`pubrun show 1 env` or `pubrun show env 1`), or use the standard run filters (`-n`, `-f`, `-s`) to inspect several runs. (The name `report` remains as a backward-compatible alias.)
+A diagnostic viewer that surfaces execution timing, hardware, dependencies, and codebase drift. Pass an optional section (`logs`, `env`, or `packages`) before or after the run selector (`pubrun show 1 env` or `pubrun show env 1`), use the standard run filters (`-n`, `-f`, `-s`) to inspect several runs, or pass `--json` / `--jsonl` for versioned structured output (`show logs --jsonl` streams unbounded log lines). (The name `report` remains as a backward-compatible alias.)
 ```bash
 pubrun show ./runs/pubrun-A env --deep  # single run, optional section
 pubrun show env 1                       # section-first form for most recent run
 pubrun show -n 2 --deep                 # two most recent runs
-pubrun show -f train.py                 # runs matching script/arg filter
+pubrun show -f train.py --json          # structured JSON report (--jsonl for streaming records)
 ```
 
 ### `pubrun show config`
-Inspect the resolved configuration for three contexts, and see how any ambiguity resolved (keys overridden by a higher-precedence layer are annotated; add `--all` to annotate every key's source).
+Inspect the resolved configuration for three contexts, and see how any ambiguity resolved (keys overridden by a higher-precedence layer are annotated; add `--all` to annotate every key's source, or `--json`/`--jsonl` for structured output).
 ```bash
-pubrun show config              # what `import pubrun` would use right now, in this directory
-pubrun show run config [<id>]   # the config a past run actually used (default: most recent)
-pubrun show default config      # the shipped built-in defaults only
+pubrun show config [--json | --jsonl]              # what `import pubrun` would use right now, in this directory
+pubrun show run config [<id>] [--json | --jsonl]   # the config a past run actually used (default: most recent)
+pubrun show default config [--json | --jsonl]      # the shipped built-in defaults only
 ```
 See the [CLI Reference](https://github.com/fariello/pubrun/blob/main/docs/cli.md) for details.
 
@@ -347,11 +348,11 @@ pubrun rerun ./runs/pubrun-A [--preflight]
 ```
 
 ### `pubrun res` / `pubrun cpu` / `pubrun mem`
-Render resource-utilization charts over a run's lifecycle: `res` shows the comprehensive picture (**peak/avg/min** for CPU and memory for the main process, and the process tree when captured, plus system memory/load/iowait and per-process I/O), while `cpu` and `mem` show a single focused chart. (`resources` remains as a backward-compatible alias of `res`.)
+Render resource-utilization charts over a run's lifecycle, or emit structured summaries and samples with `--json` / `--jsonl`: `res` shows the comprehensive picture (**peak/avg/min** for CPU and memory for the main process, and the process tree when captured, plus system memory/load/iowait and per-process I/O), while `cpu` and `mem` show a single focused chart. (`resources` remains as a backward-compatible alias of `res`.)
 ```bash
-pubrun res [RUN_DIR]
-pubrun cpu [RUN_DIR]
-pubrun mem [RUN_DIR]
+pubrun res [RUN_DIR] [--json | --jsonl]
+pubrun cpu [RUN_DIR] [--json | --jsonl]
+pubrun mem [RUN_DIR] [--json | --jsonl]
 ```
 
 ### `pubrun run`
@@ -362,13 +363,14 @@ pubrun run --mode nopatch -- python train.py
 ```
 
 ### `pubrun status`
-Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks.
+Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks and supports `--json` / `--jsonl` for versioned machine-readable output.
 ```bash
 pubrun status              # Compact table of all runs (with a leading # recency index)
 pubrun status -v           # Verbose listing with PID, RSS, CPU, events
 pubrun status 1            # Inspect the most recent run (recency index)
 pubrun status a3f9         # Inspect a specific run by ID prefix
 pubrun status --dir /path  # Scan a non-default output directory
+pubrun status --json       # Versioned JSON listing (--jsonl for one run per line)
 ```
 
 ### `pubrun ui`

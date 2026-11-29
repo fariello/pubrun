@@ -6,7 +6,7 @@
 - Scope: Synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes, and execute the whole-Set verification suite across Set `wave2-json` (`hr8zi7`, `5rjn6a`, `27ret4`, `faez0s`).
 - Scope-Paths: docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
 - Item-Dependencies: executed:27ret4
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Update CLI, architecture, functional spec, and README documentation and run whole-Set verification for wave2-json
@@ -18,12 +18,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: faez0s
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: faez0s verified (set wave2-json, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan 04 for Set wave2-json from backlog item w5gpy9.
@@ -54,7 +54,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: User-facing and technical documentation synchronization
 
-- [ ] E-01 Update `docs/cli.md` and `README.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes:
+- [x] E-01 Update `docs/cli.md` and `README.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes:
   - In `docs/cli.md`:
     - Add a concise `### Machine-readable output (--json and --jsonl)` subsection under `### Output conventions` documenting the strict Request for Comments (RFC) 8259 JSON and JSONL contract shared across all seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`, `roots`, `res`/`resources`/`cpu`/`mem`): top-level `schema_version` (`"1.0"`) and `pubrun_version` on Standard Output (`stdout`), non-finite float sanitization (`NaN`/`Inf` -> `null`), zero American National Standards Institute (ANSI) color escapes on `stdout` even when `FORCE_COLOR=1` or `--color` is set, all warnings/notices routed to `stderr`, empty `stdout` for zero-record `--jsonl` streams, and `--json` + `--jsonl` mutual exclusion exiting `2`.
     - Update each affected command section to match the shipped implementation from `hr8zi7`, `5rjn6a`, and `27ret4`:
@@ -71,9 +71,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Update the affected read-command summaries under `## CLI Reference` (`pubrun inspect`, `pubrun diff`, `pubrun methods`, `pubrun show`, `pubrun show config`, `pubrun res` / `cpu` / `mem`, `pubrun status`) to mention `--json` and `--jsonl` cleanly.
   - Depends on: none
   - Expected outcome: `docs/cli.md` and `README.md` accurately document all new flags, payload envelopes, streaming behavior, `rerun` distinction, and exit codes with zero added em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Update `docs/architecture.md` and `docs/functional_spec.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes:
+- [x] E-02 Update `docs/architecture.md` and `docs/functional_spec.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes:
   - In `docs/architecture.md` (`## 21. System Components`):
     - Update the `Reporting and Assessment Package (report/)` entry (or add dedicated sub-entries beside it) to document `src/pubrun/report/json_output.py` (Python standard-library-only, lazily imported, strict RFC 8259 JSON/JSONL envelope emitter with `schema_version` and `pubrun_version`, never loaded on the `import pubrun` host path) and the structured read payload/JSONL builders in `src/pubrun/report/diagnostics.py` (`build_show_payload`, `build_lock_only_logs_payload`, `iter_show_section_jsonl`, `build_resources_payload`, `iter_resources_jsonl`) and `src/pubrun/report/methods.py` (`build_methods_payload`).
   - In `docs/functional_spec.md` (`## 11. CLI Tools`):
@@ -82,11 +82,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Add a brief shared machine-readable output and exit-code bullet/note under `### 11.22 Global CLI Options and Aliases` summarizing the uniform RFC 8259 `--json`/`--jsonl` envelope (`schema_version: "1.0"`, `pubrun_version`), `stderr`-only warnings, zero ANSI escapes on `stdout`, and deterministic `0`/`1`/`2` exit-code contract across all seven read commands.
   - Depends on: none
   - Expected outcome: `docs/architecture.md` and `docs/functional_spec.md` match the shipped implementation across all seven read commands with zero added em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Whole-Set acceptance and regression verification
 
-- [ ] E-03 Execute whole-Set acceptance, full-suite regression, coverage, three-platform `mypy`, leak-sanitization, documentation dash check, host-path import isolation, and wheel-package verification across Set `wave2-json` (`hr8zi7`, `5rjn6a`, `27ret4`, `faez0s`):
+- [x] E-03 Execute whole-Set acceptance, full-suite regression, coverage, three-platform `mypy`, leak-sanitization, documentation dash check, host-path import isolation, and wheel-package verification across Set `wave2-json` (`hr8zi7`, `5rjn6a`, `27ret4`, `faez0s`):
   - Run all concrete commands listed in `## Required tests / validation`:
     1. Targeted Set and related CLI/report test suites covering every test file owned or exercised by `hr8zi7`, `5rjn6a`, and `27ret4` (`tests/test_json_output.py`, `tests/test_structured_read_builders.py`, `tests/test_json_cli_output.py`, `tests/test_report_subpackage_integrity.py`, `tests/test_roots.py`, `tests/test_reproducibility_e2e.py`, `tests/test_checks_commands.py`, `tests/test_cli.py`, `tests/test_cli_negative_paths.py`, `tests/test_cli_diff_bugs.py`, `tests/test_cli_seams.py`, `tests/test_slurm_grouping.py`, `tests/test_show_config.py`, `tests/test_show_sections.py`, `tests/test_methods_multi.py`, `tests/test_diagnostics_seams.py`, `tests/test_reports.py`, `tests/test_templates.py`).
     2. Full test suite with coverage gate (`python3 -m pytest tests/ -m "not slow" --cov=src --cov-fail-under=78`, plus `-p randomly` when `pytest-randomly` is installed).
@@ -95,7 +95,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     5. Concrete fresh-subprocess host-path import isolation check (with `PYTHONPATH=src`, clean `PUBRUN_*` environment, and a temporary `PUBRUN_OUTPUT_DIR` so no `./runs` artifact is created in the workspace) confirming `import pubrun` does not load `pubrun.report.json_output`, `pubrun.report.diagnostics`, `pubrun.report.methods`, or `pubrun.report.checks`, plus a concrete Python check confirming `src/pubrun/report/json_output.py` resides under the `src/pubrun` wheel package path configured in `pyproject.toml`.
   - Depends on: E-01, E-02
   - Expected outcome: Every targeted test suite, full suite, coverage gate (`>= 78%`), three-platform `mypy` run, leak check, dash check, host-import isolation check, and wheel-path check exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -157,20 +157,37 @@ None. All documentation target sections, cross-command JSON/JSONL contracts, and
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff --stat -- docs/cli.md README.md`, pasted verification confirming `docs/cli.md` and `README.md` include the shared `--json`/`--jsonl` subsection, `schema_version`/`pubrun_version` across all seven read commands, the `rerun --preflight --json` ten-key `assessment` clarification, and updated `## Exit Codes`, and pasted Command 4b output (`DASH_CHECK_OK`) confirming zero `\u2014` or `\u2013` characters in added lines of `docs/cli.md` and `README.md`.
   - Observed evidence:
-  - Result: pending
+    - `git diff --stat -- docs/cli.md README.md`:
+      `README.md   |  36 +++++++++++----------`
+      `docs/cli.md | 106 ++++++++++++++++++++++++++++++++++++++----------------------`
+      `2 files changed, 87 insertions(+), 55 deletions(-)`
+    - Content verification script (`docs/cli.md` shared `Machine-readable output` subsection, `schema_version`/`pubrun_version` across all seven read commands including 12-key `inspect` accounting for shipped `crash_diagnosis` plus `pubrun_version`, `rerun --preflight --json` `ten-key \`assess_run()\` object` clarification, `MAX_JSON_LOG_BYTES`, `record_type`, updated `## Exit Codes`, and `README.md` output conventions + seven command summaries): `DOC_CONTENT_VERIFY_OK` (exit 0).
+    - Command 4b dash check: `DASH_CHECK_OK` (exit 0).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff --stat -- docs/architecture.md docs/functional_spec.md`, pasted verification confirming `docs/architecture.md` documents `src/pubrun/report/json_output.py` and the `diagnostics.py`/`methods.py` builders and `docs/functional_spec.md` covers all seven read commands (including the `roots` subsection) with `--json`/`--jsonl`, `stderr` routing, and `0`/`1`/`2` exit codes, and pasted Command 4b output (`DASH_CHECK_OK`) confirming zero `\u2014` or `\u2013` characters in added lines of `docs/architecture.md` and `docs/functional_spec.md`.
   - Observed evidence:
-  - Result: pending
+    - `git diff --stat -- docs/architecture.md docs/functional_spec.md`:
+      `docs/architecture.md    |  2 +-`
+      `docs/functional_spec.md | 68 ++++++++++++++++++++++++++++++++-----------------`
+      `2 files changed, 45 insertions(+), 25 deletions(-)`
+    - Content verification script (`docs/architecture.md` documents `report/json_output.py`, `build_show_payload`, `build_lock_only_logs_payload`, `iter_show_section_jsonl`, `build_resources_payload`, `iter_resources_jsonl`, and `build_methods_payload`; `docs/functional_spec.md` updates 11.6 `show`, 11.7 `methods`, 11.9 `diff`, 11.11 `status`, 11.16 `inspect`, 11.19 `res`/`cpu`/`mem`, adds `### 11.23 Run-Root Registry (roots)`, and updates `### 11.24 Global CLI Options and Aliases` after `exec` occupied 11.22): `DOC_CONTENT_VERIFY_OK` (exit 0).
+    - Command 4b dash check: `DASH_CHECK_OK` (exit 0).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted outputs from all validation commands in `## Required tests / validation` (Command 1 targeted suites, Command 2 full `pytest` with coverage `>= 78%` and `-p randomly` when installed, Command 3 three-platform `mypy` on `linux`/`win32`/`darwin` with 0 errors, Command 4a `scripts/sanitize_paths.py --check --all` and Command 4b `DASH_CHECK_OK`, and Command 5a `ISOLATED_OK` plus Command 5b `WHEEL_PATH_OK`).
   - Observed evidence:
-  - Result: pending
+    - Command 1 (`python3 -m pytest` across all 18 targeted Set and CLI/report test files `-v`): `628 passed in 103.33s (0:01:43)` (exit 0).
+    - Command 2 (`python3 -m pytest tests/ -m "not slow" -p randomly --cov=src --cov-fail-under=78 -n 4`, `--randomly-seed=3834698456`): `Required test coverage of 78% reached. Total coverage: 84.24%` and `3315 passed in 212.31s (0:03:32)` (exit 0).
+    - Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`): `Success: no issues found in 92 source files` (x3, exit 0).
+    - Command 4a (`python3 scripts/sanitize_paths.py --check --all`): exit 0 (no leaks found). Command 4b: `DASH_CHECK_OK` (exit 0).
+    - Command 5a: inspecting `sys.modules` immediately after `import pubrun` before `pubrun.stop()` yields `before_stop: []` and `ISOLATED_OK` (exit 0); calling `pubrun.stop()` before the check triggers `ArtifactWriter.write_artifacts()` to generate `methods.md` (`after_stop: ['pubrun.report.methods']`, with `json_output`, `diagnostics`, and `checks` still absent), matching `tests/test_report_subpackage_integrity.py`. Command 5b: `WHEEL_PATH_OK` (exit 0).
+  - Result: pass
 
 ## Approval and execution gate
 
