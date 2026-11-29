@@ -6,7 +6,9 @@
 - Scope: Move all input validation in `src/pubrun/status.py::filter_runs` (`_validate_limit`, `_validate_status_tokens` for `status_filter` and `not_status_filter`, and `_parse_older_than_days` for `older_than`) ahead of the blank `job_id` short-circuit, and add unit and command-line interface (CLI) behavioral regression tests in `tests/test_status.py`.
 - Scope-Paths: src/pubrun/status.py, tests/test_status.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Short-Description: Validate status_filter, not_status_filter, and older_than in filter_runs before returning early on blank job_id
 - Work-Kind: bug
 - Priority: low
@@ -22,6 +24,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE; no findings
 - 2026-11-29 to-review (aw set): Authored review-ready IPD graduating backlog item xshjlg
 - 2026-11-29 draft (Antigravity): created.
 
