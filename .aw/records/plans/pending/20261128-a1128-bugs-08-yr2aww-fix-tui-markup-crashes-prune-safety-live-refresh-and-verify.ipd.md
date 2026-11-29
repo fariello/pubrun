@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/app.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/widgets/resources.py, tests/test_tui_bugs.py
 - Item-Dependencies: executed:t2hiym, executed:ohej4n, executed:gjtlc8, executed:hm25wu, executed:4bmoz0, executed:jgjmr4, executed:d4fpad
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-bugs
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 6 changes plus whole-Set verification.
 
 ## Goal
@@ -31,7 +34,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Eliminate Rich/Textual `MarkupError` crashes and stripped UI text
 
-- [ ] E-01 Escape or wrap dynamic and bracket-bearing strings in `rich.text.Text(...)` or `markup=False` across `src/pubrun/tui/widgets/details.py` (`DataTable`), `actions.py` (`app.notify`, `ConfirmDeleteModal`), `config.py` (`app.notify`, `_SELECT_OPTIONS`, `Label`, `Static`, `Checkbox`), `diff.py` (`Select`), `viewer.py` (`Select`), and `resources.py` (error fallback) (`BUG-47`), with regression tests in `tests/test_tui_bugs.py`.
+- [ ] E-01 Escape or wrap dynamic and bracket-bearing strings in `rich.text.Text(...)` or `markup=False` across `src/pubrun/tui/widgets/details.py` (`DataTable`), `actions.py` (`app.notify`, `ConfirmDeleteModal`, `ConfirmBulkPruneModal`), `config.py` (`app.notify`, `_SELECT_OPTIONS`, `Label`, `Static`, `Checkbox`), `diff.py` (`Select`), `viewer.py` (`Select`), and `resources.py` (error fallback) (`BUG-47`), with regression tests in `tests/test_tui_bugs.py`.
   - Depends on: none
   - Expected outcome: Subprocess commands, paths, exception messages, and run IDs containing `[/...]` never raise `MarkupError`; and `[REDACTED]`, `[imports].mode`, and `[core].auto_start` render verbatim in notifications and the Config tab.
   - Execution state: pending
@@ -90,6 +93,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - `BUG-53`: Moving synchronous TUI I/O and subprocess calls (`copy_to_clipboard`, `archive_selected_run`, `run_bulk_prune`, `refresh_live_metrics`, `read_resource_series`) onto Textual `@work(thread=True)` worker threads with stale-selection guards — deferred with Remediation Risk **Medium-High** on **Complexity** and **Functionality** (widget thread-safety and test-harness timing sensitivity across Textual versions). The low-risk symlink and read-bound guard in `resources.py` is included in `E-03` (`BUG-52`).
+  - Carrier-Declined: deferred in Set `a1128-bugs` due to Medium-High Complexity and Functionality Remediation Risk (Textual widget thread-safety and test-harness timing sensitivity across Textual versions); low-risk symlink and read-bound guard is already included in `E-03` (`BUG-52`).
 
 ## Scope check
 
@@ -143,4 +147,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval (`- Status: approved`) is required before executing this plan. Commit only changed paths through `aw commit <plan> -- <paths>`, paste real runner output for every `V-*` item, and transition the plan to `.aw/records/plans/executed/` only after every `E-*` is `performed` and every `V-*` is `pass`.
+Human approval (`- Status: approved`) and resolution of all blocking open questions are required before executing this plan. Scope fence: edits are declared by `- Scope-Paths:`; any out-of-scope edit or unmodified declared path must be justified at finalize time (`--scope-reason` / `--scope-ack`). You MUST paste the actual runner output for every `V-*` item (never claim un-run success), commit only changed paths through `aw commit <plan> -- <paths>`, and never push without explicit human instruction. Lifecycle transition: once every `E-*` is `performed` and every `V-*` is `pass`, finalize via `aw ipd finalize` (owned by the runner when run by a runner, or by the executor when run standalone; never hand-roll `git mv` to `executed/`).
