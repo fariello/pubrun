@@ -6,7 +6,7 @@
 - Scope: Wire `pubrun bundle` into `src/pubrun/__main__.py` (supporting single-run, multi-run, `--all` + standard filters, `-o/--output`, `--format`, `--ro-crate`, `--license`, `--include-logs`, `--no-events`, `--redact-literal`, `--redact-pattern`, `--verify`, `--force`, and `--json` with deterministic `0`/`1`/`2` exit codes), add end-to-end CLI tests in `tests/test_bundle_cli.py`, synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md`, and execute the whole-Set test, coverage, three-platform `mypy`, and leak-sanitization verification suite for Set `wave2-bundle`.
 - Scope-Paths: src/pubrun/__main__.py, tests/test_bundle_cli.py, docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
 - Item-Dependencies: executed:tni9ek, executed:e2nz8u
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Wire pubrun bundle CLI subcommand, synchronize docs, and run end-to-end and full-suite verification
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 9po32s
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 9po32s verified (set wave2-bundle, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
