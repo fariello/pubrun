@@ -264,9 +264,9 @@ class TestParentRunDoubleTrackingGuard:
         child_script.write_text(
             (
                 "import os, pathlib, sys\n"
-                f"sys.path.insert(0, { _SRC_DIR!r })\n"
+                f"sys.path.insert(0, {_SRC_DIR!r})\n"
                 "import pubrun\n"
-                f"pathlib.Path({ str(env_dump)!r }).write_text("
+                f"pathlib.Path({str(env_dump)!r}).write_text("
                 "os.environ.get('PUBRUN_PARENT_RUN_ID', ''), encoding='utf-8')\n"
             ),
             encoding="utf-8",
