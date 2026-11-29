@@ -6,7 +6,7 @@
 - Scope: Coordination of three right-sized child plans for Set `wave2-diag`: `iagh4m` (Order 01: Python standard-library-only crash root-cause diagnostics engine in `src/pubrun/report/crash_diag.py`, compact crash banner in `src/pubrun/report/diagnostics.py`, subpackage import-isolation guard, and unit tests), `9e14zx` (Order 02: phase timing, semantic `data_files`, contention, and read-only `--git-diff` analyzers in `src/pubrun/analysis/regression.py`, `data_files` normalization in `src/pubrun/analysis/diff.py`, inline/table rendering in `src/pubrun/analysis/render.py`, and unit tests), and `bq9ba7` (Order 03: Command-Line Interface (CLI) wiring in `src/pubrun/__main__.py`, end-to-end CLI tests, documentation sync across `docs/` and `README.md`, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-diag-00-ewol09-fold-crash-root-cause-diagnostics-into-pubrun-inspect-and-ex.ipd.md
 - Item-Dependencies: executed:iagh4m, executed:9e14zx, executed:bq9ba7
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -21,12 +21,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: ewol09
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-diag reached executed, so the runner (run run-20261128T230821Z-4181400) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: iagh4m, 9e14zx, bq9ba7.
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 coverage pass (aw agy run): fingerprint e7f7d915d2a5, model by host-default
@@ -55,6 +55,9 @@ flowchart TD
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
