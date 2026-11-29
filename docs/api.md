@@ -363,7 +363,8 @@ the ones before it):
 | `name` | the path as given | trivial |
 | `stat` **(default)** | + size, mtime, ctime (via `fstat` on the open fd) and the absolute path | ~free, incl. on NFS |
 | `realpath` | + the symlink-resolved canonical path | higher - walks every path component; **noticeably costlier on NFS/Lustre** |
-| `hash` | + SHA-256 of the file contents | highest - reads every byte |
+| `sample_hash` | + deterministic 3x1 MiB sampled digest (`sampled_3x1mib_v1`, stored in `digest` with `sha256 = null`) for regular files and bounded `mtime`-free directory fingerprint (`dir_fingerprint_v1`) for registered directories | bounded - reads at most 3 MiB per regular file |
+| `hash` | + full-file digest of file contents (default `sha256`) and bounded `mtime`-free directory fingerprint (`dir_fingerprint_v1`) for registered directories | highest - reads every byte of regular files |
 
 ```python
 import pubrun
@@ -376,13 +377,17 @@ with pubrun.open("results/output.json", "w") as f:
 ```
 
 > **Changed in 1.4.0:** the default level is now `stat` (metadata only). Previously
-> `pubrun.open()` always computed a SHA-256 hash. To restore content hashing, set
+> `pubrun.open()` always computed a SHA-256 hash. To restore full-file content hashing, set
 > `[capture.file_io].level = "hash"` (or `capture={"file_io": {"level": "hash"}}` at
-> `pubrun.start(...)`). The `data_files` record shape is unchanged; `sha256` is `null`
-> unless the level is `hash`. Hashing is also skipped for files larger than
-> `[capture.file_io].max_hash_bytes` (0 = no cap).
+> `pubrun.start(...)`). Use `level = "sample_hash"` for bounded sampled digests and
+> directory fingerprints (`sha256` stays `null` and the digest is stored in `digest`). At
+> `level = "hash"`, files larger than `[capture.file_io].max_hash_bytes` (`0` = no cap) or
+> exceeding full-file `max_total_hash_bytes` are skipped as `over_budget` by default
+> (`on_over_budget = "skip"`), or downgrade to `sampled_3x1mib_v1` when
+> `on_over_budget = "sample_hash"` is configured and the bounded sample fits within the
+> run-wide byte and time caps.
 
-#### How `pubrun.open()` hashes: streaming versus fallback
+#### How `pubrun.open()` hashes: streaming, fallback, and `sampled_3x1mib_v1`
 
 At `level = "hash"`, `pubrun.open()` tries to compute the digest from the bytes your code
 already reads, so hashing costs no extra I/O:
@@ -397,29 +402,40 @@ already reads, so hashing costs no extra I/O:
   disk after close and records `observation_time = "at_close"`, with
   `hash_stats.extra_read_bytes` equal to the bytes it re-read.
 
-Either way the digest describes the on-disk bytes, never a guess from a partial stream.
+Either way, a full-file digest describes the on-disk bytes, never a guess from a partial stream.
+
+At `level = "sample_hash"` (or at `level = "hash"` when `on_over_budget = "sample_hash"`
+downgrades an over-budget regular file that still fits within run-wide
+`max_total_hash_bytes` and `max_total_hash_seconds`), pubrun computes a deterministic
+`sampled_3x1mib_v1` digest after verifying file identity:
+
+- Files up to 3 mebibytes (MiB) are read in a single window covering the full file (`[(0, size_bytes)]`).
+- Files larger than 3 MiB are read in three non-overlapping 1 MiB windows at the head, middle, and tail (at most 3 MiB read per file).
+- The digest uses domain-separated SHA-256 framing over the file size and each window's offset, length, and bytes.
+- Records carry `hash_status = "sampled"`, `evidence_strength = "sampled_content"`, `digest = {"algorithm": "sampled_3x1mib_v1", "value": "..."}`, and `sha256 = null` (sampled digests never populate the full-file `sha256` field).
 
 #### File-change detection and race limits
 
 pubrun compares the open-fd `fstat` identity (device, inode, size, mtime) taken at open
 with the one taken just before close. If a file read through `pubrun.open()` changed in
-between, the record has `change_detected = true`, `change_details`, and, at `hash`,
-`hash_status = "file_changed"` with `evidence_strength = "changed_unverified"` and no
-digest. A fallback hash also re-checks identity around the re-read. These checks narrow
-but cannot close every race: a writer that restores size and mtime exactly, a change on a
-filesystem with coarse timestamps, or a change after pubrun's last observation is not
-detectable. Treat `verified_content` as "these were the bytes at observation time".
+between, the record has `change_detected = true`, `change_details`, and, at `sample_hash`
+or `hash`, `hash_status = "file_changed"` with `evidence_strength = "changed_unverified"`
+and no digest. A fallback or sampled hash also re-checks identity around the read. These
+checks narrow but cannot close every race: a writer that restores size and mtime exactly,
+a change on a filesystem with coarse timestamps, or a change after pubrun's last
+observation is not detectable. Treat `verified_content` as "these were the bytes at
+observation time".
 
 ### `pubrun.register_file(path, role="input", *, label=None, digest=None, digest_algorithm="sha256", level=None, verify_digest=False, defer=False, metadata=None)`
 
-Records provenance for a file that your code, or a library you cannot modify (pandas,
-PyArrow, NumPy, a C extension), reads or writes itself. It does **not** wrap or patch any
-reader or writer and does not patch `builtins.open`. The record goes into
-`data_files.inputs`, `data_files.outputs`, or `data_files.mixed` by `role`.
+Records provenance for a file or directory dataset that your code, or a library you cannot
+modify (pandas, PyArrow, NumPy, Zarr, a C extension), reads or writes itself. It does
+**not** wrap or patch any reader or writer and does not patch `builtins.open`. The record
+goes into `data_files.inputs`, `data_files.outputs`, or `data_files.mixed` by `role`.
 
 *   **Arguments**:
-    *   `path`: local path (`str` or `os.PathLike`). Remote object-store URIs (for
-        example `s3://...`) are recorded as `entry_type = "unsupported_remote_uri"`
+    *   `path`: local file or directory path (`str` or `os.PathLike`). Remote object-store
+        URIs (for example `s3://...`) are recorded as `entry_type = "unsupported_remote_uri"`
         without network access.
     *   `role`: `"input"`, `"output"`, or `"input_output"`.
     *   `label`: optional logical name (for example `"training_data"`).
@@ -427,12 +443,21 @@ reader or writer and does not patch `builtins.open`. The record goes into
         `verify_digest`, it is recorded as **asserted** evidence
         (`hash_status = "asserted"`, `evidence_source = "asserted"`, `sha256 = null`):
         pubrun did not read the bytes.
-    *   `verify_digest`: if `True`, pubrun hashes the file and compares.
-        A match gives `verified_content` and `caller_digest.verified = true`; a mismatch
-        gives `hash_status = "failed"`, `hash_status_detail = "caller_digest_mismatch"`.
+    *   `verify_digest`: if `True`, pubrun computes the on-disk digest and compares it with
+        `digest`. For full-file algorithms (`sha256`, `sha512`, `sha1`, `md5`), a match
+        gives `hash_status = "completed"`, `evidence_strength = "verified_content"`, and
+        `caller_digest.verified = true`. For `digest_algorithm = "sampled_3x1mib_v1"` (on a
+        regular file) or `digest_algorithm = "dir_fingerprint_v1"` (on a directory, when
+        directory fingerprinting is enabled), a match gives `hash_status = "sampled"`,
+        `evidence_strength = "sampled_content"`, `sha256 = null`, and
+        `caller_digest.verified = true`; this works at any `[capture.file_io].level`,
+        including default `stat`. A mismatch gives `hash_status = "failed"`,
+        `hash_status_detail = "caller_digest_mismatch"`, and
+        `caller_digest.verified = false`.
     *   `level`: per-call override of `[capture.file_io].level`.
-    *   `defer`: for outputs, record a `pending` entry now and inspect the file later
-        (on a post-creation registration or at run finalization).
+    *   `defer`: for outputs (including deferred output directories), record a `pending`
+        entry now and inspect the path later (on a post-creation registration or at run
+        finalization).
     *   `metadata`: optional JSON-serializable dict stored on the record.
 *   **Return value**: the recorded provenance dict, or `None` when the effective level is
     `"none"` or when no run is active under `"ignore"` or `"warn"`. A call without an active
@@ -440,9 +465,26 @@ reader or writer and does not patch `builtins.open`. The record goes into
     `None` and `"error"` raises `RuntimeError` instead of returning `None`. Invalid arguments
     raise `ValueError`/`TypeError` even without an active run.
 
-Registering an output that does not exist yet is allowed and records
+Registering an output file or directory that does not exist yet is allowed and records
 `registered_before_creation = true` with `hash_status = "pending"`; the entry is completed
 automatically when the run finalizes (`observation_time = "at_finalization"`).
+
+#### Registering directory datasets (`dir_fingerprint_v1`)
+
+`pubrun.register_input()`, `pubrun.register_output()` (including deferred outputs created
+later in the run), and `pubrun.register_file()` accept directory paths such as
+Hive-partitioned Parquet tables (`hive_parquet`), Parquet directories (`parquet`), Zarr v2
+and v3 stores (`zarr`), Apache Arrow IPC/Feather directories (`arrow`), and general
+directories (`directory`). At `level = "sample_hash"` or `level = "hash"` (when
+`[capture.file_io].directory_fingerprint = true` and `dir_max_entries > 0`), pubrun
+computes a bounded `dir_fingerprint_v1` digest and attaches a `directory_fingerprint`
+summary to the record (with `hash_status = "sampled"`,
+`evidence_strength = "sampled_content"`, and `sha256 = null`).
+
+`dir_fingerprint_v1` hashes canonical relative paths, entry types, file sizes, symlink
+targets (without following symlinks), and bounded `sampled_3x1mib_v1` digests of selected
+files. It intentionally excludes `mtime_ns`, inode, device, permissions, ownership, and
+absolute root paths so identical dataset copies match across machines and mount points.
 
 ### `pubrun.register_input(path, *, label=None, digest=None, ...)` / `pubrun.register_output(path, *, label=None, digest=None, ..., defer=False)`
 
@@ -557,17 +599,20 @@ inherited sections are classified as `inherited`. Pass `current_hostname` to ena
 different-host finding.
 
 With `preflight=True`, it also compares recorded evidence with the current machine. That
-comparison is read-only and offline: it reads files (for digests, inputs up to 100 MiB by
-default) and runs local `git` queries relative to `cwd`, but it never runs the recorded
-command, installs or fetches anything, or changes files, environment variables, or random
-seeds. `check_hashes=False` skips file digests. The function never raises on malformed input;
-it reports what it could not evaluate.
+comparison is read-only and offline: it reads files (for full-file digests, inputs up to
+100 MiB by default; `sampled_3x1mib_v1` inputs are verified regardless of `max_hash_bytes`
+because each check reads at most 3 MiB, and `dir_fingerprint_v1` directories are verified
+locally using their recorded `directory_fingerprint.bounds`) and runs local `git` queries
+relative to `cwd`, but it never runs the recorded command, installs or fetches anything, or
+changes files, environment variables, or random seeds. `check_hashes=False` skips file and
+directory digests. The function never raises on malformed input; it reports what it could
+not evaluate.
 
-`assess_run()` itself reports the five `file_provenance_*` finding codes
-(`file_provenance_changed`, `file_provenance_hash_failed`, `file_provenance_over_budget`,
-`file_provenance_asserted_only`, and `file_provenance_unverified_paths`) in the
-`inputs_outputs` category. `pubrun inspect --json` calls the same assessment function, so
-both return the same findings for the same inputs.
+`assess_run()` itself reports the six `file_provenance_*` finding codes
+(`file_provenance_changed`, `file_provenance_hash_failed`, `file_provenance_sampled_only`,
+`file_provenance_over_budget`, `file_provenance_asserted_only`, and
+`file_provenance_unverified_paths`) in the `inputs_outputs` category. `pubrun inspect --json`
+calls the same assessment function, so both return the same findings for the same inputs.
 
 ### `pubrun.report.checks.should_fail_strict(assessment, *, fail_on="warn") → bool`
 

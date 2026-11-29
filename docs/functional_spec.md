@@ -217,7 +217,7 @@ Each category corresponds to a modular capture engine and a top-level manifest s
 | Git | `git` | `[capture.git]` | depth-based |
 | Hardware | `hardware` | `[capture.hardware]` | depth-based, explicit GPU/CPU flags |
 | Filesystem | `filesystem` | None | Always captured |
-| Data files | `data_files` | `[capture.file_io]` | `none`, `name`, `stat`, `realpath`, `hash` |
+| Data files | `data_files` | `[capture.file_io]` | `none`, `name`, `stat`, `realpath`, `sample_hash`, `hash` |
 | Import provenance | `pubrun_imports` | `[imports]` | Always captured |
 | Profiling | None (writes `profile-<phase>.prof` files and emits `profile_saved` events) | `[capture.profiling]` | `enabled`, `backend` |
 | Resources | `resources` | `[capture.resources]` | depth-based, background thread |
@@ -647,7 +647,7 @@ Evaluates a run's reproducibility evidence (with parent `meta_ref` hydration), r
 pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [-v|--show-suggestions] [--preflight] [--json | --jsonl] [--strict] [--fail-on warn|mismatch|unknown] [FILTERS]
 ```
 
-- Read-only and offline: evaluates recorded network filesystems, capture completeness, parent-snapshot checks, and optional `--preflight` comparisons against the current host.
+- Read-only and offline: evaluates recorded network filesystems, capture completeness, file provenance (including `file_provenance_sampled_only` at `INFO` severity when tracked files or directory datasets use bounded `sampled_3x1mib_v1` digests or `dir_fingerprint_v1` directory fingerprints instead of full-file hashes), parent-snapshot checks, and optional `--preflight` comparisons against the current host. Both `pubrun inspect --preflight` and `pubrun rerun --preflight` verify `sampled_3x1mib_v1` inputs regardless of `max_hash_bytes` (reading at most 3 MiB) and locally verify `dir_fingerprint_v1` directory copies using their recorded `directory_fingerprint.bounds`.
 - For failed, crashed, interrupted, broken-pipe, or non-zero-exit runs (finalized manifests or dead-PID/corrupt lock-only crashed runs), ranks candidate root causes across `gpu_oom`, `host_oom`, `disk_space_or_quota`, `timeout`, `signal_abort`, `network_iowait` (marking `system_iowait_pct` as node-wide and indicative only), plus `python_exception` and `unknown_crash` fallbacks. Live `running` lock-only runs continue to exit 1 without being misdiagnosed as crashed.
 - `--last-failed` selects the most recent failed or crashed run (skipping newer completed runs) while honoring `-f`, `-F`, `--older-than`, and `--exit-code`. Exits 1 when no failed run matches or `--dir` is missing; exits 2 when combined with positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`.
 - Prints a prominent banner when the inspecting host differs from the host where the run executed.
@@ -732,7 +732,29 @@ pubrun exec [-i PATH ...] [-o PATH ...] [--dir PATH] [--group GROUP_ID] [--label
 - Exports `PUBRUN_PARENT_RUN_ID` to the child environment to prevent double-tracking; passing `--nested` or setting `PUBRUN_ALLOW_NESTED=1` records a linked child run with `run.parent_run_id`.
 - Preserves interactive TTY ownership (`start_new_session=False` on interactive TTYs) while using process-group session isolation (`start_new_session=True` + `os.killpg`) on non-TTY POSIX runs, returning the child exit code or `128+N` on signal termination.
 
-### 11.23 Run-Root Registry (`roots`)
+### 11.23 Portable Provenance Bundle Export (`bundle`)
+
+Exports one or more tracked runs into a portable `.zip` or `.tar.gz` provenance bundle guarded by a fail-closed share-safety validator, or verifies an existing archive purely in memory.
+
+```
+pubrun bundle [RUN ...] [--dir PATH] [-o|--output PATH] [--format zip|tar.gz]
+              [--ro-crate] [--license ID] [--include-logs] [--no-events]
+              [--all] [--redact-literal TEXT ...] [--redact-pattern REGEX ...]
+              [--force] [--json]
+              [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS]
+              [--older-than AGE] [--exit-code CODE] [-n LIMIT]
+
+pubrun bundle --verify ARCHIVE [--json]
+```
+
+- **Selection:** Accepts zero (latest matching run), one, or multiple run selectors (deduplicating repeated selectors pointing to the same canonical run directory with a stderr warning), or `--all` combined with standard run filters and optional `-n/--limit`. Every selected run must contain a regular `manifest.json`; lock-only running or crashed runs are rejected with exit `1`.
+- **Allowlisted artifacts and hydration:** Collects only allowlisted regular files (`manifest.json`, `config.resolved.json`, `reconciliation.json`, `events.jsonl` unless `--no-events`, `methods.md`/`methods.tex` with automatic `methods.md` synthesis when absent, and `stdout.log`/`stderr.log`/`console.log` when `--include-logs` is set). Parent `meta_ref` hydration runs under the directory policy of Section 18.5, and transient `is_hydrated` markers are stripped so bundled manifests remain valid against `schemas/manifest.schema.json`.
+- **Fail-closed share-safety contract:** Redacts every member via union-normalized secret rules, home/user-profile path scrubbing, observed and live username/hostname masking, and caller-supplied `--redact-literal`/`--redact-pattern` needles (rejecting empty literals and invalid or empty-matching regular expressions with exit `2`). Validates every archive member in memory before writing; on any finding, refuses export with zero archive files written, emits non-echoing finding records to stderr, and exits `1`. Writes archives atomically with deterministic zip permissions (`0o100644`) and scrubbed tar/gzip identity headers (`uid=0`, `gid=0`, `uname=""`, `gname=""`, no gzip FNAME).
+- **Optional RO-Crate 1.1:** `--ro-crate` emits `ro-crate-metadata.json` at the archive root covering `bundle_manifest.json` and all bundled run files, with optional `--license ID` (SPDX identifier or URL, requiring `--ro-crate`).
+- **Standalone verification (`--verify`):** Inspects `.zip` and `.tar.gz` archives purely in memory with bounded decompression limits, verifying archive member safety, scrubbed headers, `bundle_manifest.json` SHA-256 inventory, RO-Crate 1.1 graph validity when present, and share-safety rules. Exits `0` when valid and `1` otherwise.
+- **Machine-readable output (`--json`):** Emits strict RFC 8259 JSON (`schema_version`, `pubrun_version`, `mode`, plus export or verification details) to stdout while routing notices, warnings, and errors to stderr.
+
+### 11.24 Run-Root Registry (`roots`)
 
 Inspects and curates the user-level run-root registry (lock-free per-root JSON markers stored under `$XDG_STATE_HOME/pubrun/roots`, `~/.local/state/pubrun/roots`, `%LOCALAPPDATA%\pubrun\roots`, or `PUBRUN_STATE_DIR`). Manages registry markers only and never deletes run directories on disk.
 
@@ -747,7 +769,7 @@ pubrun roots prune [--dry-run] [-y|--yes]
 - `--json` and `--jsonl` (mutually exclusive; exit `2`) are supported only on `list`: `--json` emits `{"schema_version": "1.0", "pubrun_version": "...", "state_dir": "...", "roots": [...]}` on `stdout`, and `--jsonl` emits one versioned record per registered root (empty `stdout` when no roots are registered). Passing `--json` or `--jsonl` to `add`, `remove`, or `prune` exits `2`.
 - `add PATH` registers an existing directory (`source = "manual"`; exits `1` if missing or not a directory). `remove PATH` removes a registered marker (exits `1` if not registered). `prune` removes only markers whose target directory is confirmed `missing` (interactive `[y/N]` prompt on TTY; requires `--yes` on non-TTY streams, exiting `1` without it).
 
-### 11.24 Global CLI Options and Aliases
+### 11.25 Global CLI Options and Aliases
 
 - `--version`: Prints the `pubrun` version (with commit identifier when available), original author attribution, and Apache-2.0 `NOTICE` reminder, then exits.
 - `--no-color`: Disables ANSI color output globally by setting `NO_COLOR=1`. Accepted anywhere on the command line except after `pubrun run` or `pubrun exec` (where arguments belong to the target command).
@@ -818,12 +840,12 @@ Replay is **advisory, not guaranteed**. Environment differences between the orig
 | `report(name, data)` | Returns `None` | Writes a JSON (`dict`/`list`) or text report into the run directory and emits an annotation. Subject to `[events].on_inactive_annotate` when no run is active. |
 | `artifact(filename, content)` | Returns `None` | Writes a text or bytes file into the run directory (run-internal output) and emits an annotation. Subject to `[events].on_inactive_annotate` when no run is active. |
 | `print(*args, **kwargs)` | Returns `None` | Calls the builtin `print()` and appends the text to `stdout.log`, skipping direct append when `file=` is not `sys.stdout`, inside `pubrun.paused()`, or when the run's active console tee on `sys.stdout` already records stdout (`src/pubrun/core.py::_should_log_pubrun_print`). |
-| `open(file, mode="r", **kwargs)` | Returns a file object | Wraps `builtins.open()` for that one file and records a `data_files` entry at `[capture.file_io].level`. Never patches the global `open()`. At `hash`, a sequential binary read or write is hashed as it streams; otherwise the file is re-read at close. |
+| `open(file, mode="r", **kwargs)` | Returns a file object | Wraps `builtins.open()` for that one file and records a `data_files` entry at `[capture.file_io].level`. Never patches the global `open()`. At `sample_hash`, computes a deterministic 3x1 MiB `sampled_3x1mib_v1` digest (leaving `sha256 = null`). At `hash`, a sequential binary read or write is hashed as it streams and other modes re-read at close; when `on_over_budget = "sample_hash"` is configured, over-budget regular files within run-wide caps downgrade to `sampled_3x1mib_v1` instead of skipping as `over_budget`. |
 | `subprocess.run(...)` / `subprocess.Popen(...)` | As `subprocess` | Explicit subprocess wrappers that record argv, timing, and exit code without the global spy. |
 | `popen(cmd, mode="r", bufsize=-1)` | As `os.popen` | Tracked `os.popen()` replacement. |
-| `register_file(path, role="input", *, label, digest, digest_algorithm, level, verify_digest, defer, metadata)` | Returns `dict \| None` | Records an external file read or written by other code (for example a library) into `data_files.inputs`, `outputs`, or `mixed` without wrapping its I/O. Accepts `role="input" \| "output" \| "input_output"` (`"input_output"` records into `data_files.mixed`). A caller digest is recorded as asserted unless `verify_digest=True`. Outputs may be registered before they exist and are completed at finalization. Subject to `[events].on_inactive_annotate` when no run is active; returns `None` with no active run or at level `none`. |
-| `register_input(path, ...)` | Returns `dict \| None` | `register_file(path, role="input", ...)`. Subject to `[events].on_inactive_annotate` when no run is active. |
-| `register_output(path, ..., defer=False)` | Returns `dict \| None` | `register_file(path, role="output", ...)`. Subject to `[events].on_inactive_annotate` when no run is active. |
+| `register_file(path, role="input", *, label, digest, digest_algorithm, level, verify_digest, defer, metadata)` | Returns `dict \| None` | Records an external file or directory dataset read or written by other code (for example a library) into `data_files.inputs`, `outputs`, or `mixed` without wrapping its I/O. Accepts `role="input" \| "output" \| "input_output"` (`"input_output"` records into `data_files.mixed`). At `sample_hash` or `hash`, regular files use `sampled_3x1mib_v1` or full-file hashing (with `on_over_budget = "sample_hash"` downgrade), and directories use bounded `mtime`-free `dir_fingerprint_v1` (Hive Parquet, Parquet, Zarr v2/v3, Apache Arrow, and general directories; `sha256 = null`). A caller digest is recorded as asserted unless `verify_digest=True` (which supports full-file hashes as well as `sampled_3x1mib_v1` and `dir_fingerprint_v1`). Outputs (including output directories) may be registered before they exist and are completed at finalization. Subject to `[events].on_inactive_annotate` when no run is active; returns `None` with no active run or at level `none`. |
+| `register_input(path, ...)` | Returns `dict \| None` | `register_file(path, role="input", ...)`, supporting both files and directory datasets. Subject to `[events].on_inactive_annotate` when no run is active. |
+| `register_output(path, ..., defer=False)` | Returns `dict \| None` | `register_file(path, role="output", ...)`, supporting both files and directory datasets (including deferred outputs). Subject to `[events].on_inactive_annotate` when no run is active. |
 
 ### 14.2 Re-Entrant Start Behavior
 
@@ -962,11 +984,11 @@ In large cluster deployments, child runs can skip heavy capture (packages, hardw
 
 ### 18.3 Hydration Rules
 
-When `meta_ref` is set and any hydrating caller runs (`pubrun show` and hidden alias `report`, `pubrun res`/`resources`/`cpu`/`mem`, `pubrun methods` including `--all`, `pubrun inspect`, `pubrun rerun --preflight`, `pubrun diff`, Python `pubrun.diff()`, and the TUI `pubrun ui`/`tui`/`gui`):
+When `meta_ref` is set and any hydrating caller runs (`pubrun show` and hidden alias `report`, `pubrun res`/`resources`/`cpu`/`mem`, `pubrun methods` including `--all`, `pubrun bundle`, `pubrun inspect`, `pubrun rerun --preflight`, `pubrun diff`, Python `pubrun.diff()`, and the TUI `pubrun ui`/`tui`/`gui`):
 
 - The hydrator resolves `meta_ref` against `Path(manifest_path).parent`, checks the `.json` extension and directory policy (Section 18.5) before probing file existence, and loads the referenced `meta.json`.
 - For each of the 7 sections in `HYDRABLE_SECTIONS` (`[hardware, process, python, packages, environment, git, host]`): if the child section is missing or has `capture_state.status` in `[suppressed, off, unavailable, unknown, partial]`, it is replaced in memory with the parent section when present. Note that `pubrun meta` captures 6 sections (`hardware`, `python`, `packages`, `git`, `environment`, `host`); it does not capture `process`.
-- Hydrated sections are marked with `is_hydrated = true`.
+- Hydrated sections are marked with `is_hydrated = true` in memory (`pubrun bundle` strips this transient marker before writing bundled manifests so they conform to `schemas/manifest.schema.json`).
 
 ### 18.4 Drift Detection
 

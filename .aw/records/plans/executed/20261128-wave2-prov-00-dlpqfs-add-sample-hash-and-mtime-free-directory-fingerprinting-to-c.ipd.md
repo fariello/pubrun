@@ -6,7 +6,7 @@
 - Scope: Coordination of four ordered, right-sized child plans for Set `wave2-prov`: `b1wbi4` (Order 01: manifest schema additions, `[capture.file_io]` config defaults, `sampled_3x1mib_v1` deterministic file hashing, and `on_over_budget = "sample_hash"` downgrade), `x7p3mx` (Order 02: Python standard-library-only bounded `mtime`-free `dir_fingerprint_v1` engine in `src/pubrun/capture/dir_fingerprint.py` and `file_io.py` directory integration), `i31cy8` (Order 03: downstream `file_evidence.py`, `diagnostics.py`, `methods.py`, and `reproducibility.py` including `inspect --preflight` and `rerun --preflight` verification plus `tests/test_reports.py`), and `c80qz6` (Order 04: documentation synchronization across `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-wave2-prov-00-dlpqfs-add-sample-hash-and-mtime-free-directory-fingerprinting-to-c.ipd.md
 - Item-Dependencies: executed:b1wbi4, executed:x7p3mx, executed:i31cy8, executed:c80qz6
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -21,12 +21,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: dlpqfs
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-prov reached executed, so the runner (run run-20261128T230821Z-4181400) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: b1wbi4, x7p3mx, i31cy8, c80qz6.
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 coverage pass (aw agy run): fingerprint d8d140aa02e6, model by host-default
@@ -63,6 +63,9 @@ flowchart TD
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 

@@ -266,18 +266,28 @@ register.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `level` | string | `"stat"` | Progressive detail level: `none` \| `name` \| `stat` \| `realpath` \| `hash`. `stat` records size, mtime, ctime, inode and device via `fstat` on the already-open file descriptor (for `pubrun.open()`; a path `stat` for registration), plus the absolute path; it reads no file content. `realpath` adds symlink resolution (**costlier on NFS/Lustre**: walks every path component). `hash` adds a content digest (see `hash_algorithm`); `pubrun.open()` computes it from the bytes you read when it can, otherwise it re-reads the file. `none` disables recording. |
+| `level` | string | `"stat"` | Progressive detail level: `none` \| `name` \| `stat` \| `realpath` \| `sample_hash` \| `hash`. `stat` records size, mtime, ctime, inode and device via `fstat` on the already-open file descriptor (for `pubrun.open()`; a path `stat` for registration), plus the absolute path; it reads no file content. `realpath` adds symlink resolution (**costlier on NFS/Lustre**: walks every path component). `sample_hash` resolves symlinks like `realpath` and computes a deterministic 3x1 mebibytes (MiB) sampled digest (`sampled_3x1mib_v1`, never stored in `sha256`) for regular files and a bounded `mtime`-free directory fingerprint (`dir_fingerprint_v1`) for directories. `hash` adds a full-file content digest (see `hash_algorithm`) for regular files and a bounded `mtime`-free directory fingerprint (`dir_fingerprint_v1`) for directories; `pubrun.open()` computes full-file hashes from the bytes you read when it can, otherwise it re-reads the file. `none` disables recording. |
 | `max_tracked_files` | int | `5000` | Maximum total file provenance records retained across `inputs`, `outputs`, and `mixed` per run (including pending deferred outputs). Deduplication updates and in-place pending-output upgrades still succeed at the cap; additional new files are omitted and counted in `data_files.records_truncated`. `0` disables file provenance recording (stores 0 records and skips hashing, matching `[capture.subprocesses].max_tracked_commands` and unlike `max_hash_bytes = 0`, which means no byte cap). Negative, boolean, or invalid values fall back to `5000`. |
-| `max_hash_bytes` | int | `0` | At `level = "hash"`, do not hash a single file larger than this many bytes; the record gets `hash_status = "over_budget"` (`0` = no cap). |
-| `max_total_hash_bytes` | int | `0` | Run-wide cap on bytes hashed across all files. Once reached, later files get `hash_status = "over_budget"` (`0` = no cap). |
-| `max_total_hash_seconds` | float | `0.0` | Run-wide cap on time spent hashing. Once reached, later files get `hash_status = "over_budget"` (`0.0` = no cap). |
-| `hash_algorithm` | string | `"sha256"` | Digest algorithm: `sha256`, `sha512`, `sha1`, or `md5`. An unsupported value logs a warning and falls back to `sha256`. The `sha256` record field is filled only when the algorithm is `sha256`; `digest` always names the algorithm. |
+| `max_hash_bytes` | int | `0` | At `level = "hash"`, do not full-file hash a single regular file larger than this many bytes (`0` = no cap). When `on_over_budget = "skip"` (default), the record gets `hash_status = "over_budget"` with zero content reads; when `on_over_budget = "sample_hash"`, the file downgrades to `sampled_3x1mib_v1` if it still fits within run-wide `max_total_hash_bytes` and `max_total_hash_seconds`. |
+| `max_total_hash_bytes` | int | `0` | At `level = "hash"` or `level = "sample_hash"`, run-wide cap on bytes hashed across all files and directories (`0` = no cap). Once reached, later files get `hash_status = "over_budget"`; at `level = "hash"` with `on_over_budget = "sample_hash"`, a file whose full size would exceed this cap downgrades to `sampled_3x1mib_v1` if its bounded sample fits within the remaining run-wide byte and time caps. |
+| `max_total_hash_seconds` | float | `0.0` | At `level = "hash"` or `level = "sample_hash"`, run-wide cap on wall-clock seconds spent hashing (`0.0` = no cap). Once reached, later files and directories (including `on_over_budget = "sample_hash"` downgrades) get `hash_status = "over_budget"`. |
+| `hash_algorithm` | string | `"sha256"` | Digest algorithm at `level = "hash"`: `sha256`, `sha512`, `sha1`, or `md5`. An unsupported value logs a warning and falls back to `sha256`. The `sha256` record field is filled only when a full-file `sha256` digest is observed (never for `sampled_3x1mib_v1` or `dir_fingerprint_v1`); `digest` always names the algorithm. |
+| `on_over_budget` | string | `"skip"` | Policy at `level = "hash"` when a regular file exceeds `max_hash_bytes` or full-file `max_total_hash_bytes`: `"skip"` (default, records `hash_status = "over_budget"` with zero content reads) or `"sample_hash"` (downgrades to the deterministic 3x1 MiB `sampled_3x1mib_v1` digest when the bounded sample fits within run-wide `max_total_hash_bytes` and `max_total_hash_seconds`, leaving `sha256` as `null`). Unsupported values log a warning and fall back to `"skip"`. |
+| `directory_fingerprint` | bool | `true` | Enable bounded, `mtime`-free directory and dataset fingerprinting (`dir_fingerprint_v1`) for directory targets registered at `level = "sample_hash"` or `level = "hash"`. Set to `false` to record directories with `hash_status = "unavailable"`. |
+| `dir_max_entries` | int | `10000` | Maximum filesystem entries visited during a single directory fingerprint walk. Set to `0` to disable directory fingerprinting. |
+| `dir_max_depth` | int | `16` | Maximum traversal depth below the registered directory root (depth `0`). |
+| `dir_max_content_files` | int | `64` | Maximum regular files content-sampled with `sampled_3x1mib_v1` per directory fingerprint. Set to `0` to hash directory structure only (relative paths and sizes, without reading file contents). |
+| `dir_max_hash_bytes` | int | `67108864` | Maximum total content bytes hashed across sampled files within one directory fingerprint (`64 MiB` default; `0` = unlimited). |
+| `dir_max_seconds` | float | `5.0` | Maximum wall-clock seconds spent fingerprinting a single directory (`0.0` = unlimited). |
 
 Budget use is reported per run in the manifest's `data_files.hashing_summary`.
 
 > **Changed in 1.4.0:** the default level is `stat` (metadata only). Previously
-> `pubrun.open()` always hashed; set `level = "hash"` to restore that. A recorded hash
-> always describes the on-disk bytes, whether it came from the read stream or a re-read.
+> `pubrun.open()` always hashed; set `level = "hash"` for full-file digests or
+> `level = "sample_hash"` for bounded sampled digests and directory fingerprints. A
+> recorded full-file hash always describes the on-disk bytes, whether it came from the read
+> stream or a re-read, while `sampled_3x1mib_v1` and `dir_fingerprint_v1` are stored only
+> in `digest` (leaving `sha256` as `null`).
 
 ### `[capture.profiling]`
 
