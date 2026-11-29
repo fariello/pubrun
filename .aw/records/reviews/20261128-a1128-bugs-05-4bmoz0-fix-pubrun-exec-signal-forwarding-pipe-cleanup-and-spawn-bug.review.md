@@ -3,7 +3,7 @@
 - Subject-Id: 4bmoz0
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -118,5 +118,96 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. E-04 and V-04 were removed and E-06, E-07, E-08 were added, so rule 1 required one. I re-read the full revised plan and swept for stale wording: `PATHEXT`, `identity.py`, `E-04`, `shutil.which`, `rmtree`, `send_signal`, `empty run_dir`, `five`, every `Depends on`, the diagram, Proposed changes, and every V-item. The sweep found two more gaps, fixed in the same pass: E-05 `Depends on` omitted E-06 to E-08, and the cross-platform `test_buffered_signals_during_spawn_and_status_translation` needed its Windows `terminate()` assertion kept. No further findings. `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, one `info` advisory `IPD-Z603`, addressed in D-5).
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete revised text of `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, one `info` `IPD-Z603`). Writing and alignment adjustments: expanded `HPC` on first use in Project conventions, aligned Goal diagram node `C2` with E-02's detach-and-close vs. flush-and-leave-open rule (requirement 12(d)), added the AGENTS.md no-em/en-dash reminder to E-08/V-08, and widened V-01's `-k` filter wording so test function names remain non-binding.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Goal diagram (`C2`) | "flush or detach the log handle" | "detach and close, or flush, the log handle" | PR-207; requirement 12(d) alignment with E-02 |
+| E-06, V-06 | New buffered-`SIGINT` test had no platform guard | Marked POSIX only (`skipif(sys.platform == "win32")`) with explanation of `win32` early return | PR-201 |
+| E-07, Project conventions | Claimed `8g5pa9` E-04 overlapped `returncode`/`pipe.close()`, omitted `8g5pa9` E-08 | Updated to reflect `8g5pa9` deferred `EC-05`/`EC-06a` to `4bmoz0` and added `8g5pa9` E-08 (`_seen_signal_numbers` in `_translate_status`) overlap guard | PR-202 |
+| E-02, V-02 | Direct `detach_log_file()` check; omitted `output_dir`, grandchild cleanup, and schema/`stdout.log` check in V-02 | Specified mypy-safe `getattr(tee_thread, "detach_log_file", None)`, `output_dir=str(tmp_path / "runs")`, `finally:` grandchild cleanup, and full V-02 assertions | PR-203 |
+| E-03, Required tests, V-03 | Tested only `FileNotFoundError`/`ENOEXEC`; passed `Path` to `output_dir` | Added cross-platform `PermissionError` (`126`) test case and passed `output_dir=str(tmp_path / "runs")` | PR-204 |
+| E-05, V-05 | Checked default and `--platform win32` `mypy` only | Added `python -m mypy --platform darwin src/pubrun/exec_wrapper/` for CI parity | PR-205 |
+| Deferred (`u658v4`) | Claimed `u658v4`'s success criteria still assigned `PATHEXT` to `4bmoz0` | Narrowed to `u658v4` E-05 (only remaining stale text) while keeping `Carrier: u658v4` | PR-206 |
+| E-08, V-08, Project conventions, V-01 | Missing no-dash reminder on `docs/manifest.md`, unexpanded `HPC`, narrow `-k` filter in V-01 | Added no-dash reminder, expanded `High-Performance Computing (HPC)`, allowed full `test_exec_runner.py` or covering `-k` filter | PR-207 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-bugs`, `- Order: 5`, `- Item-Dependencies: none`), `- Scope-Paths:` (4 files: `src/pubrun/exec_wrapper/signals.py`, `src/pubrun/exec_wrapper/runner.py`, `tests/test_exec_runner.py`, `docs/manifest.md`), 7 E-items across 4 task groups, and sibling plans in Sets `a1128-bugs`, `a1128-compat`, `a1128-memres`, and `a1128-edge`.
+
+1. Yes: changes `pubrun exec` exit-code outcome classification (`129` on `SIGHUP`), spawn-failure run-directory side effects, and the documented `console.capture_state` detail string.
+2. No: does not touch code guarding private data, commits, worktree isolation, merges to main, or the sandbox.
+3. Moderately: 7 E-items across 4 task groups confined to one subsystem (`src/pubrun/exec_wrapper/`), its test file, and `docs/manifest.md`.
+4. Yes: `- Scope-Paths:` lists all four modified files.
+5. Yes: E-03 deletes files and removes `run_dir`, E-02 changes pipe and log handle teardown, and E-01/E-06 alter signal delivery to wrapped child processes.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: `src/pubrun/exec_wrapper/signals.py` (`_interrupt_signal_numbers`:75, `_forward_signal_to_child`:129-176 including `win32` branch 134-142, `_on_signal`:177, `attach_process`:224, `wait_child`:264-341 including `darwin` branch 306, `_translate_status`:343-366); `src/pubrun/exec_wrapper/runner.py` (`_PipeTeeThread`:79-196, `run_exec`:642-1130 including `output_dir: Optional[str]`:647, `spawn` `except` branches 945-953, `finally:` 1032-1070, `console_cs`:1081-1113); `src/pubrun/events.py` (`EventStream.__init__`:22-89); `src/pubrun/writer.py` (`ArtifactWriter.__init__`:234-246); `src/pubrun/status.py` (`RunInfo._classify`:640-679); `tests/test_exec_runner.py` (362-393, 470-475, 554-585, 652-691); `docs/manifest.md`:152-170; `docs/cli.md`:704-711, 1099-1107; `schemas/manifest.schema.json`:304-337; `.github/workflows/ci.yml`:256-263; `pyproject.toml`.
+- Verified with targeted check: `python -m mypy src/pubrun/exec_wrapper/`, `python -m mypy --platform win32 src/pubrun/exec_wrapper/`, and `python -m mypy --platform darwin src/pubrun/exec_wrapper/` all exited `0` (`Success: no issues found in 4 source files`).
+- Found: E-06's new test lacked a `win32` skip guard despite `_forward_signal_to_child` taking the `win32` early return at `signals.py:134-142` (PR-201); `8g5pa9` and `u658v4` references drifted after their own reviews (PR-202, PR-206).
+
+### Step R2
+
+- Checked: E/V bijection (E-01, E-02, E-03, E-05, E-06, E-07, E-08 mapped 1:1 to V-01..V-03, V-05..V-08), `- Scope-Paths:` completeness, dependencies (`none`), execution contract (five-point gate with scope-fence declaration, honesty rule, path-scoped `aw commit`, never-push, conditional runner/executor finalize ownership), non-binding test-name rules, and runtime-demonstration reachability (all V-items demand diffs, test runs, or type checks; reachable by construction).
+- Found: E-02's `detach_log_file()` check needed dynamic `getattr` for mypy safety before `561xy8` lands, E-02's test omitted `output_dir` and grandchild cleanup, V-02 omitted schema/`stdout.log` checks (PR-203); E-03 passed `Path` to `output_dir: Optional[str]` and omitted a `PermissionError` branch test (PR-204); V-01's `-k` filter was brittle against non-binding new test names (PR-207).
+
+### Step R3
+
+- Checked: E-03 non-recursive cleanup (four known filenames unlinked with `missing_ok=True`, then `run_dir.rmdir()`, no `shutil.rmtree`, `ArtifactWriter.__init__` and `register_file_provenance` create no extra files in `run_dir`), E-01 zombie-PID safety under `proc.returncode is None`, and E-02 pipe/log handle teardown boundary. No new security or privacy defects found.
+
+### Step R4
+
+- Checked: A (correctness/data integrity), C (architecture/reuse of `detach_log_file` when present), D (anti-regression invariants), E (testing/CI matrix parity), F (KISS/honest boundaries), right-sizing (7 focused single-function E-items; Round 1 D-5 rationale still holds), and spec/doc sync (`docs/manifest.md` in E-08 with no-dash rule, `docs/cli.md` already aligned).
+- Found: E-05 and V-05 omitted `mypy --platform darwin` despite CI's three-platform typecheck matrix and `signals.py:306` `darwin` branch (PR-205); E-03 left the `PermissionError` branch uncovered by tests (PR-204).
+
+### Step R7
+
+- Checked: Set `a1128-bugs` orchestrator `u658v4`, sibling `yr2aww` (depends on `executed:4bmoz0`), `mcm1er` (`a1128-compat` Order 2, owns `BUG-35b`), `561xy8` (`a1128-memres` Order 1, adds `detach_log_file()` and `returncode` guard), and `8g5pa9` (`a1128-edge` Order 1).
+- Found: `8g5pa9` deferred `EC-05` and `EC-06a` to `4bmoz0` and added `8g5pa9` E-08 (`_seen_signal_numbers` in `_translate_status`), making `4bmoz0`'s `8g5pa9` E-04 overlap note stale and missing the `_seen_signal_numbers` preservation rule (PR-202). `u658v4` already updated Goal, Child table, Completion criteria, and Deferred for `BUG-35b` -> `mcm1er`, leaving only `u658v4` E-05 saying "`BUG-31` through `BUG-35`" (PR-206).
+
+### Step S5
+
+- Checked: all 7 Round 2 findings have Low Remediation Risk and were fixed directly from repository evidence. Zero open questions remain and no human decision is needed.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | HIGH | IN-SCOPE | R2 / R4 portability | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:81`; `src/pubrun/exec_wrapper/signals.py:134-142` `_forward_signal_to_child` | E-06's new buffered-`SIGINT` test asserted on an `os.kill` recorder without a `skipif(sys.platform == "win32")` guard, which fails on `windows-latest` in CI because `_forward_signal_to_child` returns early on `win32` without calling `os.kill` or forwarding `SIGINT`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Marked E-06's new test POSIX-only (`skipif(sys.platform == "win32")`) and aligned V-06. Recommendation strength: very strong. |
+| PR-202 | MEDIUM | IN-SCOPE | R7 / R1 cross-plan consistency | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:148`; `.aw/records/plans/pending/20261128-a1128-edge-01-8g5pa9-harden-runtime-lifecycle-signals-events-and-exec-wrapper-edg.ipd.md:122,130-136,190-193` | Project conventions cited an obsolete `8g5pa9` E-04 overlap (`returncode`/`pipe.close()`), missing that `8g5pa9` deferred `EC-05` and `EC-06a` to `4bmoz0` and added `8g5pa9` E-08 editing `_translate_status` to use `self._seen_signal_numbers`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated Project conventions and E-07 to document `8g5pa9` E-08 and preserve `self._seen_signal_numbers` when already present. Recommendation strength: strong. |
+| PR-203 | MEDIUM | IN-SCOPE | R2 / R4 executability & mypy | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:100,104,218`; `src/pubrun/exec_wrapper/runner.py:79-196` `_PipeTeeThread`; `tests/test_exec_runner.py:470-475` | E-02 called `_PipeTeeThread.detach_log_file()` conditionally without specifying `getattr(..., "detach_log_file", None)` (which fails `mypy` `attr-defined` if `561xy8` has not landed), omitted `output_dir=str(tmp_path / "runs")` and `finally:` grandchild cleanup in its test, and V-02 omitted confirming schema validation and `stdout.log` content. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Specified `getattr` lookup, `output_dir=str(tmp_path / "runs")`, and `finally:` grandchild cleanup in E-02, and aligned V-02 with all E-02 assertions. Recommendation strength: strong. |
+| PR-204 | MEDIUM | IN-SCOPE | R4 E testing coverage | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:118,122-125`; `src/pubrun/exec_wrapper/runner.py:647,945-953` `run_exec` | E-03 modifies all three spawn `except` branches (`PermissionError`, `FileNotFoundError`, `OSError`) but only tested `FileNotFoundError` and `ENOEXEC`, leaving `PermissionError` untested, and passed a `Path` to `output_dir: Optional[str]`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added a cross-platform monkeypatched `PermissionError` (`126`) test case in E-03/Required tests/V-03 and changed `output_dir` to `str(tmp_path / "runs")`. Recommendation strength: strong. |
+| PR-205 | LOW | UNDER-SCOPE | R4 E CI parity | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:134,228`; `.github/workflows/ci.yml:257-262`; `src/pubrun/exec_wrapper/signals.py:306` | E-05 and V-05 omitted `python -m mypy --platform darwin src/pubrun/exec_wrapper/`, even though CI runs Linux, `win32`, and `darwin` and `signals.py:306` has a `darwin` branch. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `python -m mypy --platform darwin src/pubrun/exec_wrapper/` to E-05 and V-05 (verified clean at review). Recommendation strength: medium. |
+| PR-206 | LOW | IN-SCOPE | R1 / R7 stale cross-reference | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:176`; `.aw/records/plans/pending/20261128-a1128-bugs-00-u658v4-fix-verified-correctness-bugs-across-pubrun-subsystems.ipd.md:34,76,102,113,126` | Deferred stated `u658v4`'s success criteria still named `4bmoz0` for `PATHEXT`, but `u658v4` already updated Goal, Child table, Completion criteria, and Deferred to assign `BUG-35b` to `mcm1er`, leaving only `u658v4` E-05 saying "`BUG-31` through `BUG-35`". | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Narrowed the Deferred bullet to `u658v4` E-05 while preserving `Carrier: u658v4`. Recommendation strength: medium. |
+| PR-207 | LOW | IN-SCOPE | Step P / R2 clarity & alignment | `.aw/records/plans/pending/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md:48,109,140,213,243` | Diagram node `C2` said "flush or detach" instead of "detach and close, or flush"; E-08/V-08 lacked the AGENTS.md no-em/en-dash reminder for user-facing `docs/manifest.md`; `HPC` was unexpanded on first use; V-01's `-k` filter could miss a non-bindingly named `rusage` test. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Aligned diagram node `C2`, added the no-dash reminder to E-08/V-08, expanded `HPC`, and broadened V-01's pytest filter wording. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | Keep review tier `standard` for Round 2? | `standard` (with R7 cross-plan verification) | `complex` | Single subsystem (`exec_wrapper`), 4 Scope-Paths, Q2 no | yes |
+| D-2 | How should E-03 test the `PermissionError` spawn branch cross-platform? | Monkeypatch `subprocess.Popen` to raise `PermissionError` for a resolved executable | POSIX-only `noexec` mount / rootless hack (non-portable) | `src/pubrun/exec_wrapper/runner.py:945-947`; `tests/test_exec_runner.py` monkeypatch pattern | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits need another pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read all edited sections (front matter, Workflow history, Goal diagram, E-02, E-03, E-05, E-06, E-07, E-08, Project conventions, Deferred, Required tests, and V-01 through V-08) to verify consistency across E-items, V-items, and cross-plan references. No new ambiguities or stale tokens remain.
 
 AW-REVIEW: DONE

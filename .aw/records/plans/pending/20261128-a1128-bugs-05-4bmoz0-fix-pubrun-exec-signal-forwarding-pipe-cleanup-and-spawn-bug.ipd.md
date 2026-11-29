@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/exec_wrapper/signals.py, src/pubrun/exec_wrapper/runner.py, tests/test_exec_runner.py, docs/manifest.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203, PR-204, PR-205, PR-206, PR-207
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 5 changes.
@@ -45,7 +47,7 @@ flowchart TD
     W --> TR["_translate_status(): 128+N for a received SIGINT, SIGTERM, or SIGHUP is interrupted (E-07)"]
     TR --> T["Join each tee thread up to _TEE_JOIN_TIMEOUT_SECONDS"]
     T -->|Thread exited| C1["Close pipe and log handle"]
-    T -->|"Thread still alive (E-02)"| C2["Do not close the pipe; flush or detach the log handle; console capture_state partial"]
+    T -->|"Thread still alive (E-02)"| C2["Do not close the pipe; detach and close, or flush, the log handle; console capture_state partial"]
 ```
 
 ## Detailed Implementation Checklist (TODO)
@@ -78,13 +80,13 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `_forward_signal_to_child` gains a keyword-only parameter `from_buffer: bool = False`. `attach_process` passes `from_buffer=True` for each buffered signal. `_on_signal` and `wait_child` keep the default.
     - In the TTY `SIGINT` branch, the first-`SIGINT` suppression becomes `if self._sigint_count <= 1 and not from_buffer: return`. A buffered `SIGINT` is then sent with the same `os.kill` call as E-01.
     - Trade-off, accepted and to be stated in a code comment at the branch: a buffered `SIGINT` was received while `_proc` was `None`. If it arrived before the child called `exec`, the child never received it, and forwarding is the only delivery. If it arrived after `exec` but before `Popen` returned, the terminal already delivered it to the child through the shared foreground process group, and forwarding sends a second `SIGINT`. Both windows are short. A lost Ctrl+C silently ignores the user, which is worse than a rare duplicate. New-session mode is not affected, because the child is not in the terminal's foreground process group.
-    - New test: `ExecSignalForwarder(interactive_tty=True)` receives `_on_signal(int(signal.SIGINT), None)` before `attach_process`. With an `os.kill` recorder and a fake process (`pid = 4243`, `returncode = None`), `attach_process` produces exactly one `(4243, SIGINT)` call. A following live `_on_signal(SIGINT)` is also forwarded, because `_sigint_count` is then `2`. A separate case shows that a first live `SIGINT` after `attach_process` is still not forwarded.
+    - New test (POSIX only, `skipif(sys.platform == "win32")`, because `_forward_signal_to_child` takes the Windows early-return branch and never calls `os.kill` or forwards `SIGINT` on `win32`): `ExecSignalForwarder(interactive_tty=True)` receives `_on_signal(int(signal.SIGINT), None)` before `attach_process`. With an `os.kill` recorder and a fake process (`pid = 4243`, `returncode = None`), `attach_process` produces exactly one `(4243, SIGINT)` call. A following live `_on_signal(SIGINT)` is also forwarded, because `_sigint_count` is then `2`. A separate case shows that a first live `SIGINT` after `attach_process` is still not forwarded.
   - Execution state: pending
 
 - [ ] E-07 Classify a positive `128 + N` exit code as `"interrupted"` for every received interrupt signal in `ExecSignalForwarder._translate_status` in `src/pubrun/exec_wrapper/signals.py` (`BUG-35a`), and add a test in `tests/test_exec_runner.py`.
   - Depends on: none
   - Expected outcome:
-    - The positive-exit branch returns `(returncode, "interrupted", None)` when `any(returncode == 128 + s and s in received_sigs for s in interrupt_sigs)`, where `interrupt_sigs` comes from `_interrupt_signal_numbers()` (`SIGINT`, `SIGTERM`, and `SIGHUP` where defined). Otherwise it returns `(returncode, "failed", None)` as before.
+    - The positive-exit branch returns `(returncode, "interrupted", None)` when `any(returncode == 128 + s and s in received_sigs for s in interrupt_sigs)`, where `interrupt_sigs` comes from `_interrupt_signal_numbers()` (`SIGINT`, `SIGTERM`, and `SIGHUP` where defined). Remove the now-unused `sigint_num` and `sigterm_num` local variables. If sibling plan `8g5pa9` E-08 has already landed and builds `received_sigs` from `self._seen_signal_numbers`, keep that source intact instead of reverting to `self._signals_received`. Otherwise return `(returncode, "failed", None)` as before.
     - New test (`skipif(not hasattr(signal, "SIGHUP"))`): after `fwd._record_signal(int(signal.SIGHUP))`, `fwd._translate_status(129) == (129, "interrupted", None)`. A fresh forwarder with no received signal returns `(129, "failed", None)`. The existing `143` and `130` assertions in `test_buffered_signals_during_spawn_and_status_translation` still pass unchanged.
   - Execution state: pending
 
@@ -97,16 +99,16 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - In the `finally:` block, after the joins, record `stdout_lingering` and `stderr_lingering` as `tee_thread is not None and tee_thread.is_alive()`.
     - For a lingering stream, do not call `pipe.close()` on its pipe. The tee thread closes the pipe itself in its own `finally` when the read ends. Process exit also releases it.
     - For a lingering stream's log handle:
-      - If `_PipeTeeThread` has a lock-guarded `detach_log_file()` method (plan `561xy8` E-01 adds one), call it and then close the handle normally.
+      - If `_PipeTeeThread` exposes a lock-guarded `detach_log_file()` method (plan `561xy8` E-01 adds one), look it up dynamically with `detach = getattr(tee_thread, "detach_log_file", None)` and `if callable(detach):` so `mypy` passes even when `561xy8` has not yet landed, call `detach()` inside `try`/`except Exception: pass`, and then close the handle normally.
       - Otherwise, call `fh.flush()` inside `try`/`except Exception: pass` and do not close the handle. The flush is required: a review probe showed that the buffered lines are lost from `stdout.log` if the handle is neither flushed nor closed. The tee thread is blocked in its read at this point, so it writes to the handle concurrently only if new data arrives during the flush. Accept this narrow race when `detach_log_file()` is not available.
     - A stream whose tee thread exited keeps the current close order: pipe, then log handle.
     - After the `finally:` block, where `console_cs` is built from `out_failed`/`err_failed`, the console state is `{"status": "partial", "detail": ...}` when either stream lingered or a log write failed. The detail is the `"; "`-joined list of the applicable messages, in this order: `"console log write failed during execution"` and `"console capture stopped before a background process closed stdout or stderr"`. With neither condition it stays `{"status": "complete"}`. Setting the flag earlier is not enough, because this block rebuilds `run_rec.console_data` afterwards.
-    - New test (POSIX only, `skipif(sys.platform == "win32")`): monkeypatch `runner._TEE_JOIN_TIMEOUT_SECONDS` to `0.5`. Call `run_exec` with `console_mode="basic"` and `probe_version=False` on `[sys.executable, "-c", "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)']); print('ok', flush=True)"]`. Assert that it returns `0` in under 3 s (measured with `time.monotonic()`), that `manifest.json` validates against the schema, that `manifest["console"]["capture_state"]` is `{"status": "partial", "detail": "console capture stopped before a background process closed stdout or stderr"}`, and that `stdout.log` contains `ok`. Before the fix, the same call takes about 6 s.
+    - New test (POSIX only, `skipif(sys.platform == "win32")`): monkeypatch `runner._TEE_JOIN_TIMEOUT_SECONDS` to `0.5`. Call `run_exec` with `output_dir=str(tmp_path / "runs")`, `console_mode="basic"`, and `probe_version=False` on a child script that spawns a `time.sleep(6)` grandchild (writing the grandchild's PID to a file in `tmp_path`) and runs `print('ok', flush=True)`. Assert that `run_exec` returns `0` in under 3 s (measured with `time.monotonic()`), that `manifest.json` validates against the schema, that `manifest["console"]["capture_state"]` is `{"status": "partial", "detail": "console capture stopped before a background process closed stdout or stderr"}`, and that `stdout.log` contains `ok`. In a `finally:` block, terminate (`SIGKILL`) the recorded grandchild PID if still alive so no background process lingers past the test. Before the fix, the same call takes about 6 s.
   - Execution state: pending
 
 - [ ] E-08 Document the new console `capture_state` detail in `docs/manifest.md`.
   - Depends on: E-02
-  - Expected outcome: The paragraph after the `console` table (it lists `"complete"`, `"partial"` with detail `"console log write failed during execution"`, and `"failed"`) also states that `pubrun exec` writes `"partial"` with detail `"console capture stopped before a background process closed stdout or stderr"` when a background process still held the output pipe after the tee join timeout, and that the logs then end where capture stopped.
+  - Expected outcome: The paragraph after the `console` table (it lists `"complete"`, `"partial"` with detail `"console log write failed during execution"`, and `"failed"`) also states that `pubrun exec` writes `"partial"` with detail `"console capture stopped before a background process closed stdout or stderr"` when a background process still held the output pipe after the tee join timeout, and that the logs then end where capture stopped. Write no em or en dashes in this user-facing document.
   - Execution state: pending
 
 ### Task group 3: Clean up the orphan run directory when `forwarder.spawn()` fails
@@ -119,9 +121,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - At the end of the `finally:` block, after the log handles and `run_rec.event_stream` are closed and the lock file removal has run, when `spawn_failed` is true: call `unlink(missing_ok=True)` (available on Python 3.8) on `stdout.log`, `stderr.log`, `events.jsonl`, and `.pubrun.lock` in `run_dir`, then call `run_dir.rmdir()`. Catch `OSError` around each step and log at debug level.
     - Do not use `shutil.rmtree`. A non-recursive `rmdir` fails safely if the directory holds anything this call did not create. The parent `output_dir` is never removed.
     - A `KeyboardInterrupt` or other exception during `spawn()` does not set `spawn_failed`. Its cleanup is outside this plan.
-    - New test (POSIX only, `skipif(sys.platform == "win32")`), with `output_dir=tmp_path / "runs"`, `console_mode="basic"`, and `probe_version=False`:
-      - An executable file whose content is `#!/nonexistent/interp\n` makes `Popen` raise `FileNotFoundError`. `run_exec` returns `127`.
-      - An empty executable file makes `Popen` raise `OSError` with `errno.ENOEXEC`. `run_exec` returns `126`.
+    - New tests, with `output_dir=str(tmp_path / "runs")`, `console_mode="basic"`, and `probe_version=False`:
+      - POSIX only (`skipif(sys.platform == "win32")`): an executable file whose content is `#!/nonexistent/interp\n` makes `Popen` raise `FileNotFoundError` (`run_exec` returns `127`), and an empty executable file makes `Popen` raise `OSError` with `errno.ENOEXEC` (`run_exec` returns `126`).
+      - All platforms: monkeypatching `subprocess.Popen` to raise `PermissionError` for a resolved executable (such as `[sys.executable, "-c", "pass"]`) exercises the `PermissionError` branch (`run_exec` returns `126`).
       - After each call, no `pubrun-*` directory exists under `tmp_path / "runs"`.
   - Execution state: pending
 
@@ -131,13 +133,13 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Depends on: E-01, E-02, E-03, E-06, E-07, E-08
   - Expected outcome:
     - `python -m pytest tests/test_exec_runner.py tests/test_exec_identity.py tests/test_exec_cli.py tests/test_exec_consumers.py tests/test_exec_foundation.py tests/test_signals.py -v` exits `0`.
-    - `python -m mypy src/pubrun/exec_wrapper/` exits `0`. `python -m mypy --platform win32 src/pubrun/exec_wrapper/` exits `0`, because `signals.py` has a Windows branch. Both commands reported no issues at review time.
+    - `python -m mypy src/pubrun/exec_wrapper/`, `python -m mypy --platform win32 src/pubrun/exec_wrapper/`, and `python -m mypy --platform darwin src/pubrun/exec_wrapper/` each exit `0`, matching CI's three-platform typecheck matrix (`signals.py` has both `win32` and `darwin` branches). All three commands reported no issues at review time.
     - Tests skipped on the executor's platform are reported as skipped, not as passed.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- `pubrun exec` must remain TTY-safe on interactive terminals (`start_new_session=False`) and process-group-safe in batch and HPC runs (`start_new_session=True`), with deterministic POSIX exit-code passthrough (`126`/`127`/`128+N`).
+- `pubrun exec` must remain TTY-safe on interactive terminals (`start_new_session=False`) and process-group-safe in batch and High-Performance Computing (HPC) runs (`start_new_session=True`), with deterministic POSIX exit-code passthrough (`126`/`127`/`128+N`).
 - `docs/cli.md` already states that `SIGHUP` makes a run `interrupted` and that `127` is returned "without creating a run directory". E-07 and E-03 bring the code in line with these statements.
 - `src/pubrun/status.py` (`RunInfo._classify`) classifies a `pubrun-*` directory with no manifest and no lock as `crashed`. That is why the orphan directory in `BUG-34` is visible to users.
 - `src/pubrun/exec_wrapper/runner.py` rebuilds `run_rec.console_data` after the `finally:` block from the tee threads' `log_failed` flags. Any console state set earlier is overwritten there.
@@ -145,8 +147,8 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 - CI runs `ubuntu-latest`, `windows-latest`, and `macos-latest` on Python 3.8 through 3.14 (`.github/workflows/ci.yml`). Signal and `rusage` behavior varies by platform.
 - Cross-plan overlap. Other pending plans also edit these lines. The runner isolates file overlap, but the executor must not apply the same change twice or apply a weaker version:
   - Plan `561xy8` (Set `a1128-memres`, E-02) also replaces `proc.poll()` with `proc.returncode` checks in `_forward_signal_to_child`, but keeps `proc.send_signal`, which still reaps on Python 3.9 and later. Its E-01 adds `_PipeTeeThread.detach_log_file()`.
-  - Plan `8g5pa9` (Set `a1128-edge`, E-04) also proposes the `returncode` check and a fix for the `pipe.close()` hang.
-  - If a change is already present when this plan executes, verify that it meets this plan's expected outcome (in particular `os.kill` instead of `send_signal`) and complete only what is missing.
+  - Plan `8g5pa9` (Set `a1128-edge`) deferred the `pipe.close()` hang (`EC-05`) and `proc.poll()` (`EC-06a`) to this plan, while its E-08 edits `ExecSignalForwarder._translate_status` to build `received_sigs` from `self._seen_signal_numbers` so signal truncation does not drop interrupt classification. If `8g5pa9` E-08 has already landed, E-07 must keep `self._seen_signal_numbers`.
+  - If a change is already present when this plan executes, verify that it meets this plan's expected outcome (in particular `os.kill` instead of `send_signal`, and preserving `_seen_signal_numbers` in `_translate_status`) and complete only what is missing.
 
 ## Findings
 
@@ -173,7 +175,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - `BUG-35b` (Windows `PATHEXT` for path-qualified commands in `resolve_executable`) is removed from this plan. Plan `mcm1er` E-02 implements the same fix with an explicit `PATHEXT` loop. This plan's original `shutil.which(cmd0)` fallback would not work on Python 3.8 through 3.11, where `shutil.which` checks a token with a directory part verbatim and never applies `PATHEXT`.
   - Carrier: mcm1er
-- Orchestrator `u658v4` still names this plan as the owner of the `PATHEXT` fix (its success criteria and its E-05 outcome "verified tests for `BUG-31` through `BUG-35`"). That record must name `mcm1er` for `BUG-35b`.
+- Orchestrator `u658v4`'s Goal, Child IPDs table, Completion criteria, and Deferred section already assign `BUG-35b` to `mcm1er`, but its E-05 outcome still reads "verified tests for `BUG-31` through `BUG-35`". That item should name `BUG-31` through `BUG-35a`.
   - Carrier: u658v4
 - `CHANGELOG.md` is not edited here.
   - Carrier-Declined: the release-notes workflow drafts changelog entries from the executed changes at release time.
@@ -191,7 +193,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - E-06: buffered TTY `SIGINT` forwarded exactly once.
   - E-07: `129` after `SIGHUP` is `"interrupted"`.
   - E-02: lingering grandchild returns promptly with `partial` console state and a flushed `stdout.log`.
-  - E-03: broken-shebang (`127`) and `ENOEXEC` (`126`) spawn failures leave no `pubrun-*` directory.
+  - E-03: broken-shebang (`127`), `ENOEXEC` (`126`), and `PermissionError` (`126`) spawn failures leave no `pubrun-*` directory.
 - Commands are listed in E-05.
 - CI matrix: AGENTS.md requires the full CI matrix for behavior that varies by OS. The executor must not push without an explicit human request. If the human has directed a push, push and wait for green CI before finalizing. Otherwise record in V-05 that the CI matrix has not run.
 
@@ -210,27 +212,27 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Paste `git diff src/pubrun/exec_wrapper/signals.py` hunks showing that `_forward_signal_to_child` contains no `proc.poll()` and no `proc.send_signal(` call, and uses `os.kill(proc.pid, ...)` on POSIX. Paste `python -m pytest tests/test_exec_runner.py -v -k "TtySafe or forward or buffered"` output showing the updated `test_interactive_tty_sigint_and_sigterm_never_call_killpg`, the updated `test_buffered_signals_during_spawn_and_status_translation`, the new fake-process test (TTY `os.kill`, new-session fallback, and no call when `returncode = 0`), and the new real-child `rusage` test passing.
+  - Required evidence: Paste `git diff src/pubrun/exec_wrapper/signals.py` hunks showing that `_forward_signal_to_child` contains no `proc.poll()` and no `proc.send_signal(` call, and uses `os.kill(proc.pid, ...)` on POSIX. Paste `python -m pytest tests/test_exec_runner.py -v` (or a `-k` filter covering all four tests) output showing the updated `test_interactive_tty_sigint_and_sigterm_never_call_killpg`, the updated `test_buffered_signals_during_spawn_and_status_translation`, the new fake-process test (TTY `os.kill`, new-session fallback, and no call when `returncode = 0`), and the new real-child `rusage` test passing.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Paste the `git diff src/pubrun/exec_wrapper/runner.py` hunks for the `finally:` block and the `console_cs` construction. Paste `python -m pytest tests/test_exec_runner.py -v -k lingering` (or the new test's name) output showing the test passing, and state the elapsed time the test asserted against and the `capture_state` it checked.
+  - Required evidence: Paste the `git diff src/pubrun/exec_wrapper/runner.py` hunks for the `finally:` block (including mypy-safe `getattr(tee_thread, "detach_log_file", None)` lookup) and the `console_cs` construction. Paste `python -m pytest tests/test_exec_runner.py -v -k lingering` (or the new test's name) output showing the test passing, and state the elapsed time the test asserted against, the `capture_state` it checked, and confirmation that `manifest.json` validated against the schema and `stdout.log` contained `ok`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Paste the `git diff src/pubrun/exec_wrapper/runner.py` hunk showing `spawn_failed`, the per-file unlinks, and `run_dir.rmdir()` with no `shutil.rmtree`. Paste `python -m pytest tests/test_exec_runner.py -v` output showing the broken-shebang (`127`) and `ENOEXEC` (`126`) cases passing with no `pubrun-*` directory left, and the existing `test_missing_and_non_executable_commands_return_127_and_126_with_zero_runs` still passing.
+  - Required evidence: Paste the `git diff src/pubrun/exec_wrapper/runner.py` hunk showing `spawn_failed` on all three spawn `except` branches, the per-file unlinks, and `run_dir.rmdir()` with no `shutil.rmtree`. Paste `python -m pytest tests/test_exec_runner.py -v` output showing the broken-shebang (`127`), `ENOEXEC` (`126`), and `PermissionError` (`126`) cases passing with no `pubrun-*` directory left, and the existing `test_missing_and_non_executable_commands_return_127_and_126_with_zero_runs` still passing.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Paste the full output and exit code of `python -m pytest tests/test_exec_runner.py tests/test_exec_identity.py tests/test_exec_cli.py tests/test_exec_consumers.py tests/test_exec_foundation.py tests/test_signals.py -v`, `python -m mypy src/pubrun/exec_wrapper/`, and `python -m mypy --platform win32 src/pubrun/exec_wrapper/`. List every skipped test with its skip reason. State whether the CI matrix ran, with the run URL if it did.
+  - Required evidence: Paste the full output and exit code of `python -m pytest tests/test_exec_runner.py tests/test_exec_identity.py tests/test_exec_cli.py tests/test_exec_consumers.py tests/test_exec_foundation.py tests/test_signals.py -v`, `python -m mypy src/pubrun/exec_wrapper/`, `python -m mypy --platform win32 src/pubrun/exec_wrapper/`, and `python -m mypy --platform darwin src/pubrun/exec_wrapper/`. List every skipped test with its skip reason. State whether the CI matrix ran, with the run URL if it did.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-06 validates E-06
-  - Required evidence: Paste the `git diff src/pubrun/exec_wrapper/signals.py` hunks showing the `from_buffer` parameter, `attach_process` passing `from_buffer=True`, the `not from_buffer` condition, and the trade-off comment. Paste `python -m pytest tests/test_exec_runner.py -v -k buffered` output showing the new test passing: exactly one recorded `SIGINT` from `attach_process`, a forwarded second live `SIGINT`, and no forwarding of a first live `SIGINT` after attach.
+  - Required evidence: Paste the `git diff src/pubrun/exec_wrapper/signals.py` hunks showing the `from_buffer` parameter, `attach_process` passing `from_buffer=True`, the `not from_buffer` condition, and the trade-off comment. Paste `python -m pytest tests/test_exec_runner.py -v -k buffered` output showing the new POSIX-only (`skipif(sys.platform == "win32")`) test passing: exactly one recorded `SIGINT` from `attach_process`, a forwarded second live `SIGINT`, and no forwarding of a first live `SIGINT` after attach.
   - Observed evidence:
   - Result: pending
 
@@ -240,7 +242,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-08 validates E-08
-  - Required evidence: Paste the `git diff docs/manifest.md` hunk showing the new detail string, which must match the string written by E-02 character for character.
+  - Required evidence: Paste the `git diff docs/manifest.md` hunk showing the new detail string, which must match the string written by E-02 character for character and contain no em or en dashes.
   - Observed evidence:
   - Result: pending
 
