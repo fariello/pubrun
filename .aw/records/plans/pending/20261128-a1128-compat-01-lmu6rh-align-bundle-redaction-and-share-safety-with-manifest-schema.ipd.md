@@ -6,13 +6,15 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py
 - Item-Dependencies: none
-- Status: to-review
-- Short-Description: Sync bundle schema keys, identity extraction, and structural redaction with invocation.executable and directory_fingerprint.
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
+- Short-Description: Sync bundle schema keys, schema-enum values, identity extraction, and structural redaction with invocation.executable and directory_fingerprint.
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-compat
 - Order: 1
-- Highest E allocated: 04
+- Highest E allocated: 05
 - Author: Antigravity
 - Id: lmu6rh
 
@@ -20,72 +22,97 @@
 
 ## Workflow history
 
+- 2026-11-28 /plan-review (Antigravity / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010
 - 2026-11-28 /assess compatibility (Antigravity): assessed; proposed 1 finding (`COMPAT-01`) with 4 execution items
 
 ## Goal
 
-Restore full schema v1.0 compatibility between `pubrun bundle` redaction/share-safety gating and the newer `invocation.executable` (`pubrun exec`) and `directory_fingerprint` manifest sections so bundled manifests never have valid schema keys rewritten to `"<redacted>"` and never leak host paths recorded under `invocation.executable`.
+Restore schema v1.0 compatibility between `pubrun bundle` redaction, the share-safety gate, and two newer manifest areas: `invocation.executable` (written by `pubrun exec`, `$defs.executable_identity`) and directory fingerprints (`data_files` records' `directory_fingerprint` object, `$defs.directory_fingerprint_summary`, plus the fingerprint counters in `data_files.hashing_summary`). After this plan:
+
+1. A bundled manifest never has a valid schema key, or a schema-enumerated value in these areas, rewritten to `"<redacted>"` when a username or hostname equals that key or value.
+2. The host paths that `pubrun exec` resolves (`invocation.executable.path`, `invocation.executable.real_path`, `invocation.executable.container.image_path`) are replaced with `REDACTED` (`"<redacted>"`), and the share-safety gate rejects any non-null value other than `REDACTED` in those fields.
+3. Absolute local paths in the user-typed tokens `invocation.executable.invoked` and `invocation.executable.container.image` are replaced with `REDACTED`. Bare command names, relative paths, and container registry references are kept after identity scrubbing.
+4. `invocation.executable.shebang` gets identity scrubbing only (home paths, usernames, hostnames, tokens), because interpreter directives such as `#!/usr/bin/env python3` are provenance.
+
+The bundle pipeline that this plan changes, with the owning execution items:
 
 ```mermaid
 flowchart LR
-    M["Raw manifest (exec + directory_fingerprint)"] --> IC["IdentityContext.from_manifest_and_runtime"]
-    IC --> R["redact_manifest_for_bundle"]
-    R --> SS["check_manifest_share_safe"]
-    SS --> S["schemas/manifest.schema.json validation"]
+    M["Raw manifest (invocation.executable + directory_fingerprint)"] --> IC["IdentityContext.from_manifest_and_runtime (E-05)"]
+    IC --> R["redact_manifest_for_bundle (E-02)"]
+    R --> SS["check_manifest_share_safe (E-01, E-05)"]
+    SS --> S["jsonschema validation against schemas/manifest.schema.json (E-04 test)"]
+```
+
+How E-02 treats `invoked` and `container.image`:
+
+```mermaid
+flowchart TD
+    V["invoked or container.image value"] --> Q{"Absolute local path? (leading slash, backslash, tilde, file: scheme, or Windows drive prefix)"}
+    Q -->|Yes| X["Replace with REDACTED"]
+    Q -->|No| Y["Scrub with _scrub_string after _redact_value_string_heuristics"]
 ```
 
 ## Detailed Implementation Checklist (TODO)
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
-### Task group 1: Sync share-safety schema keys, identity extraction, and required-redacted fields
+### Task group 1: Sync share-safety constants and host-path enforcement
 
-- [ ] E-01 Update `_SCHEMA_STRUCTURAL_KEYS`, `IdentityContext.from_manifest_and_runtime`, and `_REQUIRED_REDACTED_MANIFEST_FIELDS` in `src/pubrun/bundle/share_safety.py`
+- [ ] E-01 Add schema-preservation entries to `_SCHEMA_STRUCTURAL_KEYS` and `_SCRUB_SKIP_KEYS` in `src/pubrun/bundle/share_safety.py`
   - Depends on: none
-  - Expected outcome: All 33 manifest schema keys from `invocation.executable` (`invoked`, `shebang`, `container`, `runtime`, `subcommand`, `image`, `image_path`, `image_size_bytes`, `image_mtime`, `image_sha256`, `image_sha256_skipped`) and `directory_fingerprint` (`bounds`, `content_bytes_hashed`, `content_sampled_files`, `content_truncated`, `dataset_format`, `dir_count`, `directories_fingerprinted`, `directory_fingerprint`, `excludes_mtime`, `file_count`, `files_sampled`, `max_content_files`, `max_depth`, `max_depth_observed`, `max_entries`, `max_seconds`, `on_over_budget`, `special_count`, `symlink_count`, `total_size_bytes`, `truncated`, `truncation_reason`) are present in `_SCHEMA_STRUCTURAL_KEYS`; `IdentityContext.from_manifest_and_runtime` extracts home-directory prefixes from `invocation.executable.path`, `invocation.executable.real_path`, `invocation.executable.invoked`, `invocation.executable.shebang`, and `invocation.executable.container.image_path`; `_REQUIRED_REDACTED_MANIFEST_FIELDS` enforces redaction of `invocation.executable.path`, `invocation.executable.real_path`, and `invocation.executable.container.image_path`.
+  - Expected outcome: `src/pubrun/bundle/share_safety.py::_SCHEMA_STRUCTURAL_KEYS` contains all 33 property keys from `schemas/manifest.schema.json` that it currently lacks. Eleven come from `$defs.executable_identity` and its `container` object: `invoked`, `shebang`, `container`, `runtime`, `subcommand`, `image`, `image_path`, `image_size_bytes`, `image_mtime`, `image_sha256`, `image_sha256_skipped`. Twenty-two come from `$defs.directory_fingerprint_summary` (with its `bounds` object), `$defs.file_provenance_record`, and `data_files.hashing_summary`: `bounds`, `content_bytes_hashed`, `content_sampled_files`, `content_truncated`, `dataset_format`, `dir_count`, `directories_fingerprinted`, `directory_fingerprint`, `excludes_mtime`, `file_count`, `files_sampled`, `max_content_files`, `max_depth`, `max_depth_observed`, `max_entries`, `max_seconds`, `on_over_budget`, `special_count`, `symlink_count`, `total_size_bytes`, `truncated`, `truncation_reason`. `src/pubrun/bundle/share_safety.py::_SCRUB_SKIP_KEYS` also contains the two schema-enum value keys in these areas that it lacks: `dataset_format` (enum `hive_parquet`, `parquet`, `zarr`, `arrow`, `directory`) and `on_over_budget` (enum `skip`, `sample_hash`). The other enum or const values in these areas (`format`, `algorithm`) are already covered.
+  - Execution state: pending
+- [ ] E-05 Extract identity from and enforce redaction of `invocation.executable` host paths in `src/pubrun/bundle/share_safety.py`
+  - Depends on: none
+  - Expected outcome: `src/pubrun/bundle/share_safety.py::IdentityContext.from_manifest_and_runtime` passes `invocation.executable.path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path` to its local `_collect_paths` helper, so home-directory prefixes in those values become identity needles. It tolerates an absent `executable`, a `null` `executable`, and a `null` `container`. `src/pubrun/bundle/share_safety.py::_REQUIRED_REDACTED_MANIFEST_FIELDS` contains `"invocation.executable.path"`, `"invocation.executable.real_path"`, and `"invocation.executable.container.image_path"`. `_check_manifest_structural` therefore reports `unredacted_manifest_field` for a non-null value other than `REDACTED`, and reports nothing for an absent or `null` value (existing `_get_dotted` and `_MISSING` handling).
   - Execution state: pending
 
-### Task group 2: Structurally redact `invocation.executable` paths in bundle export
+### Task group 2: Redact `invocation.executable` in bundle export
 
-- [ ] E-02 Update `redact_manifest_for_bundle` in `src/pubrun/bundle/redact.py` to redact `invocation.executable` host paths while preserving scientific provenance
-  - Depends on: E-01
-  - Expected outcome: `redact_manifest_for_bundle` structurally redacts `invocation.executable.path`, `invocation.executable.real_path`, and `invocation.executable.container.image_path` to `REDACTED` when non-null, redacts path-like values in `invocation.executable.invoked` and `invocation.executable.container.image` (preserving bare command names and container registry references such as `alpine:3.20` after scrubbing), scrubs `invocation.executable.shebang`, and preserves non-identifying provenance fields (`basename`, `format`, `sha256`, `size_bytes`, `version`, `container.runtime`, `container.subcommand`, `container.image_sha256`).
+- [ ] E-02 Redact `invocation.executable` in `redact_manifest_for_bundle` in `src/pubrun/bundle/redact.py`
+  - Depends on: E-05
+  - Expected outcome: In the `# 5. Invocation` block of `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`, when `invocation.executable` is a dict: (a) `path` and `real_path`, and `container.image_path` when `container` is a dict, become `REDACTED` when non-null, bumping the `structural` count as the existing fields do; (b) `invoked` and `container.image` become `REDACTED` when the value is an absolute local path, defined as a value that starts with `/`, `\`, or `~`, starts with `file:` (case-insensitive), or matches `share_safety._WINDOWS_DRIVE_RE`; otherwise they are scrubbed with `_scrub_string(_redact_value_string_heuristics(value, norm_cfg), ...)`, the treatment `invocation.script` fields already get; (c) `shebang` is scrubbed the same way and never replaced wholesale; (d) `basename`, `format`, `sha256`, `sha256_skipped`, `size_bytes`, `mtime`, `ctime`, `version`, `capture_state`, `container.runtime`, `container.subcommand`, `container.image_size_bytes`, `container.image_mtime`, `container.image_sha256`, and `container.image_sha256_skipped` are left for the existing whole-manifest scrub pass (`# 19.`) only. Under this rule, `python3`, `./run.sh`, `img.sif`, `alpine:3.20`, `ghcr.io/org/img:1.0`, `docker://alpine:3.20`, and `library://lab/col/img:1` are kept. `/opt/site/bin/solver`, `~/bin/x`, `C:\tools\x.exe`, `C:/tools/x.exe`, and `file:///scratch/img.sif` are replaced.
   - Execution state: pending
 
-### Task group 3: Behavioral tests for bundled `exec` and `directory_fingerprint` schema conformance
+### Task group 3: Behavioral tests for bundled `invocation.executable` and `directory_fingerprint` schema conformance
 
 - [ ] E-03 Add behavioral share-safety tests in `tests/test_bundle_share_safety.py`
-  - Depends on: E-01
-  - Expected outcome: Tests verify that `IdentityContext.from_manifest_and_runtime` extracts home prefixes from `invocation.executable`, that `check_manifest_share_safe` rejects unredacted `invocation.executable.{path,real_path,container.image_path}`, and that usernames or hostnames colliding with `invocation.executable` or `directory_fingerprint` schema keys (such as `container`, `runtime`, `image`, `bounds`, `truncated`) do not cause false key-leak rejections on schema-valid manifests.
+  - Depends on: E-01, E-05
+  - Expected outcome: Tests drive the public functions and assert on their results, without reading production source. They show that: (1) `IdentityContext.from_manifest_and_runtime` returns the home prefix found in each of `invocation.executable.path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path`; (2) `check_manifest_share_safe` reports `unredacted_manifest_field` at each of `invocation.executable.path`, `invocation.executable.real_path`, and `invocation.executable.container.image_path` when it holds a non-home host path such as `/opt/site/bin/tool`; (3) it reports no such finding when `invocation.executable` is absent, when `container` is `null`, or when the three fields are `REDACTED`; (4) it reports no `key_identity_username` or `key_identity_hostname` finding on a share-safe manifest when the username or hostname equals a schema key in these areas (at least `container`, `runtime`, `image`, `bounds`, `truncated`); (5) it reports no `identity_username` finding on `dataset_format` when the username equals that field's value (`parquet`).
   - Execution state: pending
 - [ ] E-04 Add behavioral redaction and JSON-Schema validation tests in `tests/test_bundle_redact.py`
-  - Depends on: E-02
-  - Expected outcome: Tests run `redact_manifest_for_bundle` followed by `check_manifest_share_safe` and `jsonschema` validation against `schemas/manifest.schema.json` on manifests containing both `invocation.executable` (including container metadata) and `directory_fingerprint` when username/hostname match schema key names (`container`, `runtime`, `bounds`, `truncated`), confirming zero rewritten schema keys, full redaction of host paths, preservation of `basename`/`sha256`/registry image tags, and strict JSON-Schema conformance.
+  - Depends on: E-01, E-02, E-05
+  - Expected outcome: Tests start from a schema-valid unredacted manifest that holds `invocation.executable` (with a container object whose `image` and `image_path` are an absolute non-home path) and a `data_files` record with a `directory_fingerprint` object. Each test runs `redact_manifest_for_bundle`, then `check_manifest_share_safe`, then `jsonschema.validate` against `schemas/manifest.schema.json`. With the username or hostname set to each of `container`, `runtime`, `bounds`, `truncated`, and `parquet`, each test asserts that: no key in `invocation.executable` or `directory_fingerprint` equals `"<redacted>"`; `dataset_format` keeps its original value; the share-safety report is safe; and schema validation passes. A further test asserts that `path`, `real_path`, `container.image_path`, and an absolute `invoked` or `container.image` become `"<redacted>"`; that a bare `invoked` such as `apptainer` and a registry `image` such as `alpine:3.20` or `ghcr.io/org/img:1.0` are kept; and that `basename` and `sha256` are unchanged.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- `src/pubrun/bundle/share_safety.py` maintains `_SCHEMA_STRUCTURAL_KEYS` so `_walk_json_value` skips bare username/hostname matching on fixed schema keys inside `in_schema_object=True` documents while still flagging free-form dictionary keys.
-- `src/pubrun/bundle/redact.py::redact_manifest_for_bundle` structurally redacts host paths such as `python.executable` and `invocation.working_directory.{path,real_path}` to `REDACTED` (`"[REDACTED]"`), and `check_manifest_share_safe` enforces those fields via `_REQUIRED_REDACTED_MANIFEST_FIELDS`.
-- `schemas/manifest.schema.json` enforces `"additionalProperties": false` on `executable_identity`, `container_image_identity`, and `directory_fingerprint`, so rewriting any schema property key to `"<redacted>"` breaks schema validation.
-- All behavioral tests must test observable inputs/outputs without AST or regex inspection of production source files.
+- `src/pubrun/bundle/share_safety.py::_SCHEMA_STRUCTURAL_KEYS` lists fixed schema keys. Inside schema objects (`in_schema_object=True`, outside `_FREEFORM_DICT_KEYS`), `_walk_json_value` and `redact.py::_scrub_dict_key` skip the bare username and hostname match on these keys, while still flagging free-form dictionary keys.
+- `src/pubrun/bundle/share_safety.py::_SCRUB_SKIP_KEYS` lists keys whose string values are fixed contract or schema-enum values. `_is_scrub_skip_key` makes both the gate (`_walk_json_value`) and the redactor (`redact.py::_scrub_json_tree`) skip the bare username and hostname match on those values.
+- `src/pubrun/bundle/redact.py::redact_manifest_for_bundle` replaces host paths such as `python.executable` and `invocation.working_directory.{path,real_path}` with `REDACTED` (`share_safety.py::REDACTED`, the string `"<redacted>"`). `check_manifest_share_safe` enforces those fields through `_REQUIRED_REDACTED_MANIFEST_FIELDS`. User-typed values (`invocation.argv`, `invocation.script.*`, `invocation.inputs[].path`, `subprocesses[].resolved_executable`) are scrubbed rather than replaced.
+- `schemas/manifest.schema.json` sets `"additionalProperties": false` on `$defs.executable_identity`, on its `container` object, on `$defs.directory_fingerprint_summary`, on `$defs.file_provenance_record`, and on `data_files.hashing_summary`. Rewriting any of their property keys to `"<redacted>"` therefore fails schema validation. `dataset_format` is an enum, so rewriting its value fails as well.
+- `pubrun exec` and directory fingerprints are unreleased. Commits `18b0b5b` (`pubrun.exec_wrapper` identity) and `81fc492` (`dir_fingerprint_v1` schema) are not ancestors of tag `v1.4.0`. No released bundle carries these sections.
+- All behavioral tests must test observable inputs and outputs, without AST or regex inspection of production source files.
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Persona | Summary |
 |---|---|---|---|---|
-| `COMPAT-01` | High | Low (Functionality) | Power User / Integrator | `_SCHEMA_STRUCTURAL_KEYS` omits 33 property keys from `invocation.executable` and `directory_fingerprint`; usernames/hostnames colliding with those keys cause `redact_manifest_for_bundle` to rewrite schema keys to `"<redacted>"` (breaking `schemas/manifest.schema.json`), while `invocation.executable` host paths are omitted from `IdentityContext` extraction, structural redaction, and `_REQUIRED_REDACTED_MANIFEST_FIELDS`. |
+| `COMPAT-01` | High | Low (Functionality) | Power User / Integrator | `_SCHEMA_STRUCTURAL_KEYS` omits 33 property keys from `invocation.executable` and the directory-fingerprint objects, and `_SCRUB_SKIP_KEYS` omits the enum value keys `dataset_format` and `on_over_budget`. A username or hostname that equals one of those keys or values makes `redact_manifest_for_bundle` rewrite it to `"<redacted>"`, which breaks `schemas/manifest.schema.json` validation. Separately, the host paths under `invocation.executable` are missing from `IdentityContext` extraction, structural redaction, and `_REQUIRED_REDACTED_MANIFEST_FIELDS`, so non-home host paths such as `/opt/site/bin/tool` pass the share-safety gate unredacted. |
 
 ## Proposed changes (ordered, validatable)
 
-1. In `src/pubrun/bundle/share_safety.py`:
-   - Add all 33 missing property keys from `schemas/manifest.schema.json` (`invocation.executable` and `directory_fingerprint`) to `_SCHEMA_STRUCTURAL_KEYS`.
-   - In `IdentityContext.from_manifest_and_runtime`, inspect `invocation.executable` (`path`, `real_path`, `invoked`, `shebang`, and `container.image_path`) with `_collect_paths`.
+1. In `src/pubrun/bundle/share_safety.py` (E-01):
+   - Add the 33 missing property keys to `_SCHEMA_STRUCTURAL_KEYS`.
+   - Add `dataset_format` and `on_over_budget` to `_SCRUB_SKIP_KEYS`.
+2. In `src/pubrun/bundle/share_safety.py` (E-05):
+   - In `IdentityContext.from_manifest_and_runtime`, pass `invocation.executable` `path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path` to `_collect_paths`.
    - Add `"invocation.executable.path"`, `"invocation.executable.real_path"`, and `"invocation.executable.container.image_path"` to `_REQUIRED_REDACTED_MANIFEST_FIELDS`.
-2. In `src/pubrun/bundle/redact.py`:
-   - In `redact_manifest_for_bundle` under section `5. Invocation`, structurally redact `executable.path`, `executable.real_path`, and `executable.container.image_path` to `REDACTED` when non-null; redact path-like values in `executable.invoked` and `executable.container.image` (detecting POSIX/Windows path separators or drive prefixes) while scrubbing non-path command names and registry references; scrub `executable.shebang`.
-3. In `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py`:
-   - Add behavioral tests validating identity extraction, structural path enforcement, schema-key collision immunity, and `jsonschema` validation against `schemas/manifest.schema.json` after redaction.
+3. In `src/pubrun/bundle/redact.py` (E-02):
+   - In `redact_manifest_for_bundle` under `# 5. Invocation`, replace `executable.path`, `executable.real_path`, and `executable.container.image_path` with `REDACTED` when non-null. Replace `executable.invoked` and `executable.container.image` with `REDACTED` only when they are absolute local paths, using the rule in E-02. Scrub them otherwise, and always scrub `executable.shebang`. Import `_WINDOWS_DRIVE_RE` from `share_safety` rather than defining a second pattern.
+4. In `tests/test_bundle_share_safety.py` (E-03) and `tests/test_bundle_redact.py` (E-04):
+   - Add behavioral tests for identity extraction, required-field enforcement, absent and `null` tolerance, key-collision and enum-value immunity, the absolute-path rule, and `jsonschema` validation against `schemas/manifest.schema.json` after redaction.
 
 ## Deferred / out of scope (with reason)
 
@@ -94,15 +121,16 @@ None in this child plan; `COMPAT-10` is documented in the orchestrator (`d6gyw9`
 ## Scope check
 
 - Over-scope: none. Changes are confined to bundle share-safety, bundle redaction, and their unit test modules.
-- Under-scope: none. Covers key preservation, identity extraction, structural redaction, validator enforcement, and JSON-Schema validation.
+- Under-scope: none. The plan covers key preservation, schema-enum value preservation, identity extraction, structural redaction, validator enforcement, and JSON-Schema validation.
+- Boundary: `invocation.argv`, `invocation.command_line`, `invocation.rerun_command`, and the bundled `methods.md` text (which renders `container.image` through `src/pubrun/report/methods.py::_extract_exec_summary_parts`) can carry the same user-typed tokens as `invoked` and `container.image`. This plan does not change them. They keep the existing documented project-wide policy, which scrubs home paths, identity needles, and tokens but keeps other absolute paths, and which applies to every run type, not only `pubrun exec`.
 
 ## Required tests / validation
 
-Run `pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v` and `mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, pasting exact runner output.
+Run `pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v` and `mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, and paste the exact runner output.
 
 ## Spec / documentation sync
 
-N/A: `docs/architecture.md` already states that bundle redaction is schema-preserving and redacts host paths; this plan aligns the implementation with that documented contract.
+N/A, for three reasons. First, `docs/architecture.md#19. Redaction Model` text "keeping bundled `manifest.json` files conforming to `schemas/manifest.schema.json`" already states the schema-preserving contract that this plan restores. Second, `docs/cli.md` already describes bundle redaction in general terms ("strips home/user-profile paths, masks observed and live usernames and hostnames") and lists no individual structural fields, so it needs no new field. Third, `pubrun exec` and directory fingerprints are unreleased and not yet in `CHANGELOG.md`, so this fix belongs to their pending changelog entries and needs no separate `### Fixed` line.
 
 ## Open questions
 
@@ -113,19 +141,23 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the 33 added keys in `_SCHEMA_STRUCTURAL_KEYS`, the `invocation.executable` path collection in `IdentityContext.from_manifest_and_runtime`, and the 3 new entries in `_REQUIRED_REDACTED_MANIFEST_FIELDS`, plus the passing `pytest tests/test_bundle_share_safety.py -v` output.
+  - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the 33 keys added to `_SCHEMA_STRUCTURAL_KEYS` and `dataset_format` and `on_over_budget` added to `_SCRUB_SKIP_KEYS`. Also paste the output of a one-off script, run at execution time, that walks every `properties` map in `schemas/manifest.schema.json` and prints each property key absent from `share_safety._SCHEMA_STRUCTURAL_KEYS`. The expected output is an empty list. Do not commit this script.
   - Observed evidence:
   - Result: pending
 - [ ] V-02 validates E-02
-  - Required evidence: Paste `git diff src/pubrun/bundle/redact.py` showing `invocation.executable` redaction in `redact_manifest_for_bundle`, plus the passing `pytest tests/test_bundle_redact.py tests/test_bundle_export.py -v` output.
+  - Required evidence: Paste `git diff src/pubrun/bundle/redact.py` showing the `invocation.executable` handling in the `# 5. Invocation` block of `redact_manifest_for_bundle`, including the absolute-path rule. Also paste the passing `pytest tests/test_bundle_redact.py tests/test_bundle_export.py -v` output.
   - Observed evidence:
   - Result: pending
 - [ ] V-03 validates E-03
-  - Required evidence: Paste the `pytest tests/test_bundle_share_safety.py -v` runner output naming the newly added `invocation.executable` and `directory_fingerprint` tests passing.
+  - Required evidence: Paste the `pytest tests/test_bundle_share_safety.py -v` output. For each of the five behaviors listed in E-03, name the passing test that pins it. Test names are pointers only; the behavior is the bar.
   - Observed evidence:
   - Result: pending
 - [ ] V-04 validates E-04
-  - Required evidence: Paste the `pytest tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v` output naming the new schema-conformance tests passing, plus `mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py` exit 0 output.
+  - Required evidence: Paste the `pytest tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v` output, and for each collision value (`container`, `runtime`, `bounds`, `truncated`, `parquet`) and the absolute-path, bare-name, and registry-reference cases in E-04, name the passing test that pins it. Also paste the `mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py` output showing exit 0.
+  - Observed evidence:
+  - Result: pending
+- [ ] V-05 validates E-05
+  - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the `invocation.executable` collection in `IdentityContext.from_manifest_and_runtime` and the three new `_REQUIRED_REDACTED_MANIFEST_FIELDS` entries. Also paste the passing `pytest tests/test_bundle_share_safety.py -v` lines for E-03 behaviors (1), (2), and (3).
   - Observed evidence:
   - Result: pending
 
@@ -134,4 +166,9 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Execution requires human approval. Commit only modified Scope-Paths through `aw commit`, paste actual test runner output in Observed evidence, and transition this IPD to `.aw/records/plans/executed/` only after all `E-*` and `V-*` gates pass.
+Execution contract (applies once a human approves):
+1. **Open questions gate:** All open questions are resolved (zero open questions). This plan has no prerequisite plans.
+2. **Scope fence:** Declared scope is the four paths in `- Scope-Paths:`. If another path must be edited to complete the task correctly, make the edit and justify it with `--scope-reason` at finalization, and acknowledge any declared but unmodified path with `--scope-ack`. Stop only for a genuinely unsafe condition, such as an unresolvable concurrent-edit conflict.
+3. **Honesty rule:** Paste the actual command output in every `V-*` `Observed evidence:` field. Never claim that tests or type checks passed without running them.
+4. **Path-scoped commits:** Commit only this plan's changed files with `aw commit lmu6rh -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` passes: in a managed lane, report the completed work and evidence so the runner finalizes the transition; in a direct execution outside a managed lane, run `aw ipd finalize lmu6rh`.
