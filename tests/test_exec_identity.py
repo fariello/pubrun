@@ -325,6 +325,24 @@ class TestVersionProbingSafety:
         assert info["format"] == "script"
         assert info["sha256"] is not None
 
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX symlink and executable script test")
+    def test_versioned_python_allowlisted_but_lookalike_never_executed(self, tmp_path):
+        versioned_link = tmp_path / "python3.14"
+        versioned_link.symlink_to(sys.executable)
+        info = inspect_executable([str(versioned_link), "-c", "pass"], probe_version=True)
+        assert info["version"] is not None
+        assert "Python" in info["version"]
+
+        marker = tmp_path / "lookalike.marker"
+        lookalike = tmp_path / "python3.14_custom"
+        _make_executable(
+            lookalike,
+            f"#!/bin/sh\necho EXECUTED > '{marker}'\necho 'Python 9.9.9'\n".encode("utf-8"),
+        )
+        info_bad = inspect_executable([str(lookalike)], probe_version=True)
+        assert not marker.exists()
+        assert info_bad["version"] is None
+
 
 class TestBuildExecInvocation:
     """Schema conformance, redaction, rerun_command, and redacted input discovery."""

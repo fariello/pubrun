@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -176,6 +177,17 @@ VERSION_PROBE_ALLOWLIST: FrozenSet[str] = frozenset(
         "nextflow",
     }
 )
+
+# Versioned Python 3 executables (for example python3.11, python3.14) are also
+# known read-only runtimes safe to probe with --version.
+_VERSIONED_PYTHON_RE = re.compile(r"^python3\.\d+$")
+
+
+def _is_version_probe_allowlisted(norm_basename: str) -> bool:
+    """Return True if ``norm_basename`` matches the static read-only version-probe allowlist."""
+    if norm_basename in VERSION_PROBE_ALLOWLIST:
+        return True
+    return bool(_VERSIONED_PYTHON_RE.match(norm_basename))
 
 
 def _disable_spy_if_loaded() -> Any:
@@ -459,7 +471,7 @@ def _probe_runtime_version(
     config: Optional[Dict[str, Any]],
 ) -> Optional[str]:
     """Run ``[resolved_path, "--version"]`` strictly for allowlisted read-only runtimes."""
-    if norm_basename not in VERSION_PROBE_ALLOWLIST:
+    if not _is_version_probe_allowlisted(norm_basename):
         return None
 
     env = dict(os.environ)
