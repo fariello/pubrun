@@ -6,9 +6,11 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/status.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/__main__.py, src/pubrun/capture/scheduler.py, src/pubrun/report/reproducibility.py, src/pubrun/config.py, src/pubrun/tracker.py, docs/hpc.md, docs/cli.md, docs/api.md, docs/functional_spec.md, docs/manifest.md, docs/research-use.md, README.md, CHANGELOG.md, .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md, examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, tests/test_reconciliation_downstream_use_cases.py, tests/test_exec_and_scheduler_parity.py, tests/test_label_and_tui_parity.py, tests/test_examples_smoke.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: d0d91ca6c66d5cdf10b9d54d5930847bee3ae0d2489ab89b3e472024d0f6e608
+- Coverage-Fingerprint: d16bac3a37b9ee6fea63961a42f263a704f16e181ae74365d5a9357f24ac286d
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: high
@@ -22,6 +24,8 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint d16bac3a37b9, model uri/its_direct/pt3-claude-opus-5.5-1m-us
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
 - 2026-11-29 coverage pass (aw oc run): fingerprint d0d91ca6c66d, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 coverage fail (aw oc run): fingerprint 87ad9197910c, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 /plan-review (Claude Opus 5.5): REVIEWED - OPEN QUESTIONS; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
@@ -84,14 +88,14 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 | Order | Id | File | What it does | Depends on |
 |---|---|---|---|---|
-| 01 | `ll3flk` | `20261128-a1128-usecase-01-ll3flk-propagate-reconciliation-sidecars-to-inspect-show-clean-and.ipd.md` | Propagates validated `reconciliation.json` sidecars into `pubrun inspect` (`crash_diag.py`), `pubrun show` (`diagnostics.py`), `pubrun clean` (`status.py`), and `pubrun ui` (`tui/widgets/details.py`, `tui/widgets/actions.py`), updates `docs/hpc.md`, `docs/cli.md`, `docs/functional_spec.md`, and `CHANGELOG.md`, and adds end-to-end reconciliation scenario tests (closes UC-01). Its blocking OQ-01 decides when `pubrun clean` may delete a remote-locked run because of a sidecar. | none |
+| 01 | `ll3flk` | `20261128-a1128-usecase-01-ll3flk-propagate-reconciliation-sidecars-to-inspect-show-clean-and.ipd.md` | Propagates validated `reconciliation.json` sidecars into `pubrun inspect` (`crash_diag.py`), `pubrun show` (`diagnostics.py`), `pubrun clean` (`status.py`), and `pubrun ui` (`tui/widgets/details.py`, `tui/widgets/actions.py`), updates `docs/hpc.md`, `docs/cli.md`, `docs/functional_spec.md`, and `CHANGELOG.md`, and adds end-to-end reconciliation scenario tests (closes UC-01; OQ-01 resolved with Option 1: high-confidence valid sidecar with matching `run_id`). | none |
 | 02 | `1vjfcg` | `20261128-a1128-usecase-02-1vjfcg-add-exec-preflight-sample-hash-and-pbs-lsf-sge-scheduler-cap.ipd.md` | Adds `sample_hash` to `pubrun exec --file-level`, extends `preflight` (`reproducibility.py`) to verify `invocation.executable` identity for `exec` runs, adds zero-subprocess PBS/LSF/SGE environment capture to `capture/scheduler.py`, generalizes the `status` `--job` and `--group` help (`__main__.py`, `status.py`), updates `docs/cli.md`, `docs/hpc.md`, `docs/manifest.md`, `docs/functional_spec.md`, and spec `rnh8y4`, and adds end-to-end tests (closes UC-02, UC-03, UC-04). | none |
 | 03 | `ogpfbh` | `20261128-a1128-usecase-03-ogpfbh-complete-run-label-parity-and-tui-exec-rerun-and-bundle-acti.ipd.md` | Adds `label` / `PUBRUN_LABEL` / `[core].label` support to Python `Run` and `status.py` (`RunInfo`, `-f`, `--json`, verbose/inspect renders), fixes TUI `_build_rerun_command` for `exec_wrapper` locks, adds TUI share-safe bundle export and raw-archive warning plus missing metadata fields in `RunDetailsView`, updates `docs/api.md`, and adds end-to-end tests (closes UC-05, UC-06). | `executed:ll3flk` |
 | 04 | `iuo5kh` | `20261128-a1128-usecase-04-iuo5kh-add-worked-hpc-array-ml-train-eval-and-exec-bundle-examples.ipd.md` | Adds runnable worked examples `examples/13_hpc_array_meta_ref.py`, `examples/14_ml_train_eval.py`, and `examples/15_exec_and_bundle.py`, updates `README.md` example links, `docs/research-use.md`, and `CHANGELOG.md`, and verifies all examples under `tests/test_examples_smoke.py` and `examples/verify_all.py` (closes UC-07). | none |
 
 ## Completion criteria (the whole Set is done only when)
 
-- Out-of-band reconciled HPC runs (`reconciliation.json`) show their reconciled terminal status and root cause in `pubrun inspect`, `pubrun show`, and `pubrun ui`, and `pubrun clean` applies the remote-lock rule that the maintainer chooses in `ll3flk` OQ-01. Owner: `ll3flk`.
+- Out-of-band reconciled HPC runs (`reconciliation.json`) show their reconciled terminal status and root cause in `pubrun inspect`, `pubrun show`, and `pubrun ui`, and `pubrun clean` applies the resolved `ll3flk` OQ-01 Option 1 rule (high-confidence valid sidecar with matching `run_id`). Owner: `ll3flk`.
 - `pubrun exec` supports `--file-level sample_hash` and `pubrun inspect --preflight` / `pubrun rerun --preflight` verify recorded `invocation.executable` identity; PBS, LSF, and SGE environment metadata are captured with zero subprocesses for array grouping and `--job` drilldown. Owner: `1vjfcg`.
 - `run_label` works symmetrically across Python `start(label=...)` / `PUBRUN_LABEL`, `pubrun exec --label`, `pubrun status`, and `pubrun ui`; TUI rerun handles `exec_wrapper` locks and exposes share-safe bundle export alongside an explicit local-archive warning. Owner: `ogpfbh`.
 - Worked runnable examples for HPC array + `PUBRUN_META_REF`, ML training/evaluation, and `pubrun exec` + `pubrun bundle` pass under `pytest` and `examples/verify_all.py`, and `README.md` links directly to them. Owner: `iuo5kh`.
@@ -131,7 +135,7 @@ This orchestrator plan runs no tests directly. Whole-Set validation is performed
 
 ## Open questions
 
-None in this plan. Child `ll3flk` carries blocking OQ-01 (when `pubrun clean` may delete a remote-locked run because of `reconciliation.json`), which the maintainer must answer before `ll3flk` executes. Until then `ll3flk` fails author lint, so `aw ipd coverage vyqd2t` reports this orchestrator as not ready for review.
+None. Child `ll3flk` OQ-01 was resolved on 2026-11-29 (Option 1: high-confidence valid sidecar with matching `run_id`), and `aw ipd coverage vyqd2t` passes.
 
 ## Validation and cross-check (verify before reporting the Set complete)
 
@@ -163,7 +167,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Cohesion rationale: not required
 
 Execution contract (applies once a human approves this plan and each child):
-1. **Open questions gate:** This plan has no open questions. Child `ll3flk` OQ-01 must be answered before `ll3flk` executes, and `ogpfbh` waits for `ll3flk` (`executed:ll3flk`).
+1. **Open questions gate:** Neither this plan nor its four children have open blocking questions (`ll3flk` OQ-01 resolved with Option 1), and `ogpfbh` waits for `ll3flk` (`executed:ll3flk`).
 2. **Scope fence:** This orchestrator edits no files. Each child declares its own `- Scope-Paths:`; the list above is their union, for reference.
 3. **Honesty rule:** Each child pastes its actual runner output in its `V-*` items. The V-items above paste the actual directory listing and status lines.
 4. **Path-scoped commits:** Each child commits only its own files with `aw commit <child-id6> -- <paths>`, and nobody pushes or tags without an explicit human request.
