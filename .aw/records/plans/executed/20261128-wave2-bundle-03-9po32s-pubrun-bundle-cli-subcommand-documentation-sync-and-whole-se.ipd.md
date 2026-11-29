@@ -6,7 +6,7 @@
 - Scope: Wire `pubrun bundle` into `src/pubrun/__main__.py` (supporting single-run, multi-run, `--all` + standard filters, `-o/--output`, `--format`, `--ro-crate`, `--license`, `--include-logs`, `--no-events`, `--redact-literal`, `--redact-pattern`, `--verify`, `--force`, and `--json` with deterministic `0`/`1`/`2` exit codes), add end-to-end CLI tests in `tests/test_bundle_cli.py`, synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md`, and execute the whole-Set test, coverage, three-platform `mypy`, and leak-sanitization verification suite for Set `wave2-bundle`.
 - Scope-Paths: src/pubrun/__main__.py, tests/test_bundle_cli.py, docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
 - Item-Dependencies: executed:tni9ek, executed:e2nz8u
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Wire pubrun bundle CLI subcommand, synchronize docs, and run end-to-end and full-suite verification
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 9po32s
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 9po32s verified (set wave2-bundle, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
@@ -59,7 +59,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Wire `pubrun bundle` CLI subcommand
 
-- [ ] E-01 Add the `bundle` subparser and `_run_bundle(...)` handler in `src/pubrun/__main__.py`:
+- [x] E-01 Add the `bundle` subparser and `_run_bundle(...)` handler in `src/pubrun/__main__.py`:
   - **Parser registration and help surface:**
     - Register `bundle_parser = subparsers.add_parser("bundle", ...)` with `formatter_class=argparse.RawDescriptionHelpFormatter`, concise `help` and `description`, and an `epilog` containing `Examples:` lines using `{prog_name} bundle ...` (matching `tests/test_cli.py::test_subcommand_help_examples` and preserving `pbr` alias help).
     - Update the top-level `parser` `Command groups:` description in `src/pubrun/__main__.py::main` under `Publish & UI:` to list `bundle` (`methods, bundle, cite, ui (tui/gui), bench`).
@@ -99,11 +99,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Wire `elif args.command == "bundle":` in `main()` and confirm `"bundle"` appears in `Command groups:`, sorted `Available core commands`, `_PRIMARY_COMMANDS`, and `subcommands`.
   - Depends on: none
   - Expected outcome: `pubrun bundle` and `pubrun bundle --verify` work with full flag validation, lazy imports, pipe-clean `--json`, leak-free error reporting, and deterministic `0`/`1`/`2` exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: End-to-end CLI tests and documentation sync
 
-- [ ] E-02 Create `tests/test_bundle_cli.py` testing observable `pubrun bundle` CLI execution end-to-end:
+- [x] E-02 Create `tests/test_bundle_cli.py` testing observable `pubrun bundle` CLI execution end-to-end:
   - Build a clean subprocess helper (mirroring `tests/test_cli.py::run_pubrun`: prepending `src/` to `PYTHONPATH`, stripping ambient `PUBRUN_*` environment variables, and decoding UTF-8 with `errors="replace"`), execute a real tracked Python script in `tmp_path` (producing `manifest.json`, `config.resolved.json`, `events.jsonl`, `methods.md`, and console logs under `pubrun.full`), and invoke `sys.executable -m pubrun bundle` in fresh subprocesses:
     - Help surfaces: `pubrun --help` lists `bundle` in both `Command groups:` (`Publish & UI:`) and `Available core commands`; `pubrun bundle --help` exits `0` and includes `Examples:` with `pubrun bundle`.
     - Single-run default `.zip` export (including `--dir` from an empty working directory) followed by `pubrun bundle --verify <archive>` exiting `0`.
@@ -118,9 +118,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Real-gate share-safety failure: invoke `_run_bundle(...)` in-process while monkeypatching `pubrun.bundle.export.redact_manifest_for_bundle` (the seam preserved by `e2nz8u`) to inject a fake secret token and home path, asserting exit `1`, zero archive file written, empty stdout under `--json`, and zero raw secret or home-path strings in stdout or stderr.
   - Depends on: E-01
   - Expected outcome: All tests in `tests/test_bundle_cli.py` pass with exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Synchronize user-facing and technical documentation with zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added or modified lines:
+- [x] E-03 Synchronize user-facing and technical documentation with zero Unicode em (`\u2014`) or en (`\u2013`) dashes in added or modified lines:
   - Update `docs/cli.md`:
     - Add `bundle` to `### Selecting a run` and `### Standard run filters` (noting `-n`/`--limit` applies with `--all`).
     - Add a `### \`bundle\`: Portable Provenance Bundle Export` section (placed alphabetically before `clean`, matching the command list) covering synopsis, run selection and `--all` filters, `.zip`/`.tar.gz` formats, allowlisted bundle layout (`bundle_manifest.json`, `runs/<safe_run_id>/...`, optional `ro-crate-metadata.json`), fail-closed share-safety gate guarantees, `--include-logs`, `--no-events`, `--redact-literal`/`--redact-pattern`, `--verify`, `--json`, and `0`/`1`/`2` exit codes.
@@ -135,11 +135,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Add a `### \`pubrun bundle\`` subsection under `## CLI Reference` (alphabetically between `### \`pubrun bench\`` and `### \`pubrun clean\``).
   - Depends on: E-01
   - Expected outcome: All four documentation files accurately reflect `pubrun bundle` with zero added Unicode em or en dashes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Whole-Set acceptance, packaging, and regression verification
 
-- [ ] E-04 Execute whole-Set acceptance, wheel-inclusion, full-suite regression, coverage, three-platform `mypy`, and leak-sanitization verification across Set `wave2-bundle` (`tni9ek`, `e2nz8u`, `9po32s`):
+- [x] E-04 Execute whole-Set acceptance, wheel-inclusion, full-suite regression, coverage, three-platform `mypy`, and leak-sanitization verification across Set `wave2-bundle` (`tni9ek`, `e2nz8u`, `9po32s`):
   - Run Commands 1 through 5 in `## Required tests / validation`:
     1. Targeted bundle, redaction, hydration, subpackage-integrity, CLI, and benchmark share-safety tests (`tests/test_bundle_*.py`, `tests/test_redaction.py`, `tests/test_hpc_hydration_e2e.py`, `tests/test_cli.py`, `tests/test_cli_negative_paths.py`, `tests/test_report_subpackage_integrity.py`, `benchmarks/test_share_safety.py`, plus `-p randomly` when `pytest-randomly` is installed).
     2. Full test suite with coverage threshold (`--cov=src --cov-fail-under=78`, plus `-p randomly` when `pytest-randomly` is installed).
@@ -148,7 +148,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     5. Concrete Command 5 checks: (5a) Unicode em/en dash check over added/modified lines in `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` (`dash_hits: 0`); (5b) wheel-inclusion check verifying `pubrun/bundle/{__init__,share_safety,redact,rocrate,export}.py` are packaged into a built wheel (using `python3 -m build --wheel --no-isolation` or `hatchling.build.build_wheel` into a temporary directory, falling back to `pyproject.toml` wheel-packages verification plus an isolated subprocess import outside the checkout if neither build frontend is installed); and (5c) verifying `git diff main -- src/pubrun/_bench/share_safety.py` is empty.
   - Depends on: E-02, E-03
   - Expected outcome: Every test suite, coverage gate, type check, dash check, leak check, and packaging check exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -207,25 +207,25 @@ None. All CLI flag conventions, selector resolution, strict JSON output aligned 
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of fresh-subprocess checks run with `PYTHONPATH=src` and clean `PUBRUN_*` environment showing `python3 -m pubrun --help` (listing `bundle` under `Publish & UI:` and `Available core commands`), `python3 -m pubrun bundle --help` (showing options and `Examples:`), and an end-to-end export of a tracked script's run to both `.zip` and `.tar.gz` with `--ro-crate --json` (including `schema_version`, `pubrun_version`, `mode`, and `archive_bytes`) followed by `python3 -m pubrun bundle --verify <archive> --json` exiting `0` (exercising `src/pubrun/__main__.py::_run_bundle` and `main` wired in `E-01`), plus Command 3 (3-platform `mypy`) exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Fresh-subprocess check with `PYTHONPATH=src` and stripped `PUBRUN_*` exited `0`: `top_help_group: Publish & UI:   methods, bundle, cite, ui (tui/gui), bench`, `top_help_cmd: bundle              Export or verify a portable, fail-closed share-safe`, `bundle_help_has_examples: True`, `export_zip: {"schema_version": "1.0", "pubrun_version": "1.4.0", "mode": "export", "format": "zip", "ro_crate": true, "share_safe": true, "file_count": 6, "archive_bytes": 9741}`, `verify_zip: {"schema_version": "1.0", "pubrun_version": "1.4.0", "mode": "verify", "format": "zip", "valid": true, "share_safe": true, "ro_crate_present": true, "ro_crate_valid": true}`, `export_tar.gz: {"schema_version": "1.0", "pubrun_version": "1.4.0", "mode": "export", "format": "tar.gz", "ro_crate": true, "share_safe": true, "file_count": 6, "archive_bytes": 8323}`, `verify_tar.gz: {"schema_version": "1.0", "pubrun_version": "1.4.0", "mode": "verify", "format": "tar.gz", "valid": true, "share_safe": true, "ro_crate_present": true, "ro_crate_valid": true}`; Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`) -> `Success: no issues found in 92 source files` x3 (exit `0`).
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted runner output of `python3 -m pytest tests/test_bundle_cli.py -v` showing all end-to-end CLI tests (help surfaces, single-run, multi-run, `--dir`, `.zip`, `.tar.gz`, `--ro-crate`, `--include-logs`, `--no-events`, `--verify` pass and fail modes, `--json`, real-gate fail-closed refusal, incompatible flags, and exit codes `0`/`1`/`2`) passing with exit `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_bundle_cli.py -v` -> `collected 27 items ... 27 passed in 14.36s` (exit `0`, covering help surfaces, single-run default `.zip` with `--dir`, explicit and suffix-inferred `.tar.gz` with `--ro-crate`/`--license`/`--include-logs`/`--no-events`, multi-run positional + duplicate dedup warning + `--all -s completed -n 2`, strict `--json` with `FORCE_COLOR=1`, `--verify` tampered/missing/leaked failures in human and `--json` modes with zero leaked raw values, overwrite protection + `--force`, custom `--redact-literal`/`--redact-pattern` and exit-`2` invalid/empty patterns, 17 incompatible/invalid flag cases exiting `2`, missing/ambiguous/invalid-status/lock-only runs exiting `1`, and in-process real-gate refusal via `pubrun.bundle.export.redact_manifest_for_bundle`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted diff/check output confirming `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` document `pubrun bundle`, its archive layout, RO-Crate 1.1 support, `--verify`, hydration, and fail-closed share-safety gate, plus Command 5a returning `dash_hits: 0` with exit `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `git diff --stat -- docs/cli.md docs/architecture.md docs/functional_spec.md README.md` -> `README.md | 10 +++++++`, `docs/architecture.md | 10 ++++++-`, `docs/cli.md | 79 +++++++++++++++++++++++++++++++++++++++++++++++--`, `docs/functional_spec.md | 28 ++++++++++++++++--`, `4 files changed, 121 insertions(+), 6 deletions(-)` (updated `docs/cli.md` Selecting a run, Standard run filters, and `### bundle`; `docs/architecture.md` Sections 19 and 21; `docs/functional_spec.md` Sections 11.22 and 18.3; `README.md` Features and `### pubrun bundle`); Command 5a modified-line em/en dash check -> `dash_hits: 0` (exit `0`).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted runner output of Commands 1, 2, 3, 4, and 5 (5a, 5b, 5c) from `## Required tests / validation` showing all targeted tests, full `pytest` with coverage `>= 78%`, 3-platform `mypy`, `scripts/sanitize_paths.py --check --all`, modified-line dash check (`dash_hits: 0`), wheel-inclusion check for `pubrun/bundle/`, and untouched `src/pubrun/_bench/share_safety.py` exiting `0`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Command 1 (`python3 -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py tests/test_bundle_rocrate.py tests/test_bundle_export.py tests/test_bundle_cli.py tests/test_redaction.py tests/test_hpc_hydration_e2e.py tests/test_cli.py tests/test_cli_negative_paths.py tests/test_report_subpackage_integrity.py benchmarks/test_share_safety.py -v -p randomly`) -> `Using --randomly-seed=415264256 ... collected 411 items ... 411 passed in 72.67s (0:01:12)` (exit `0`); Command 2 (`python3 -m pytest tests/ -m "not slow" --cov=src --cov-fail-under=78 -p randomly -n 4`) -> `Using --randomly-seed=3285657312 ... 4 workers [3313 items] ... Required test coverage of 78% reached. Total coverage: 83.99% ... 3313 passed in 228.46s (0:03:48)` (exit `0`); Command 3 (`python3 -m mypy src/pubrun && python3 -m mypy --platform win32 src/pubrun && python3 -m mypy --platform darwin src/pubrun`) -> `Success: no issues found in 92 source files` x3 (exit `0`); Command 4 (`python3 scripts/sanitize_paths.py --check --all`) -> exit `0`; Command 5a -> `dash_hits: 0` (exit `0`); Command 5b -> `build_no_isolation_unavailable: ERROR Backend 'hatchling.build' is not available.` fallback confirmed `pyproject_wheel_packages: ['src/pubrun']`, all 5 `src/pubrun/bundle/{__init__,share_safety,redact,rocrate,export}.py` files present, and `isolated_import: ok` outside the checkout (exit `0`); Command 5c (`git diff main -- src/pubrun/_bench/share_safety.py`) -> empty (0 lines, exit `0`).
+  - Result: pass
 
 ## Approval and execution gate
 

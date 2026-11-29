@@ -728,7 +728,29 @@ pubrun exec [-i PATH ...] [-o PATH ...] [--dir PATH] [--group GROUP_ID] [--label
 - Exports `PUBRUN_PARENT_RUN_ID` to the child environment to prevent double-tracking; passing `--nested` or setting `PUBRUN_ALLOW_NESTED=1` records a linked child run with `run.parent_run_id`.
 - Preserves interactive TTY ownership (`start_new_session=False` on interactive TTYs) while using process-group session isolation (`start_new_session=True` + `os.killpg`) on non-TTY POSIX runs, returning the child exit code or `128+N` on signal termination.
 
-### 11.23 Global CLI Options and Aliases
+### 11.23 Portable Provenance Bundle Export (`bundle`)
+
+Exports one or more tracked runs into a portable `.zip` or `.tar.gz` provenance bundle guarded by a fail-closed share-safety validator, or verifies an existing archive purely in memory.
+
+```
+pubrun bundle [RUN ...] [--dir PATH] [-o|--output PATH] [--format zip|tar.gz]
+              [--ro-crate] [--license ID] [--include-logs] [--no-events]
+              [--all] [--redact-literal TEXT ...] [--redact-pattern REGEX ...]
+              [--force] [--json]
+              [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS]
+              [--older-than AGE] [--exit-code CODE] [-n LIMIT]
+
+pubrun bundle --verify ARCHIVE [--json]
+```
+
+- **Selection:** Accepts zero (latest matching run), one, or multiple run selectors (deduplicating repeated selectors pointing to the same canonical run directory with a stderr warning), or `--all` combined with standard run filters and optional `-n/--limit`. Every selected run must contain a regular `manifest.json`; lock-only running or crashed runs are rejected with exit `1`.
+- **Allowlisted artifacts and hydration:** Collects only allowlisted regular files (`manifest.json`, `config.resolved.json`, `reconciliation.json`, `events.jsonl` unless `--no-events`, `methods.md`/`methods.tex` with automatic `methods.md` synthesis when absent, and `stdout.log`/`stderr.log`/`console.log` when `--include-logs` is set). Parent `meta_ref` hydration runs under the directory policy of Section 18.5, and transient `is_hydrated` markers are stripped so bundled manifests remain valid against `schemas/manifest.schema.json`.
+- **Fail-closed share-safety contract:** Redacts every member via union-normalized secret rules, home/user-profile path scrubbing, observed and live username/hostname masking, and caller-supplied `--redact-literal`/`--redact-pattern` needles (rejecting empty literals and invalid or empty-matching regular expressions with exit `2`). Validates every archive member in memory before writing; on any finding, refuses export with zero archive files written, emits non-echoing finding records to stderr, and exits `1`. Writes archives atomically with deterministic zip permissions (`0o100644`) and scrubbed tar/gzip identity headers (`uid=0`, `gid=0`, `uname=""`, `gname=""`, no gzip FNAME).
+- **Optional RO-Crate 1.1:** `--ro-crate` emits `ro-crate-metadata.json` at the archive root covering `bundle_manifest.json` and all bundled run files, with optional `--license ID` (SPDX identifier or URL, requiring `--ro-crate`).
+- **Standalone verification (`--verify`):** Inspects `.zip` and `.tar.gz` archives purely in memory with bounded decompression limits, verifying archive member safety, scrubbed headers, `bundle_manifest.json` SHA-256 inventory, RO-Crate 1.1 graph validity when present, and share-safety rules. Exits `0` when valid and `1` otherwise.
+- **Machine-readable output (`--json`):** Emits strict RFC 8259 JSON (`schema_version`, `pubrun_version`, `mode`, plus export or verification details) to stdout while routing notices, warnings, and errors to stderr.
+
+### 11.24 Global CLI Options and Aliases
 
 - `--version`: Prints the `pubrun` version (with commit identifier when available), original author attribution, and Apache-2.0 `NOTICE` reminder, then exits.
 - `--no-color`: Disables ANSI color output globally by setting `NO_COLOR=1`. Accepted anywhere on the command line except after `pubrun run` or `pubrun exec` (where arguments belong to the target command).
@@ -942,11 +964,11 @@ In large cluster deployments, child runs can skip heavy capture (packages, hardw
 
 ### 18.3 Hydration Rules
 
-When `meta_ref` is set and any hydrating caller runs (`pubrun show` and hidden alias `report`, `pubrun res`/`resources`/`cpu`/`mem`, `pubrun methods` including `--all`, `pubrun inspect`, `pubrun rerun --preflight`, `pubrun diff`, Python `pubrun.diff()`, and the TUI `pubrun ui`/`tui`/`gui`):
+When `meta_ref` is set and any hydrating caller runs (`pubrun show` and hidden alias `report`, `pubrun res`/`resources`/`cpu`/`mem`, `pubrun methods` including `--all`, `pubrun bundle`, `pubrun inspect`, `pubrun rerun --preflight`, `pubrun diff`, Python `pubrun.diff()`, and the TUI `pubrun ui`/`tui`/`gui`):
 
 - The hydrator resolves `meta_ref` against `Path(manifest_path).parent`, checks the `.json` extension and directory policy (Section 18.5) before probing file existence, and loads the referenced `meta.json`.
 - For each of the 7 sections in `HYDRABLE_SECTIONS` (`[hardware, process, python, packages, environment, git, host]`): if the child section is missing or has `capture_state.status` in `[suppressed, off, unavailable, unknown, partial]`, it is replaced in memory with the parent section when present. Note that `pubrun meta` captures 6 sections (`hardware`, `python`, `packages`, `git`, `environment`, `host`); it does not capture `process`.
-- Hydrated sections are marked with `is_hydrated = true`.
+- Hydrated sections are marked with `is_hydrated = true` in memory (`pubrun bundle` strips this transient marker before writing bundled manifests so they conform to `schemas/manifest.schema.json`).
 
 ### 18.4 Drift Detection
 

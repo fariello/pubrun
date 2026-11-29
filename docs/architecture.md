@@ -302,9 +302,15 @@ The system must:
 
 Sensitive strings (passwords, tokens, API keys) are detected via configurable regex patterns and destructively replaced with `{"representation": "redacted"}`. By default, no hashes are generated to eliminate brute-force rainbow table risk.
 
-Redaction applies to:
+Capture-time redaction applies to:
 - Environment variables (configurable via `[redaction].env_enabled`)
 - CLI arguments in `sys.argv` and subprocess records (configurable via `[redaction].argv_enabled`)
+
+**Bundle Export Redaction and Fail-Closed Share-Safety Gate (`src/pubrun/bundle/`):**
+When exporting portable provenance bundles (`pubrun bundle`), `pubrun.bundle.redact` and `pubrun.bundle.share_safety` extend `src/pubrun/capture/redaction.py` with a generalized, standard-library-only redaction and structural validation pipeline:
+- **Union-normalized secret rules:** Bundle redaction forces `env_enabled = true`, `argv_enabled = true`, and `representation = "redacted"`, and unions any valid custom `[redaction].sensitive_keys_regex` with `DEFAULT_SECRET_REGEX` so local configuration can never weaken default secret protection.
+- **Schema-preserving redaction:** Every allowlisted run artifact (`manifest.json`, `config.resolved.json`, `reconciliation.json`, `events.jsonl`, `methods.md`/`methods.tex`, and optional console logs) is redacted for secrets, bearer/provider tokens, userinfo Uniform Resource Identifiers (URIs), POSIX and Windows home/user-profile paths, observed and live usernames and hostnames, and caller-supplied literal/regex needles while keeping bundled `manifest.json` files conforming to `schemas/manifest.schema.json`.
+- **Fail-closed pre-write gate:** `check_bundle_members_share_safe()` validates every generated member (including `bundle_manifest.json` and optional `ro-crate-metadata.json`) in memory before any archive file is created. Any surviving leak, unsafe mapping key, or malformed strict JSON causes `export_bundle()` to raise `BundleShareSafetyError` with non-echoing structured findings and zero bytes written to disk. Archive writers also scrub gzip filename metadata and tar identity fields (`uid=0`, `gid=0`, `uname=""`, `gname=""`).
 
 ## 20. Non-Goals
 
@@ -340,6 +346,7 @@ The execution engine is divided into these key systems:
 - **Directory Fingerprinting Engine** (`src/pubrun/capture/dir_fingerprint.py`): Lazily loaded Python standard-library-only capture module (never loaded on `import pubrun`) implementing bounded, `mtime`-free `dir_fingerprint_v1` directory and dataset fingerprinting across Hive Parquet, Parquet, Zarr (v2/v3), Apache Arrow, and general directories.
 - **Diff Engine Package** (`analysis/`): Implements structural manifest diffing (`analysis/diff.py`), inline/table rendering (`analysis/render.py`), and regression delta analyzers (`analysis/regression.py`: phase timing from `events.jsonl`, path-keyed semantic `data_files`, resource/node contention, and opt-in read-only `--git-diff`; CLI/analysis-only and never imported on `import pubrun`).
 - **Reporting and Assessment Package** (`report/`): Implements post-hoc diagnostics (`report/diagnostics.py`), ranked crash root-cause diagnostics and compact formatters (`report/crash_diag.py`: stdlib-only, CLI/report-only and never imported on `import pubrun`), reproducibility checks (`report/reproducibility.py`), hydration, methods rendering, and meta snapshots.
+- **Portable Bundle Package** (`bundle/`): Implements the standard-library-only generalized fail-closed share-safety gate (`bundle/share_safety.py`), schema-preserving run-artifact redaction (`bundle/redact.py`), RO-Crate 1.1 JSON-LD builder and graph validator (`bundle/rocrate.py`), and atomic `.zip`/`.tar.gz` exporter plus in-memory archive verifier (`bundle/export.py`; lazily imported by CLI only and never imported on `import pubrun`).
 - **Interactive Dashboard Package** (`tui/`): Implements the optional Textual terminal user interface.
 - **Packaged Benchmark Runtime** (`_bench/`): Ships the stdlib-only measurement harness, declarative scenarios, micro-workloads, structural share-safety validator, and HPC scheduler submit scripts (`Slurm`, `PBS`, `LSF`, `SGE`) inside the wheel so `pubrun bench` runs without a source checkout or extra dependencies.
 - **Non-Python Executable Wrapper Package** (`exec_wrapper/`): Standard-library-only, CLI-only subpackage (never imported on `import pubrun`) comprising executable identity inspection and container parsing (`exec_wrapper/identity.py`), Teletypewriter (TTY)-safe signal forwarding and POSIX `wait4` reaping (`exec_wrapper/signals.py`), and the execution orchestrator (`exec_wrapper/runner.py`). On interactive TTYs, the child spawns with `start_new_session=False` so it keeps the controlling terminal, foreground process group, window-resize signals, and job control; on non-TTY POSIX runs (pipes, batch jobs, HPC), the child spawns with `start_new_session=True` so forwarded signals reach the child's entire process group via `os.killpg`. The wrapper exports `PUBRUN_PARENT_RUN_ID` to the child environment so wrapped Python scripts calling `import pubrun` or nested `pubrun exec` invocations do not double-track a second run unless `--nested` or `PUBRUN_ALLOW_NESTED=1` is set (which records `run.parent_run_id`).
@@ -354,6 +361,7 @@ The execution engine is divided into these key systems:
 - **Citation Generator** (`pubrun cite`): Prints formatted academic citations for `pubrun`.
 - **Issue and Feedback Helpers** (`pubrun report-bug`, `pubrun feedback`): Print environment diagnostics and open links for bug reports or general feedback.
 - **Methods Generator** (`pubrun methods`): Compiles manifest data into prose methodology paragraphs.
+- **Portable Bundle Exporter and Verifier** (`pubrun bundle`): Exports allowlisted, hydrated, redacted runs into share-safe `.zip` or `.tar.gz` archives with optional RO-Crate 1.1 JSON-LD metadata and provides read-only in-memory archive verification (`--verify`).
 - **Global Context Snapshotter** (`pubrun meta`): Generates standalone environment snapshots for HPC hydration.
 - **Diff Semantic Analyzer** (`pubrun diff`): Generates structural comparisons with configurable depth filtering, plus phase timing, semantic `data_files`, resource/contention, and opt-in read-only `--git-diff` regression deltas.
 - **Reproducibility Extractor** (`pubrun rerun`): Extracts cross-platform replay commands from historical manifests.
