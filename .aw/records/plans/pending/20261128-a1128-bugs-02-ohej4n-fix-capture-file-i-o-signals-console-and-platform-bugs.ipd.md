@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/file_io.py, src/pubrun/capture/signals.py, src/pubrun/capture/console.py, src/pubrun/capture/resources.py, src/pubrun/capture/liveness.py, tests/test_capture_engine_bugs.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-bugs
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess bugs (Antigravity): assessed; proposed 8 changes.
 
 ## Goal
@@ -85,7 +88,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Proposed changes (ordered, validatable)
 
 1. **`src/pubrun/capture/file_io.py` (Remediation Risk: Low — Functionality):** In `finalize_pending_registrations`, pass `path_str=item.normalized_path` to `_inspect_local_target` (preserving `item.path_str` only for `record["path"]` when `effective_level == "name"`). In `ProvenanceFileProxy.__init__`, capture `self._abs_path = os.path.normpath(os.path.abspath(self._raw_path))` at open time and use `self._abs_path` for `record["path"]` (unless `level == "name"`), `realpath`, `lstat`, `FileIdentity.from_path`, `sample_hash_file_checked`, and `hash_file_checked`. Add `record_budget_outcome: bool = True` to `hash_file_checked`, pass `record_budget_outcome=False` from the `verify_digest=True` branch of `_inspect_local_target`, and record `"completed"` on match, `"failed"` on `caller_digest_mismatch`, and `res["hash_status"]` otherwise.
-2. **`src/pubrun/capture/signals.py` (Remediation Risk: Medium — Functionality):** In `SignalExitCapture._install_signal_handlers`, check `if previous is None: continue` before installing a shim. Replace the boolean `_finalizing_active_run` check in `finalization_lock.__enter__` with `_finalizing_thread_ident: Optional[int] = None` set to `threading.get_ident()` inside `_finalize_active_run` (reset in `finally:` and `_after_fork_in_child()`) so only the finalizing thread uses bounded/lock-free acquisition.
+2. **`src/pubrun/capture/signals.py` (Remediation Risk: Medium — Functionality):** In `SignalExitCapture._install_signal_handlers`, check `if previous is None: continue` before installing a shim. Replace the boolean `_finalizing_active_run` check in `finalization_lock.__enter__` with `_finalizing_thread_ident: Optional[int] = None` set to `threading.get_ident()` inside `_finalize_active_run` (reset in the `finally:` block of `_finalize_active_run`) so only the finalizing thread uses bounded/lock-free acquisition.
 3. **`src/pubrun/capture/console.py` (Remediation Risk: Low — Functionality):** Guard `if self.original_stream is not None:` in `TqdmSafeTee.write` and `TqdmSafeTee.flush` (returning `len(data)` when `original_stream is None`). Add `_flush_final()` (or `flush(final=True)`) on `TqdmSafeTee` and invoke it from `ConsoleInterceptor._cleanup_resources()` so any remaining `_current_buffer` with `_pending_cr == True` is written at shutdown.
 4. **`src/pubrun/capture/resources.py` & `src/pubrun/capture/liveness.py` (Remediation Risk: Low — Functionality):** Pass `env={**os.environ, "LC_ALL": "C"}` to `subprocess.check_output` in `_get_cpu_percent_darwin`. Parse Win32 quoted tokens in `_check_command_windows` (handling quoted paths with spaces and stripping surrounding `"` before `_match_script_in_tokens`).
 
@@ -145,4 +148,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval (`- Status: approved`) is required before executing this plan. Commit only changed paths through `aw commit <plan> -- <paths>`, paste real runner output for every `V-*` item, and transition the plan to `.aw/records/plans/executed/` only after every `E-*` is `performed` and every `V-*` is `pass`.
+Human approval (`- Status: approved`) and resolution of all blocking open questions are required before executing this plan. Stay within the declared `- Scope-Paths:` fence (any out-of-scope edit must be justified via `--scope-reason` and any unmodified declared path via `--scope-ack`), commit only changed paths through `aw commit <plan> -- <paths>`, and never push without an explicit human directive. You MUST paste the actual runner output for every `V-*` item (never claim tests passed without running them). After every `E-*` is `performed` and every `V-*` is `pass`, complete the lifecycle transition to `.aw/records/plans/executed/` via `aw ipd finalize` when executing directly (or leave finalization to the runner when executing in an automated lane).
