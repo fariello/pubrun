@@ -25,6 +25,7 @@ _SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
 _REPORT_SUBMODULES = [
     "output",
     "checks",
+    "crash_diag",
     "diagnostics",
     "json_output",
     "methods",
@@ -35,6 +36,7 @@ _REPORT_SUBMODULES = [
 # Report-time engines that tracked scripts must never pay for at import time.
 _REPORT_ONLY_MODULES = [
     "pubrun.report.checks",
+    "pubrun.report.crash_diag",
     "pubrun.report.json_output",
     "pubrun.report.reproducibility",
     "pubrun.reconcile",
