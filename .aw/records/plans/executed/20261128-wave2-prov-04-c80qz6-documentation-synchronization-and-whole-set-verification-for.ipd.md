@@ -6,7 +6,7 @@
 - Scope: Synchronize `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` with the implemented `[capture.file_io]` and downstream reporting/preflight features from `b1wbi4`, `x7p3mx`, and `i31cy8`, and execute the whole-Set verification suite for Set `wave2-prov`. Modifies no Python source or test files.
 - Scope-Paths: docs/configuration.md, docs/api.md, docs/cli.md, docs/manifest.md, docs/architecture.md, docs/functional_spec.md
 - Item-Dependencies: executed:b1wbi4, executed:x7p3mx, executed:i31cy8
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Synchronize configuration, API, CLI, manifest, architecture, and functional spec docs and run whole-Set verification for wave2-prov
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: c80qz6
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: c80qz6 verified (set wave2-prov, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
 - 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
