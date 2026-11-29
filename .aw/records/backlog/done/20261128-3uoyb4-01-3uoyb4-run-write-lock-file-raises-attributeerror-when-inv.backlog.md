@@ -1,5 +1,5 @@
 - Id: 3uoyb4
-- Status: graduated
+- Status: done
 - Graduated-To: 3uoyb4
 - Set: 3uoyb4
 - Work-Kind: bug
@@ -11,6 +11,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-29 done (aw backlog): closed by aw agy run: IPD f5xgbr executed (every IPD carrier is executed and this run executed .aw/records/plans/executed/20261128-3uoyb4-01-f5xgbr-harden-run-write-lock-file-defensive-attribute-reads-and-add.ipd.md); evidence .aw/records/plans/executed/20261128-3uoyb4-01-f5xgbr-harden-run-write-lock-file-defensive-attribute-reads-and-add.ipd.md
 - 2026-11-29 graduated (aw backlog): graduated by run run-20261129T024631Z-1061621: f5xgbr
 - 2026-11-28 created (aw backlog): Run._write_lock_file raises AttributeError when invocation_data or scheduler_data is unset, failing test_lock_file_argv_redaction_fails_closed
 
