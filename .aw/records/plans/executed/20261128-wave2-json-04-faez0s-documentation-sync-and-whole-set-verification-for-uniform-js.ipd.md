@@ -6,7 +6,7 @@
 - Scope: Synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes, and execute the whole-Set verification suite across Set `wave2-json` (`hr8zi7`, `5rjn6a`, `27ret4`, `faez0s`).
 - Scope-Paths: docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
 - Item-Dependencies: executed:27ret4
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Update CLI, architecture, functional spec, and README documentation and run whole-Set verification for wave2-json
@@ -18,12 +18,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: faez0s
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: faez0s verified (set wave2-json, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan 04 for Set wave2-json from backlog item w5gpy9.
