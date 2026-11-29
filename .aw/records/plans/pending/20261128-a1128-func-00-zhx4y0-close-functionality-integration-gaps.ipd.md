@@ -6,9 +6,10 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_reconcile_consumers.py, tests/test_exec_consumers.py, tests/test_tui.py, docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z, executed:cs3zg3
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Coverage: pass
-- Coverage-Fingerprint: 585f9f814b48ab0ee7a9503bf45b2494f54b61ce73c0b646e5aade05d979284f
+- Coverage-Fingerprint: d414f1b2307fd2a4f92f119fcd950d1a4f50bec594b12acd2a462448d4c13fd6
 - Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: high
@@ -22,6 +23,8 @@
 
 ## Workflow history
 
+- 2026-11-29 coverage pass (aw oc run): fingerprint d414f1b2307f, model uri/its_direct/pt3-claude-opus-5.5-1m-us
+- 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-29 coverage pass (aw oc run): fingerprint 585f9f814b48, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 8 changes across 3 child Implementation Plan Documents (IPDs) (`scycky`, `h3m06z`, `cs3zg3`).
 
@@ -85,7 +88,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - `FUNC-09` (`pubrun.diff()` Python Application Programming Interface (API) regression-delta parity, Low severity, Remediation Risk: Medium-High on complexity): extending `pubrun.diff()`'s return structure affects public API compatibility for callers unpacking its five-key dictionary; deferred to a dedicated API design decision.
+  - Carrier-Declined: Public API schema extension requires a dedicated design decision rather than an ad-hoc functionality fix; intentionally not scheduled in this Set.
 - `FUNC-10` (Roadmap and schema-reserved items: `[capture.determinism]`, `register_metadata()`, plugin/extension model, `config.source_files`, Windows process-tree metrics; Low severity, Remediation Risk: High on complexity): each is a multi-module feature epic honestly documented as reserved or planned; deferred to dedicated feature specifications.
+  - Carrier-Declined: Each item is a multi-module roadmap epic intentionally left unscheduled until prioritized by the maintainer.
 
 ## Scope check
 
@@ -102,7 +107,7 @@ None. All blocking design questions are resolved by existing repository contract
 
 ## Validation and cross-check (verify before reporting the Set complete)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition) (as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
   - Required evidence: Pasted confirmation that `.aw/records/plans/executed/20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.ipd.md` exists with `- Status: executed` and all its `V-*` items marked `pass`.
@@ -122,4 +127,8 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute this Set until a human approves this orchestrator and its child IPDs (or runs `aw ipd set approved` for the Set). Each child IPD must be executed under the repository execution contract (`aw commit <plan> -- <paths>`, pasted actual test output, no code-pinning tests, and terminal lifecycle transition via `.aw/system/workflows/ipd-lifecycle/ipd-lifecycle.md`). This orchestrator retires to `.aw/records/plans/executed/` only after all three children (`scycky`, `h3m06z`, `cs3zg3`) reach `executed`.
+Do not execute this Set until a human approves this orchestrator and its child IPDs (or runs `aw ipd set approved` for the Set) with all blocking open questions resolved. Each child IPD must be executed under the repository execution contract:
+1. Work within `- Scope-Paths:` (any out-of-scope edit or unmodified declared path must be justified at finalize time with `--scope-reason` / `--scope-ack`).
+2. You MUST paste the actual runner output for every test and validation command (never claim success without running it), with no code-pinning tests.
+3. Commit only scoped paths via `aw commit <plan> -- <paths>` and never push.
+4. Complete the lifecycle transition through `aw ipd finalize` (never a hand-rolled `git mv` to `.aw/records/plans/executed/`): when running under a runner (`aw oc run` / `aw agy run`), the runner retires this orchestrator automatically once all three children (`scycky`, `h3m06z`, `cs3zg3`) reach `executed`; in a standalone execution, the executor runs `aw ipd finalize zhx4y0` after all three children reach `executed`.
