@@ -4,14 +4,16 @@
 - Kind: child
 - Concern: performance
 - Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/status.py, src/pubrun/reconcile/engine.py, src/pubrun/__main__.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, tests/test_status.py, tests/test_tui_widgets.py
+- Scope-Paths: src/pubrun/status.py, src/pubrun/_status_labels.py, src/pubrun/reconcile/engine.py, src/pubrun/__main__.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, tests/test_status.py, tests/test_reconcile_core.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:8uh9hj, executed:d30p1u
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: complex
 - Work-Kind: chore
 - Priority: medium
 - Set: a1128-perf
 - Order: 3
-- Highest E allocated: 05
+- Highest E allocated: 06
 - Author: Antigravity
 - Id: 6i97se
 
@@ -19,17 +21,27 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 3 performance fixes (PERF-04, PERF-06, PERF-08) plus whole-Set validation in 5 execution steps.
 
 ## Goal
 
-Eliminate avoidable per-run filesystem `stat` syscalls, O(E) legacy Slurm scans on non-HPC manifests, duplicate manifest reads during reconciliation, eager CLI startup imports, and synchronous TUI UI-thread I/O, then verify the combined `a1128-perf` Set end to end.
+Remove avoidable work from four paths that users wait on, then verify the whole `a1128-perf` Set (this plan and its siblings `8uh9hj` and `d30p1u`) end to end:
+
+1. **Run scanning (`pubrun status`, `find_run`, the TUI sidebar).** Every `RunInfo` that `src/pubrun/status.py::RunInfo._classify` loads from a manifest or lock file calls `RunInfo._populate_artifact_sizes`, which makes 3 to 4 `os.stat` calls per run even when no caller reads `event_count` or `console_log_size`. E-01 makes those two values lazy.
+2. **Reconciliation (`pubrun reconcile`).** `src/pubrun/reconcile/engine.py::reconcile_runs` reads and parses `manifest.json` for every unfinalized run without a lock file, then `candidate_from_run_dir` reads and parses the same file again. E-02 passes the first result through.
+3. **CLI cold start.** Every `pubrun` invocation, including `--help` and `--version`, imports `pubrun.status` while it builds the argument parser (`src/pubrun/__main__.py::_add_run_filter_args` imports `VALID_STATUSES`), and `pubrun.status` imports `pubrun.tracker` only for the lock file name. The module also resolves `pubrun.__version__` at import time. E-03 removes these imports from the startup path.
+4. **TUI responsiveness.** `DiffView.populate_dropdowns` checks `manifest.json` on disk for every run, `RunsSidebar.on_input_changed` rebuilds the run tree on every keystroke, and `RunDetailsView.refresh_live_metrics` builds a full `RunInfo` (including process liveness probes that run `ps` on macOS) on the UI event-loop thread every second. E-04 and E-06 fix these.
 
 ```mermaid
 flowchart LR
-    CLI["__main__.py: lazy subcommand & version imports"] --> ST["status.py: lazy artifact stats + fast legacy Slurm check + no tracker import"]
-    CLI --> REC["reconcile/engine.py: pass parsed manifest once into candidate_from_run_dir"]
-    ST --> TUI["TUI widgets: cached manifest flag (diff), debounced search (sidebar), off-thread live poll (details)"]
+    E01["E-01 status.py: lazy artifact sizes + RunInfo.has_manifest"] --> E03["E-03 cold start: _status_labels.py, lock name constant, lazy version"]
+    E01 --> E04["E-04 diff.py uses has_manifest; sidebar.py debounced search"]
+    E02["E-02 reconcile/engine.py: one manifest read per candidate"] --> E05["E-05 whole-Set validation"]
+    E03 --> E05
+    E04 --> E05
+    E06["E-06 details.py: live probe in a thread worker"] --> E05
+    E01 --> E05
 ```
 
 ## Detailed Implementation Checklist (TODO)
@@ -38,75 +50,114 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Run scanning and reconciliation I/O reduction (PERF-04)
 
-- [ ] E-01 Make artifact size stats lazy and optimize legacy Slurm scanning and file checks in `src/pubrun/status.py`, with behavioral tests in `tests/test_status.py`
+- [ ] E-01 Make `RunInfo` artifact sizes lazy and record manifest presence in `src/pubrun/status.py`, with behavioral tests in `tests/test_status.py`
   - Depends on: none
-  - Expected outcome: `src/pubrun/status.py::RunInfo` populates `event_count` and `console_log_size` lazily on first access (via properties backed by a one-time `_ensure_artifact_sizes()` call) instead of calling `_populate_artifact_sizes` unconditionally during `scan_runs()` (removing 3-4 `os.stat` syscalls per run on compact `pubrun status`, `find_run`, `filter_runs`, and TUI sidebar loads). `_extract_legacy_slurm_env` uses direct membership lookups on `environment.variables` with fast rejection when no Slurm env key is present, and `_classify`/`_load_from_manifest` avoid redundant `.exists()` pre-checks before opening `manifest.json`/sidecar files. Also remove the top-level `from pubrun.tracker import Run` import (used only for `Run.LOCK_FILENAME = ".pubrun.lock"`) in favor of a local constant `_LOCK_FILENAME = ".pubrun.lock"`.
+  - Expected outcome:
+    1. **Baseline first.** Before editing, run the scan timing script described in V-01 on the unchanged tree and keep its output for V-01.
+    2. **Lazy sizes.** `RunInfo.event_count` and `RunInfo.console_log_size` become properties with setters. The two places that call `self._populate_artifact_sizes()` today (the success paths of `RunInfo._load_from_manifest` and `RunInfo._load_from_lock`) instead mark the run as eligible for size lookup. The first read of either property on an eligible run calls `_populate_artifact_sizes()` once; later reads return the stored values. A run that was never eligible (no manifest and no lock, a JSON or `OSError` failure path, or a `RunInfo._make_degraded` result) keeps returning `None` without any `stat` call, as today. A setter call stores the value and suppresses the lazy lookup. The values on first access equal what `_populate_artifact_sizes` computes today; for a still-running run they reflect the files at first access instead of at construction.
+    3. **Manifest presence flag.** `RunInfo.__init__` sets a public `has_manifest: bool = False`. `RunInfo._classify` replaces `manifest_path.exists()` with `manifest_path.is_file()` and stores the result in `self.has_manifest`; the classification branches and their order stay unchanged. `RunInfo._make_degraded` sets `has_manifest` from one `(run_dir / "manifest.json").is_file()` probe so that `scan_runs`' degraded fallback keeps today's diff dropdown behavior.
+    4. **Tests in `tests/test_status.py`:** (a) constructing `RunInfo` and calling `scan_runs(..., keep_manifest=False)` makes no `os.stat` call on `events.jsonl`, `stdout.log`, `stderr.log`, or `console.log` until a caller reads `event_count` or `console_log_size` (count calls by wrapping `pubrun.status.os.stat` and filtering on those file names); (b) the existing `TestScalableScanningAndSelectors.test_completed_run_populates_event_count_and_console_log_size` values still hold on first access; (c) a run directory with neither manifest nor lock, and a `RunInfo._make_degraded` result, report `None` for both properties; (d) `has_manifest` is `True` for a run with a regular `manifest.json` (completed run, and lock plus manifest) and `False` for a lock-only run and for a run whose `manifest.json` is a directory (that run's `status` stays `crashed`, as today).
+    5. Do not change `_extract_legacy_slurm_env`, `_load_reconciliation_sidecar`, or the lock and manifest classification order. See Deferred for the reasons.
   - Execution state: pending
 
-- [ ] E-02 Eliminate duplicate `manifest.json` reads in `src/pubrun/reconcile/engine.py::reconcile_runs`
+- [ ] E-02 Eliminate the duplicate `manifest.json` read in `src/pubrun/reconcile/engine.py::reconcile_runs`, with a behavioral test in `tests/test_reconcile_core.py`
   - Depends on: none
-  - Expected outcome: In `src/pubrun/reconcile/engine.py::reconcile_runs`, when `manifest_data` is already read via `_read_json_dict_readonly` for an unfinalized run without `.pubrun.lock`, pass `manifest_data` into `candidate_from_run_dir(run_dir, manifest_data=...)` (an optional keyword parameter defaulting to `None`) so `manifest.json` is opened and JSON-parsed once per candidate instead of twice. Add a behavioral test in `tests/test_status.py` (or exercise via `tests/test_reconcile_core.py`) confirming single-read reconciliation parity.
+  - Expected outcome: `candidate_from_run_dir(run_dir, manifest_data: Optional[Dict[str, Any]] = None)` gains an optional keyword argument. The function keeps its existing `has_lock` and `has_manifest` filesystem probes unchanged. When `has_manifest` is `True` and the caller supplied a dict, the function uses that dict instead of calling `_read_json_dict_readonly(manifest_path)`; in every other case it behaves exactly as today. In `reconcile_runs`, the lockless branch passes `manifest_data` to `candidate_from_run_dir` only when `_read_json_dict_readonly` returned a dict (that helper refuses symlinks and non-regular files, so the passed data has the same trust as a fresh read). A new test in `tests/test_reconcile_core.py` wraps `pubrun.reconcile.engine._read_json_dict_readonly` with a call counter, runs `reconcile_runs` on an unfinalized run directory with `manifest.json` and no `.pubrun.lock`, and asserts that the manifest path was read exactly once and that the candidate the adapters received has the same field values as `candidate_from_run_dir(run_dir)` called without `manifest_data`.
   - Execution state: pending
 
 ### Task group 2: CLI cold-start overhead (PERF-06)
 
-- [ ] E-03 Defer heavy CLI imports in `src/pubrun/__main__.py` so `--help`, `--version`, and subcommand dispatch avoid eager loading
+- [ ] E-03 Keep `pubrun.status`, `pubrun.tracker`, and version resolution off the CLI startup path (`src/pubrun/__main__.py`, `src/pubrun/status.py`, new `src/pubrun/_status_labels.py`)
   - Depends on: E-01
-  - Expected outcome: `src/pubrun/__main__.py` avoids importing `pubrun.status` (and other subcommand modules) until the matching subcommand actually executes, and defers `pubrun.__version__` lookup to `--version` handling instead of evaluating it during `argparse` setup for every CLI invocation (`--help`, `status`, `diff`, etc.). `python -m pubrun --help` and `python -m pubrun status --help` load fewer modules and start faster with identical CLI help, version, and exit-code behavior.
+  - Expected outcome:
+    1. **Baseline first.** Before editing, capture on the unchanged tree: the stdout and exit code of `python3 -m pubrun --version`, `python3 -m pubrun --help`, and `python3 -m pubrun status --help`, and the median of 5 wall-clock runs of `python3 -m pubrun --help`. Keep them for V-03.
+    2. **Status labels module.** New module `src/pubrun/_status_labels.py` holds the seven `STATUS_*` string constants and the `VALID_STATUSES` tuple, and imports nothing from `pubrun`. `src/pubrun/status.py` imports these names from it, so `pubrun.status.VALID_STATUSES` and every `pubrun.status.STATUS_*` name remain importable and are the same objects. `_add_run_filter_args` in `__main__.py` imports `VALID_STATUSES` from `pubrun._status_labels`.
+    3. **Lock name constant.** `src/pubrun/status.py` removes `from pubrun.tracker import Run` and uses a module constant `_LOCK_FILENAME = ".pubrun.lock"` at all four former `Run.LOCK_FILENAME` sites (`RunInfo._classify`, `can_safely_auto_close_crashed_run`, `close_out_crashed_run`, and `_inspect_run_lock`). `src/pubrun/reconcile/engine.py::_LOCK_FILENAME` is the existing precedent.
+    4. **Lazy version.** `__main__.py` removes the module-level `from pubrun import __version__`. The `--version` option uses a custom `argparse.Action` that resolves `pubrun.__version__` and `pubrun.__commit__` only when the option is given and prints the same text as today. The two `"pubrun_version": __version__` payload fields in `__main__.py::_run_bundle` read the version through a local import inside that function. `main()` no longer reads `pubrun.__commit__` while building the parser.
+    5. **Tests in `tests/test_status.py`:** assert `pubrun.status.VALID_STATUSES is pubrun._status_labels.VALID_STATUSES` and `pubrun.status._LOCK_FILENAME == pubrun.tracker.Run.LOCK_FILENAME`. Existing `tests/test_cli.py` version tests cover the `--version` text.
   - Execution state: pending
 
 ### Task group 3: TUI responsiveness and whole-Set verification (PERF-08)
 
-- [ ] E-04 Remove per-run filesystem stats in `src/pubrun/tui/widgets/diff.py::populate_dropdowns` and debounce search filtering in `src/pubrun/tui/widgets/sidebar.py::on_input_changed`, with tests in `tests/test_tui_widgets.py`
+- [ ] E-04 Use `RunInfo.has_manifest` in `src/pubrun/tui/widgets/diff.py::DiffView.populate_dropdowns` and debounce search in `src/pubrun/tui/widgets/sidebar.py::RunsSidebar.on_input_changed`, with tests in `tests/test_tui_widgets.py`
   - Depends on: E-01
-  - Expected outcome: `src/pubrun/tui/widgets/diff.py::populate_dropdowns` checks `RunInfo`'s already-classified manifest state (avoiding synchronous `(Path(r.run_dir) / "manifest.json").is_file()` for every run in `runs`), and `src/pubrun/tui/widgets/sidebar.py::on_input_changed` debounces `_render_tree` rebuilds (e.g., via a short Textual `set_timer` handle cancelled on subsequent keystrokes, while keeping programmatic `filter_text` updates deterministic for tests).
+  - Expected outcome:
+    1. `populate_dropdowns` selects comparable runs with `getattr(r, "has_manifest", False)` instead of `(Path(r.run_dir) / "manifest.json").is_file()`, so it makes no filesystem call per run. The option labels, values, and selection rules stay unchanged.
+    2. `on_input_changed` for `#runs-search` cancels any pending search timer and starts a new one with `self.set_timer(_SEARCH_DEBOUNCE_SECONDS, ...)`, where `_SEARCH_DEBOUNCE_SECONDS` is a module constant (for example 0.15 seconds). When the timer fires, it calls `_render_tree` with the current `#runs-search` value read at that moment, so the last value typed always wins. `load_runs(filter_text)` still renders immediately.
+    3. Tests: existing sidebar search tests (`TestRunsSidebar.test_search_filters_by_script_and_run_id_case_insensitively` and the search test that counts `scan_runs` calls) change only how long they wait after setting `search.value` (for example `await pilot.pause(_SEARCH_DEBOUNCE_SECONDS * 2)`); their assertions stay unchanged. New tests: (a) three rapid `search.value` changes followed by one wait produce exactly one tree rebuild, showing the final filter (count rebuilds by wrapping `RunsSidebar._render_tree`); (b) `populate_dropdowns` makes zero `Path.is_file` calls on `manifest.json` paths (count by wrapping `pathlib.Path.is_file`) and excludes a run whose `has_manifest` is `False`.
   - Execution state: pending
 
-- [ ] E-05 Move periodic live-process polling off the main UI thread in `src/pubrun/tui/widgets/details.py::refresh_live_metrics` and run whole-Set validation for `a1128-perf`
-  - Depends on: E-01, E-02, E-03, E-04
-  - Expected outcome: `src/pubrun/tui/widgets/details.py::refresh_live_metrics` avoids synchronously constructing a full `RunInfo(run_dir)` and running `is_same_process`/`get_rss_bytes`/`get_cpu_percent` (which spawn `ps` subprocesses on macOS) directly on the Textual event-loop thread every 1.0 s; instead it offloads the liveness/metric probe to a background thread worker (`run_worker(..., thread=True, exclusive=True)`) and applies the snapshot back on the UI thread if the same run is still selected. Execute the whole-Set `pytest` suite and `benchmarks/scaling_bench.py --quick` covering all changes from `8uh9hj`, `d30p1u`, and `6i97se`.
+- [ ] E-06 Move the live-run probe in `src/pubrun/tui/widgets/details.py::RunDetailsView.refresh_live_metrics` off the UI event-loop thread, with tests in `tests/test_tui_widgets.py`
+  - Depends on: none
+  - Expected outcome:
+    1. `refresh_live_metrics` stays the 1.0-second interval callback. It returns at once when the selected run is not running or when a probe started earlier has not finished.
+    2. Otherwise it starts `self.run_worker(<probe>, thread=True, exclusive=True, group="live-metrics")`. The probe builds `RunInfo(run_dir, keep_manifest=False)` in the worker thread (same call and arguments as today) and swallows exceptions, as today, so a transient error keeps the last view.
+    3. The probe hands the result to the UI thread (for example with `self.app.call_from_thread`). On the UI thread, the result is applied only if `self.run_info` still refers to the same `run_dir` that was probed (stale-selection guard). Applying keeps today's branches: a run that is no longer running goes to `self.display_run(refreshed)`; a running run replaces `self.run_info` and calls `self.update_general_pane()`. Any later notification added to the finished branch (sibling plan `yr2aww` E-04 adds one) therefore still runs on the UI thread.
+    4. The in-flight marker is cleared when the probe finishes, whether it succeeded, failed, or was discarded by the guard.
+    5. Tests: the two existing `refresh_live_metrics` tests in `tests/test_tui_widgets.py` change only by waiting for the worker (for example `await app.workers.wait_for_complete()` followed by `await pilot.pause()`) before each assertion; their assertions stay unchanged. New tests: (a) a wrapped `pubrun.tui.widgets.details.RunInfo` records `threading.get_ident()` and the test asserts that it differs from the event-loop thread; (b) selecting a different run while a probe is blocked (the wrapper waits on a `threading.Event`) leaves the newly selected run displayed after the probe completes.
+  - Execution state: pending
+
+- [ ] E-05 Run whole-Set validation for `a1128-perf`
+  - Depends on: E-01, E-02, E-03, E-04, E-06
+  - Expected outcome: after `8uh9hj` and `d30p1u` are in `.aw/records/plans/executed/` and E-01 to E-04 and E-06 are performed, the full `pytest` suite and `python3 benchmarks/scaling_bench.py --quick` run on the combined tree and complete with no failures.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- `src/pubrun/status.py::RunInfo` exposes `event_count` and `console_log_size` as attributes read by `pubrun status -v`, `--json`, and `inspect`; preserving them as lazy properties keeps 100% API compatibility while skipping `stat` calls when unread.
-- `src/pubrun/reconcile/engine.py::candidate_from_run_dir` is a public helper called by tests and external code; adding an optional keyword argument `manifest_data: Optional[Dict[str, Any]] = None` keeps full backwards compatibility.
-- TUI widgets use Textual (`textual` optional extra); tests in `tests/test_tui_widgets.py` test widget behavior headlessly.
+- `src/pubrun/status.py::RunInfo` exposes `event_count` and `console_log_size` as attributes read by `src/pubrun/status.py::render_verbose_list` (`pubrun status -v`), `src/pubrun/__main__.py::_serialize_run_info` (JSON output, via `getattr`), and `src/pubrun/status.py::render_inspect`. Properties with setters keep these reads working while skipping `stat` calls when no caller reads them.
+- `src/pubrun/status.py::RunInfo._populate_artifact_sizes` is called from the success paths of `RunInfo._load_from_manifest` and `RunInfo._load_from_lock`, that is, during `RunInfo` construction, not in `scan_runs` itself.
+- `src/pubrun/reconcile/engine.py::candidate_from_run_dir` is a public helper called by tests and by sibling plan `8h0pq4`'s new tests; adding an optional keyword argument keeps every existing call valid.
+- `src/pubrun/reconcile/engine.py::_LOCK_FILENAME` already duplicates `pubrun.tracker.Run.LOCK_FILENAME` to avoid importing the tracker; E-03 follows that precedent and adds a parity test.
+- `src/pubrun/core.py` imports `pubrun.tracker` only under `TYPE_CHECKING`, so `pubrun.status` is what pulls the tracker into CLI startup (measured at review: `pubrun.tracker` 26 ms cumulative inside `pubrun.status` 75 ms cumulative for `python3 -m pubrun --version`).
+- TUI widgets use Textual (`textual>=0.80.0`, optional extra); `tests/test_tui_widgets.py` drives widgets headlessly with `pilot`. No widget in `details.py` uses Textual workers today.
+- `capture/environment.py` writes `environment.variables` as a list sorted by name, and `capture/scheduler.py` writes a `scheduler` section only inside a Slurm allocation, so a non-HPC manifest always reaches the list scan in `_extract_legacy_slurm_env`.
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Symbol / Location | Empirical Measurement (HEAD `43ca5b7f503e`) |
 |---|---|---|---|---|
-| PERF-04 | Medium | Low-Medium | `src/pubrun/status.py` (`scan_runs`, `_populate_artifact_sizes`, `_apply_scheduler_from_manifest`, `_extract_legacy_slurm_env`), `src/pubrun/reconcile/engine.py::reconcile_runs` | `scan_runs` on 500 realistic manifests (80 env vars, 50 packages) took 300.12 ms with 3,001 `posix.stat` syscalls (6/run): `_populate_artifact_sizes` took 62 ms (21%, 3-4 stats/run even when unread) and `_extract_legacy_slurm_env` took 54 ms (18%, scanning all env vars on every non-Slurm manifest). `reconcile_runs` reads and parses `manifest.json` twice for every unfinalized lockless run. |
-| PERF-06 | Medium | Low | `src/pubrun/__main__.py`, `src/pubrun/status.py` (`from pubrun.tracker import Run`) | `python -m pubrun --version` median 127.19 ms, `--help` median 197.09 ms, `status --help` median 137.72 ms (`-X importtime` shows `pubrun.status` loaded even for `--version`/`--help`, `importlib.metadata` + `email.message` ~14 ms loaded eagerly, and `status.py` imports `pubrun.tracker` solely for `Run.LOCK_FILENAME`). |
+| PERF-04 | Medium | Low-Medium | `src/pubrun/status.py` (`scan_runs`, `_populate_artifact_sizes`, `_apply_scheduler_from_manifest`, `_extract_legacy_slurm_env`), `src/pubrun/reconcile/engine.py::reconcile_runs` | `scan_runs` on 500 realistic manifests (80 env vars, 50 packages) took 300.12 ms with 3,001 `posix.stat` syscalls (6/run): `_populate_artifact_sizes` took 62 ms (21%, 3-4 stats/run even when unread) and `_extract_legacy_slurm_env` took 54 ms (18%, scanning all env vars on every non-Slurm manifest). `reconcile_runs` reads and parses `manifest.json` twice for every unfinalized lockless run. Review re-measurement on 2026-11-29 without a profiler (500 local runs, median of 7 scans, 99.7 ms): disabling `_populate_artifact_sizes` saved 21.0%; disabling `_extract_legacy_slurm_env` saved 7.2%, so the 18% figure was inflated by profiler overhead. |
+| PERF-06 | Medium | Low | `src/pubrun/__main__.py`, `src/pubrun/status.py` (`from pubrun.tracker import Run`) | `python -m pubrun --version` median 127.19 ms, `--help` median 197.09 ms, `status --help` median 137.72 ms (`-X importtime` shows `pubrun.status` loaded even for `--version`/`--help`, `importlib.metadata` + `email.message` ~14 ms loaded eagerly, and `status.py` imports `pubrun.tracker` solely for `Run.LOCK_FILENAME`). Review trace on 2026-11-29: the `pubrun.status` import comes from `__main__.py::_add_run_filter_args` (`from pubrun.status import VALID_STATUSES`) while `main()` builds the `inspect` subparser; the subcommand handlers already import `pubrun.status` lazily. |
 | PERF-08 | Low-Medium | Low | `src/pubrun/tui/widgets/diff.py::populate_dropdowns`, `src/pubrun/tui/widgets/sidebar.py::on_input_changed`, `src/pubrun/tui/widgets/details.py::refresh_live_metrics` | `populate_dropdowns` performs O(N) synchronous `.is_file()` stats per run on mount/refresh; `on_input_changed` rebuilds the entire `Tree` synchronously on every keystroke; `refresh_live_metrics` instantiates full `RunInfo(run_dir)` and runs blocking liveness/RSS/CPU probes (`ps` on macOS) every 1.0 s on the UI event loop. |
 
 ## Proposed changes (ordered, validatable)
 
-1. `src/pubrun/status.py`: Convert `event_count` and `console_log_size` on `RunInfo` to lazy properties populated once on first access via `_ensure_artifact_sizes()`, optimize `_extract_legacy_slurm_env` for non-Slurm manifests, replace `.exists()` + `open()` pairs with EAFP `open()`, and replace `from pubrun.tracker import Run` with `_LOCK_FILENAME = ".pubrun.lock"`.
-2. `src/pubrun/reconcile/engine.py`: Add optional `manifest_data: Optional[Dict[str, Any]] = None` to `candidate_from_run_dir` and pass the already-parsed manifest from `reconcile_runs`.
-3. `src/pubrun/__main__.py`: Move `pubrun.status` and subcommand imports inside dispatch handlers and resolve `pubrun.__version__` lazily via a custom `argparse` action or explicit `--version` handling so `--help` and subcommands do not pay `importlib.metadata` / `email.message` startup cost.
-4. `src/pubrun/tui/widgets/diff.py` & `src/pubrun/tui/widgets/sidebar.py`: Use `RunInfo`'s already-loaded manifest flag in `populate_dropdowns` and debounce keystroke-driven `_render_tree` rebuilds in `sidebar.py`.
-5. `src/pubrun/tui/widgets/details.py`: Offload `refresh_live_metrics` polling onto a cancellable/exclusive Textual thread worker so the UI event loop never blocks on filesystem or `ps` subprocess calls.
+1. `src/pubrun/status.py` (E-01): make `event_count` and `console_log_size` lazy properties for eligible runs, and record `RunInfo.has_manifest` from the existing manifest probe.
+2. `src/pubrun/reconcile/engine.py` (E-02): add optional `manifest_data` to `candidate_from_run_dir` and pass the dict that `reconcile_runs` already read.
+3. `src/pubrun/_status_labels.py`, `src/pubrun/status.py`, `src/pubrun/__main__.py` (E-03): move the status label constants to a dependency-free module, replace the tracker import with `_LOCK_FILENAME`, and resolve `__version__` and `__commit__` only when needed.
+4. `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/widgets/sidebar.py` (E-04): use `RunInfo.has_manifest` in `populate_dropdowns` and debounce keystroke-driven `_render_tree` rebuilds.
+5. `src/pubrun/tui/widgets/details.py` (E-06): run the `refresh_live_metrics` probe in a Textual thread worker with a stale-selection guard.
+6. Whole-Set validation (E-05).
 
 ## Deferred / out of scope (with reason)
 
 - Persistent on-disk run-index cache for `status.py::scan_runs` (PERF-11): deferred in orchestrator `9ptewu` (Medium-High Remediation Risk: `functionality`/`usability`).
-- Startup package indexing, runtime hot paths, and bundle redaction: handled in sibling child IPDs `8uh9hj` and `d30p1u`.
+  - Carrier: 9ptewu
+- Startup package indexing and runtime hot paths (PERF-01, PERF-03, PERF-05, PERF-07): handled in sibling child IPD `8uh9hj`.
+  - Carrier: 8uh9hj
+- Bundle redaction and share-safety scanning (PERF-02, PERF-09): handled in sibling child IPD `d30p1u`.
+  - Carrier: d30p1u
+- Faster `_extract_legacy_slurm_env` scanning (part of PERF-04 as assessed). The list format that `capture/environment.py` writes needs a full scan to prove that no Slurm variable is present, and manifests carry no marker that shows whether a `scheduler` section would have been written. A review probe of a micro-optimized loop with identical results was 21% slower than the current function (10.5 versus 8.7 microseconds per 80-variable manifest), and the whole scan is 7.2% of `scan_runs` time without a profiler.
+  - Carrier-Declined: no mechanism with identical results was demonstrated, and the measured share is small; reopen only with a demonstrated mechanism.
+- Replacing the `.exists()` checks in `RunInfo._classify` with try-and-open logic, and touching the symlink and `is_file` guards in `_load_reconciliation_sidecar`. The guards enforce the read-only, no-symlink sidecar rule, and restructuring the lock and manifest branches risks wrong run status for at most one saved `stat` call per run. E-01 keeps one probe and records it as `has_manifest`.
+  - Carrier-Declined: the saving is at most one `stat` call per run and the classification and symlink guards are correctness rules.
+- Moving the other synchronous TUI calls (`copy_to_clipboard`, `archive_selected_run`, `run_bulk_prune`, `read_resource_series`) to thread workers is part of `BUG-53`, which sibling plan `yr2aww` (Set `a1128-bugs`) defers with Medium-High risk. E-06 covers only `refresh_live_metrics`, with the guards that deferral names (stale-selection check and test waiting rules).
+  - Carrier: yr2aww
 
 ## Scope check
 
-- Over-scope: none. Every file in `Scope-Paths` directly implements or tests PERF-04, PERF-06, or PERF-08.
-- Under-scope: none. Whole-Set cross-check validation (`V-05`) covers the combined effect of `8uh9hj`, `d30p1u`, and `6i97se`.
+- Over-scope: none after review. The legacy Slurm scan change and the `_classify` try-and-open rewrite were removed (see Deferred).
+- Under-scope: none. `tests/test_reconcile_core.py` was added for the E-02 test, and `src/pubrun/_status_labels.py` was added because the startup import of `pubrun.status` comes from parser construction, not from command handlers. Whole-Set validation (E-05, V-05) covers the combined effect of `8uh9hj`, `d30p1u`, and `6i97se`.
 
 ## Required tests / validation
 
-- Targeted unit tests: `pytest tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_tui.py tests/test_tui_widgets.py tests/test_tui_bugs.py`
-- Whole-Set validation (after `8uh9hj` and `d30p1u`): full `pytest` suite and `python3 benchmarks/scaling_bench.py --quick`, plus 500-manifest `scan_runs` profiling and `python3 -X importtime -m pubrun --help`.
+- Targeted unit tests: `python3 -m pytest tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_cli.py tests/test_cli_negative_paths.py tests/test_tui.py tests/test_tui_widgets.py tests/test_tui_bugs.py`
+- Startup checks: `python3 -X importtime -m pubrun --help`, `python3 -X importtime -m pubrun --version`, and before and after output comparisons (V-03).
+- Whole-Set validation (after `8uh9hj` and `d30p1u`): full `python3 -m pytest` suite and `python3 benchmarks/scaling_bench.py --quick`.
 
 ## Spec / documentation sync
 
-N/A with reason: CLI flags, JSON outputs, reconciliation sidecar format, and TUI user-visible behavior remain unchanged.
+N/A with reason: CLI flags, help and version text, JSON outputs, and the reconciliation sidecar format stay unchanged. `RunInfo.has_manifest` and the `candidate_from_run_dir` keyword are additive. The only user-visible change is that TUI search results update after a short pause in typing (E-04); no document under `docs/` or `README.md` describes search timing (checked at review with a search for `runs-search`, `scan_runs`, and startup timing in `docs/`).
 
 ## Open questions
 
@@ -117,33 +168,43 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted output of `pytest tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py` (all passing) AND pasted profiling output of `scan_runs` on 500 realistic manifests confirming >=35% wall-time reduction from the 300.12 ms baseline and reduced `posix.stat` count when `event_count`/`console_log_size` are not accessed, while still populating them accurately on access.
+  - Required evidence: (1) Pasted output of `python3 -m pytest tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py -v` with every test passing, including the four E-01 test groups (artifact files not stat-ed before access; values on first access; `None` for ineligible and degraded runs; `has_manifest` cases). (2) Pasted output of a throwaway timing script kept outside the repository (not committed) that builds 500 completed run directories, each with `manifest.json`, `events.jsonl`, `stdout.log`, and `stderr.log`, and prints the median of 7 `pubrun.status.scan_runs(<dir>, keep_manifest=False)` timings plus the number of `os.stat` calls on the four artifact file names during one scan. Paste the run on the unchanged tree (captured before editing, E-01 step 1) and the run after E-01 on the same machine: the after artifact-file `stat` count must be 0 (before: 3 or 4 per run), and the after median must be lower than the before median (code path: `scan_runs` -> `RunInfo._classify` -> `RunInfo._load_from_manifest`).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted output of `pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py` (all passing) AND test output verifying `reconcile_runs` parses `manifest.json` only once per unfinalized lockless run.
+  - Required evidence: Pasted output of `python3 -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py -v` with every test passing, including the E-02 test that asserts exactly one `_read_json_dict_readonly` call on the `manifest.json` path of an unfinalized lockless run during `reconcile_runs` and field equality with `candidate_from_run_dir(run_dir)` called without `manifest_data`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted output of `python3 -m pubrun --version`, `python3 -m pubrun --help`, and `python3 -X importtime -m pubrun --help` confirming `pubrun.status` and `importlib.metadata` are not loaded for `--help` and median CLI startup time is reduced from the 197.09 ms (`--help`) baseline.
+  - Required evidence: (1) Pasted output of `python3 -X importtime -m pubrun --help 2>&1 >/dev/null | grep -E "pubrun\.(status|tracker)$|importlib\.metadata$"` and of the same command for `status --help`, both printing nothing. (2) Pasted output of `python3 -X importtime -m pubrun --version 2>&1 >/dev/null | grep -E "pubrun\.(status|tracker)$"` printing nothing. (3) A pasted `diff` of the before (E-03 step 1) and after stdout of `python3 -m pubrun --version`, `python3 -m pubrun --help`, and `python3 -m pubrun status --help`, showing no difference, with exit code 0 for each. (4) The before and after medians of 5 runs of `python3 -m pubrun --help`; the after median must be lower. (5) Pasted output of `python3 -m pytest tests/test_cli.py tests/test_cli_negative_paths.py tests/test_status.py -v` with every test passing, including the E-03 identity and lock-name parity tests (code path: `__main__.main` -> `_add_run_filter_args`).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted output of `pytest tests/test_tui.py tests/test_tui_widgets.py tests/test_tui_bugs.py` (all passing) verifying `populate_dropdowns` performs zero extra `.is_file()` calls per run and `sidebar` debounces rapid keystrokes without dropping the final filter value.
+  - Required evidence: Pasted output of `python3 -m pytest tests/test_tui.py tests/test_tui_widgets.py tests/test_tui_bugs.py -v` with every test passing (skips reported as skips), including the E-04 tests: one tree rebuild showing the final filter after rapid typing, and zero `Path.is_file` calls on `manifest.json` paths in `populate_dropdowns`. Also paste the diff of the changed existing sidebar tests, showing that only their wait calls changed.
+  - Observed evidence:
+  - Result: pending
+
+- [ ] V-06 validates E-06
+  - Required evidence: Pasted output of `python3 -m pytest tests/test_tui_widgets.py -v -k "refresh_live_metrics or live_probe"` (or the names the executor gives the new tests) with every test passing, including the E-06 tests: the probe ran on a thread other than the event-loop thread, and a selection change during a blocked probe left the newly selected run displayed. Also paste the diff of the two changed existing `refresh_live_metrics` tests, showing that only their wait calls changed.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted output of `pytest tests/test_tui_widgets.py` verifying non-blocking `refresh_live_metrics` behavior, PLUS pasted whole-Set `pytest` summary and `python3 benchmarks/scaling_bench.py --quick` output confirming all `a1128-perf` (`8uh9hj`, `d30p1u`, `6i97se`) optimizations pass together with zero regressions.
+  - Required evidence: (1) Pasted `ls .aw/records/plans/executed/ | grep -E "8uh9hj|d30p1u"` output showing both siblings executed. (2) The pasted summary lines of the full `python3 -m pytest` run on the combined tree with zero failures and zero errors (skips listed as skips). (3) Pasted `python3 benchmarks/scaling_bench.py --quick` output with exit code 0 and every scenario row present, including `run_scan_lookup` and the `bundle_redact_and_verify` row that `d30p1u` adds.
   - Observed evidence:
   - Result: pending
 
 ## Approval and execution gate
 
-- Size assessment: standard
-- Cohesion rationale: not required
+- Size assessment: exception
+- Cohesion rationale: 6 E-items and 10 Scope-Paths exceed the 5-item and 8-path guidance (`IPD-Z603` advisory). Review split the original E-05 so that the TUI worker change (E-06) and the whole-Set validation (E-05) are separate steps, and E-03 needs the new `src/pubrun/_status_labels.py`. Orchestrator `9ptewu` assigns PERF-04, PERF-06, PERF-08, and the whole-Set check to this plan as one row (Order 03), and its completion criteria cite this plan's V-05. Each E-item touches one subsystem.
 
-Requires explicit human approval (`- Status: approved`) before execution. Follow `AGENTS.md`: commit only listed `Scope-Paths` via `aw commit`, paste real runner output for every `V-*` item, move this plan to `.aw/records/plans/executed/` as a post-gate lifecycle transaction, and never tag or push without explicit human instruction.
+Execution contract (applies once a human approves):
+1. **Open questions gate:** This plan has zero open questions. Do not start until `8uh9hj` and `d30p1u` are executed (`- Item-Dependencies:`).
+2. **Scope fence:** Declared scope is the ten paths in `- Scope-Paths:`. If another path must be edited to complete the task correctly, make the edit and justify it with `--scope-reason` at finalization, and acknowledge any declared but unmodified path with `--scope-ack`. If a planned assertion fails because the code behaves differently than this plan states, record the observed behavior in the V-item and report it rather than weakening the test.
+3. **Honesty rule:** Paste the actual command output in every `V-*` `Observed evidence:` field. Never claim that tests passed without running them, and report skipped tests as skipped.
+4. **Path-scoped commits:** Commit only this plan's changed files with `aw commit 6i97se -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push or tag without an explicit human request.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` passes: in a managed lane, report the completed work and evidence so the runner finalizes the transition; in a direct execution outside a managed lane, run `aw ipd finalize 6i97se`.
