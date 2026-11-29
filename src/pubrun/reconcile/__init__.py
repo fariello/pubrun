@@ -26,6 +26,7 @@ from pubrun.reconcile.engine import (
     candidate_from_run_dir,
     reconcile_runs,
 )
+from pubrun.reconcile.local import LocalReconciliationAdapter
 from pubrun.reconcile.sidecar import (
     RECONCILIATION_FILENAME,
     ReconciliationWriteError,
@@ -33,6 +34,7 @@ from pubrun.reconcile.sidecar import (
     load_reconciliation,
     write_reconciliation,
 )
+from pubrun.reconcile.slurm import SlurmReconciliationAdapter
 
 __all__ = [
     "ADAPTER_ENTRY_POINT_GROUP",
@@ -43,12 +45,14 @@ __all__ = [
     "TERMINAL_RECONCILIATION_STATUSES",
     "AdapterBatchResult",
     "AdapterRegistry",
+    "LocalReconciliationAdapter",
     "ReconciliationAdapter",
     "ReconciliationCandidate",
     "ReconciliationObservation",
     "ReconciliationSummary",
     "ReconciliationWriteError",
     "RunReconciliationOutcome",
+    "SlurmReconciliationAdapter",
     "build_reconciliation_record",
     "candidate_from_run_dir",
     "get_default_registry",

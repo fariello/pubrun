@@ -49,6 +49,9 @@ VALID_STATUSES: Tuple[str, ...] = (
     STATUS_GHOST,
 )
 _VALID_STATUS_SET = frozenset(VALID_STATUSES)
+_RECONCILIATION_TERMINAL_STATUSES = frozenset(
+    (STATUS_COMPLETED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_CRASHED)
+)
 
 
 def _validate_status_tokens(tokens: List[str], *, flag_name: str = "--status") -> None:
@@ -403,6 +406,43 @@ def _extract_legacy_slurm_env(env_section: Any) -> Dict[str, str]:
     return {}
 
 
+def _load_reconciliation_sidecar(run_dir: Path) -> Optional[Dict[str, Any]]:
+    """Read and validate an immutable reconciliation.json sidecar strictly read-only.
+
+    Rejects symlinked run directories and symlinked sidecar files, and validates
+    required terminal reconciliation fields without raising on missing or invalid data.
+    """
+    try:
+        if run_dir.is_symlink():
+            return None
+        sidecar_path = run_dir / "reconciliation.json"
+        if sidecar_path.is_symlink() or not sidecar_path.is_file():
+            return None
+        with open(sidecar_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+    if not isinstance(data, dict):
+        return None
+    if data.get("record_type") != "pubrun-reconciliation":
+        return None
+    if data.get("final") is not True:
+        return None
+    status = data.get("status")
+    if not isinstance(status, str) or status not in _RECONCILIATION_TERMINAL_STATUSES:
+        return None
+    adapter = data.get("adapter")
+    if not isinstance(adapter, str) or not adapter.strip():
+        return None
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return None
+    if _as_float(data.get("reconciled_at_utc")) is None:
+        return None
+    return data
+
+
 class RunInfo:
     """Lightweight descriptor for a single run directory."""
 
@@ -453,6 +493,12 @@ class RunInfo:
         self.console_log_size: Optional[int] = None
         self.signals_received: Optional[List[Dict[str, Any]]] = None
         self.config_notices: List[Dict[str, Any]] = []
+
+        # Read-only reconciliation sidecar metadata (reconciliation.json)
+        self.reconciliation: Optional[Dict[str, Any]] = None
+        self.reconciled: bool = False
+        self.reconciliation_reason: Optional[str] = None
+        self.reconciliation_adapter: Optional[str] = None
 
         if run_dir is not None:
             self._classify()
@@ -629,6 +675,52 @@ class RunInfo:
             # No manifest, no lock -- parse what we can from directory name
             self._parse_dir_name()
             self.status = STATUS_CRASHED
+
+        self._apply_reconciliation_sidecar()
+
+    def _apply_reconciliation_sidecar(self) -> None:
+        """Apply a valid immutable reconciliation.json sidecar to unfinalized runs."""
+        if self.outcome in ("completed", "failed", "interrupted", "ghost"):
+            return
+        rec = _load_reconciliation_sidecar(self.run_dir)
+        if rec is None:
+            return
+
+        was_running = self.status == STATUS_RUNNING
+        self.reconciliation = rec
+        self.reconciled = True
+        self.reconciliation_adapter = rec["adapter"].strip()
+        self.reconciliation_reason = rec["reason"].strip()
+        self.status = rec["status"]
+
+        if self.exit_code is None:
+            raw_exit = rec.get("exit_code")
+            if isinstance(raw_exit, int) and not isinstance(raw_exit, bool):
+                self.exit_code = _as_int(raw_exit)
+
+        if self.ended_at_utc is None:
+            rec_ended = _as_float(rec.get("ended_at_utc"))
+            if rec_ended is not None:
+                self.ended_at_utc = rec_ended
+
+        rec_elapsed_raw = _as_float(rec.get("elapsed_seconds"))
+        rec_elapsed = (
+            rec_elapsed_raw
+            if (rec_elapsed_raw is not None and rec_elapsed_raw >= 0.0)
+            else None
+        )
+        if rec_elapsed is not None:
+            if self.elapsed is None or was_running:
+                self.elapsed = rec_elapsed
+        elif was_running:
+            self.elapsed = None
+
+        self.rss_bytes = None
+        self.cpu_percent = None
+        self.timing_semantics = classify_timing_semantics(
+            {"elapsed_seconds": self.elapsed} if self.elapsed is not None else {},
+            status=self.status,
+        )
 
     def _received_sigpipe(self) -> bool:
         """Check if SIGPIPE was received during the run."""
@@ -1076,11 +1168,16 @@ def can_safely_auto_close_crashed_run(
     """Return True only when a crashed run can be safely auto-closed on disk.
 
     Refuses to auto-close when:
+    - an immutable ``reconciliation.json`` sidecar (or symlink) is already present,
     - ``.pubrun.lock`` is missing or unreadable (e.g. concurrent startup write),
     - the lock belongs to a different host (cannot verify remote PID liveness;
       protects long-running >48h HPC compute-node jobs), or
     - the recorded local PID is still alive for this run.
     """
+    reconciliation_path = run_dir / "reconciliation.json"
+    if reconciliation_path.is_symlink() or reconciliation_path.exists():
+        return False
+
     lock_path = run_dir / Run.LOCK_FILENAME
     if not lock_path.exists() or lock_path.is_symlink():
         return False
@@ -1114,6 +1211,10 @@ def can_safely_auto_close_crashed_run(
 
 def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) -> None:
     """Close out a crashed run by updating/writing manifest.json and removing the lock file."""
+    reconciliation_path = run_dir / "reconciliation.json"
+    if reconciliation_path.is_symlink() or reconciliation_path.exists():
+        return
+
     manifest_path = run_dir / "manifest.json"
     lock_path = run_dir / Run.LOCK_FILENAME
 
@@ -2660,6 +2761,14 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
         parent_line = f"  {_lbl('Parent Run:')} {sanitized_parent}\n" if sanitized_parent else ""
         sched_detail = _format_scheduler_detail(r)
         sched_line = f"  {_lbl('Scheduler:')} {sched_detail}\n" if sched_detail else ""
+        rec_line = ""
+        if r.reconciled and isinstance(r.reconciliation, dict):
+            raw_reason = r.reconciliation.get("reason")
+            raw_adapter = r.reconciliation.get("adapter")
+            rec_reason = _sanitize_terminal_text(raw_reason if isinstance(raw_reason, str) else None) or "-"
+            rec_adapter = _sanitize_terminal_text(raw_adapter if isinstance(raw_adapter, str) else None) or "-"
+            rec_ts = _format_timestamp(_as_float(r.reconciliation.get("reconciled_at_utc")))
+            rec_line = f"  {_lbl('Reconciled:')} {rec_reason} via {rec_adapter} at {rec_ts}\n"
 
         lines.append(
             f"  {_lbl('Run ID:')}    {run_id}\n"
@@ -2679,6 +2788,7 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
             f"  {_lbl('Events:')}    {events}\n"
             f"  {_lbl('Signals:')}   {sig_count}\n"
             f"  {_lbl('Directory:')} {r.run_dir}\n"
+            f"{rec_line}"
         )
 
     sep = "\n" + _style("-" * 40, "\033[36m", use_ansi) + "\n\n"
@@ -2806,6 +2916,28 @@ def render_inspect(run_info: RunInfo) -> str:
     else:
         lines.append(f"  Signals:       none")
     lines.append("")
+
+    # Reconciliation sidecar (read-only from reconciliation.json)
+    if run_info.reconciled and isinstance(run_info.reconciliation, dict):
+        rec = run_info.reconciliation
+        raw_adapter = rec.get("adapter")
+        raw_reason = rec.get("reason")
+        raw_confidence = rec.get("confidence")
+        raw_detail = rec.get("detail")
+        rec_adapter = _sanitize_terminal_text(raw_adapter if isinstance(raw_adapter, str) else None) or "-"
+        rec_reason = _sanitize_terminal_text(raw_reason if isinstance(raw_reason, str) else None) or "-"
+        rec_confidence = _sanitize_terminal_text(raw_confidence if isinstance(raw_confidence, str) else None) or "-"
+        rec_ts = _format_timestamp(_as_float(rec.get("reconciled_at_utc")))
+        rec_detail = _sanitize_terminal_text(raw_detail) if isinstance(raw_detail, str) else ""
+        lines.append(f"  {_lbl('Reconciliation:')}")
+        lines.append(f"    {_lbl('Adapter:')}       {rec_adapter}")
+        lines.append(f"    {_lbl('Reason:')}        {rec_reason}")
+        lines.append(f"    {_lbl('Confidence:')}    {rec_confidence}")
+        lines.append(f"    {_lbl('Reconciled At:')} {rec_ts}")
+        if rec_detail:
+            lines.append(f"    {_lbl('Detail:')}        {rec_detail}")
+        lines.append(f"    {_lbl('Sidecar:')}       reconciliation.json")
+        lines.append("")
 
     # Directory
     lines.append(f"  Directory:     {run_info.run_dir}")

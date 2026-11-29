@@ -103,7 +103,56 @@ def _serialize_run_info(run_info: Any, *, index: Optional[int]) -> Dict[str, Any
     group_id = getattr(run_info, "group_id", None)
     if group_id:
         obj["group_id"] = group_id
+    rec = getattr(run_info, "reconciliation", None)
+    if isinstance(rec, dict):
+        obj["reconciliation"] = {
+            "adapter": rec.get("adapter"),
+            "status": rec.get("status"),
+            "reason": rec.get("reason"),
+            "confidence": rec.get("confidence"),
+            "reconciled_at_utc": rec.get("reconciled_at_utc"),
+            "detail": rec.get("detail"),
+            "sidecar": "reconciliation.json",
+        }
     return obj
+
+
+def _format_reconciliation_summary_line(summary: Any) -> str:
+    """Format a plain, accessible one-line reconciliation summary for CLI text output."""
+    line = (
+        f"Reconciliation: {summary.inspected} inspected, "
+        f"{summary.reconciled} reconciled, "
+        f"{summary.already_reconciled} already reconciled, "
+        f"{summary.still_running} still running, "
+        f"{summary.unresolved} unresolved"
+    )
+    if getattr(summary, "errors", 0) > 0:
+        line += f", {summary.errors} errors"
+    return line
+
+
+def _norm_run_dir_key(path: Any) -> str:
+    """Normalize a run directory path without resolving symlinks."""
+    return os.path.normpath(os.path.abspath(str(path)))
+
+
+def _refresh_reconciled_runs(
+    all_runs: List[Any], summary: Any, run_info_cls: Any
+) -> None:
+    """Reload RunInfo entries in-place for reconciled or already-reconciled runs."""
+    refresh_keys = {
+        _norm_run_dir_key(outcome.run_dir)
+        for outcome in getattr(summary, "outcomes", ())
+        if getattr(outcome, "action", None) in ("reconciled", "already_reconciled")
+    }
+    if not refresh_keys:
+        return
+    for i, run_obj in enumerate(all_runs):
+        if _norm_run_dir_key(run_obj.run_dir) in refresh_keys:
+            try:
+                all_runs[i] = run_info_cls(run_obj.run_dir, keep_manifest=False)
+            except Exception:
+                pass
 
 
 def _emit_ambiguous_selector(e: Any) -> None:
@@ -3300,6 +3349,7 @@ def _run_status_cross_root(
     job_id: Optional[str] = None,
     group_mode: str = "auto",
     as_jsonl: bool = False,
+    reconcile: bool = False,
 ) -> None:
     """Scan all existing registered roots (plus existing local root), apply global `-n`, and render."""
     out_fmt = _resolve_json_mode(as_json, as_jsonl)
@@ -3308,6 +3358,7 @@ def _run_status_cross_root(
     from pubrun.config import resolve_config
     from pubrun.status import (
         ArrayGroup,
+        RunInfo,
         can_safely_auto_close_crashed_run,
         close_out_crashed_run,
         filter_runs,
@@ -3328,7 +3379,7 @@ def _run_status_cross_root(
             exit_code=exit_code,
             not_filter_str=not_filter_str,
             not_status_filter=not_status_filter,
-            job_id=job_id,
+            job_id=None,
         )
     except ValueError as e:
         _print_error(str(e))
@@ -3361,10 +3412,39 @@ def _run_status_cross_root(
     except OSError:
         pass
 
-    # Scan and apply non-limit filters per root.
+    # Scan each candidate root once so cross-root reconciliation can batch globally.
+    scanned_roots: List[Tuple[Path, str, List[Any]]] = [
+        (root_path, root_state, scan_runs(str(root_path), keep_manifest=False))
+        for root_path, root_state in candidate_roots
+    ]
+
+    rec_summary: Any = None
+    if reconcile:
+        all_candidate_dirs: List[Path] = []
+        for _rp, _st, all_r in scanned_roots:
+            scope_r = filter_runs(
+                all_r,
+                filter_str=filter_str,
+                status_filter=None,
+                limit=None,
+                older_than=older_than,
+                exit_code=None,
+                not_filter_str=not_filter_str,
+                not_status_filter=None,
+                job_id=job_id,
+            )
+            all_candidate_dirs.extend(r.run_dir for r in scope_r)
+        from pubrun.reconcile import reconcile_runs
+
+        rec_summary = reconcile_runs(all_candidate_dirs)
+        for warn_msg in rec_summary.warnings:
+            _print_warn(warn_msg)
+        for _rp, _st, all_r in scanned_roots:
+            _refresh_reconciled_runs(all_r, rec_summary, RunInfo)
+
+    # Apply full non-limit filters per root (after reconciliation when enabled).
     per_root_all: List[Tuple[Path, str, List[Any], List[Any]]] = []
-    for root_path, root_state in candidate_roots:
-        all_r = scan_runs(str(root_path), keep_manifest=False)
+    for root_path, root_state, all_r in scanned_roots:
         try:
             matched_r = filter_runs(
                 all_r,
@@ -3413,15 +3493,17 @@ def _run_status_cross_root(
     else:
         per_root_final = per_root_all
 
-    # Best-effort crashed-run auto-closeout on matched runs before grouping.
-    for _rp, _st, matched_r, _all_r in per_root_final:
-        for r in matched_r:
-            if r.status == "crashed":
-                try:
-                    if can_safely_auto_close_crashed_run(r.run_dir, r.lock_data):
-                        close_out_crashed_run(r.run_dir, r.lock_data)
-                except OSError:
-                    pass
+    # Best-effort crashed-run auto-closeout on matched runs before grouping
+    # (never mutate manifest.json during --reconcile).
+    if not reconcile:
+        for _rp, _st, matched_r, _all_r in per_root_final:
+            for r in matched_r:
+                if r.status == "crashed":
+                    try:
+                        if can_safely_auto_close_crashed_run(r.run_dir, r.lock_data):
+                            close_out_crashed_run(r.run_dir, r.lock_data)
+                    except OSError:
+                        pass
 
     if out_fmt in ("json", "jsonl"):
         from pubrun.report.json_output import emit_json, emit_jsonl
@@ -3474,6 +3556,8 @@ def _run_status_cross_root(
         }
         if groups_json:
             payload["array_groups"] = groups_json
+        if rec_summary is not None:
+            payload["reconciliation_summary"] = rec_summary.to_json_dict()
         emit_json(payload)
         return
 
@@ -3488,6 +3572,8 @@ def _run_status_cross_root(
             job_id=job_id,
         )
     )
+    if rec_summary is not None:
+        print(_format_reconciliation_summary_line(rec_summary))
 
 
 def _run_status(
@@ -3506,12 +3592,14 @@ def _run_status(
     job_id: Optional[str] = None,
     group_mode: Optional[str] = None,
     as_jsonl: bool = False,
+    reconcile: bool = False,
 ) -> None:
     """List runs or inspect a specific run."""
     out_fmt = _resolve_json_mode(as_json, as_jsonl)
 
     from pubrun.status import (
         ArrayGroup,
+        RunInfo,
         render_inspect,
         render_short_list,
         render_verbose_list,
@@ -3560,8 +3648,27 @@ def _run_status(
             as_jsonl=as_jsonl,
             job_id=job_id,
             group_mode=eff_group_mode,
+            reconcile=reconcile,
         )
         return
+
+    # Fail closed on invalid filter/limit flags before any sidecar write or external query.
+    if reconcile:
+        try:
+            filter_runs(
+                [],
+                filter_str=filter_str,
+                status_filter=status_filter,
+                limit=limit,
+                older_than=older_than,
+                exit_code=exit_code,
+                not_filter_str=not_filter_str,
+                not_status_filter=not_status_filter,
+                job_id=None,
+            )
+        except ValueError as e:
+            _print_error(str(e))
+            sys.exit(1)
 
     if run_id:
         # Inspect a specific run (recency index / id-prefix / dir-substring / direct path).
@@ -3589,26 +3696,45 @@ def _run_status(
         if run_info is None:
             _print_error(f"No run found matching '{run_id}'. Use 'pubrun status' to list available runs.")
             sys.exit(1)
-        if run_info.status == "crashed" and can_safely_auto_close_crashed_run(
+
+        rec_summary: Any = None
+        if reconcile:
+            from pubrun.reconcile import reconcile_runs
+
+            rec_summary = reconcile_runs([run_info.run_dir])
+            run_info = RunInfo(run_info.run_dir, keep_manifest=False)
+            for warn_msg in rec_summary.warnings:
+                _print_warn(warn_msg)
+        elif run_info.status == "crashed" and can_safely_auto_close_crashed_run(
             run_info.run_dir, run_info.lock_data
         ):
             close_out_crashed_run(run_info.run_dir, run_info.lock_data)
+
         if out_fmt in ("json", "jsonl"):
             from pubrun.report.json_output import emit_json, emit_jsonl
 
             if out_fmt == "json":
-                emit_json({"run": _serialize_run_info(run_info, index=idx)})
+                single_payload: Dict[str, Any] = {
+                    "run": _serialize_run_info(run_info, index=idx)
+                }
+                if rec_summary is not None:
+                    single_payload["reconciliation_summary"] = rec_summary.to_json_dict()
+                emit_json(single_payload)
             else:
                 emit_jsonl([{**_serialize_run_info(run_info, index=idx), "record_type": "run"}])
         else:
             print(render_inspect(run_info))
+            if rec_summary is not None:
+                print(_format_reconciliation_summary_line(rec_summary))
     else:
         # List all runs
         all_runs = scan_runs(output_dir, keep_manifest=False)
 
         # Text-only empty-local fallback to registered roots (Spec oef89t R-04 / OQ-02).
+        # Never implicitly fall back to unrelated registered roots during --reconcile.
         if (
             not all_runs
+            and not reconcile
             and not as_json
             and not as_jsonl
             and output_dir is None
@@ -3646,6 +3772,26 @@ def _run_status(
             except Exception:
                 pass
 
+        rec_summary = None
+        if reconcile:
+            scope_runs = filter_runs(
+                all_runs,
+                filter_str=filter_str,
+                status_filter=None,
+                limit=None,
+                older_than=older_than,
+                exit_code=None,
+                not_filter_str=not_filter_str,
+                not_status_filter=None,
+                job_id=job_id,
+            )
+            from pubrun.reconcile import reconcile_runs
+
+            rec_summary = reconcile_runs([r.run_dir for r in scope_runs])
+            for warn_msg in rec_summary.warnings:
+                _print_warn(warn_msg)
+            _refresh_reconciled_runs(all_runs, rec_summary, RunInfo)
+
         # Validate limit and apply non-limit filters first so grouping and --job sort see full sets.
         try:
             filter_runs([], limit=limit)
@@ -3664,12 +3810,14 @@ def _run_status(
             _print_error(str(e))
             sys.exit(1)
 
-        # Auto-close crashed runs before building rollups so dead tasks count as crashed.
-        for r in matched:
-            if r.status == "crashed" and can_safely_auto_close_crashed_run(
-                r.run_dir, r.lock_data
-            ):
-                close_out_crashed_run(r.run_dir, r.lock_data)
+        # Auto-close crashed runs before building rollups so dead tasks count as crashed
+        # (never mutate manifest.json during --reconcile).
+        if not reconcile:
+            for r in matched:
+                if r.status == "crashed" and can_safely_auto_close_crashed_run(
+                    r.run_dir, r.lock_data
+                ):
+                    close_out_crashed_run(r.run_dir, r.lock_data)
 
         if job_id is not None:
             ordered_tasks = sort_job_tasks(matched)
@@ -3685,6 +3833,8 @@ def _run_status(
                         "matched_runs": len(ordered_tasks),
                         "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in ordered_tasks],
                     }
+                    if rec_summary is not None:
+                        payload["reconciliation_summary"] = rec_summary.to_json_dict()
                     emit_json(payload)
                 else:
                     emit_jsonl(
@@ -3693,8 +3843,12 @@ def _run_status(
                     )
             elif verbose:
                 print(render_verbose_list(ordered_tasks, all_runs=all_runs))
+                if rec_summary is not None:
+                    print(_format_reconciliation_summary_line(rec_summary))
             else:
                 print(render_short_list(ordered_tasks, all_runs=all_runs, group_mode="never", job_id=job_id))
+                if rec_summary is not None:
+                    print(_format_reconciliation_summary_line(rec_summary))
             return
 
         if eff_group_mode != "never":
@@ -3721,6 +3875,8 @@ def _run_status(
                     }
                     if array_groups_json:
                         payload["array_groups"] = array_groups_json
+                    if rec_summary is not None:
+                        payload["reconciliation_summary"] = rec_summary.to_json_dict()
                     emit_json(payload)
                 else:
                     emit_jsonl(
@@ -3736,6 +3892,8 @@ def _run_status(
                         display_limit=limit,
                     )
                 )
+                if rec_summary is not None:
+                    print(_format_reconciliation_summary_line(rec_summary))
             return
 
         runs = ([] if limit == 0 else matched[:limit]) if limit is not None else matched
@@ -3749,6 +3907,8 @@ def _run_status(
                     "matched_runs": len(runs),
                     "runs": [_serialize_run_info(r, index=index_map.get(id(r))) for r in runs],
                 }
+                if rec_summary is not None:
+                    payload["reconciliation_summary"] = rec_summary.to_json_dict()
                 emit_json(payload)
             else:
                 emit_jsonl(
@@ -3757,8 +3917,12 @@ def _run_status(
                 )
         elif verbose:
             print(render_verbose_list(runs, all_runs=all_runs))
+            if rec_summary is not None:
+                print(_format_reconciliation_summary_line(rec_summary))
         else:
             print(render_short_list(runs, all_runs=all_runs, group_mode="never"))
+            if rec_summary is not None:
+                print(_format_reconciliation_summary_line(rec_summary))
 
 
 def _run_clean(
@@ -5469,6 +5633,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     status_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
     status_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit run status output as strict JSON to stdout.")
     status_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit run status output as strict JSON Lines (one run per line) to stdout.")
+    status_parser.add_argument(
+        "--reconcile",
+        action="store_true",
+        default=False,
+        help="Perform out-of-band local PID/cgroup and batched Slurm reconciliation for unfinalized runs, writing immutable reconciliation.json sidecars without modifying manifest.json.",
+    )
     _add_run_filter_args(status_parser)
 
     # ---------------- UI Subparser ----------------
@@ -5867,6 +6037,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             job_id=getattr(args, "job", None),
             group_mode=getattr(args, "group_mode", None),
             as_jsonl=getattr(args, "as_jsonl", False),
+            reconcile=getattr(args, "reconcile", False),
         )
         executed = True
 

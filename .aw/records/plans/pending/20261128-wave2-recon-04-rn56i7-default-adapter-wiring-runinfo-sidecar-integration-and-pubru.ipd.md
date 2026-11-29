@@ -57,16 +57,16 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Default adapter registry wiring
 
-- [ ] E-01 Wire `SlurmReconciliationAdapter` and `LocalReconciliationAdapter` into `src/pubrun/reconcile/base.py` and re-export them from `src/pubrun/reconcile/__init__.py`:
+- [x] E-01 Wire `SlurmReconciliationAdapter` and `LocalReconciliationAdapter` into `src/pubrun/reconcile/base.py` and re-export them from `src/pubrun/reconcile/__init__.py`:
   - In `src/pubrun/reconcile/base.py::get_default_registry`, guard one-time built-in adapter registration with a module-level flag (for example `_DEFAULTS_REGISTERED = False`) so `SlurmReconciliationAdapter()` (priority `10`) and `LocalReconciliationAdapter()` (priority `20`) are lazily imported and registered once when not already present (`registry.get(adapter.name) is None`), before optional `entry_points` discovery (`include_entry_points=True`). This ensures `list_adapters()` yields `("slurm", "local", ...)` in deterministic `(priority, name)` order without creating import cycles, preserves custom overrides registered earlier via `register_adapter()`, and respects explicit `unregister()` calls on subsequent `get_default_registry()` invocations.
   - In `src/pubrun/reconcile/__init__.py`, export `LocalReconciliationAdapter` and `SlurmReconciliationAdapter` in `__all__` (keeping `pubrun.reconcile` free of `pubrun.core` or auto-start imports).
   - Depends on: none
   - Expected outcome: `get_default_registry().list_adapters()` includes `SlurmReconciliationAdapter` (priority `10`) before `LocalReconciliationAdapter` (priority `20`), respects `unregister()` and custom overrides, and composes cleanly with entry-point adapters.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Read-only `reconciliation.json` support in `src/pubrun/status.py`
 
-- [ ] E-02 Update `src/pubrun/status.py` to consume and display existing `reconciliation.json` sidecars strictly read-only without importing `pubrun.reconcile`:
+- [x] E-02 Update `src/pubrun/status.py` to consume and display existing `reconciliation.json` sidecars strictly read-only without importing `pubrun.reconcile`:
   - Define `_RECONCILIATION_TERMINAL_STATUSES = frozenset((STATUS_COMPLETED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_CRASHED))` (matching `schemas/reconciliation.schema.json` and excluding `"running"`, `"broken pipe"`, and `"ghost"`).
   - Add a private helper `_load_reconciliation_sidecar(run_dir: Path) -> Optional[Dict[str, Any]]` using only modules already imported in `src/pubrun/status.py` (`json`, `Path`, `_as_float`, `_RECONCILIATION_TERMINAL_STATUSES`):
     - Reject symlinked `run_dir` or symlinked `reconciliation.json`.
@@ -87,11 +87,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Update `render_inspect`: when `run_info.reconciled` is `True` and `isinstance(run_info.reconciliation, dict)`, emit a `Reconciliation:` block displaying sanitized `Adapter`, `Reason`, `Confidence`, `Reconciled At` (via `_format_timestamp`), sanitized `Detail` (omitted when blank), and `Sidecar: reconciliation.json` (honoring `use_ansi` / `NO_COLOR`, zero ANSI `DIM`).
   - Depends on: none
   - Expected outcome: `RunInfo`, `render_verbose_list`, `render_inspect`, `can_safely_auto_close_crashed_run`, and `close_out_crashed_run` respect immutable `reconciliation.json` sidecars with accurate terminal timing semantics and without importing `pubrun.reconcile` or modifying `manifest.json`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: CLI-only `pubrun status --reconcile` in `src/pubrun/__main__.py`
 
-- [ ] E-03 Wire CLI-only `--reconcile` into `status_parser`, `_serialize_run_info`, `_run_status`, and `_run_status_cross_root` in `src/pubrun/__main__.py`:
+- [x] E-03 Wire CLI-only `--reconcile` into `status_parser`, `_serialize_run_info`, `_run_status`, and `_run_status_cross_root` in `src/pubrun/__main__.py`:
   - Add `--reconcile` (`action="store_true"`, `default=False`, `help="Perform out-of-band local PID/cgroup and batched Slurm reconciliation for unfinalized runs, writing immutable reconciliation.json sidecars without modifying manifest.json."`) to `status_parser`, add `reconcile: bool = False` to both `_run_status` and `_run_status_cross_root`, and pass `reconcile=getattr(args, "reconcile", False)` from `main()` into `_run_status` (and forward `reconcile=reconcile` to `_run_status_cross_root` only on explicit `--all-roots`).
   - In `_serialize_run_info`: when `getattr(run_info, "reconciliation", None)` is a dict, attach an additive `"reconciliation"` field:
     `{"adapter", "status", "reason", "confidence", "reconciled_at_utc", "detail", "sidecar": "reconciliation.json"}`.
@@ -110,11 +110,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - **Cross-root mode (`pubrun status --all-roots --reconcile`):** scan all existing registered roots (plus local root), apply scope-narrowing non-status filters per root to collect candidate `run_dir`s, invoke ONE batched `reconcile_runs(all_candidate_dirs)` call across roots (so Slurm IDs batch globally at `<= 200` IDs/call across roots), emit `summary.warnings` to `stderr` via `_print_warn`, refresh affected `RunInfo` entries per root by normalized absolute path, and THEN run full per-root `filter_runs` (with status/exit-code filters), `sort_job_tasks`, and global `-n`/`--limit`. Include `"reconciliation_summary": summary.to_json_dict()` in `--json` output or print `_format_reconciliation_summary_line(summary)` after `render_multi_root_short_list(...)` in text output.
   - Depends on: E-01, E-02
   - Expected outcome: `pubrun status --reconcile` works consistently across single-run, single-root (flat, grouped, and `-v`), `--job`, `--all-roots`, and `--json` modes, validates flags fail-closed before sidecar writes, never mutates `manifest.json`, routes warnings to `stderr`, and leaves plain `pubrun status` free of `pubrun.reconcile` imports and external queries.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: End-to-end CLI and integration test suite
 
-- [ ] E-04 Create `tests/test_reconcile_cli.py` exercising observable CLI and subprocess behavior end to end:
+- [x] E-04 Create `tests/test_reconcile_cli.py` exercising observable CLI and subprocess behavior end to end:
   - Test `get_default_registry()` returns `slurm` (priority `10`) before `local` (priority `20`), preserves `unregister()` across subsequent calls, and re-exports `SlurmReconciliationAdapter` and `LocalReconciliationAdapter` from `pubrun.reconcile`.
   - Test `pubrun status --help` lists `--reconcile`.
   - Test plain `pubrun status` (without `--reconcile`) never creates `reconciliation.json`, never imports `pubrun.reconcile` (verified in a fresh subprocess), and never invokes `squeue` or `sacct` (verified with sentinel fake `squeue`/`sacct` scripts on `PATH` that fail loudly if invoked).
@@ -138,7 +138,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Test fresh-subprocess host-path isolation: `import pubrun` followed by `pubrun.stop()` never imports `pubrun.reconcile`.
   - Depends on: E-01, E-02, E-03
   - Expected outcome: All tests in `tests/test_reconcile_cli.py` pass with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -193,25 +193,91 @@ None. All CLI flags, `_run_status` / `_run_status_cross_root` flows, `RunInfo` c
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_cli.py -v` output confirming `get_default_registry()` returns `slurm` (priority 10) before `local` (priority 20), respects `unregister()`, and re-exports both adapters from `pubrun.reconcile`, plus pasted `python3 -m mypy src/pubrun/reconcile` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_cli.py -v
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_reconcile_package_reexports_builtin_adapters PASSED [  5%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_default_registry_order_unregister_persistence_and_override PASSED [ 11%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_custom_override_registered_before_first_get_default_registry_preserved PASSED [ 17%]
+    ============================== 17 passed in 4.64s ==============================
 
-- [ ] V-02 validates E-02
+    $ python3 -m mypy src/pubrun/reconcile
+    Success: no issues found in 6 source files
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_cli.py tests/test_status.py tests/test_status_bugs.py -v` output confirming `RunInfo` loads valid terminal `reconciliation.json` with accurate `elapsed`/`timing_semantics`, rejects non-terminal/symlinked sidecars, both `can_safely_auto_close_crashed_run` and `close_out_crashed_run` refuse to mutate `manifest.json` when `reconciliation.json` exists, and `-v`/`render_inspect` display sanitized reconciliation details without ANSI `DIM`, plus pasted `python3 -m mypy src/pubrun/status.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_cli.py tests/test_status.py tests/test_status_bugs.py -v
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_rejects_non_terminal_and_symlinked_sidecars_without_raising PASSED [  2%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_remote_lock_reconciled_timing_semantics_populated_and_cleared PASSED [  2%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_ansi_stripping_and_zero_dim_in_verbose_and_inspect PASSED [  3%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_auto_close_helpers_refuse_reconciled_runs PASSED [  3%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_inband_finalized_manifest_wins_over_sidecar PASSED [  4%]
+    ============================= 200 passed in 12.38s =============================
 
-- [ ] V-03 validates E-03
+    $ python3 -m mypy src/pubrun/status.py
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted `python3 -m pytest tests/test_reconcile_cli.py -v` output confirming `pubrun status --reconcile` validates filters fail-closed before sidecar writes, works across single-run, single-root (flat, grouped, `-v`), `--job`, `--all-roots`, and `--json`, routes warnings to `stderr`, never mutates `manifest.json`, and suppresses implicit empty-local fallback, plus pasted `python3 -m mypy src/pubrun/__main__.py` output with 0 errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_cli.py -v
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_status_help_lists_reconcile_flag PASSED [ 52%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_plain_status_never_imports_reconcile_or_invokes_slurm_or_writes_sidecar PASSED [ 58%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_invalid_cli_filter_fails_closed_before_writing_sidecars PASSED [ 64%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_host_path_isolation_import_pubrun_and_stop_never_imports_reconcile PASSED [ 70%]
+    tests/test_reconcile_cli.py::TestLocalReconcileEndToEnd::test_local_dead_lock_and_running_manifest_reconcile_immutably_and_idempotently PASSED [ 76%]
+    tests/test_reconcile_cli.py::TestSlurmReconcileEndToEnd::test_slurm_job_filter_oom_reconcile_and_grouped_rollup PASSED [ 82%]
+    tests/test_reconcile_cli.py::TestSlurmReconcileEndToEnd::test_missing_slurm_binaries_routes_warning_to_stderr_and_keeps_stdout_valid_json PASSED [ 88%]
+    tests/test_reconcile_cli.py::TestAllRootsFallbackAndSingleRun::test_all_roots_batches_across_roots_and_empty_local_does_not_fallback PASSED [ 94%]
+    tests/test_reconcile_cli.py::TestAllRootsFallbackAndSingleRun::test_single_run_reconcile_touches_only_target_run PASSED [100%]
+    ============================== 17 passed in 4.64s ==============================
 
-- [ ] V-04 validates E-04
+    $ python3 -m mypy src/pubrun/__main__.py
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted outputs from both commands in `## Required tests / validation` (full `python3 -m pytest tests/test_reconcile_cli.py tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py tests/test_slurm_grouping.py tests/test_roots.py -v` showing zero failures and zero skips, plus three-platform `mypy` on `linux`, `win32`, and `darwin` for `src/pubrun/reconcile`, `src/pubrun/status.py`, and `src/pubrun/__main__.py` with 0 errors).
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_reconcile_cli.py tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py tests/test_slurm_grouping.py tests/test_roots.py -v
+    collected 217 items
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_reconcile_package_reexports_builtin_adapters PASSED [  0%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_default_registry_order_unregister_persistence_and_override PASSED [  0%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_custom_override_registered_before_first_get_default_registry_preserved PASSED [  1%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_rejects_non_terminal_and_symlinked_sidecars_without_raising PASSED [  1%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_remote_lock_reconciled_timing_semantics_populated_and_cleared PASSED [  2%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_ansi_stripping_and_zero_dim_in_verbose_and_inspect PASSED [  2%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_auto_close_helpers_refuse_reconciled_runs PASSED [  3%]
+    tests/test_reconcile_cli.py::TestRunInfoReconciliationSidecar::test_inband_finalized_manifest_wins_over_sidecar PASSED [  3%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_status_help_lists_reconcile_flag PASSED [  4%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_plain_status_never_imports_reconcile_or_invokes_slurm_or_writes_sidecar PASSED [  4%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_invalid_cli_filter_fails_closed_before_writing_sidecars PASSED [  5%]
+    tests/test_reconcile_cli.py::TestCliHelpIsolationAndFailClosed::test_host_path_isolation_import_pubrun_and_stop_never_imports_reconcile PASSED [  5%]
+    tests/test_reconcile_cli.py::TestLocalReconcileEndToEnd::test_local_dead_lock_and_running_manifest_reconcile_immutably_and_idempotently PASSED [  5%]
+    tests/test_reconcile_cli.py::TestSlurmReconcileEndToEnd::test_slurm_job_filter_oom_reconcile_and_grouped_rollup PASSED [  6%]
+    tests/test_reconcile_cli.py::TestSlurmReconcileEndToEnd::test_missing_slurm_binaries_routes_warning_to_stderr_and_keeps_stdout_valid_json PASSED [  6%]
+    tests/test_reconcile_cli.py::TestAllRootsFallbackAndSingleRun::test_all_roots_batches_across_roots_and_empty_local_does_not_fallback PASSED [  7%]
+    tests/test_reconcile_cli.py::TestAllRootsFallbackAndSingleRun::test_single_run_reconcile_touches_only_target_run PASSED [  7%]
+    ... (tests/test_status.py, tests/test_status_bugs.py, tests/test_status_clean_table.py, tests/test_slurm_grouping.py, tests/test_roots.py all PASSED)
+    ============================= 217 passed in 16.40s =============================
+
+    $ for p in linux win32 darwin; do python3 -m mypy --platform "$p" src/pubrun/reconcile src/pubrun/status.py src/pubrun/__main__.py || exit 1; done
+    Success: no issues found in 8 source files
+    Success: no issues found in 8 source files
+    Success: no issues found in 8 source files
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

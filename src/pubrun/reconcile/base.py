@@ -193,8 +193,23 @@ class AdapterRegistry:
 
 
 _DEFAULT_REGISTRY = AdapterRegistry()
+_DEFAULTS_REGISTERED = False
 _DEFAULT_ENTRY_POINTS_LOADED = False
 _DEFAULT_REGISTRY_LOCK = threading.RLock()
+
+
+def _ensure_builtin_adapters_registered() -> None:
+    """Lazily register built-in Slurm and local adapters once on the default registry."""
+    global _DEFAULTS_REGISTERED
+    if _DEFAULTS_REGISTERED:
+        return
+    from pubrun.reconcile.local import LocalReconciliationAdapter
+    from pubrun.reconcile.slurm import SlurmReconciliationAdapter
+
+    for adapter in (SlurmReconciliationAdapter(), LocalReconciliationAdapter()):
+        if _DEFAULT_REGISTRY.get(adapter.name) is None:
+            _DEFAULT_REGISTRY.register(adapter, replace=False)
+    _DEFAULTS_REGISTERED = True
 
 
 def register_adapter(
@@ -208,6 +223,7 @@ def get_default_registry(*, include_entry_points: bool = True) -> AdapterRegistr
     """Return the process-wide default ``AdapterRegistry``."""
     global _DEFAULT_ENTRY_POINTS_LOADED
     with _DEFAULT_REGISTRY_LOCK:
+        _ensure_builtin_adapters_registered()
         if include_entry_points and not _DEFAULT_ENTRY_POINTS_LOADED:
             _DEFAULT_REGISTRY.load_entry_points()
             _DEFAULT_ENTRY_POINTS_LOADED = True
