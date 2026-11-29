@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/capture/console.py, tests/test_exec_runner.py, tests/test_runtime_safety.py, tests/test_writer.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-memres
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess memory-resources (Antigravity): assessed; proposed 4 changes (MEM-01, MEM-02, MEM-03, MEM-05)
 
 ## Goal
@@ -68,7 +71,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-05 Add behavioral tests for exec cleanup, signal forwarding without `poll()`, fork lock safety, and `BaseException` rollback in `tests/test_exec_runner.py`, `tests/test_runtime_safety.py`, and `tests/test_writer.py`
   - Depends on: E-01, E-02, E-03, E-04
-  - Expected outcome: Observable behavioral tests verify (a) `run_exec` closes `EventStream`/log FDs and terminates+reaps the child when an error occurs after spawn, (b) `_PipeTeeThread.detach_log_file()` prevents concurrent `ValueError`/crash when closing log files after a join timeout, (c) `ExecSignalForwarder._forward_signal_to_child` does not call `proc.poll()`, caps `_pending_signals`, and clears `_proc` on `restore()`, (d) `_after_fork_in_child()` unlocks/resets `_CACHED_INDEX._files_lock`, `_live_probe_sem`, `resource_watcher._lock`, and `_file_io_budget._lock`, and (e) `KeyboardInterrupt` during `_atomic_json_write()`, `ConsoleInterceptor.start()`, and `Run.__init__` bootstrap leaves no `.tmp` file, no open log FDs, and no active hooks. All targeted tests and full `pytest tests/ -q` pass.
+  - Expected outcome: Observable behavioral tests verify (a) `run_exec` closes `EventStream`/log FDs and terminates+reaps the child when an error occurs after spawn, (b) `_PipeTeeThread.detach_log_file()` prevents concurrent `ValueError`/crash when closing log files after a join timeout, (c) `ExecSignalForwarder._forward_signal_to_child` does not call `proc.poll()`, caps `_pending_signals`, and clears `_proc` on `restore()`, (d) `_after_fork_in_child()` unlocks/resets `_CACHED_INDEX._files_lock`, `_live_probe_sem`, `resource_watcher._lock`, `_file_io_budget._lock`, and `pubrun.reconcile.base` registry locks (`_DEFAULT_REGISTRY_LOCK`, `_DEFAULT_REGISTRY._lock`), and (e) `KeyboardInterrupt` during `_atomic_json_write()`, `ConsoleInterceptor.start()`, and `Run.__init__` bootstrap leaves no `.tmp` file, no open log FDs, and no active hooks. All targeted tests and full `pytest tests/ -q` pass.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -110,8 +113,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - `MEM-04`, `MEM-06`, `MEM-07`: owned by child plan `7et7z8`.
+  - Carrier: 7et7z8
 - `MEM-08`, `MEM-09`, `MEM-10`: owned by child plan `15v5mh`.
-- `MEM-11`: deferred at Set level (see orchestrator `skc8er` and `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`).
+  - Carrier: 15v5mh
+- `MEM-11`: deferred at Set level in orchestrator `skc8er` (see `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`).
+  - Carrier: skc8er
 
 ## Scope check
 
@@ -166,4 +172,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not modify code or commit until a human sets `- Status: approved`. Execute only the listed Scope-Paths, commit via `aw commit`, and move this plan to `.aw/records/plans/executed/` only after every `E-*` is `performed` and every `V-*` is `pass`.
+Do not modify code or commit until a human sets `- Status: approved` and all blocking open questions are resolved. Scope fence: edits should stay within `- Scope-Paths:`; any out-of-scope edit or unmodified declared path must be justified at finalization (`--scope-reason` / `--scope-ack`). Hard-MUST honesty rule: paste the actual runner output for every test and validation check (never claim success you did not run). Commit only the paths you modified via `aw commit` and never push without explicit human instruction. Lifecycle transition: when run by a runner, the runner owns `aw ipd finalize`; when executed directly by an agent, run `aw ipd finalize` only after every `E-*` is `performed` and every `V-*` is `pass`.
