@@ -6,7 +6,7 @@
 - Scope: Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` using only the Python standard library (strict job ID validation, `<= 200` IDs/call batching, `TZ=UTC` timestamp parsing to POSIX epoch floats, step-level `OUT_OF_MEMORY` elevation and `MaxRSS` parsing, safe non-fatal degradation when Slurm tools are missing or time out), and add unit and schema-conformance tests in `tests/test_reconcile_slurm.py`.
 - Scope-Paths: src/pubrun/reconcile/slurm.py, tests/test_reconcile_slurm.py
 - Item-Dependencies: executed:dw6l1p
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Implement SlurmReconciliationAdapter with <=200 IDs/call batched squeue/sacct queries, step OOM elevation, and POSIX epoch float parsing
@@ -18,12 +18,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: 9w4aqx
-- Approval: 2026-11-28, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 9w4aqx verified (set wave2-recon, attempt 1).
 - 2026-11-28 approved (aw set): status set to approved
 - 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
