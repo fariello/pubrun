@@ -6,7 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/resources.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/sidebar.py, tests/test_tui_bugs.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-edge
@@ -19,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering Textual/Rich markup injection, widget type safety, malformed `.pubrun.toml` preservation, and atomic symlink-safe archiving.
 
 ## Goal
@@ -59,7 +62,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-04 Neutralize `ConfirmDeleteModal` markup, handle non-string `run_id`, and make `ActionsPanel.archive_selected_run` atomic and symlink-loop-safe in `src/pubrun/tui/widgets/actions.py`.
   - Depends on: none
-  - Expected outcome: `ConfirmDeleteModal.compose` passes `rich.text.Text(...)` (or `markup=False`) to `Label` and coerces `r.run_id` to `str`; `archive_selected_run` writes to a temporary file in `archive_dir` and unlinks it on error before `os.replace`, catches `(OSError, ValueError)` on `file_p.resolve()` (surviving symlink loops), and disambiguates colliding `safe_stem` archive filenames instead of silently overwriting another run's archive.
+  - Expected outcome: `ConfirmDeleteModal.compose` passes `rich.text.Text(...)` (or `markup=False`) to `Label` and both `ConfirmDeleteModal.compose` and `ActionsPanel.handle_deletion_result` coerce `r.run_id` to `str`; `archive_selected_run` writes to a temporary file in `archive_dir` and unlinks it on error before `os.replace`, catches `(OSError, ValueError)` on `file_p.resolve()` (surviving symlink loops), and disambiguates colliding `safe_stem` archive filenames instead of silently overwriting another run's archive.
   - Execution state: pending
 
 ### Task group 3: Behavior-based regression tests and validation
@@ -92,7 +95,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 1. **`src/pubrun/tui/widgets/details.py`:** Wrap cell values in `rich.text.Text(...)` inside `update_packages_pane` and `update_subprocesses_pane`. Guard `peak_rss_bytes`, `peak_cpu_percent`, and `memory_total_bytes` with a finite-float coercion helper (rejecting strings/bools/dicts/NaN/Inf) and coerce `hostname_val` to `str` before `_escape_markup`.
 2. **`src/pubrun/tui/widgets/diff.py`, `viewer.py`, `resources.py`, `sidebar.py`:** Pass `rich.text.Text(...)` labels to `Select` options in `DiffView.populate_dropdowns` and `LogViewer.display_run_logs`. Pass `rich.text.Text(...)` to `body.update(...)` in `RunResourcesView.display_run`'s exception handler. Coerce `r.run_id` safely to `str` before `.lower()` or `[:8]` in `RunsSidebar._render_tree` and `DiffView.populate_dropdowns`.
 3. **`src/pubrun/tui/widgets/config.py`:** Validate `isinstance(raw_regex, str)` in `ConfigPanel.load_settings`. In `ConfigPanel.save_settings`, if `target_path.is_file()`, parse it strictly with `tomllib.loads` first; on `OSError`, `UnicodeDecodeError`, or TOML parse error, notify the user and return without modifying disk.
-4. **`src/pubrun/tui/widgets/actions.py`:** Coerce `r.run_id` to `str` and pass `rich.text.Text(...)` (or `markup=False`) to `Label` in `ConfirmDeleteModal.compose`. In `archive_selected_run`, write to a unique temp file in `archive_dir` with cleanup on exception before `os.replace`, catch `(OSError, ValueError)` around `file_p.resolve()`, and disambiguate colliding `safe_stem` archive paths (e.g., appending a short directory-name/numeric suffix when `zip_path.exists()`).
+4. **`src/pubrun/tui/widgets/actions.py`:** Coerce `r.run_id` to `str` in `ConfirmDeleteModal.compose` and `ActionsPanel.handle_deletion_result`, and pass `rich.text.Text(...)` (or `markup=False`) to `Label` in `ConfirmDeleteModal.compose`. In `archive_selected_run`, write to a unique temp file in `archive_dir` with cleanup on exception before `os.replace`, catch `(OSError, ValueError)` around `file_p.resolve()`, and disambiguate colliding `safe_stem` archive paths (e.g., appending a short directory-name/numeric suffix when `zip_path.exists()`).
 5. **`tests/test_tui_bugs.py`:** Add regression tests covering every defect above.
 
 ## Deferred / out of scope (with reason)
@@ -150,4 +153,10 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer. Upon execution, commit only scoped paths via `aw commit`, run all validations, and move this plan to `.aw/records/plans/executed/` as the post-gate lifecycle transition.
+Human approval is required before executing this plan. Do not execute until `Status: approved` is set by a human reviewer and all blocking open questions are resolved.
+
+Execution contract:
+- Scope fence: edits are declared under `- Scope-Paths:`; any out-of-scope file modified or declared file left unmodified must be justified at finalize with `--scope-reason` or `--scope-ack`.
+- Honesty rule: you MUST run every required test and check and paste the actual runner output into `Observed evidence:`; never claim tests or checks passed without running them.
+- Commits and push: commit only the paths you modified via `aw commit <plan> -- <paths>`; never push without an explicit human directive.
+- Lifecycle transition: once all `E-*` items are `performed` and all `V-*` items are `pass`, the plan must be finalized to `.aw/records/plans/executed/` via `aw ipd finalize`. When executed by a runner, the runner owns `aw ipd finalize`; when executed manually, the executor runs `aw ipd finalize`.
