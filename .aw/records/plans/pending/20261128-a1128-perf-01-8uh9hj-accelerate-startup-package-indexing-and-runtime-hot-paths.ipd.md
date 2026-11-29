@@ -4,9 +4,11 @@
 - Kind: child
 - Concern: performance
 - Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/packages.py, src/pubrun/core.py, src/pubrun/events.py, src/pubrun/capture/file_io.py, src/pubrun/capture/resources.py, tests/test_package_resolution.py, tests/test_config.py, tests/test_file_registration.py
+- Scope-Paths: src/pubrun/capture/packages.py, src/pubrun/core.py, src/pubrun/events.py, src/pubrun/capture/file_io.py, src/pubrun/capture/resources.py, tests/test_package_resolution.py, tests/test_config.py, tests/test_events.py, tests/test_file_registration.py, tests/test_resources.py, tests/conftest.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: complex
 - Work-Kind: chore
 - Priority: high
 - Set: a1128-perf
@@ -19,131 +21,192 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-014
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 4 performance fixes (PERF-01, PERF-03, PERF-05, PERF-07) in 5 execution steps.
 
 ## Goal
 
-Cut `pubrun` startup overhead and per-call runtime hot-path latency by replacing full-body `email.feedparser` package metadata parsing with RFC 822 header-only parsing, eliminating repeated directory walks on inactive `annotate()`/`phase()` calls, using a strict `JSONEncoder` fast path in `EventStream.emit`, removing redundant config parsing and duplicate `stat` syscalls in `file_io`, and consolidating Linux process-tree `/proc` walks in `ResourceWatcher`.
+Cut the time `pubrun` spends at startup and on frequently called runtime paths, without changing any output, manifest field, or configuration rule:
+
+1. Build the installed-package index (`packages._build_distribution_index`) from the header block of each `METADATA` file instead of a full `email` parse of the whole file, and compute each distribution's top-level import names only when a caller reads them.
+2. Make the no-active-run configuration check (`core._inactive_policy`, called by every inactive `pubrun.annotate()` and `pubrun.phase()`) cheaper by replacing the `pathlib` ancestor walk in its cache signature with a string-and-`os.stat` probe that sees the same files.
+3. Serialize ordinary event records in `EventStream.emit` with one strict JSON encode, and use the existing sanitizer only for records that need it.
+4. Stop re-validating the `[capture.file_io]` configuration on every file registration, and stop calling `os.stat` a second time when `os.lstat` already showed a path is not a symlink.
+5. Walk the Linux process tree once per resource sample instead of twice when `[resources] scope = "tree"`.
 
 ```mermaid
 flowchart TD
-    S["import pubrun / runtime call"] --> P["packages._build_distribution_index: header-only METADATA + lazy top_levels"]
-    S --> A["core._inactive_policy: cached ancestor path list + direct os.stat"]
-    S --> E["events.EventStream.emit: strict JSONEncoder fast path + ValueError fallback"]
-    S --> F["file_io: cached FileIOConfig + reuse lstat when not symlink"]
-    S --> R["resources.ResourceWatcher: single Linux /proc tree walk per sample"]
+    S["import pubrun / runtime call"] --> P["E-01 packages._build_distribution_index: header-only METADATA, lazy top_levels"]
+    S --> A["E-02 core._inactive_policy: string/os.stat probe signature"]
+    S --> E["E-03 events.EventStream.emit: shallow-record strict encode, sanitizer fallback"]
+    S --> F["E-04 file_io: cached resolved config, lstat reuse for non-symlinks"]
+    S --> R["E-05 resources: one child-PID walk per tree sample"]
+    P --> O["Unchanged manifest, events.jsonl, and config behavior"]
+    A --> O
+    E --> O
+    F --> O
+    R --> O
 ```
 
 ## Detailed Implementation Checklist (TODO)
 
-Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
+Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check. Accepted execution states: blocked, failed, pending, performed; terminal gate demands `performed`.
+
+Sibling overlap rule (applies to every item): other pending plans edit the same modules.
+
+- `8g5pa9` (Set `a1128-edge`) E-03 adds a `RecursionError` guard to `EventStream.emit` in `src/pubrun/events.py`.
+- `ohej4n` (Set `a1128-bugs`) edits `hash_file_checked` and `_inspect_local_target` in `src/pubrun/capture/file_io.py` and also edits `src/pubrun/capture/resources.py`.
+- `kvwplo` changes the `-1` failure return of the Linux tree helpers in `src/pubrun/capture/resources.py`.
+- `piuxhc`, `hs7ist` (E-06), `skc8er`, `1vjfcg`, and `u658v4` edit `src/pubrun/capture/file_io.py`; `7et7z8`, `mcm1er`, and `u658v4` edit `src/pubrun/capture/resources.py`.
+- `cs3zg3`, `ycln5u`, `vyqd2t`, and `ogpfbh` edit `src/pubrun/config.py`. This plan does not edit `config.py`; E-02 mirrors its walk inside `core.py`.
+
+Before you edit a function, read the current code. If a sibling already changed the same lines, merge with its change instead of overwriting it, and keep both behaviors and both sets of tests.
+
+Behavior rule (applies to every item): every change is a pure speedup. Manifest records, `events.jsonl` lines, warning text, and configuration results must be identical before and after. Do not remove or rename any function that a test imports or monkeypatches; the items below name those functions.
 
 ### Task group 1: Startup package indexing (PERF-01)
 
-- [ ] E-01 Implement RFC 822 header-only `METADATA`/`PKG-INFO` parsing and conditional `top_levels` extraction in `src/pubrun/capture/packages.py`, with behavioral tests in `tests/test_package_resolution.py`
+- [ ] E-01 Parse only the `METADATA` header block in `_build_distribution_index` and compute `top_levels` lazily, in `src/pubrun/capture/packages.py`, with behavioral tests in `tests/test_package_resolution.py`
   - Depends on: none
-  - Expected outcome: In `src/pubrun/capture/packages.py::_build_distribution_index`, standard `importlib.metadata.PathDistribution` objects parse only the RFC 822 header block up to the blank-line separator (`\n\n` or `\r\n\r\n`, handling folded continuation lines and extracting `Name`, `Version`, and `Requires-Dist`), falling back to `dist.metadata` for custom/non-path distributions, unreadable files, or malformed headers. `_extract_top_levels` is skipped when the caller mode (`full-environment`, `top-level-installed`) does not require module-to-distribution mapping, or built lazily only when `imported-only`/`imported-transitive` queries it. Output JSON matches existing `capture_packages` semantics across all modes, and `_build_distribution_index` wall time drops substantially (from ~370 ms baseline on 217 packages).
+  - Header-only parsing: when `type(dist).metadata is importlib.metadata.Distribution.metadata` (the distribution does not override the `metadata` property), read metadata through a private header-only `importlib.metadata.Distribution` subclass that wraps `dist` and whose `read_text(name)` returns `dist.read_text(name)` cut at the first blank line (regex `\n\r?\n`) for `METADATA` and `PKG-INFO`, and passes every other filename through. Call the inherited `metadata` property on that wrapper so the standard library still parses headers, folded continuation lines, and encodings. Any distribution that overrides `metadata`, or any exception from the wrapper, falls back to the current `dist.metadata` read with the current error handling.
+  - Preserve: the existing `has_get_all` branch, `Requires-Dist` absent giving `()` for `.dist-info` and `None` otherwise, the version fallback, and the `missing_metadata` error records. Read `METADATA` at most once per distribution, so `tests/test_package_resolution.py` `_CountingPathDistribution` (which overrides `metadata` and `read_text` and asserts `sum(metadata_reads.values()) == 8`) still passes.
+  - Lazy top levels: stop calling `_extract_top_levels` for every distribution during the index build. Compute `_DistInfo.top_levels`, `_DistributionIndex.module_to_dists`, and `_DistributionIndex.error_by_module` on first access and cache them, guarded by the existing `_CACHE_LOCK` or a per-index lock, so the cached index is still shared by every mode. `_record_error` failures from `_extract_top_levels` must still appear in `error_by_module` and `metadata_errors` once the mapping is built. Do not gate this by package mode: the index is cached by environment fingerprint and shared across modes, and the default mode `imported-only` reads the mapping.
+  - Tests: add tests that build `.dist-info` fixtures with `_write_dist` and assert identical `name`, `version`, `requires`, and `top_levels` for: a long README body after the headers, a folded `Requires-Dist`, CRLF line endings, a leading blank line, a header line without a colon, a distribution whose class overrides `metadata`, and a missing `Name` header.
+  - Expected outcome: `_build_distribution_index` returns the same names, versions, requirements, module mapping, and errors as before for every distribution, and its median wall time on the ambient environment is at least 25 percent lower than the pre-change median measured in the same session.
   - Execution state: pending
 
 ### Task group 2: Inactive hot-path policy caching (PERF-03)
 
-- [ ] E-02 Optimize `src/pubrun/core.py::_inactive_policy` to cache ancestor candidate config paths per `(cwd, home, no_walk)` and use direct string `os.stat` checks, with invalidation tests in `tests/test_config.py`
+- [ ] E-02 Replace the `pathlib` walk in the `_inactive_policy` cache signature with a string and `os.stat` probe, in `src/pubrun/core.py`, with invalidation tests in `tests/test_config.py`
   - Depends on: none
-  - Expected outcome: `src/pubrun/core.py::_inactive_policy` avoids constructing `Path` objects, calling `os.path.expanduser`, and running full `config.find_local_config_dir` ancestor walks on every inactive `annotate()`/`phase()` call when `os.getcwd()` and relevant env vars (`PUBRUN_CONFIG`, `PUBRUN_NO_CONFIG_WALK`, `XDG_CONFIG_HOME`, `HOME`) are unchanged. Instead it caches the ordered ancestor candidate `.pubrun.toml` path strings (plus `.git` stop-boundary check) and stats them directly via `os.stat(str)` so creating, editing, or deleting `.pubrun.toml` in `cwd` or any ancestor invalidates immediately on the next call (preserving `test_inactive_policy_cache_invalidates_on_ancestor_config_change` and deleted-CWD safety) while reducing inactive `annotate()` latency well below the 129 us/call baseline.
+  - Details: `_inactive_policy` currently calls `config.find_local_config_dir(cwd)` on every call to build its cache signature. Add a private helper in `core.py` that walks the same ancestors with `os.path` strings and `os.stat`, and returns a tuple of `(candidate path, stat identity or None)` probes plus the stop reason. Use that tuple in the signature in place of the `find_local_config_dir` result. Keep calling `Path.cwd()` and `_safe_home_dir()` as today, so the tests that monkeypatch `Path.cwd` (`tests/test_config.py` `test_inactive_policy_cache_invalidates_on_ancestor_config_change`, `tests/test_edge_cases.py` `test_deleted_cwd_degrades_safely_in_config_and_inactive_policy`) and `Path.home` still drive it.
+  - Preserve the walk rules from `config.find_local_config_dir`: `_MAX_CONFIG_WALK_STEPS` (64), `PUBRUN_NO_CONFIG_WALK`, the `st_dev` filesystem boundary, the world-writable (`S_IWOTH`) stop, the exclusion of the home directory and the global `.config` directory, and the `.git` stop. Do not edit `src/pubrun/config.py`. On a cache miss, keep resolving the policy through the existing config path.
+  - If you add a module-level memo, add its reset to the autouse fixture in `tests/conftest.py` next to `_INACTIVE_POLICY_CACHE`, `_USER_CONFIG_PATH_MEMO`, and `_LOCAL_CONFIG_PATHS_MEMO`.
+  - Tests: add tests that assert `_inactive_policy()` changes on the next call after creating, editing, and deleting `.pubrun.toml` in the working directory and in an ancestor, after a `.git` directory appears between them, after an ancestor becomes world-writable, and after `PUBRUN_NO_CONFIG_WALK` is set.
+  - Expected outcome: every existing and new `_inactive_policy` test passes, and the median `inactive_hot_path` `annotate` time from `benchmarks/scaling_bench.py --quick` is at least 30 percent lower than the pre-change median measured in the same session.
   - Execution state: pending
 
 ### Task group 3: Runtime event stream and file provenance hot paths (PERF-05)
 
-- [ ] E-03 Add a module-level strict `JSONEncoder(allow_nan=False)` fast path in `src/pubrun/events.py::EventStream.emit`
+- [ ] E-03 Add a guarded strict-encoder fast path to `EventStream.emit` in `src/pubrun/events.py`, with tests in `tests/test_events.py`
   - Depends on: none
-  - Expected outcome: `src/pubrun/events.py::EventStream.emit` encodes `record` directly with a module-level `_STRICT_JSON_ENCODER = json.JSONEncoder(allow_nan=False)` and only invokes `_sanitize_json_value(record)` when `ValueError` is raised (non-finite `NaN`/`Inf` floats), preserving identical RFC 8259 JSON output and `TypeError`/`OverflowError` warning handling while eliminating recursive dict/list cloning on the finite-float fast path.
+  - Details: add a module-level `json.JSONEncoder(allow_nan=False)` instance. In `emit`, use it only when the record is shallow: no list, tuple, or dict inside the record's payload contains another list, tuple, or dict. Otherwise, or when the encode raises `ValueError` (NaN, infinity, or a NaN dict key), use the current `json.dumps(_sanitize_json_value(record), allow_nan=False)` path. Keep the current `except (TypeError, ValueError, OverflowError)` warning and drop behavior.
+  - Why the guard: an unguarded encoder writes payloads nested thousands of levels deep that the sanitizer rejects today, and `bundle/redact.py` `redact_events_jsonl_for_bundle` then fails on them with `RecursionError`. The shallow check keeps today's behavior for every deep payload.
+  - Tests: assert byte-identical `events.jsonl` lines from the fast path and the sanitizer path for a shallow record with strings, ints, finite floats, `None`, and booleans; assert that NaN and infinity become `null`; assert that a circular payload still logs `Circular reference detected` and is dropped; and assert that a payload nested 2000 levels deep is dropped with a warning, as today.
+  - Expected outcome: `events.jsonl` content is identical to the current output for every record, and the median time to emit 10,000 shallow records is at least 30 percent lower than the pre-change median measured in the same session.
   - Execution state: pending
 
-- [ ] E-04 Cache resolved `FileIOConfig` per `Run` and reuse `os.lstat` results on non-symlinks in `src/pubrun/capture/file_io.py`, with regression tests in `tests/test_file_registration.py`
-  - Depends on: E-03
-  - Expected outcome: `src/pubrun/capture/file_io.py::resolve_file_io_config` caches its resolved dictionary on the `Run` instance keyed by the config object identity (invalidating cleanly if `run.config` is replaced or mutated via a helper), and `_inspect_local_target`, `hash_file`, and `sample_hash_file` assign `st = lst` directly when `not is_symlink` instead of issuing a second redundant `os.stat()` syscall for regular files. Symlink handling (`is_symlink=True`, broken symlinks, `symlink_target`) remains unchanged.
+- [ ] E-04 Cache the resolved `[capture.file_io]` config per run and reuse `os.lstat` for non-symlinks in `src/pubrun/capture/file_io.py`, with regression tests in `tests/test_file_registration.py`
+  - Depends on: none
+  - Config cache: in `resolve_file_io_config`, cache the resolved dictionary on the run instance together with a held reference to the raw section dictionary returned by `_raw_file_io_config` and a snapshot `tuple(raw.items())`. Reuse the cached result only when the raw dictionary is the same object and its items compare equal; do not key on `id()`, which can be reused after garbage collection. Fall back to resolving every time when the run is `None` or cannot store the attribute. Invalid values must still log their warning the first time they are resolved, so `tests/test_sample_hash.py` and `tests/test_file_io_provenance.py` warning tests still pass. Return a copy, or document that the four callers only read the result.
+  - Stat reuse: in `hash_file_checked`, `sample_hash_file_checked`, and `_inspect_local_target`, set `st = lst` when `os.lstat` showed the path is not a symlink, and call `os.stat` only for symlinks. Keep the `FileNotFoundError` branch that reports `broken symlink` for symlinks.
+  - Tests: add tests that count `os.stat` calls (wrapping the real function) and assert zero `os.stat` calls for a regular file at `level="stat"` and `level="hash"`, one for a symlink, and the same manifest records as before for a regular file, a symlink, a broken symlink, and a directory; and tests that change `[capture.file_io]` mid-run, once by replacing `run.config` (as `Run._merge_and_migrate` in `src/pubrun/tracker.py` does when `pubrun.start(...)` merges overrides into an active run) and once by editing the raw section dictionary in place, and assert that the next registration uses the new value. Existing tests that patch both `os.stat` and `os.lstat` (`tests/test_file_registration.py` `test_name_level_skips_stat_and_omits_size_bytes`, `tests/test_file_io_provenance.py`) must pass unchanged.
+  - Expected outcome: registration records are identical, and the median `file_io` `register_input` time from `benchmarks/scaling_bench.py --quick` is lower than the pre-change median measured in the same session.
   - Execution state: pending
 
 ### Task group 4: Resource watcher tree polling (PERF-07)
 
-- [ ] E-05 Consolidate Linux `scope="tree"` `/proc` traversal and cache page size in `src/pubrun/capture/resources.py`
+- [ ] E-05 Walk the Linux child-PID tree once per sample in `src/pubrun/capture/resources.py`, with tests in `tests/test_resources.py`
   - Depends on: none
-  - Expected outcome: `src/pubrun/capture/resources.py` caches `_sysconf("SC_PAGE_SIZE")` once (instead of calling `os.sysconf` per PID inside the loop) and adds a single-pass helper `_get_tree_rss_and_cpu_jiffies_linux(pid)` used by `ResourceWatcher` when `scope="tree"` on Linux so `/proc/<pid>/task/*/children` is walked once per sample interval instead of twice, while keeping `_get_tree_rss_linux` and `_get_tree_cpu_jiffies_linux` intact for existing callers and tests.
+  - Details: read `SC_PAGE_SIZE` once per `_get_tree_rss_linux` call instead of once per PID, inside the existing `try` (Windows `os.sysconf` is missing, so do not read it at import). In `ResourceWatcher._update_metrics`, collect the child PIDs once per sample and pass them to the RSS and CPU tree helpers through optional keyword arguments, keeping the existing routing through `_poll_tree_rss` and `_poll_tree_cpu`. Keep `_get_linux_child_pids`, `_get_tree_rss_linux`, and `_get_tree_cpu_jiffies_linux` callable with no arguments, because tests call them directly and monkeypatch `_get_tree_cpu_jiffies_linux` with a zero-argument lambda. If a helper is a zero-argument replacement, call it without the new keyword.
+  - Tests: add a test with a mocked `/proc` tree that counts reads of `/proc/<pid>/task/*/children` during one `scope="tree"` sample and asserts one walk, and that the RSS and CPU values equal those from the two separate helpers.
+  - Expected outcome: one child-PID walk per tree sample on Linux, identical RSS and CPU values, and no change for `scope="process"` (the default) or non-Linux platforms.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- Pure Python stdlib-only core (`pyproject.toml`: `dependencies = []`, Python >= 3.9); no third-party dependencies may be introduced in `src/pubrun/`.
-- `docs/performance.md` documents the `importlib.metadata` startup gap (~70% of default `import pubrun`) and tracks scaling via `benchmarks/scaling_bench.py`.
-- `tests/test_config.py::test_inactive_policy_cache_invalidates_on_ancestor_config_change` requires immediate invalidation when `.pubrun.toml` is created or deleted in an ancestor directory between consecutive `_inactive_policy()` calls.
-- All code citations use symbols or quoted strings rather than bare line numbers, and all added tests exercise observable behavior and outputs (no source-inspecting or code-pinning tests).
+- The core package supports Python 3.8 and later (`pyproject.toml`: `requires-python = ">=3.8"`) and has one conditional dependency, `tomli>=1.1.0; python_version < '3.11'`. Do not add dependencies; use only the standard library.
+- `docs/performance.md` records benchmark results from `benchmarks/scaling_bench.py` and `benchmarks/package_capture_bench.py`, including the earlier inactive-policy cache change. Its numbers are refreshed only by a maintainer running the full benchmark harness.
+- `benchmarks/scaling_bench.py` accepts `--quick`, `--workdir`, and `--json-out` (no `--only` flag at this plan's base). Its `inactive_hot_path` row times inactive `annotate` and `print`; its `file_io` row times `open` and `register_input`.
+- `tests/conftest.py` resets the module-level config memos before each test; a new memo must be added there.
+- CI runs `pytest tests/ -v -p randomly`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin` on 3 operating systems and Python 3.8 through 3.14 (`AGENTS.md` matrix-validation discipline).
+- Tests must exercise behavior and outputs; no test may read source code or pin code structure (`AGENTS.md`).
 
 ## Findings
 
-| ID | Severity | Remediation Risk | Symbol / Location | Empirical Measurement (HEAD `43ca5b7f503e`) |
+The assessment measured these at commit `43ca5b7f503e` on the author's machine. The review re-measured some of them at `aa58f60` on a different machine (CPython 3.14, 215 to 217 distributions); both sets are listed because the E-item targets are relative to a same-session baseline, not to these numbers.
+
+| ID | Severity | Remediation Risk | Symbol / Location | Measurement |
 |---|---|---|---|---|
-| PERF-01 | High | Low-Medium | `src/pubrun/capture/packages.py::_build_distribution_index` | 369.69 ms across 217 distributions: 256 ms (69%) in `dist.metadata` (`email.feedparser`, 65,911 `readline` calls reading full README bodies) + 65 ms (18%) in `_extract_top_levels` (1.54 MB of `RECORD` read for 87 dists); header-only prototype measured 9.93 ms (~25x faster). |
-| PERF-03 | High | Low | `src/pubrun/core.py::_inactive_policy` | 129.42 us/call in `benchmarks/scaling_bench.py --quick` (75x slower than inactive `pubrun.print` at 1.73 us/call); 376.9 us/call under cProfile (5,197 `posix.stat` syscalls across 500 calls, >10 stats/call). |
-| PERF-05 | Medium | Low | `src/pubrun/events.py::EventStream.emit`, `src/pubrun/capture/file_io.py` (`resolve_file_io_config`, `_inspect_local_target`, `hash_file`, `sample_hash_file`) | 500 `register_input` calls = 151.40 ms (302.8 us/call); 500 `pubrun.open` calls = 246.53 ms (493.1 us/call). `_sanitize_json_value` + `json.dumps(..., allow_nan=False)` took 109.57 ms / 10k events vs 39.32 ms with `JSONEncoder(allow_nan=False).encode` (2.8x faster). `resolve_file_io_config` re-ran 500 times (15 ms); `os.lstat` + `os.stat` both executed on every non-symlink file. |
-| PERF-07 | Low-Medium | Low | `src/pubrun/capture/resources.py` (`_get_tree_rss_linux`, `_get_tree_cpu_jiffies_linux`, `ResourceWatcher`) | Walks `/proc/<pid>/task/*/children` twice per sample in `scope="tree"` and calls `_sysconf("SC_PAGE_SIZE")` per PID; scales linearly with child worker count. |
+| PERF-01 | High | Low-Medium | `src/pubrun/capture/packages.py::_build_distribution_index` | Author: 369.69 ms for 217 distributions, 69 percent in `dist.metadata` (full `email.feedparser` parse including README bodies) and 18 percent in `_extract_top_levels`. Review: 128 ms median index build; `dist.metadata` 82 ms versus 49 ms for a header-only `Distribution` wrapper, with 0 of 217 mismatches. |
+| PERF-03 | High | Low | `src/pubrun/core.py::_inactive_policy` | Author: 129.42 us per inactive `annotate` in `scaling_bench.py --quick`. Review: policy check 129 to 142 us at depth 1 and 453 us at 8 levels deep; a string/`os.stat` probe of the same files took 18 us and 99 us. |
+| PERF-05 | Medium | Low | `src/pubrun/events.py::EventStream.emit`; `src/pubrun/capture/file_io.py` (`resolve_file_io_config`, `hash_file_checked`, `sample_hash_file_checked`, `_inspect_local_target`) | Author: sanitizer plus `json.dumps` 109.57 ms per 10,000 events versus 39.32 ms with a strict encoder. Review: guarded fast path 7.7 us versus 21.1 us per record with identical output; `resolve_file_io_config` 3.0 us per call; each non-symlink registration issues both `os.lstat` and `os.stat` (about 2.9 us each). |
+| PERF-07 | Low | Low | `src/pubrun/capture/resources.py` (`_get_tree_rss_linux`, `_get_tree_cpu_jiffies_linux`, `ResourceWatcher._update_metrics`) | Review: with 8 children, two walks took 1311 us versus 840 us with one walk, once per sample. The default is `scope = "process"` and `sample_interval_seconds = 15`, so the gain applies only to tree scope. |
 
 ## Proposed changes (ordered, validatable)
 
-1. `src/pubrun/capture/packages.py`: Add `_read_dist_header_fields(dist)` to read only the RFC 822 header section of `METADATA`/`PKG-INFO` for `PathDistribution` (with `dist.metadata` fallback on folded/non-UTF-8/custom dists), and gate `_extract_top_levels` so non-import modes do not scan `RECORD` files. Add unit tests in `tests/test_package_resolution.py` covering header-only parsing, multiline/folded headers, custom distribution fallback, and mode parity.
-2. `src/pubrun/core.py`: Cache resolved ancestor candidate `.pubrun.toml` path tuples for `(cwd_str, home_str, no_walk_str)` in `_inactive_policy` and probe them via `os.stat` directly without `Path` allocations or repeated `find_local_config_dir` walks. Add unit tests in `tests/test_config.py` covering ancestor create/modify/delete, `cwd` change, and env var toggling.
-3. `src/pubrun/events.py`: Introduce module-level `_STRICT_JSON_ENCODER = json.JSONEncoder(allow_nan=False)` in `EventStream.emit`, falling back to `_sanitize_json_value(record)` on `ValueError`.
-4. `src/pubrun/capture/file_io.py`: Memoize `resolve_file_io_config` on `run_instance` keyed by `id(run_instance.config)` (with safe fallback when `run_instance` is `None` or lacks `__dict__`), and reuse `st = lst` when `not is_symlink` in `_inspect_local_target`, `hash_file`, and `sample_hash_file`. Add behavioral tests in `tests/test_file_registration.py` verifying regular-file and symlink registration parity and single-stat behavior via monkeypatched `os.stat` call count on non-symlinks.
-5. `src/pubrun/capture/resources.py`: Cache page size at module/watcher level and combine Linux tree PID collection for RSS and CPU jiffies in `ResourceWatcher`.
+1. `src/pubrun/capture/packages.py` (E-01): header-only metadata through a `Distribution` wrapper, with full-parse fallback, and lazy `top_levels` and module mapping. Tests in `tests/test_package_resolution.py`.
+2. `src/pubrun/core.py` (E-02): string/`os.stat` probe tuple as the `_inactive_policy` cache signature. Tests in `tests/test_config.py`; memo reset in `tests/conftest.py` if a memo is added.
+3. `src/pubrun/events.py` (E-03): strict-encoder fast path for shallow records, sanitizer path otherwise. Tests in `tests/test_events.py`.
+4. `src/pubrun/capture/file_io.py` (E-04): per-run cache of the resolved config validated against the raw section, and `st = lst` for non-symlinks. Tests in `tests/test_file_registration.py`.
+5. `src/pubrun/capture/resources.py` (E-05): one child-PID walk per tree sample and one page-size read per call. Tests in `tests/test_resources.py`.
 
 ## Deferred / out of scope (with reason)
 
-- Bundle redaction and share-safety regex optimization (PERF-02, PERF-09): handled in sibling child IPD `d30p1u`.
-- CLI cold-start, `status.py::scan_runs`, `reconcile/engine.py`, and TUI optimizations (PERF-04, PERF-06, PERF-08): handled in sibling child IPD `6i97se`.
+- Bundle redaction and share-safety regex speedups (PERF-02, PERF-09) and the `--only` row filter for `benchmarks/scaling_bench.py` are owned by sibling `d30p1u`. This plan's V-items run the whole `--quick` sweep instead of depending on that flag.
+  - Carrier: d30p1u
+- CLI cold start, `status.py::scan_runs`, `reconcile/engine.py`, and TUI speedups (PERF-04, PERF-06, PERF-08), plus the combined Set benchmark sweep, are owned by sibling `6i97se`.
+  - Carrier: 6i97se
+- Dropping deep event payloads with a warning instead of raising `RecursionError` to host code is owned by sibling `8g5pa9` E-03. E-03 here only keeps today's behavior for deep payloads.
+  - Carrier: 8g5pa9
+- The `-1` failure return of the Linux tree helpers is changed by sibling `kvwplo`. E-05 keeps whatever return contract is current when it runs.
+  - Carrier: kvwplo
+- Fixing hashing and byte counting in `hash_file_checked` and `_inspect_local_target` (`BUG-09`, `BUG-13`) is owned by sibling `ohej4n`.
+  - Carrier: ohej4n
+- Open-file identity checks between `lstat`, `stat`, and `open` (the deferred time-of-check race) stay with `skc8er`. E-04 removes one `stat` call but does not change the race handling.
+  - Carrier: skc8er
+- Further `file_io` registration changes by sibling `piuxhc`.
+  - Carrier: piuxhc
+- Refreshing the numbers in `docs/performance.md`.
+  - Carrier-Declined: the file is refreshed only when a maintainer runs the full multi-pass harness; the V-items record same-session before and after numbers in this plan instead.
 
 ## Scope check
 
-- Over-scope: none. Every file in `Scope-Paths` directly implements or tests PERF-01, PERF-03, PERF-05, or PERF-07.
-- Under-scope: none. All five execution steps map cleanly to testable runtime outcomes and benchmark scenarios.
+- Over-scope: none.
+- Under-scope: none after review. The review added `tests/test_events.py`, `tests/test_resources.py`, and `tests/conftest.py` to Scope-Paths because E-03, E-05, and E-02 put tests or memo resets there. Other suites listed below are run, not edited.
 
 ## Required tests / validation
 
-- Targeted unit tests: `pytest tests/test_package_resolution.py tests/test_package_transitive.py tests/test_package_lifecycle.py tests/test_config.py tests/test_api.py tests/test_events.py tests/test_file_registration.py tests/test_resources.py`
-- Benchmark verification: `python3 benchmarks/scaling_bench.py --quick` comparing `inactive_hot_path (annotate)`, `file_io (open)`, and `file_io (register_input)` against baseline, plus timing `packages._build_distribution_index` on the ambient Python environment.
+- Baseline first: before editing any file, run `python3 benchmarks/scaling_bench.py --quick --json-out /tmp/8uh9hj-before.json`, `python3 benchmarks/package_capture_bench.py --json-out /tmp/8uh9hj-pkg-before.json`, and the index-parity script in V-01, and keep the output for the V-items.
+- Targeted suites: `python -m pytest tests/test_package_resolution.py tests/test_package_transitive.py tests/test_package_lifecycle.py tests/test_package_benchmark.py tests/test_config.py tests/test_config_boot.py tests/test_edge_cases.py tests/test_api.py tests/test_events.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_sample_hash.py tests/test_resources.py tests/test_capture.py tests/test_env_capture.py tests/test_new_features.py tests/test_runtime_safety.py tests/test_platform_type_guards.py tests/test_capture_engine_bugs.py tests/test_exec_foundation.py -v`.
+- Full suite: `python -m pytest tests/ -v -p randomly`, as CI runs it.
+- Type checks: `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
+- CI matrix: this change touches capture-engine behavior that varies by platform (`resources.py`, `file_io.py` symlink handling). The executor does not push. After the maintainer pushes, confirm the 3-OS by Python 3.8 to 3.14 matrix is green; until then, record in V-05 that the matrix check is outstanding.
 
 ## Spec / documentation sync
 
-N/A with reason: internal implementation optimizations preserve all documented public APIs, manifest schemas, and config contracts; `docs/performance.md` benchmark snapshots are refreshed only when a maintainer runs the full multi-pass benchmark harness.
+N/A. These are internal speedups. No public API, manifest field, event format, or configuration key changes, and no approved spec describes these internals. `docs/performance.md` is not updated by this plan (see Deferred).
 
 ## Open questions
 
-None.
+None. The review resolved its questions from repository evidence. The decisions are recorded in the review record `.aw/records/reviews/20261128-a1128-perf-01-8uh9hj-accelerate-startup-package-indexing-and-runtime-hot-paths.review.md`.
 
 ## Validation and cross-check (verify before reporting done)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted output of `pytest tests/test_package_resolution.py tests/test_package_transitive.py tests/test_package_lifecycle.py` (all passing) AND pasted timing output from invoking `pubrun.capture.packages._build_distribution_index` (in `imported-only` and `full-environment` modes) showing >3x reduction from the 369.69 ms ambient baseline while returning identical package names, versions, and `Requires-Dist` entries.
+  - Required evidence: paste `python -m pytest tests/test_package_resolution.py tests/test_package_transitive.py tests/test_package_lifecycle.py tests/test_package_benchmark.py -v` output in which the new header-parsing tests and `_CountingPathDistribution` test pass. Paste the output, before and after the change, of a script that calls `pubrun.capture.packages._build_distribution_index(pubrun.capture.packages._environment_fingerprint())`, dumps `(name, version, requires, top_levels)` for every `by_normalized_name` entry plus the sorted `module_to_dists` keys, `error_by_module` keys, and `metadata_errors` reasons as JSON, and prints its sha256 digest and the median of 5 build times; the two digests must be equal and the after median at least 25 percent lower (code path: `_build_distribution_index`).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted output of `pytest tests/test_config.py tests/test_api.py tests/test_edge_cases.py` (all passing, including `test_inactive_policy_cache_invalidates_on_ancestor_config_change`) AND pasted output of `python3 benchmarks/scaling_bench.py --quick --only inactive_hot_path` showing `annotate` latency materially reduced from the 129.42 us/call baseline.
+  - Required evidence: paste `python -m pytest tests/test_config.py tests/test_config_boot.py tests/test_edge_cases.py tests/test_api.py -v` output in which `test_inactive_policy_cache_invalidates_on_ancestor_config_change`, `test_deleted_cwd_degrades_safely_in_config_and_inactive_policy`, and the new invalidation tests pass. Paste the `inactive_hot_path` row of `python3 benchmarks/scaling_bench.py --quick` before and after, with the after `annotate` median at least 30 percent lower (code path: `core.annotate` with no active run calling `_inactive_policy`).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted output of `pytest tests/test_events.py` (all passing, including `NaN`/`Inf` sanitization and non-serializable payload warning tests) AND pasted microbenchmark output comparing `EventStream.emit` serialization throughput on 10,000 finite records against the 109.57 ms baseline.
+  - Required evidence: paste `python -m pytest tests/test_events.py tests/test_edge_cases.py -v` output in which the new byte-identity, NaN, cycle, and deep-payload tests and `test_strict_json_sanitization_and_cycles_in_events_and_writer` pass. Paste the before and after output of a script that times 10,000 `EventStream.emit` calls with a shallow record into a temporary file, with the after median at least 30 percent lower (code path: `EventStream.emit`).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted output of `pytest tests/test_file_registration.py` (all passing, including regular-file, symlink, broken-symlink, and `pubrun.open` tests) AND pasted output of `python3 benchmarks/scaling_bench.py --quick --only file_io` showing reduced `register_input` / `open` latency and confirmed single `lstat` (zero extra `os.stat`) on non-symlink files.
+  - Required evidence: paste `python -m pytest tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_sample_hash.py -v` output in which the new stat-count, symlink, broken-symlink, directory, and mid-run config-change tests pass. Paste the `file_io` row of `python3 benchmarks/scaling_bench.py --quick` before and after, with a lower after `register_input` median (code path: `pubrun.register_input` calling `_inspect_local_target` and `resolve_file_io_config`).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted output of `pytest tests/test_resources.py` (all passing, including `scope="tree"` RSS and CPU sampling tests) verifying single-pass Linux tree traversal in `ResourceWatcher` and preserved `_get_tree_rss_linux`/`_get_tree_cpu_jiffies_linux` behavior.
+  - Required evidence: paste `python -m pytest tests/test_resources.py tests/test_capture.py tests/test_env_capture.py tests/test_new_features.py tests/test_runtime_safety.py tests/test_platform_type_guards.py tests/test_capture_engine_bugs.py tests/test_exec_foundation.py -v` output in which the new single-walk test passes. Paste the summary line of `python -m pytest tests/ -v -p randomly` and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`, each with zero failures or errors. State that the CI matrix check is outstanding until the maintainer pushes.
   - Observed evidence:
   - Result: pending
 
@@ -152,4 +215,10 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Requires explicit human approval (`- Status: approved`) before execution. Follow `AGENTS.md`: commit only listed `Scope-Paths` via `aw commit`, paste real runner output for every `V-*` item, move this plan to `.aw/records/plans/executed/` as a post-gate lifecycle transaction, and never tag or push without explicit human instruction.
+Execution contract (applies once a human approves, `- Status: approved`):
+
+1. **Open questions gate:** all open questions are resolved (there are none). This plan has no prerequisite plans. Sibling `6i97se` depends on this plan, and orchestrator `9ptewu` waits for it. Apply the sibling overlap rule in the checklist.
+2. **Scope fence:** the declared scope is the paths in `- Scope-Paths:`. If another path must be edited to complete the task correctly, make the edit and justify it with `--scope-reason` at finalization, and acknowledge any declared but unmodified path (for example `tests/conftest.py` when E-02 adds no memo) with `--scope-ack`. Stop only for a genuinely unsafe condition, such as an unresolvable concurrent-edit conflict.
+3. **Honesty rule:** paste the actual runner output in every `V-*` `Observed evidence:` field, including the before and after benchmark numbers. Never claim that tests, type checks, or speedups passed without running them. If a speedup target is missed while parity holds, record the measured numbers and mark that V-item `failed` rather than relaxing the target.
+4. **Path-scoped commits:** commit only this plan's changed files with `aw commit 8uh9hj -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push.
+5. **Lifecycle transition:** after every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` passes: in a managed lane, report the completed work and evidence so the runner finalizes the transition; in a direct execution outside a managed lane, run `aw ipd finalize 8uh9hj`.
