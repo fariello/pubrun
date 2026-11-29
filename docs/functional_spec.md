@@ -405,6 +405,8 @@ An empty or whitespace-only `XDG_CONFIG_HOME` or `APPDATA` is treated as unset. 
 | `XDG_STATE_HOME` | POSIX default parent for the user-level run-root registry (`$XDG_STATE_HOME/pubrun/roots`, else `~/.local/state/pubrun/roots`). |
 | `LOCALAPPDATA` | Windows default parent for the user-level run-root registry (`%LOCALAPPDATA%\pubrun\roots`, else `~/.local/state/pubrun/roots`). |
 | `PUBRUN_META_REF` | Sets `[core].meta_ref`. Consumed in `resolve_config()` between local config and API overrides. |
+| `PUBRUN_PARENT_RUN_ID` | Set by `pubrun exec` in the child environment to the parent run's `run_id`. Prevents double-tracking: a child Python process calling `import pubrun` suppresses auto-start, and a nested `pubrun exec` warns and runs in passthrough mode unless `--nested` or `PUBRUN_ALLOW_NESTED=1` is active (in which case the child records `run.parent_run_id`). |
+| `PUBRUN_ALLOW_NESTED` | When set to `"1"`, `"true"`, `"yes"`, or `"on"` (case-insensitive), overrides the `PUBRUN_PARENT_RUN_ID` double-tracking guard so nested `pubrun exec` or child `import pubrun` runs record a linked child run with `run.parent_run_id` set. |
 | `PUBRUN_IMPORT_CONFLICT` | Overrides `[imports].on_conflict`: `ignore`, `warn`, or `error`. Matching ignores case and surrounding whitespace; any other value is ignored. Applies when two imports request different modes. Consumed in the boot sequence (not in `resolve_config`). |
 | `XDG_CONFIG_HOME` | Base directory of the user home config (Section 10.2) when not on Windows, or on Windows when `APPDATA` is unset. Empty or whitespace-only means unset, and the base directory is then `~/.config`. Read by both the boot sequence and `resolve_config()`. |
 | `APPDATA` | Windows only. Base directory of the user home config when set. Empty or whitespace-only means unset. Read by both the boot sequence and `resolve_config()`. |
@@ -711,7 +713,22 @@ pubrun feedback [--no-browser]
 
 - Prints copy-ready environment diagnostics (`pubrun` version, Python version, platform, machine, processor, and system time) and, on an interactive local graphical session unless `--no-browser` is passed, opens the GitHub issue tracker URL (`https://github.com/fariello/pubrun/issues/new`) in the default browser (or prints the URL on headless/non-TTY/SSH sessions).
 
-### 11.22 Portable Provenance Bundle Export (`bundle`)
+### 11.22 Non-Python Executable Wrapper (`exec`)
+
+Wraps an arbitrary non-Python or external executable (Rust, C++, R, DuckDB, shell scripts, or container runtimes) and records a schema-valid manifest without modifying the target binary or injecting `pubrun` into Python imports (`pubrun run` remains the Python import-mode override wrapper).
+
+```
+pubrun exec [-i PATH ...] [-o PATH ...] [--dir PATH] [--group GROUP_ID] [--label LABEL] [--console off|basic|standard|deep] [--resource-scope tree|process] [--sample-interval SECONDS] [--file-level none|name|stat|realpath|hash] [--nested] [--no-version-probe] [-q|--quiet] -- COMMAND [ARGS...]
+```
+
+- Resolves the target executable before creating any run directory, exiting `127` when missing and `126` when a directory or non-executable file. Exits `2` on missing command, blank `--input`/`--output`, or non-finite/non-positive `--sample-interval`.
+- Records `invocation.entrypoint_type = "exec"`, `invocation.executable` (resolved path, canonical `real_path`, magic-byte format, bounded SHA-256, optional container runtime/image metadata, and allowlisted read-only `--version` probe unless `--no-version-probe` is set), a non-Python `invocation.rerun_command`, and suppressed `python`/`packages` sections.
+- Registers `--input` files before execution and deferred `--output` files after execution using `[capture.file_io].level` (overridable via `--file-level`).
+- Monitors the target child process tree (`--resource-scope tree`, default) or direct child (`--resource-scope process`) with `ResourceWatcher(root_pid=...)` and records POSIX `os.wait4` `rusage` peak RSS floor and `timing.cpu_time_seconds`.
+- Exports `PUBRUN_PARENT_RUN_ID` to the child environment to prevent double-tracking; passing `--nested` or setting `PUBRUN_ALLOW_NESTED=1` records a linked child run with `run.parent_run_id`.
+- Preserves interactive TTY ownership (`start_new_session=False` on interactive TTYs) while using process-group session isolation (`start_new_session=True` + `os.killpg`) on non-TTY POSIX runs, returning the child exit code or `128+N` on signal termination.
+
+### 11.23 Portable Provenance Bundle Export (`bundle`)
 
 Exports one or more tracked runs into a portable `.zip` or `.tar.gz` provenance bundle guarded by a fail-closed share-safety validator, or verifies an existing archive purely in memory.
 
@@ -733,10 +750,10 @@ pubrun bundle --verify ARCHIVE [--json]
 - **Standalone verification (`--verify`):** Inspects `.zip` and `.tar.gz` archives purely in memory with bounded decompression limits, verifying archive member safety, scrubbed headers, `bundle_manifest.json` SHA-256 inventory, RO-Crate 1.1 graph validity when present, and share-safety rules. Exits `0` when valid and `1` otherwise.
 - **Machine-readable output (`--json`):** Emits strict RFC 8259 JSON (`schema_version`, `pubrun_version`, `mode`, plus export or verification details) to stdout while routing notices, warnings, and errors to stderr.
 
-### 11.23 Global CLI Options and Aliases
+### 11.24 Global CLI Options and Aliases
 
 - `--version`: Prints the `pubrun` version (with commit identifier when available), original author attribution, and Apache-2.0 `NOTICE` reminder, then exits.
-- `--no-color`: Disables ANSI color output globally by setting `NO_COLOR=1`. Accepted anywhere on the command line except after `pubrun run` (where arguments belong to the target command).
+- `--no-color`: Disables ANSI color output globally by setting `NO_COLOR=1`. Accepted anywhere on the command line except after `pubrun run` or `pubrun exec` (where arguments belong to the target command).
 - `help` translation: `pubrun help`, `pubrun help <command>`, and `pubrun <command> help` translate to `--help`.
 - Run-selector reordering: placing a run ID, prefix, or path before a subcommand (for example `pubrun 16528343 cpu`) is rewritten to `pubrun <command> <selector>`.
 - Console script alias: `pbr` invokes the same CLI entrypoint as `pubrun` and `python -m pubrun`.

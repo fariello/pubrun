@@ -685,24 +685,42 @@ def _run_rerun(
             sys.exit(1)
 
         cwd = lock_data.get("cwd")
-        sys_argv = lock_data.get("sys_argv")
-        if not sys_argv:
-            # Reconstruct from script and argv if sys_argv is not present (for compatibility)
-            script = lock_data.get("script") or "script.py"
-            script_filename = script if script.endswith(".py") else f"{script}.py"
-            argv = lock_data.get("argv", [])
-            sys_argv = [script_filename] + argv
+        is_exec_lock = bool(lock_data.get("exec_wrapper"))
+        raw_sys_argv = lock_data.get("sys_argv")
+        sys_argv: List[str]
+        if is_exec_lock:
+            if isinstance(raw_sys_argv, list) and raw_sys_argv:
+                sys_argv = [str(x) for x in raw_sys_argv]
+            else:
+                script = lock_data.get("script")
+                exe_token = str(script) if script else "<command>"
+                raw_argv = lock_data.get("argv")
+                argv_tail = [str(x) for x in raw_argv] if isinstance(raw_argv, list) else []
+                sys_argv = [exe_token] + argv_tail
+        else:
+            if isinstance(raw_sys_argv, list) and raw_sys_argv:
+                sys_argv = [str(x) for x in raw_sys_argv]
+            else:
+                # Reconstruct from script and argv if sys_argv is not present (for compatibility)
+                script = lock_data.get("script") or "script.py"
+                script_str = str(script)
+                script_filename = script_str if script_str.endswith(".py") else f"{script_str}.py"
+                raw_argv = lock_data.get("argv")
+                argv_tail = [str(x) for x in raw_argv] if isinstance(raw_argv, list) else []
+                sys_argv = [script_filename] + argv_tail
 
         import shlex
         if sys.platform == "win32":
             import subprocess as _sp
             redacted_cmdline = _sp.list2cmdline(sys_argv)
             cwd_str = _sp.list2cmdline([str(cwd)]) if cwd else "."
-            rerun_cmd = f"cd {cwd_str}\npython {redacted_cmdline}"
+            cmd_prefix = "" if is_exec_lock else "python "
+            rerun_cmd = f"cd {cwd_str}\n{cmd_prefix}{redacted_cmdline}"
         else:
             redacted_cmdline = shlex.join(sys_argv)
             cwd_str = shlex.quote(str(cwd)) if cwd else "."
-            rerun_cmd = f"cd {cwd_str} && python {redacted_cmdline}"
+            cmd_prefix = "" if is_exec_lock else "python "
+            rerun_cmd = f"cd {cwd_str} && {cmd_prefix}{redacted_cmdline}"
 
         rerun_cmd = _format_rerun_cmd_for_platform(rerun_cmd)
 
@@ -4534,16 +4552,69 @@ def _add_run_filter_args(parser: argparse.ArgumentParser, include_limit: bool = 
         parser.add_argument("-n", "--limit", type=int, default=None, metavar="LIMIT", help="Limit the number of runs to consider.")
 
 
+def _run_exec(args: argparse.Namespace) -> NoReturn:
+    """Validate arguments and dispatch ``pubrun exec`` lazily to ``pubrun.exec_wrapper.runner``."""
+    raw_cmd = list(getattr(args, "command_args", None) or [])
+    if raw_cmd and raw_cmd[0] == "--":
+        raw_cmd = raw_cmd[1:]
+
+    if not raw_cmd:
+        _print_error("No command specified. Usage: pubrun exec [OPTIONS] -- COMMAND [ARGS...]")
+        sys.exit(2)
+
+    inputs_raw = list(getattr(args, "input", None) or [])
+    for path in inputs_raw:
+        if not isinstance(path, str) or not path.strip():
+            _print_error("--input path must not be empty or whitespace-only.")
+            sys.exit(2)
+
+    outputs_raw = list(getattr(args, "output", None) or [])
+    for path in outputs_raw:
+        if not isinstance(path, str) or not path.strip():
+            _print_error("--output path must not be empty or whitespace-only.")
+            sys.exit(2)
+
+    sample_interval = getattr(args, "sample_interval", None)
+    if sample_interval is not None:
+        if (
+            not isinstance(sample_interval, (int, float))
+            or isinstance(sample_interval, bool)
+            or not math.isfinite(sample_interval)
+            or sample_interval <= 0
+        ):
+            _print_error("--sample-interval must be a finite positive number.")
+            sys.exit(2)
+
+    from pubrun.exec_wrapper.runner import run_exec
+
+    rc = run_exec(
+        raw_cmd,
+        inputs=tuple(inputs_raw),
+        outputs=tuple(outputs_raw),
+        output_dir=getattr(args, "dir", None),
+        group=getattr(args, "group", None),
+        label=getattr(args, "label", None),
+        console_mode=getattr(args, "console", None),
+        resource_scope=getattr(args, "resource_scope", "tree"),
+        sample_interval=sample_interval,
+        file_level=getattr(args, "file_level", None),
+        nested=bool(getattr(args, "nested", False)),
+        probe_version=not bool(getattr(args, "no_version_probe", False)),
+        quiet=bool(getattr(args, "quiet", False)),
+    )
+    sys.exit(rc)
+
+
 def _preprocess_argv(argv: List[str], subcommands: Set[str]) -> Tuple[List[str], bool]:
     """Return (rewritten argv, no_color_present) without mutating the input."""
     argv = list(argv)
 
     # Handle global --no-color / --color flags regardless of position (last wins).
-    # Do not strip them if they are part of the command run by 'pubrun run'.
+    # Do not strip them if they are part of the command run by 'pubrun run' or 'pubrun exec'.
     run_idx = -1
     for idx, arg in enumerate(argv[1:], start=1):
         if arg in subcommands:
-            if arg == "run":
+            if arg in ("run", "exec"):
                 run_idx = idx
             break
 
@@ -4588,7 +4659,7 @@ def _preprocess_argv_with_color(
     run_idx = -1
     for idx, arg in enumerate(raw_argv[1:], start=1):
         if arg in subcommands:
-            if arg == "run":
+            if arg in ("run", "exec"):
                 run_idx = idx
             break
     scan_end = run_idx if run_idx != -1 else len(raw_argv)
@@ -4691,7 +4762,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         description=(
             f"{prog_name}: Lightweight, zero-dependency (Python 3.11+) execution telemetry and publication engine.\n\n"
             "Command groups:\n"
-            "  Setup & run:    init, run, meta, self-check\n"
+            "  Setup & run:    init, run, exec, meta, self-check\n"
             "  Inspect runs:   status, show, diff, inspect, rerun, combined\n"
             "  Resources:      res (resources), cpu, mem\n"
             "  Publish & UI:   methods, bundle, cite, ui (tui/gui), bench\n"
@@ -5263,6 +5334,43 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
     run_parser.add_argument("--mode", type=str, choices=["auto", "noauto", "nopatch", "noconsole", "minimal", "full"], default="auto", help="Import mode for the child process (default: auto).")
     run_parser.add_argument("command_args", nargs=argparse.REMAINDER, metavar="-- COMMAND", help="Command to execute (use -- to separate pubrun flags from the target command).")
+
+    # ---------------- Exec Subparser ----------------
+    exec_parser = subparsers.add_parser(
+        "exec",
+        help="Wrap an arbitrary non-Python executable with provenance tracking.",
+        description=(
+            "Execute an arbitrary non-Python or external command (Rust, C++, R, DuckDB, shell,\n"
+            "or container runtime) and record a schema-valid manifest, executable identity\n"
+            "(path, magic-byte format, bounded SHA-256, container image, and allowlisted version),\n"
+            "process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) telemetry,\n"
+            "explicit --input/--output file provenance, PUBRUN_PARENT_RUN_ID double-tracking\n"
+            "protection, and Teletypewriter (TTY)-safe signal forwarding.\n\n"
+            "Use `pubrun exec` to wrap external executables directly. Use `pubrun run --mode ...`\n"
+            "only to override the import mode of a Python script that already runs `import pubrun`."
+        ),
+        epilog=(
+            "Examples:\n"
+            f"  {prog_name} exec -- ./target/release/solver --threads 8\n"
+            f"  {prog_name} exec -i data/in.csv -o out/model.rds -- Rscript fit.R data/in.csv out/model.rds\n"
+            f"  {prog_name} exec -i data/events.parquet -o out/summary.parquet -- duckdb -c \"SELECT count(*) FROM 'data/events.parquet'\"\n"
+            f"  {prog_name} exec -- docker run --rm alpine:3.20 /bin/sh -c 'echo ok'"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    exec_parser.add_argument("-i", "--input", action="append", default=[], metavar="PATH", help="Register an input file path before execution (repeatable; must be non-blank).")
+    exec_parser.add_argument("-o", "--output", action="append", default=[], metavar="PATH", help="Register a deferred output file path inspected after execution (repeatable; must be non-blank).")
+    exec_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
+    exec_parser.add_argument("--group", type=str, default=None, metavar="GROUP_ID", help="Set manifest run.group_id for grouping related runs.")
+    exec_parser.add_argument("--label", type=str, default=None, metavar="LABEL", help="Set manifest run.run_label for human-readable identification.")
+    exec_parser.add_argument("--console", type=str, choices=["off", "basic", "standard", "deep"], default=None, help="Override [console].capture_mode (default inherits config, which is 'off' for transparent TTY passthrough).")
+    exec_parser.add_argument("--resource-scope", type=str, choices=["tree", "process"], default="tree", help="Monitor the target process tree ('tree', default) or single child process ('process').")
+    exec_parser.add_argument("--sample-interval", type=float, default=None, metavar="SECONDS", help="Override [capture.resources].sample_interval_seconds (must be a finite positive number).")
+    exec_parser.add_argument("--file-level", type=str, choices=["none", "name", "stat", "realpath", "hash"], default=None, help="Override [capture.file_io].level for --input and --output registrations.")
+    exec_parser.add_argument("--nested", action="store_true", help="Allow recording a linked child run even when PUBRUN_PARENT_RUN_ID is already set.")
+    exec_parser.add_argument("--no-version-probe", action="store_true", help="Disable allowlisted read-only --version probing of the target executable.")
+    exec_parser.add_argument("-q", "--quiet", action="store_true", help="Suppress non-error pubrun exec notices on stderr.")
+    exec_parser.add_argument("command_args", nargs=argparse.REMAINDER, metavar="-- COMMAND [ARGS...]", help="Command and arguments to execute (use -- to separate pubrun exec flags from child flags).")
 
     # ---------------- Show Subparser ----------------
     show_parser = subparsers.add_parser(
@@ -5904,6 +6012,9 @@ def main(argv: Optional[List[str]] = None) -> None:
                     _signal.signal(_signal.SIGTERM, prev_sigterm)
                 except (ValueError, OSError):
                     pass
+
+    elif args.command == "exec":
+        _run_exec(args)
 
     elif args.command == "init":
         dest = getattr(args, "dest", ".pubrun.toml")

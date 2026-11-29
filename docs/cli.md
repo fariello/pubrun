@@ -8,7 +8,7 @@ The `pubrun` CLI is accessible via `pubrun <command>`, `pbr <command>` (a conven
 - `pubrun help [CMD]` and `pubrun <CMD> help` print top-level or subcommand help.
 - Bare `pubrun` (with no subcommand or flag) prints top-level help followed by the number of runs found in the output directory.
 - **Selector-first shorthand:** you can place a run selector (index, run-id prefix, or path) before the subcommand, for example `pubrun 1 cpu` (rewritten to `pubrun cpu 1`).
-- **Global `--no-color` and `--color`:** accepted in any position on the command line (last flag wins). `--no-color` disables ANSI color even when `FORCE_COLOR` or `[display].color = "always"` is set; `--color` forces ANSI color even when piped or `NO_COLOR` is set. When placed after `pubrun run`, neither flag is consumed by `pubrun` and both are passed through to the child command instead.
+- **Global `--no-color` and `--color`:** accepted in any position on the command line (last flag wins). `--no-color` disables ANSI color even when `FORCE_COLOR` or `[display].color = "always"` is set; `--color` forces ANSI color even when piped or `NO_COLOR` is set. When placed after `pubrun run` or `pubrun exec`, neither flag is consumed by `pubrun` and both are passed through to the child command instead.
 
 ### Output conventions
 
@@ -653,6 +653,54 @@ pubrun diff A B --table            # compact aligned table view
 
 ---
 
+### `exec`: Wrap Arbitrary Non-Python Executables
+
+Executes an arbitrary external or non-Python command (Rust, C++, R, DuckDB, shell scripts, or container runtimes) and records a schema-valid `manifest.json`, executable identity, process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) telemetry, explicit `--input`/`--output` file provenance, and signal/exit history.
+
+**Comparison with `pubrun run`:** Use `pubrun exec` to wrap external executables directly and record a run from the wrapper process. Use `pubrun run --mode MODE -- python script.py` only to override the import mode of a Python script that already calls `import pubrun`. `pubrun exec` marks `invocation.entrypoint_type` as `"exec"` and sets `python` and `packages` to `capture_state.status = "suppressed"` (`"non-Python exec wrapper"`).
+
+```bash
+pubrun exec [OPTIONS] -- COMMAND [ARGS...]
+```
+
+**Options:**
+
+| Flag | Description |
+|---|---|
+| `-i PATH`, `--input PATH` | Register an input file path before execution (repeatable; must be non-blank). |
+| `-o PATH`, `--output PATH` | Register a deferred output file path inspected after execution (repeatable; must be non-blank). |
+| `--dir PATH` | Override the output directory for recorded runs (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). |
+| `--group GROUP_ID` | Set `manifest["run"]["group_id"]` to group related runs in `pubrun status`. |
+| `--label LABEL` | Set `manifest["run"]["run_label"]` for human-readable run labeling. |
+| `--console {off,basic,standard,deep}` | Override `[console].capture_mode`. When omitted, inherits resolved config (`"off"` by default for transparent Teletypewriter (TTY) passthrough). |
+| `--resource-scope {tree,process}` | Monitor the target process tree (`"tree"`, default) or only the direct child process (`"process"`). |
+| `--sample-interval SECONDS` | Override `[capture.resources].sample_interval_seconds` (must be a finite positive number; otherwise exits `2`). |
+| `--file-level {none,name,stat,realpath,hash}` | Override `[capture.file_io].level` for `--input` and `--output` registrations. |
+| `--nested` | Record a linked child run (setting `run.parent_run_id`) even when `PUBRUN_PARENT_RUN_ID` is already set. |
+| `--no-version-probe` | Disable allowlisted read-only `--version` probing of the target executable. |
+| `-q`, `--quiet` | Suppress non-error `pubrun exec` stderr notices (such as nested passthrough warnings). |
+| `-- COMMAND [ARGS...]` | Target executable and arguments. Place `--` before the command so child flags (including `--no-color`, `--color`, `--input`, `--output`, `--dir`, and `--help`) are passed through untouched. |
+
+**Key behaviors:**
+
+- **Executable identity and `--no-version-probe`:** `pubrun exec` resolves the executable before creating a run directory and records its path, canonical `real_path`, file size, timestamps, magic-byte format (`elf`, `mach-o`, `pe`, `script`, or `unknown`), redacted `#!` shebang, bounded SHA-256 digest (`[capture.exec].max_executable_hash_bytes`, default 64 MiB), and container runtime/image metadata (`docker`, `podman`, `apptainer`, `singularity`). Read-only `--version` probing runs only for a static allowlist of known runtimes (never arbitrary user binaries) and can be disabled with `--no-version-probe` or `[capture.exec].probe_version = false`.
+- **File provenance (`--input` / `--output`):** Inputs are inspected before spawning the child; outputs are registered as deferred and inspected after the child exits using the active `[capture.file_io].level` (overridable via `--file-level`). No `strace`, `ptrace`, or `LD_PRELOAD` hooking is used.
+- **Process-tree RSS and CPU monitoring:** `ResourceWatcher` samples the target child process tree (`--resource-scope tree`, default) or direct child (`--resource-scope process`). On POSIX systems, `os.wait4` records `rusage` peak RSS as a floor (so short-lived commands still report peak memory) and writes user plus system CPU time to `timing.cpu_time_seconds`.
+- **Double-tracking guard (`PUBRUN_PARENT_RUN_ID` / `PUBRUN_ALLOW_NESTED` / `--nested`):** `pubrun exec` exports `PUBRUN_PARENT_RUN_ID=<run_id>` to the child environment. A wrapped Python script that calls `import pubrun` skips auto-starting a duplicate run, and a nested `pubrun exec` prints a warning (unless `-q`/`--quiet` is passed) and executes in passthrough mode without creating a second run. Pass `--nested` or set `PUBRUN_ALLOW_NESTED=1` to record a linked child run with `run.parent_run_id` set to the parent's `run_id`.
+- **Console capture (`--console`):** Defaults to config (`"off"`), leaving stdin, stdout, and stderr attached directly to the terminal. When set to `basic`, `standard`, or `deep`, `pubrun exec` tees child stdout and stderr through deadlock-free background reader threads into `stdout.log` and `stderr.log`.
+- **TTY-safe signal forwarding:** When attached to an interactive TTY, `pubrun exec` spawns the child with `start_new_session=False` so the child keeps the controlling terminal, foreground process group, window-resize signals, and job control. On non-TTY POSIX runs (pipes, batch jobs, HPC), `pubrun exec` spawns the child in its own session (`start_new_session=True`) and forwards `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGUSR1`, and `SIGUSR2` to the child's process group via `os.killpg`.
+- **Exit codes:** Returns `0` on success, the child's nonzero exit code on failure, `2` for invalid `pubrun exec` arguments (missing command, blank `--input`/`--output`, or invalid `--sample-interval`), `126` when the command path is a directory or lacks execute permission, `127` when the command is not found (without creating a run directory), and `128+N` when terminated by POSIX signal `N` (for example `143` for `SIGTERM`).
+
+**Examples:**
+```bash
+pubrun exec -- ./target/release/solver --threads 8
+pubrun exec -i data/in.csv -o out/model.rds --file-level hash -- Rscript fit.R data/in.csv out/model.rds
+pubrun exec -i data/events.parquet -o out/summary.parquet -- duckdb -c "COPY (SELECT * FROM 'data/events.parquet') TO 'out/summary.parquet'"
+pubrun exec --group sweep-1 --label run-a -- docker run --rm alpine:3.20 /bin/sh -c 'echo ok'
+```
+
+---
+
 ### `meta`: Global Environment Snapshot
 
 Generates a standalone `meta.json` snapshot of the current environment (hardware, packages, git, environment variables) without running any script. Designed for HPC parent-child hydration workflows.
@@ -1141,13 +1189,14 @@ pubrun --run-tests
 |---|---|
 | `0` | Success |
 | `1` | Error (missing manifest, invalid path, config already exists, etc.), or a triggered `--strict` / `--fail-on` threshold |
-| `2` | Invalid command-line arguments or an unsupported flag combination, for example `pubrun rerun --strict` without `--preflight` |
-| child exit code | For `pubrun run`, returns the child process's exit code directly |
-| `127` | For `pubrun run`, the child command could not be executed (not found or permission denied) |
-| `128+N` | For `pubrun run`, the child process was terminated by signal `N` (for example `143` for `SIGTERM`, signal 15) |
-| `130` | For `pubrun run`, interrupted by `Ctrl+C` (`KeyboardInterrupt`) |
+| `2` | Invalid command-line arguments or an unsupported flag combination, for example `pubrun rerun --strict` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+| child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
+| `126` | For `pubrun run` and `pubrun exec`, the target path is a directory or lacks execute permission (non-executable) |
+| `127` | For `pubrun run` and `pubrun exec`, the target command could not be found (or permission denied in `pubrun run`) |
+| `128+N` | For `pubrun run` and `pubrun exec`, the child process was terminated by POSIX signal `N` (for example `143` for `SIGTERM`, signal 15) |
+| `130` | For `pubrun run` and `pubrun exec`, interrupted by `Ctrl+C` (`SIGINT` / `KeyboardInterrupt`) |
 
-`pubrun bench` returns the benchmark harness's nonzero exit code directly; it does not apply the `127`, `128+N`, or `130` exit-code mappings used by `pubrun run`.
+`pubrun bench` returns the benchmark harness's nonzero exit code directly; it does not apply the `126`, `127`, `128+N`, or `130` exit-code mappings used by `pubrun run` and `pubrun exec`.
 
 ---
 
