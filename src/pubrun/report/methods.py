@@ -110,6 +110,7 @@ def _summarize_manifest_data_files(manifest: Any) -> Dict[str, int]:
     counts: Dict[str, int] = {
         "total": 0,
         "verified": 0,
+        "sampled": 0,
         "asserted": 0,
         "identified_only": 0,
         "over_budget": 0,
@@ -133,6 +134,8 @@ def _summarize_manifest_data_files(manifest: Any) -> Dict[str, int]:
             counts["total"] += 1
             if cls == "verified":
                 counts["verified"] += 1
+            elif cls == "sampled":
+                counts["sampled"] += 1
             elif cls == "asserted":
                 counts["asserted"] += 1
             elif cls == "identified_only":
@@ -166,6 +169,12 @@ def _format_file_provenance_note(
     if counts.get("verified", 0) > 0:
         n = counts["verified"]
         parts.append(f"{n} with independently verified content digest{'s' if n != 1 else ''}")
+    if counts.get("sampled", 0) > 0:
+        n = counts["sampled"]
+        parts.append(
+            f"{n} with bounded sampled digest{'s' if n != 1 else ''} "
+            f"or directory fingerprint{'s' if n != 1 else ''}"
+        )
     if counts.get("asserted", 0) > 0:
         n = counts["asserted"]
         parts.append(f"{n} with caller-asserted digest{'s' if n != 1 else ''} (unverified)")
@@ -492,6 +501,7 @@ def generate_report_multi(manifests: List[Dict[str, Any]], format_type: str = "m
         for key in (
             "total",
             "verified",
+            "sampled",
             "asserted",
             "identified_only",
             "over_budget",

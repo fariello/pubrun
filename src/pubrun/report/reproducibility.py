@@ -910,6 +910,7 @@ def _assess_inputs_outputs(
         }
 
     verified_count = 0
+    sampled_count = 0
     changed_count = 0
     failed_count = 0
     unavailable_count = 0
@@ -955,11 +956,13 @@ def _assess_inputs_outputs(
                 cls == "asserted"
                 or (
                     rec.get("evidence_source") == "asserted"
-                    and rec.get("hash_status") != "completed"
+                    and rec.get("hash_status") not in ("completed", "sampled")
                 )
             )
             if cls == "verified":
                 verified_count += 1
+            elif cls == "sampled":
+                sampled_count += 1
             elif cls == "changed":
                 changed_count += 1
             elif cls == "failed":
@@ -1014,6 +1017,20 @@ def _assess_inputs_outputs(
                         "count": failed_or_unavail,
                         "mismatch_count": mismatch_count,
                     },
+                )
+            )
+
+        if sampled_count > 0:
+            findings.append(
+                _make_finding(
+                    INFO,
+                    "file_provenance_sampled_only",
+                    f"{sampled_count} tracked file(s) or directory dataset(s) used bounded sampled digests (`sampled_3x1mib_v1`) or directory fingerprints (`dir_fingerprint_v1`) instead of full-file byte-for-byte hashes.",
+                    'Set `[capture.file_io].level = "hash"` (and `on_over_budget = "skip"` or higher budget limits) if full-file byte-for-byte verification is required.',
+                    category="inputs_outputs",
+                    evidence_status="observed",
+                    impact="informational",
+                    details={"count": sampled_count},
                 )
             )
 
@@ -1091,7 +1108,7 @@ def _assess_inputs_outputs(
         cat_status = "adequate"
 
     failed_hash_count = failed_count + unavailable_count
-    if verified_count > 0:
+    if verified_count > 0 or sampled_count > 0:
         cat_ev = "observed"
     elif asserted_count > 0:
         cat_ev = "asserted"
@@ -1110,8 +1127,25 @@ def _assess_inputs_outputs(
         cat_summary = "One or more tracked files had hashing failures or concurrent modifications."
     elif not all_df and inv_inputs:
         cat_summary = f"Only argv-inferred paths ({len(inv_inputs)}) were recorded without `pubrun.open()` provenance."
-    elif asserted_count > 0 and verified_count == 0:
+    elif asserted_count > 0 and verified_count == 0 and sampled_count == 0:
         cat_summary = f"{asserted_count} file(s) carry caller-asserted digests rather than observed hashes."
+    elif (
+        sampled_count > 0
+        and over_budget_count == 0
+        and asserted_count == 0
+        and identified_only_count == 0
+        and pending_unverified_count == 0
+    ):
+        if verified_count > 0:
+            cat_summary = (
+                f"Observed content digests recorded for {verified_count} tracked file(s) "
+                f"and bounded sampled digests or directory fingerprints for {sampled_count} tracked entry(ies)."
+            )
+        else:
+            cat_summary = (
+                f"Bounded sampled digests or directory fingerprints recorded for "
+                f"{sampled_count} tracked file(s) or directory dataset(s)."
+            )
     else:
         cat_summary = "Tracked file provenance is partially unhashed (stat-only, pending, or over-budget)."
 
@@ -3840,6 +3874,169 @@ def _resolve_input_local_path(
     return primary, display
 
 
+def _record_sampled_preflight_outcome(
+    res: Dict[str, Any],
+    *,
+    check_name: str,
+    display: str,
+    resolved_path: Path,
+    alg: str,
+    expected_digest: str,
+    basis: str,
+    is_dir: bool,
+    checks: List[Dict[str, Any]],
+    findings: List[Dict[str, Any]],
+) -> None:
+    """Append preflight check/finding entries for a local sampled-digest or dir-fingerprint result."""
+    ev_status = "asserted" if basis == "asserted" else "observed"
+    basis_note = (
+        " (verified against caller-asserted digest)"
+        if basis == "asserted"
+        else ""
+    )
+    target_noun = "Input directory" if is_dir else "Input"
+    res_status = res.get("hash_status")
+    res_detail = res.get("hash_status_detail")
+    raw_digest = res.get("digest")
+    actual_digest: Optional[str] = None
+    if isinstance(raw_digest, dict):
+        raw_val = raw_digest.get("value")
+        if isinstance(raw_val, str) and raw_val.strip():
+            actual_digest = raw_val.strip()
+
+    if res_status == "sampled" and actual_digest:
+        details: Dict[str, Any] = {
+            "path": display,
+            "resolved_path": str(resolved_path),
+            "algorithm": alg,
+            "recorded_digest": expected_digest,
+            "current_digest": actual_digest,
+            "evidence_basis": basis,
+        }
+        if is_dir:
+            details["is_dir"] = True
+        if actual_digest.lower() == expected_digest.lower():
+            checks.append(
+                _make_preflight_check(
+                    check_name,
+                    "inputs_outputs",
+                    "match",
+                    ev_status,
+                    "informational",
+                    INFO,
+                    f"{target_noun} '{display}' matches recorded {alg} digest{basis_note}.",
+                    details=details,
+                )
+            )
+        else:
+            msg = (
+                f"{target_noun} '{display}' content differs from recorded "
+                f"{alg} digest{basis_note}."
+            )
+            checks.append(
+                _make_preflight_check(
+                    check_name,
+                    "inputs_outputs",
+                    "mismatch",
+                    ev_status,
+                    "material",
+                    WARN,
+                    msg,
+                    details=details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_input_hash_mismatch",
+                    msg,
+                    f"Verify that input '{display}' contains the expected dataset version before re-running.",
+                    category="inputs_outputs",
+                    evidence_status=ev_status,
+                    impact="material",
+                    comparison="mismatch",
+                    details=details,
+                )
+            )
+        return
+
+    detail_note = (
+        f" ({res_detail})"
+        if isinstance(res_detail, str) and res_detail.strip()
+        else ""
+    )
+    details = {
+        "path": display,
+        "resolved_path": str(resolved_path),
+        "algorithm": alg,
+        "hash_status": res_status,
+        "hash_status_detail": res_detail,
+        "evidence_basis": basis,
+    }
+    if is_dir:
+        details["is_dir"] = True
+
+    if res_status == "over_budget":
+        checks.append(
+            _make_preflight_check(
+                check_name,
+                "inputs_outputs",
+                "not_checked",
+                "not_checked",
+                "informational",
+                INFO,
+                f"{target_noun} '{display}' exceeded {alg} verification budget{detail_note}; digest was not checked.",
+                details=details,
+            )
+        )
+        return
+
+    if res_status == "file_changed":
+        checks.append(
+            _make_preflight_check(
+                check_name,
+                "inputs_outputs",
+                "unknown",
+                "unavailable",
+                "material",
+                WARN,
+                f"{target_noun} '{display}' changed while preflight read it for {alg} verification{detail_note}.",
+                details=details,
+            )
+        )
+        return
+
+    msg = (
+        f"{target_noun} '{display}' ({resolved_path}) could not be read for "
+        f"{alg} verification{detail_note}."
+    )
+    checks.append(
+        _make_preflight_check(
+            check_name,
+            "inputs_outputs",
+            "mismatch",
+            "unavailable",
+            "material",
+            WARN,
+            msg,
+            details=details,
+        )
+    )
+    findings.append(
+        _make_finding(
+            WARN,
+            "preflight_input_missing",
+            msg,
+            f"Ensure input '{display}' is readable before re-running.",
+            category="inputs_outputs",
+            evidence_status="unavailable",
+            impact="material",
+            comparison="mismatch",
+            details=details,
+        )
+    )
+
+
 def _preflight_inputs(
     manifest_dict: Dict[str, Any],
     *,
@@ -3983,23 +4180,70 @@ def _preflight_inputs(
         # Recorded directory (e.g. invocation.inputs with is_dir=True or data_files directory).
         if rec.get("is_dir") is True or rec.get("entry_type") == "directory":
             if stat.S_ISDIR(st.st_mode):
-                checks.append(
-                    _make_preflight_check(
-                        check_name,
-                        "inputs_outputs",
-                        "unknown",
-                        "not_checked",
-                        "informational",
-                        INFO,
-                        f"Recorded input directory '{display}' exists locally, but directory contents are not hashed.",
-                        details={
-                            "path": display,
-                            "resolved_path": str(resolved_path),
-                            "is_dir": True,
-                            "evidence_basis": basis,
-                        },
+                alg, expected_digest = _extract_input_digest(rec)
+                if alg == "dir_fingerprint_v1" and expected_digest:
+                    if not check_hashes:
+                        checks.append(
+                            _make_preflight_check(
+                                check_name,
+                                "inputs_outputs",
+                                "not_checked",
+                                "not_checked",
+                                "informational",
+                                INFO,
+                                f"Recorded input directory '{display}' exists locally, but directory fingerprint verification was skipped (`check_hashes=False`).",
+                                details={
+                                    "path": display,
+                                    "resolved_path": str(resolved_path),
+                                    "is_dir": True,
+                                    "algorithm": alg,
+                                    "check_hashes": False,
+                                    "evidence_basis": basis,
+                                },
+                            )
+                        )
+                    else:
+                        from pubrun.capture.dir_fingerprint import (
+                            DirectoryFingerprintConfig,
+                            fingerprint_directory,
+                        )
+
+                        df_meta = rec.get("directory_fingerprint")
+                        raw_bounds = (
+                            df_meta.get("bounds") if isinstance(df_meta, dict) else None
+                        )
+                        dir_cfg = DirectoryFingerprintConfig.from_bounds(raw_bounds)
+                        res = fingerprint_directory(str(resolved_path), config=dir_cfg)
+                        _record_sampled_preflight_outcome(
+                            res,
+                            check_name=check_name,
+                            display=display,
+                            resolved_path=resolved_path,
+                            alg=alg,
+                            expected_digest=expected_digest,
+                            basis=basis,
+                            is_dir=True,
+                            checks=checks,
+                            findings=findings,
+                        )
+                else:
+                    checks.append(
+                        _make_preflight_check(
+                            check_name,
+                            "inputs_outputs",
+                            "unknown",
+                            "not_checked",
+                            "informational",
+                            INFO,
+                            f"Recorded input directory '{display}' exists locally, but directory contents are not hashed.",
+                            details={
+                                "path": display,
+                                "resolved_path": str(resolved_path),
+                                "is_dir": True,
+                                "evidence_basis": basis,
+                            },
+                        )
                     )
-                )
             else:
                 msg = f"Recorded input '{display}' was a directory, but '{resolved_path}' is no longer a directory."
                 details = {
@@ -4066,6 +4310,24 @@ def _preflight_inputs(
             rec_size = None
 
         if alg and expected_digest and check_hashes:
+            if alg == "sampled_3x1mib_v1":
+                from pubrun.capture.file_io import sample_hash_file_checked
+
+                res = sample_hash_file_checked(str(resolved_path))
+                _record_sampled_preflight_outcome(
+                    res,
+                    check_name=check_name,
+                    display=display,
+                    resolved_path=resolved_path,
+                    alg=alg,
+                    expected_digest=expected_digest,
+                    basis=basis,
+                    is_dir=False,
+                    checks=checks,
+                    findings=findings,
+                )
+                continue
+
             if st.st_size > max_hash_bytes:
                 checks.append(
                     _make_preflight_check(
