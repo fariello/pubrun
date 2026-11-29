@@ -612,7 +612,7 @@ class TestSafetyEdgeCasesAndBoundsRoundTrip:
         tricky_a.mkdir()
         tricky_b.mkdir()
         (tricky_a / "a b").write_bytes(b"123")
-        (tricky_a / "c\td" if os.name != "nt" else "c   d").write_bytes(b"456")
+        (tricky_a / ("c\td" if os.name != "nt" else "c   d")).write_bytes(b"456")
         (tricky_b / "a  b").write_bytes(b"123")
         (tricky_b / "c d").write_bytes(b"456")
 
