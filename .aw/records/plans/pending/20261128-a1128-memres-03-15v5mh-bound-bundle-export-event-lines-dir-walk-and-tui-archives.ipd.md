@@ -133,6 +133,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - `MEM-01`, `MEM-02`, `MEM-03`, `MEM-05`: owned by child plan `561xy8`.
   - Carrier: 561xy8
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-memres-01-561xy8-fix-exec-lifecycle-fork-locks-and-baseexception-cleanup.ipd.md
 - `MEM-04`, `MEM-06`, `MEM-07`: owned by child plan `7et7z8`.
   - Carrier: 7et7z8
 - `MEM-11`: deferred at Set level in orchestrator `skc8er` (`## Deferred / out of scope (with reason)`).

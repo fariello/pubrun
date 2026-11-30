@@ -102,6 +102,7 @@ Cross-cutting coordination rule: pending plan `8g5pa9` E-01 (Set `a1128-edge`, O
 
 - `MEM-01`, `MEM-02`, `MEM-03`, `MEM-05`: owned by child plan `561xy8`.
   - Carrier: 561xy8
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-memres-01-561xy8-fix-exec-lifecycle-fork-locks-and-baseexception-cleanup.ipd.md
 - `MEM-08`, `MEM-09`, `MEM-10`: owned by child plan `15v5mh`.
   - Carrier: 15v5mh
 - `MEM-11`: deferred at Set level in orchestrator `skc8er` (`## Deferred / out of scope (with reason)`).
