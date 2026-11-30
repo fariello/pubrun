@@ -5,6 +5,9 @@ Calling ``pubrun.report(name, data)`` saves a structured custom report
 inside the active run directory and emits an annotation event visible in
 ``pubrun show``.
 
+Example:
+    >>> pubrun.report("eval_metrics", {"accuracy": 0.942})
+
 Submodules (``pubrun.report.checks``, ``pubrun.report.diagnostics``,
 ``pubrun.report.json_output``, ``pubrun.report.methods``,
 ``pubrun.report.output``, ``pubrun.report.reproducibility``,

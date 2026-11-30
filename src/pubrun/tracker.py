@@ -628,7 +628,30 @@ _OUTCOME_RANK: Dict[str, int] = {
 
 
 class Run:
-    """Core tracking object. Gathers capture data and produces manifest output."""
+    """Active provenance tracking session that collects metadata and writes artifacts.
+
+    Instances are normally created via ``pubrun.start()`` or auto-start on
+    import and retrieved with ``pubrun.get_current_run()``.
+
+    Attributes:
+        run_dir (Path): Directory where run artifacts are written.
+        run_id (str): 8-character hexadecimal identifier for this run.
+        config (dict): Resolved configuration dictionary for this run.
+        is_active (bool): Whether the run is currently collecting data.
+        started_at_utc (float): POSIX start timestamp in UTC.
+
+    Public methods:
+        - ``stop(outcome="completed")``: Decrement the reference count, finalize
+          capture engines, and write artifacts when the count reaches zero.
+        - ``to_manifest_dict()``: Build and return the ``manifest.json``
+          dictionary for this run.
+
+    Example:
+        >>> run = pubrun.get_current_run()
+        >>> if run is not None:
+        ...     print(run.run_id, run.run_dir)
+        ...     run.stop()
+    """
     def __init__(self, overrides: Optional[Dict[str, Any]] = None) -> None:
         """Initialize and register the active run.
 
@@ -2559,17 +2582,26 @@ class Run:
         }
 
     def stop(self, outcome: str = "completed") -> None:
-        """Stop tracking, finalize engines, and write artifacts.
-
-        Args:
-            outcome: Result label (``"completed"``, ``"interrupted"``, or ``"failed"``).
-                An inner ``stop(outcome="completed")`` while outer references remain
-                does not record ``"completed"``. Once recorded, an outcome is replaced
-                only by a higher-ranked one (``completed`` < ``interrupted`` < ``failed``),
-                and ``"ghost"`` is never replaced.
+        """Stop tracking, finalize capture engines, and write artifacts.
 
         Decrements the reference count. Artifacts are written only when the
         count reaches zero.
+
+        Args:
+            outcome: Run outcome label: ``"completed"``, ``"interrupted"``, or
+                ``"failed"`` (matching ``pubrun.core._classify_exit_outcome``).
+                An inner ``stop(outcome="completed")`` while outer references
+                remain does not record ``"completed"``. Once recorded, an
+                outcome is replaced only by a higher-ranked one
+                (``"completed"`` < ``"interrupted"`` < ``"failed"``), so
+                ``"failed"`` is sticky and ``"ghost"`` is never replaced.
+
+        Returns:
+            None.
+
+        Example:
+            >>> run = pubrun.start()
+            >>> run.stop(outcome="completed")
         """
         global _active_run
         from pubrun.core import _run_lock

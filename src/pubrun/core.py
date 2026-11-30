@@ -27,7 +27,26 @@ if TYPE_CHECKING:
 
 
 def get_current_run() -> Optional["Run"]:
-    """Return the globally active Run instance, or None without importing tracker."""
+    """Return the active ``Run`` instance, or ``None`` if no run is active.
+
+    Does not eagerly import ``pubrun.tracker`` when tracking has not started.
+    Safe to call from any thread.
+
+    Returns:
+        The active ``Run`` instance, or ``None`` when no run is active.
+        Useful attributes on the returned ``Run``:
+
+        - ``run.run_dir`` (``Path``): directory where run artifacts are written.
+        - ``run.run_id`` (``str``): 8-character hexadecimal identifier for the run.
+        - ``run.config`` (``dict``): resolved configuration dictionary.
+        - ``run.is_active`` (``bool``): whether the run is still collecting data.
+        - ``run.started_at_utc`` (``float``): POSIX start timestamp in UTC.
+
+    Example:
+        >>> run = pubrun.get_current_run()
+        >>> if run is not None:
+        ...     print(run.run_id, run.run_dir)
+    """
     tracker_mod: Any = sys.modules.get("pubrun.tracker")
     if tracker_mod is None:
         return None
@@ -536,9 +555,17 @@ def stop() -> None:
     """Stop the active tracking session and write artifacts to disk.
 
     Flushes all capture engines, closes cached log handles, and writes
-    ``manifest.json`` and ``config.resolved.json``. Called automatically at
-    interpreter exit if auto-start is enabled. Safe to call when no run is
-    active.
+    ``manifest.json`` and ``config.resolved.json`` once the active run's
+    reference count reaches zero. Called automatically at interpreter exit
+    when auto-start is enabled. Safe to call when no run is active.
+
+    Returns:
+        None.
+
+    Example:
+        >>> pubrun.start()
+        >>> pubrun.annotate("training complete")
+        >>> pubrun.stop()
     """
     current_run = get_current_run()
     if current_run:
@@ -1476,13 +1503,24 @@ def _should_log_pubrun_print(run: Any, target: Any) -> bool:
 
 
 def print(*args: Any, **kwargs: Any) -> None:
-    """Drop-in print replacement that logs to stdout.log in the active run directory.
+    """Drop-in ``print`` replacement that logs to ``stdout.log`` in the active run directory.
 
-    Respects all standard print arguments (sep, end, file, flush). Output sent
-    to another stream with ``file=``, output inside ``pubrun.paused()``, and
-    output already recorded by active console capture is not logged again.
-    Reuses one lock-guarded, flushed append handle per active run until run
-    stop or directory migration.
+    Forwards all arguments to built-in ``print`` and appends the formatted text
+    to ``stdout.log`` when a run is active. Output sent to another stream with
+    ``file=``, output inside ``pubrun.paused()``, and output already recorded by
+    active console capture is not logged again. Reuses one lock-guarded, flushed
+    append handle per active run until run stop or directory migration.
+
+    Args:
+        *args: Objects to format and write, forwarded to built-in ``print``.
+        **kwargs: Standard ``print`` keyword arguments (``sep``, ``end``,
+            ``file``, ``flush``).
+
+    Returns:
+        None.
+
+    Example:
+        >>> pubrun.print("Epoch 1 complete", "loss=0.142", sep=" | ")
     """
     # 1. Capture the printed string. Builtin print() accepts sep=None/end=None
     # as "use the default", so normalize before joining to avoid an
@@ -1943,7 +1981,20 @@ def _manual_error_detail(exc: BaseException, current_run: Any) -> str:
 
 
 class _PubrunSubprocessNamespace:
-    """Explicit subprocess execution tracking wrappers."""
+    """Namespace of explicit subprocess tracking wrappers (``pubrun.subprocess``).
+
+    Use ``pubrun.subprocess.run`` and ``pubrun.subprocess.Popen`` to record
+    child commands on the active run without global monkey-patching. These
+    wrappers are intended for ``pubrun.nopatch`` and ``pubrun.minimal`` modes
+    (where ``SubprocessSpy`` is disabled) or for explicit per-call tracking in
+    any mode.
+
+    Example:
+        >>> import pubrun.nopatch as pubrun
+        >>> res = pubrun.subprocess.run(["python", "step.py"], check=True)
+        >>> proc = pubrun.subprocess.Popen(["python", "worker.py"])
+        >>> proc.wait()
+    """
     @staticmethod
     def run(*args: Any, **kwargs: Any) -> _subprocess.CompletedProcess:
         """Drop-in wrapper around ``subprocess.run()`` with provenance tracking.

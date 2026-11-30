@@ -1,11 +1,30 @@
 """
-pubrun.noconsole — Auto-start tracking but skip wrapping console streams.
+pubrun.noconsole - Auto-start tracking while forbidding console stream wrapping.
 
 Usage::
 
     import pubrun.noconsole as pubrun
 
-    # Telemetry tracking starts automatically, but stdout/stderr are not wrapped.
+    # Telemetry tracking starts automatically; stdout and stderr stay unwrapped.
+    pubrun.print("Logged explicitly to stdout.log without wrapping sys.stdout")
+
+Starts tracking automatically on import with subprocess interception, signal
+handlers, and background resource monitoring active, while forbidding console
+stream wrapping regardless of ``[console].capture_mode``.
+
+How ``noconsole`` compares with the other import modes:
+
+- ``auto`` (default ``import pubrun``): auto-starts and permits console stream
+  wrapping when ``[console].capture_mode`` is configured.
+- ``full``: auto-starts and forces console stream wrapping on.
+- ``noauto``: loads the API without auto-starting; permits console wrapping once
+  ``pubrun.start()`` is called.
+- ``nopatch``: auto-starts while skipping both subprocess and console patches
+  (keeps signal handlers active).
+- ``minimal``: disables auto-start, subprocess, console, and signal hooks.
+
+Even though ``sys.stdout`` and ``sys.stderr`` are never wrapped in this mode,
+``pubrun.print()`` still appends to ``stdout.log`` in the active run directory.
 """
 from typing import Any as _Any, List as _List, Optional as _Optional, TYPE_CHECKING
 from pubrun._bootstrap import select_mode

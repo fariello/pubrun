@@ -641,3 +641,139 @@ class TestInactivePolicyCache:
             for _ in range(3):
                 annotate("ignored")
             assert malformed_count() == 2
+
+
+class TestPublicApiRuntimeHelp:
+    """Verify runtime help output across public Python API symbols and modes."""
+
+    def test_public_api_symbols_expose_runtime_help_and_examples(self):
+        import inspect
+        import pydoc
+        from pubrun.tracker import Run
+
+        for name in pubrun.__all__:
+            if name in ("__version__", "__commit__"):
+                continue
+            obj = getattr(pubrun, name)
+            doc = inspect.getdoc(obj)
+            assert doc, f"pubrun.{name} is missing a runtime docstring"
+            if name == "paused":
+                assert "with pubrun.paused():" in doc
+            else:
+                assert ("Example:" in doc) or (">>>" in doc), (
+                    f"pubrun.{name} docstring is missing a worked example"
+                )
+
+        run_doc = inspect.getdoc(Run)
+        assert run_doc and "Example:" in run_doc and ">>>" in run_doc
+        run_stop_doc = inspect.getdoc(Run.stop)
+        assert run_stop_doc and "Example:" in run_stop_doc and ">>>" in run_stop_doc
+
+        get_cur_help = pydoc.render_doc(pubrun.get_current_run, renderer=pydoc.plaintext)
+        for token in (
+            "Returns:",
+            "Example:",
+            "run_dir",
+            "run_id",
+            "config",
+            "is_active",
+            "started_at_utc",
+        ):
+            assert token in get_cur_help, f"missing {token!r} in get_current_run help"
+
+        print_help = pydoc.render_doc(pubrun.print, renderer=pydoc.plaintext)
+        for token in ("Args:", "Returns:", "Example:", "stdout.log"):
+            assert token in print_help, f"missing {token!r} in pubrun.print help"
+
+        stop_help = pydoc.render_doc(pubrun.stop, renderer=pydoc.plaintext)
+        for token in ("Returns:", "Example:"):
+            assert token in stop_help, f"missing {token!r} in pubrun.stop help"
+
+        subproc_help = pydoc.render_doc(pubrun.subprocess, renderer=pydoc.plaintext)
+        for token in (
+            "pubrun.subprocess.run",
+            "pubrun.subprocess.Popen",
+            "nopatch",
+            "minimal",
+            "Returns:",
+            "Example:",
+        ):
+            assert token in subproc_help, f"missing {token!r} in pubrun.subprocess help"
+
+        run_help = pydoc.render_doc(Run, renderer=pydoc.plaintext)
+        for token in (
+            "run_dir",
+            "run_id",
+            "config",
+            "is_active",
+            "started_at_utc",
+            "stop",
+            "to_manifest_dict",
+            "Example:",
+        ):
+            assert token in run_help, f"missing {token!r} in Run help"
+
+        run_stop_help = pydoc.render_doc(Run.stop, renderer=pydoc.plaintext)
+        for token in (
+            '"completed"',
+            '"failed"',
+            '"interrupted"',
+            '"ghost"',
+            "reference count",
+            "Returns:",
+            "Example:",
+        ):
+            assert token in run_stop_help, f"missing {token!r} in Run.stop help"
+
+    def test_root_report_callable_module_help_includes_example_in_description(self):
+        import pydoc
+
+        report_obj = pubrun.report
+        assert type(report_obj).__name__ == "CallableModule"
+
+        rendered = pydoc.render_doc(report_obj, renderer=pydoc.plaintext)
+        assert "DESCRIPTION" in rendered
+        after_desc = rendered.split("DESCRIPTION", 1)[1]
+        description_section = after_desc.split("PACKAGE CONTENTS", 1)[0]
+        assert "Example:" in description_section
+        assert 'pubrun.report("eval_metrics", {"accuracy": 0.942})' in description_section
+
+    def test_noconsole_module_help_in_isolated_subprocess(self, tmp_path):
+        import subprocess
+        import sys
+
+        script = (
+            "import pydoc\n"
+            "import pubrun.noconsole as pubrun\n"
+            "try:\n"
+            "    print(pydoc.render_doc(pubrun, renderer=pydoc.plaintext))\n"
+            "finally:\n"
+            "    pubrun.stop()\n"
+        )
+        env = dict(os.environ)
+        env.pop("PUBRUN_RUN_MODE_OVERRIDE", None)
+        env.pop("PUBRUN_IMPORT_MODE", None)
+        result = subprocess.run(
+            [sys.executable, "-W", "default", "-c", script],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        assert "PubrunImportModeConflictWarning" not in result.stderr
+        assert "PubrunImportModeConflictWarning" not in result.stdout
+        header_and_desc = result.stdout.split("CLASSES", 1)[0]
+        assert "\u2014" not in header_and_desc
+        for token in (
+            "Usage::",
+            "pubrun.print()",
+            "[console].capture_mode",
+            "auto",
+            "full",
+            "noauto",
+            "nopatch",
+            "minimal",
+        ):
+            assert token in header_and_desc, f"missing {token!r} in pubrun.noconsole help"
