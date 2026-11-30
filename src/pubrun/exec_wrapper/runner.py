@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,7 @@ _NESTED_TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 _TEE_READ_CHUNK_BYTES = 8192
 _TEE_MAX_LINE_BUFFER_CHARS = 65536
 _TEE_JOIN_TIMEOUT_SECONDS = 5.0
+_CHILD_CLEANUP_GRACE_TIMEOUT_SECONDS = 2.0
 
 
 def _sanitize_run_dir_name(raw_name: str) -> str:
@@ -92,23 +94,37 @@ class _PipeTeeThread(threading.Thread):
         self._pipe = pipe
         self._passthrough = passthrough_stream
         self._log_file = log_file
+        self._log_lock = threading.Lock()
         self._timestamped = timestamped
         self.lines_captured: int = 0
         self.log_failed: bool = False
         self._line_buffer: str = ""
 
+    def detach_log_file(self) -> None:
+        """Flush best-effort and detach the log handle so closing cannot race writes."""
+        with self._log_lock:
+            fh = self._log_file
+            try:
+                if fh is not None and not self.log_failed:
+                    fh.flush()
+            except Exception:
+                self.log_failed = True
+            finally:
+                self._log_file = None
+
     def _emit_log_line(self, line: str) -> None:
         """Write one completed line to the log file, degrading without stopping pipe drain."""
-        if self._log_file is None or self.log_failed:
-            return
-        try:
-            if self._timestamped:
-                self._log_file.write(_format_utc_line_prefix() + line + "\n")
-            else:
-                self._log_file.write(line + "\n")
-            self.lines_captured += 1
-        except Exception:
-            self.log_failed = True
+        with self._log_lock:
+            if self._log_file is None or self.log_failed:
+                return
+            try:
+                if self._timestamped:
+                    self._log_file.write(_format_utc_line_prefix() + line + "\n")
+                else:
+                    self._log_file.write(line + "\n")
+                self.lines_captured += 1
+            except Exception:
+                self.log_failed = True
 
     def _process_decoded_text(self, text: str) -> None:
         """Split decoded text into lines and write each completed line to the log file."""
@@ -183,11 +199,12 @@ class _PipeTeeThread(threading.Thread):
             if self._line_buffer:
                 self._emit_log_line(self._line_buffer)
                 self._line_buffer = ""
-            if self._log_file is not None and not self.log_failed:
-                try:
-                    self._log_file.flush()
-                except Exception:
-                    self.log_failed = True
+            with self._log_lock:
+                if self._log_file is not None and not self.log_failed:
+                    try:
+                        self._log_file.flush()
+                    except Exception:
+                        self.log_failed = True
         finally:
             try:
                 self._pipe.close()
@@ -639,6 +656,86 @@ def _parse_positive_int(raw: Any, default: int) -> int:
     return default
 
 
+def _terminate_and_reap_unawaited_child(
+    proc: Any,
+    forwarder: ExecSignalForwarder,
+    *,
+    grace_timeout: float = _CHILD_CLEANUP_GRACE_TIMEOUT_SECONDS,
+) -> None:
+    """Terminate and reap a spawned child when an exception aborts before wait_child()."""
+    if getattr(proc, "returncode", None) is not None:
+        return
+
+    raw_pid = getattr(proc, "pid", None)
+    pgid: Optional[int] = (
+        raw_pid
+        if isinstance(raw_pid, int) and not isinstance(raw_pid, bool) and raw_pid > 0
+        else None
+    )
+    use_pg = (
+        sys.platform != "win32"
+        and bool(getattr(forwarder, "use_new_session", False))
+        and hasattr(os, "killpg")
+        and pgid is not None
+    )
+    sigterm = getattr(signal, "SIGTERM", None)
+    sigkill = getattr(signal, "SIGKILL", None)
+
+    sent_term = False
+    if use_pg and pgid is not None and sigterm is not None:
+        try:
+            os.killpg(pgid, sigterm)
+            sent_term = True
+        except OSError:
+            sent_term = False
+    if not sent_term:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+
+    exited = False
+    try:
+        proc.wait(timeout=grace_timeout)
+        exited = True
+    except subprocess.TimeoutExpired:
+        exited = False
+    except TypeError:
+        try:
+            proc.wait()
+            exited = True
+        except Exception:
+            exited = False
+    except Exception:
+        exited = getattr(proc, "returncode", None) is not None
+
+    if exited or getattr(proc, "returncode", None) is not None:
+        return
+
+    sent_kill = False
+    if use_pg and pgid is not None and sigkill is not None:
+        try:
+            os.killpg(pgid, sigkill)
+            sent_kill = True
+        except OSError:
+            sent_kill = False
+    if not sent_kill:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+    try:
+        proc.wait(timeout=grace_timeout)
+    except TypeError:
+        try:
+            proc.wait()
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
 def run_exec(
     command_args: Sequence[str],
     *,
@@ -820,108 +917,12 @@ def run_exec(
         },
     )
 
-    events_cfg = _section(config, "events")
-    if events_cfg.get("enabled", True):
-        try:
-            run_rec.event_stream = EventStream(run_dir, config)
-        except Exception as exc:
-            run_rec.record_capture_error("events", "startup", exc)
-            run_rec.event_stream = None
-
-    # Register explicit --input and deferred --output paths before spawning.
-    for in_path in inputs:
-        try:
-            register_file_provenance(
-                run_rec,
-                in_path,
-                role="input",
-                level=file_level,
-                registration_source="register_input",
-            )
-        except Exception as exc:
-            run_rec.record_capture_error("data_files", "startup", exc)
-
-    for out_path in outputs:
-        try:
-            register_file_provenance(
-                run_rec,
-                out_path,
-                role="output",
-                defer=True,
-                level=file_level,
-                registration_source="register_output",
-            )
-        except Exception as exc:
-            run_rec.record_capture_error("data_files", "startup", exc)
-
-    # Prepare optional console tee logs.
     capture_console = effective_console_mode in ("basic", "standard", "deep")
     line_timestamps = effective_console_mode in ("standard", "deep")
     stdout_log_fh: Optional[TextIO] = None
     stderr_log_fh: Optional[TextIO] = None
     stdout_tee_thread: Optional[_PipeTeeThread] = None
     stderr_tee_thread: Optional[_PipeTeeThread] = None
-
-    if capture_console:
-        try:
-            stdout_log_fh = open(
-                run_dir / "stdout.log",
-                "w",
-                encoding="utf-8",
-                errors="backslashreplace",
-            )
-            stderr_log_fh = open(
-                run_dir / "stderr.log",
-                "w",
-                encoding="utf-8",
-                errors="backslashreplace",
-            )
-            run_rec.console_data = {
-                "capture_mode": effective_console_mode,
-                "stdout": {
-                    "captured": True,
-                    "path": "stdout.log",
-                    "encoding": "utf-8",
-                    "line_timestamps": line_timestamps,
-                    "lines_captured": 0,
-                },
-                "stderr": {
-                    "captured": True,
-                    "path": "stderr.log",
-                    "encoding": "utf-8",
-                    "line_timestamps": line_timestamps,
-                    "lines_captured": 0,
-                },
-                "combined": {"captured": False, "path": None, "lines_captured": None},
-                "capture_state": {"status": "complete"},
-            }
-        except OSError as exc:
-            detail = run_rec.record_capture_error("console", "startup", exc)
-            for fh in (stdout_log_fh, stderr_log_fh):
-                if fh is not None:
-                    try:
-                        fh.close()
-                    except Exception:
-                        pass
-            stdout_log_fh = None
-            stderr_log_fh = None
-            capture_console = False
-            run_rec.console_data = {
-                "capture_mode": effective_console_mode,
-                "stdout": {"captured": False, "path": None, "lines_captured": None},
-                "stderr": {"captured": False, "path": None, "lines_captured": None},
-                "combined": {"captured": False, "path": None, "lines_captured": None},
-                "capture_state": {"status": "failed", "detail": detail},
-            }
-    else:
-        run_rec.console_data = {
-            "capture_mode": "off",
-            "capture_state": {"status": "suppressed"},
-        }
-
-    # Propagate PUBRUN_PARENT_RUN_ID to child without mutating wrapper os.environ.
-    child_env = dict(os.environ)
-    child_env["PUBRUN_PARENT_RUN_ID"] = run_rec.run_id
 
     writer = ArtifactWriter(run_rec)
     forwarder = ExecSignalForwarder()
@@ -932,8 +933,105 @@ def run_exec(
     stdout_lingering: bool = False
     stderr_lingering: bool = False
 
-    forwarder.install()
     try:
+        events_cfg = _section(config, "events")
+        if events_cfg.get("enabled", True):
+            try:
+                run_rec.event_stream = EventStream(run_dir, config)
+            except Exception as exc:
+                run_rec.record_capture_error("events", "startup", exc)
+                run_rec.event_stream = None
+
+        # Register explicit --input and deferred --output paths before spawning.
+        for in_path in inputs:
+            try:
+                register_file_provenance(
+                    run_rec,
+                    in_path,
+                    role="input",
+                    level=file_level,
+                    registration_source="register_input",
+                )
+            except Exception as exc:
+                run_rec.record_capture_error("data_files", "startup", exc)
+
+        for out_path in outputs:
+            try:
+                register_file_provenance(
+                    run_rec,
+                    out_path,
+                    role="output",
+                    defer=True,
+                    level=file_level,
+                    registration_source="register_output",
+                )
+            except Exception as exc:
+                run_rec.record_capture_error("data_files", "startup", exc)
+
+        # Prepare optional console tee logs.
+        if capture_console:
+            try:
+                stdout_log_fh = open(
+                    run_dir / "stdout.log",
+                    "w",
+                    encoding="utf-8",
+                    errors="backslashreplace",
+                )
+                stderr_log_fh = open(
+                    run_dir / "stderr.log",
+                    "w",
+                    encoding="utf-8",
+                    errors="backslashreplace",
+                )
+                run_rec.console_data = {
+                    "capture_mode": effective_console_mode,
+                    "stdout": {
+                        "captured": True,
+                        "path": "stdout.log",
+                        "encoding": "utf-8",
+                        "line_timestamps": line_timestamps,
+                        "lines_captured": 0,
+                    },
+                    "stderr": {
+                        "captured": True,
+                        "path": "stderr.log",
+                        "encoding": "utf-8",
+                        "line_timestamps": line_timestamps,
+                        "lines_captured": 0,
+                    },
+                    "combined": {"captured": False, "path": None, "lines_captured": None},
+                    "capture_state": {"status": "complete"},
+                }
+            except OSError as exc:
+                detail = run_rec.record_capture_error("console", "startup", exc)
+                for fh in (stdout_log_fh, stderr_log_fh):
+                    if fh is not None:
+                        try:
+                            fh.close()
+                        except Exception:
+                            pass
+                stdout_log_fh = None
+                stderr_log_fh = None
+                capture_console = False
+                run_rec.console_data = {
+                    "capture_mode": effective_console_mode,
+                    "stdout": {"captured": False, "path": None, "lines_captured": None},
+                    "stderr": {"captured": False, "path": None, "lines_captured": None},
+                    "combined": {"captured": False, "path": None, "lines_captured": None},
+                    "capture_state": {"status": "failed", "detail": detail},
+                }
+        else:
+            run_rec.console_data = {
+                "capture_mode": "off",
+                "capture_state": {"status": "suppressed"},
+            }
+
+        # Propagate PUBRUN_PARENT_RUN_ID to child without mutating wrapper os.environ.
+        child_env = dict(os.environ)
+        child_env["PUBRUN_PARENT_RUN_ID"] = run_rec.run_id
+
+        forwarder.install()
+
         run_rec._workload_start_mono = time.perf_counter()
         run_rec.workload_started_at_utc = time.time()
 
@@ -1044,6 +1142,13 @@ def run_exec(
             except Exception:
                 pass
 
+        if (
+            proc is not None
+            and wait_res is None
+            and getattr(proc, "returncode", None) is None
+        ):
+            _terminate_and_reap_unawaited_child(proc, forwarder)
+
         for tee_thread in (stdout_tee_thread, stderr_tee_thread):
             if tee_thread is not None:
                 try:
@@ -1101,6 +1206,13 @@ def run_exec(
                     except Exception:
                         pass
                 if fh is not None:
+                    if tee_thread is not None:
+                        detach = getattr(tee_thread, "detach_log_file", None)
+                        if callable(detach):
+                            try:
+                                detach()
+                            except Exception:
+                                pass
                     try:
                         fh.close()
                     except Exception:
@@ -1138,70 +1250,75 @@ def run_exec(
                     exc,
                 )
 
-    if watcher is not None:
-        try:
-            watcher.record_rusage_floor(max_rss_bytes=wait_res.max_rss_bytes)
-            run_rec.resources_data = watcher.to_manifest_dict()
-        except Exception as exc:
-            detail = run_rec.record_capture_error("resources", "finalization", exc)
-            run_rec.resources_data = {
-                "capture_state": {"status": "failed", "detail": detail}
-            }
+    try:
+        if watcher is not None:
+            try:
+                watcher.record_rusage_floor(max_rss_bytes=wait_res.max_rss_bytes)
+                run_rec.resources_data = watcher.to_manifest_dict()
+            except Exception as exc:
+                detail = run_rec.record_capture_error("resources", "finalization", exc)
+                run_rec.resources_data = {
+                    "capture_state": {"status": "failed", "detail": detail}
+                }
 
-    if capture_console:
-        out_lines = stdout_tee_thread.lines_captured if stdout_tee_thread is not None else 0
-        err_lines = stderr_tee_thread.lines_captured if stderr_tee_thread is not None else 0
-        out_failed = bool(stdout_tee_thread.log_failed) if stdout_tee_thread is not None else False
-        err_failed = bool(stderr_tee_thread.log_failed) if stderr_tee_thread is not None else False
-        partial_reasons: List[str] = []
-        if out_failed or err_failed:
-            partial_reasons.append("console log write failed during execution")
-        if stdout_lingering or stderr_lingering:
-            partial_reasons.append(
-                "console capture stopped before a background process closed stdout or stderr"
+        if capture_console:
+            out_lines = stdout_tee_thread.lines_captured if stdout_tee_thread is not None else 0
+            err_lines = stderr_tee_thread.lines_captured if stderr_tee_thread is not None else 0
+            out_failed = bool(stdout_tee_thread.log_failed) if stdout_tee_thread is not None else False
+            err_failed = bool(stderr_tee_thread.log_failed) if stderr_tee_thread is not None else False
+            partial_reasons: List[str] = []
+            if out_failed or err_failed:
+                partial_reasons.append("console log write failed during execution")
+            if stdout_lingering or stderr_lingering:
+                partial_reasons.append(
+                    "console capture stopped before a background process closed stdout or stderr"
+                )
+            console_cs: Dict[str, Any] = (
+                {
+                    "status": "partial",
+                    "detail": "; ".join(partial_reasons),
+                }
+                if partial_reasons
+                else {"status": "complete"}
             )
-        console_cs: Dict[str, Any] = (
-            {
-                "status": "partial",
-                "detail": "; ".join(partial_reasons),
+            run_rec.console_data = {
+                "capture_mode": effective_console_mode,
+                "stdout": {
+                    "captured": True,
+                    "path": "stdout.log",
+                    "encoding": "utf-8",
+                    "line_timestamps": line_timestamps,
+                    "lines_captured": out_lines,
+                },
+                "stderr": {
+                    "captured": True,
+                    "path": "stderr.log",
+                    "encoding": "utf-8",
+                    "line_timestamps": line_timestamps,
+                    "lines_captured": err_lines,
+                },
+                "combined": {"captured": False, "path": None, "lines_captured": None},
+                "capture_state": console_cs,
             }
-            if partial_reasons
-            else {"status": "complete"}
-        )
-        run_rec.console_data = {
-            "capture_mode": effective_console_mode,
-            "stdout": {
-                "captured": True,
-                "path": "stdout.log",
-                "encoding": "utf-8",
-                "line_timestamps": line_timestamps,
-                "lines_captured": out_lines,
-            },
-            "stderr": {
-                "captured": True,
-                "path": "stderr.log",
-                "encoding": "utf-8",
-                "line_timestamps": line_timestamps,
-                "lines_captured": err_lines,
-            },
-            "combined": {"captured": False, "path": None, "lines_captured": None},
-            "capture_state": console_cs,
-        }
 
-    try:
-        finalize_pending_registrations(run_rec)
-    except Exception as exc:
-        run_rec.record_capture_error("data_files", "finalization", exc)
-
-    if run_rec.event_stream is not None:
         try:
-            run_rec.event_stream.close()
-        except Exception:
-            pass
+            finalize_pending_registrations(run_rec)
+        except Exception as exc:
+            run_rec.record_capture_error("data_files", "finalization", exc)
 
-    try:
+        if run_rec.event_stream is not None:
+            try:
+                run_rec.event_stream.close()
+            except Exception:
+                pass
+
         writer.write_artifacts()
     finally:
+        if run_rec.event_stream is not None:
+            try:
+                run_rec.event_stream.close()
+            except Exception:
+                pass
         run_rec._remove_lock_file()
 
     return wait_res.exit_code

@@ -1002,3 +1002,271 @@ class TestSignalForwarderEdgeCases:
             assert rc == 7
             assert "Unable to create writable run directory" in captured.err
             assert "Ghost Mode" in captured.err
+
+
+class TestExecLifecycleCleanupAndSignalSafety:
+    """Verify exec lifecycle cleanup on failures, detach_log_file race safety, and forwarder invariants."""
+
+    def test_run_exec_pre_spawn_interrupt_closes_event_stream_and_log_handles(
+        self, tmp_path, monkeypatch
+    ):
+        """A BaseException before spawn closes EventStream, log files, and restores signals."""
+        runs_dir = tmp_path / "runs"
+        opened_event_streams: List[Any] = []
+        opened_logs: List[Any] = []
+        real_event_stream = exec_runner.EventStream
+        real_open = open
+
+        class _TrackedEventStream(real_event_stream):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                opened_event_streams.append(self)
+
+        def _tracking_open(file, mode="r", *args, **kwargs):
+            fh = real_open(file, mode, *args, **kwargs)
+            if str(file).endswith(("stdout.log", "stderr.log")):
+                opened_logs.append(fh)
+            return fh
+
+        def _interrupt_install(self_fwd):
+            raise KeyboardInterrupt("simulated pre-spawn interrupt")
+
+        monkeypatch.setattr(exec_runner, "EventStream", _TrackedEventStream)
+        monkeypatch.setattr("builtins.open", _tracking_open)
+        monkeypatch.setattr(ExecSignalForwarder, "install", _interrupt_install)
+
+        with pytest.raises(KeyboardInterrupt, match="simulated pre-spawn interrupt"):
+            run_exec(
+                [sys.executable, "-c", "print('never')"],
+                output_dir=str(runs_dir),
+                console_mode="basic",
+                probe_version=False,
+            )
+
+        assert len(opened_event_streams) == 1
+        assert opened_event_streams[0]._file is None
+        assert len(opened_logs) == 2
+        assert all(fh.closed for fh in opened_logs)
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX child process-group kill and reap test")
+    def test_run_exec_post_spawn_failure_terminates_reaps_child_and_closes_fds(
+        self, tmp_path, monkeypatch
+    ):
+        """A post-spawn error before wait_child terminates+reaps the child and closes FDs."""
+        runs_dir = tmp_path / "runs"
+        opened_event_streams: List[Any] = []
+        opened_logs: List[Any] = []
+        spawned_procs: List[Any] = []
+        real_event_stream = exec_runner.EventStream
+        real_open = open
+        real_spawn = ExecSignalForwarder.spawn
+
+        class _TrackedEventStream(real_event_stream):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                opened_event_streams.append(self)
+
+        def _tracking_open(file, mode="r", *args, **kwargs):
+            fh = real_open(file, mode, *args, **kwargs)
+            if str(file).endswith(("stdout.log", "stderr.log")):
+                opened_logs.append(fh)
+            return fh
+
+        def _tracking_spawn(self_fwd, *args, **kwargs):
+            proc = real_spawn(self_fwd, *args, **kwargs)
+            spawned_procs.append(proc)
+            return proc
+
+        def _fail_startup_manifest(self_writer, *args, **kwargs):
+            raise RuntimeError("simulated post-spawn failure")
+
+        monkeypatch.setattr(exec_runner, "EventStream", _TrackedEventStream)
+        monkeypatch.setattr("builtins.open", _tracking_open)
+        monkeypatch.setattr(ExecSignalForwarder, "spawn", _tracking_spawn)
+        monkeypatch.setattr(
+            exec_runner.ArtifactWriter, "write_startup_manifest", _fail_startup_manifest
+        )
+        monkeypatch.setattr(exec_runner, "_CHILD_CLEANUP_GRACE_TIMEOUT_SECONDS", 0.5)
+
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        with pytest.raises(RuntimeError, match="simulated post-spawn failure"):
+            run_exec(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                output_dir=str(runs_dir),
+                console_mode="basic",
+                probe_version=False,
+            )
+
+        assert signal.getsignal(signal.SIGTERM) == prev_sigterm
+        assert len(spawned_procs) == 1
+        child = spawned_procs[0]
+        assert child.returncode is not None, "spawned child was not reaped"
+        with pytest.raises(ProcessLookupError):
+            os.kill(child.pid, 0)
+
+        assert len(opened_event_streams) == 1
+        assert opened_event_streams[0]._file is None
+        assert len(opened_logs) == 2
+        assert all(fh.closed for fh in opened_logs)
+        run_dir = _single_run_dir(runs_dir)
+        assert not (run_dir / ".pubrun.lock").exists()
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM-ignoring escalation test")
+    def test_terminate_and_reap_escalates_to_sigkill_when_child_ignores_sigterm(
+        self, tmp_path, monkeypatch
+    ):
+        """An unawaited child ignoring SIGTERM is escalated to SIGKILL and reaped."""
+        monkeypatch.setattr(exec_runner, "_CHILD_CLEANUP_GRACE_TIMEOUT_SECONDS", 0.2)
+        ready_file = tmp_path / "ignoring.ready"
+        child_code = (
+            "import pathlib, signal, sys, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            f"pathlib.Path({str(ready_file)!r}).write_text('ready', encoding='utf-8')\n"
+            "time.sleep(30)\n"
+        )
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        proc = fwd.spawn([sys.executable, "-c", child_code])
+        try:
+            deadline = time.monotonic() + 5.0
+            while not ready_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ready_file.exists()
+            exec_runner._terminate_and_reap_unawaited_child(
+                proc, fwd, grace_timeout=0.2
+            )
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                proc.wait()
+
+        assert proc.returncode == -int(signal.SIGKILL)
+        with pytest.raises(ProcessLookupError):
+            os.kill(proc.pid, 0)
+
+    def test_run_exec_post_wait_keyboard_interrupt_closes_event_stream_and_removes_lock(
+        self, tmp_path, monkeypatch
+    ):
+        """KeyboardInterrupt during post-wait output hashing still closes EventStream and removes lock."""
+        runs_dir = tmp_path / "runs"
+        opened_event_streams: List[Any] = []
+        real_event_stream = exec_runner.EventStream
+
+        class _TrackedEventStream(real_event_stream):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                opened_event_streams.append(self)
+
+        def _interrupt_finalize(_run_rec):
+            raise KeyboardInterrupt("simulated interrupt during output hashing")
+
+        monkeypatch.setattr(exec_runner, "EventStream", _TrackedEventStream)
+        monkeypatch.setattr(exec_runner, "finalize_pending_registrations", _interrupt_finalize)
+
+        out_file = tmp_path / "out.txt"
+        with pytest.raises(KeyboardInterrupt, match="simulated interrupt during output hashing"):
+            run_exec(
+                [sys.executable, "-c", "print('done')"],
+                outputs=[str(out_file)],
+                output_dir=str(runs_dir),
+                probe_version=False,
+            )
+
+        assert len(opened_event_streams) == 1
+        assert opened_event_streams[0]._file is None
+        run_dir = _single_run_dir(runs_dir)
+        assert not (run_dir / ".pubrun.lock").exists()
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX os.pipe concurrency test")
+    def test_pipe_tee_thread_detach_log_file_prevents_close_race(self, tmp_path):
+        """Calling detach_log_file() before close() prevents ValueError while tee keeps draining."""
+        r_fd, w_fd = os.pipe()
+        pipe_reader = os.fdopen(r_fd, "rb")
+        pipe_writer = os.fdopen(w_fd, "wb")
+        log_path = tmp_path / "tee.log"
+        log_fh = open(log_path, "w", encoding="utf-8")
+
+        class _SinkStream:
+            def __init__(self) -> None:
+                self.chunks: List[str] = []
+
+            def write(self, data: str) -> int:
+                self.chunks.append(data)
+                return len(data)
+
+            def flush(self) -> None:
+                pass
+
+        sink = _SinkStream()
+        tee = exec_runner._PipeTeeThread(
+            pipe_reader,
+            sink,
+            log_fh,
+            timestamped=False,
+            name="test-tee-detach",
+        )
+        tee.start()
+        try:
+            pipe_writer.write(b"line-before-detach\n")
+            pipe_writer.flush()
+            deadline = time.monotonic() + 3.0
+            while tee.lines_captured < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert tee.lines_captured == 1
+
+            # Detach and close log handle while tee thread is still alive and writing.
+            tee.detach_log_file()
+            log_fh.close()
+
+            for idx in range(50):
+                pipe_writer.write(f"after-detach-{idx}\n".encode("utf-8"))
+            pipe_writer.flush()
+            pipe_writer.close()
+            tee.join(timeout=3.0)
+        finally:
+            if not pipe_writer.closed:
+                pipe_writer.close()
+            if not log_fh.closed:
+                log_fh.close()
+
+        assert not tee.is_alive()
+        assert tee.log_failed is False
+        assert tee.lines_captured == 1
+        assert log_path.read_text(encoding="utf-8") == "line-before-detach\n"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal forwarding safety test")
+    def test_signal_forwarder_duck_typed_proc_without_returncode_caps_pending_and_clears_on_restore(
+        self, monkeypatch
+    ):
+        """Forwarder tolerates proc without returncode, never calls poll(), caps pending, clears on restore."""
+        killed: List[Any] = []
+        monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, int(sig))))
+
+        # 1. Duck-typed proc omitting returncode altogether and raising if poll() is called.
+        class _NoReturncodeProc:
+            pid = 77777
+
+            def poll(self):
+                raise AssertionError("poll() must never be called")
+
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        fwd.attach_process(_NoReturncodeProc())
+        fwd._on_signal(int(signal.SIGINT), None)
+        assert killed == []
+        # Repeated SIGINT forwards without calling poll() or crashing on missing returncode.
+        fwd._on_signal(int(signal.SIGINT), None)
+        assert killed == [(77777, int(signal.SIGINT))]
+        fwd._on_signal(int(signal.SIGTERM), None)
+        assert killed == [(77777, int(signal.SIGINT)), (77777, int(signal.SIGTERM))]
+
+        # 2. _pending_signals is capped at MAX_SIGNALS_RECORDED while _proc is None.
+        fwd_pending = ExecSignalForwarder(interactive_tty=True)
+        sigterm = int(signal.SIGTERM)
+        for _ in range(exec_signals.MAX_SIGNALS_RECORDED + 25):
+            fwd_pending._on_signal(sigterm, None)
+        assert len(fwd_pending._pending_signals) == exec_signals.MAX_SIGNALS_RECORDED
+
+        # 3. restore() clears _proc and _pending_signals after restoring signal handlers.
+        fwd_pending._proc = _NoReturncodeProc()
+        fwd_pending.restore()
+        assert fwd_pending._proc is None
+        assert fwd_pending._pending_signals == []

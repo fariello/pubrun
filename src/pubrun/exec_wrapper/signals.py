@@ -133,7 +133,7 @@ class ExecSignalForwarder:
         self, proc: Any, signum: int, *, from_buffer: bool = False
     ) -> None:
         """Deliver ``signum`` to ``proc`` using TTY-safe or process-group semantics."""
-        if proc.returncode is not None:
+        if getattr(proc, "returncode", None) is not None:
             return
 
         if sys.platform == "win32":
@@ -174,11 +174,10 @@ class ExecSignalForwarder:
             # because the child is not in the foreground process group.
             if self._sigint_count <= 1 and not from_buffer:
                 return
-            if proc.returncode is None:
-                try:
-                    os.kill(proc.pid, int(sigint))
-                except (ProcessLookupError, PermissionError, OSError):
-                    pass
+            try:
+                os.kill(proc.pid, int(sigint))
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
             return
 
         try:
@@ -197,7 +196,8 @@ class ExecSignalForwarder:
 
         proc = self._proc
         if proc is None:
-            self._pending_signals.append(sig_int)
+            if len(self._pending_signals) < MAX_SIGNALS_RECORDED:
+                self._pending_signals.append(sig_int)
             return
 
         self._forward_signal_to_child(proc, sig_int)
@@ -224,7 +224,7 @@ class ExecSignalForwarder:
         self._installed = True
 
     def restore(self) -> None:
-        """Restore every previously installed signal handler."""
+        """Restore every previously installed signal handler and clear transient state."""
         for sig_num, prev in list(self._prev_handlers.items()):
             try:
                 signal.signal(sig_num, prev)
@@ -232,6 +232,8 @@ class ExecSignalForwarder:
                 pass
         self._prev_handlers.clear()
         self._installed = False
+        self._proc = None
+        self._pending_signals.clear()
 
     def attach_process(self, proc: Any) -> None:
         """Bind the spawned ``Popen`` object and flush any signals buffered during spawn."""

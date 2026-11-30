@@ -293,3 +293,19 @@ def test_write_artifacts_idempotency_skips_rewrites_after_finalization(tmp_path,
     assert writer.write_artifacts() is True
     assert writes == ["config.resolved.json", "manifest.json"]
     assert run.to_manifest_called == 1
+
+
+def test_atomic_json_write_keyboard_interrupt_cleans_up_tmp_file(tmp_path, monkeypatch):
+    """KeyboardInterrupt during _atomic_json_write leaves no target or orphaned .tmp file."""
+    target = tmp_path / "interrupted.json"
+
+    def _interrupt_replace(src, dst):
+        raise KeyboardInterrupt("simulated interrupt during atomic replace")
+
+    monkeypatch.setattr(os, "replace", _interrupt_replace)
+
+    with pytest.raises(KeyboardInterrupt, match="simulated interrupt during atomic replace"):
+        _atomic_json_write(target, {"key": "value"})
+
+    assert not target.exists()
+    assert list(tmp_path.glob("*.tmp")) == []

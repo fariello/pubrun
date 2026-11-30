@@ -54,34 +54,34 @@ Cross-cutting coordination rule: pending plan `t2hiym` (Set `a1128-bugs`, Order 
 
 ### Task group 1: `pubrun exec` lifecycle and signal-reaping safety (`MEM-01`, `MEM-02`)
 
-- [ ] E-01 Harden `run_exec` and `_PipeTeeThread` cleanup in `src/pubrun/exec_wrapper/runner.py`
+- [x] E-01 Harden `run_exec` and `_PipeTeeThread` cleanup in `src/pubrun/exec_wrapper/runner.py`
   - Depends on: none
   - Expected outcome: Opening `EventStream`, `stdout.log`, `stderr.log`, and calling `forwarder.install()` all sit inside a unified outer `try...finally` teardown block; if an exception or `BaseException` occurs after `forwarder.spawn()` succeeds and before `wait_res` is populated (`proc is not None and wait_res is None and getattr(proc, "returncode", None) is None`), `finally` terminates the child (using process-group `os.killpg(proc.pid, SIGTERM)` escalating to `SIGKILL` after a short grace timeout when `forwarder.use_new_session` is true, falling back to `proc.terminate()`/`proc.kill()`) and reaps `proc` before joining tee threads; `_PipeTeeThread` guards both `_emit_log_line()` writes and `run()`'s final `self._log_file.flush()` under `self._log_lock`, and exposes `detach_log_file()` (which acquires `self._log_lock`, flushes best-effort, and sets `self._log_file = None`) invoked before closing `stdout_log_fh`/`stderr_log_fh` so a timed-out tee thread never races `write()` or `flush()` against `close()`; and post-wait finalization (`finalize_pending_registrations` through `writer.write_artifacts()`) guarantees `run_rec.event_stream.close()` and `run_rec._remove_lock_file()` in `finally` even if a `BaseException` interrupts output hashing.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Remove `proc.poll()` from `ExecSignalForwarder._forward_signal_to_child`, cap `_pending_signals`, and clean up state in `restore()` in `src/pubrun/exec_wrapper/signals.py`
+- [x] E-02 Remove `proc.poll()` from `ExecSignalForwarder._forward_signal_to_child`, cap `_pending_signals`, and clean up state in `restore()` in `src/pubrun/exec_wrapper/signals.py`
   - Depends on: none
   - Expected outcome: `ExecSignalForwarder._forward_signal_to_child` checks `getattr(proc, "returncode", None) is not None` (preserving compatibility with duck-typed test/caller process objects such as `_AliveProc` in `tests/test_exec_runner.py` that omit `returncode`, and removing the redundant second `proc.poll()` check on repeated `SIGINT`) instead of calling `proc.poll()`, so a signal arriving during `wait_child()`'s `os.wait4(proc.pid, 0)` never reaps the child inside the signal handler and discards POSIX resource usage (`rusage`); `_on_signal` caps `self._pending_signals` at `MAX_SIGNALS_RECORDED`; and `ExecSignalForwarder.restore()` clears `self._proc = None` and `self._pending_signals.clear()` after restoring all previous signal handlers.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: POSIX fork-safety and `BaseException` cleanup (`MEM-03`, `MEM-05`)
 
-- [ ] E-03 Complete module and run synchronization resets in `_after_fork_in_child()` in `src/pubrun/tracker.py`
+- [x] E-03 Complete module and run synchronization resets in `_after_fork_in_child()` in `src/pubrun/tracker.py`
   - Depends on: none
   - Expected outcome: `_after_fork_in_child()` additionally: (1) under `sys.modules.get("pubrun.capture.packages")`, replaces `old_index._files_lock = threading.Lock()` when `pkg_mod._CACHED_INDEX` is not `None`, then clears `_CACHED_INDEX = None`, `_CACHED_FINGERPRINT = None`, and `_CACHED_PROVIDER = None` alongside resetting `_CACHE_LOCK = threading.Lock()`; (2) under `sys.modules.get("pubrun.capture.filesystem")`, replaces `fs_mod._live_probe_sem` with a fresh `threading.BoundedSemaphore(fs_mod._MAX_LIVE_PROBES)`; (3) on inherited `run`, disarms `run.resource_watcher` by replacing `watcher._stop_event = threading.Event()` BEFORE calling `watcher._stop_event.set()` (never calling `.set()` on an inherited `threading.Event`, whose internal condition lock may be held at fork time), replacing `watcher._lock = threading.Lock()`, and setting `run.resource_watcher = None`; replaces `run._hardware_future_done = threading.Event()` and sets it (clearing `run._hardware_thread = None`); and resets `run._file_io_budget._lock = threading.Lock()` when present; and (4) under `sys.modules.get("pubrun.reconcile.base")` (never importing `pubrun.reconcile`), resets `_DEFAULT_REGISTRY_LOCK` and `_DEFAULT_REGISTRY._lock` to fresh `threading.RLock()` instances.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Guard temp-file cleanup and bootstrap rollback against `BaseException` in `src/pubrun/writer.py`, `src/pubrun/tracker.py`, and `src/pubrun/capture/console.py`
+- [x] E-04 Guard temp-file cleanup and bootstrap rollback against `BaseException` in `src/pubrun/writer.py`, `src/pubrun/tracker.py`, and `src/pubrun/capture/console.py`
   - Depends on: none
   - Expected outcome: (1) `src/pubrun/writer.py::_atomic_json_write` unlinks `tmp_path` in `except BaseException:` before re-raising; (2) `src/pubrun/tracker.py::Run.__init__` wraps Phase 3 (`_bootstrap_engines()` through `_active_run = self`, including `write_startup_manifest()`, `self.writer.register_atexit()`, and `register_root()`) in an outer `except BaseException:` rollback (keeping every existing `except Exception:` Ghost Mode path unchanged) that latches `_finalized = True`, `_hardware_write_closed = True`, and `is_active = False` under `_run_lock` (plus `_finalization_started`/`_finalization_done` if present from `t2hiym`), unregisters `atexit` via `self.writer.unregister_atexit()` when `self.writer is not None`, runs `self._rollback_owned_hooks(stage="rollback")`, and re-raises; and (3) `src/pubrun/capture/console.py::ConsoleInterceptor.start` adds `except BaseException:` (after `except Exception:`) that calls `self._cleanup_resources()`, sets `self._started = False`, and re-raises so a `KeyboardInterrupt` leaves no orphaned `.tmp` files, no leaked log file descriptors, no orphaned `atexit` handlers, and no half-replaced standard streams.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral regression tests
 
-- [ ] E-05 Add behavioral tests for exec cleanup, signal forwarding without `poll()`, fork lock safety, and `BaseException` rollback in `tests/test_exec_runner.py`, `tests/test_runtime_safety.py`, and `tests/test_writer.py`
+- [x] E-05 Add behavioral tests for exec cleanup, signal forwarding without `poll()`, fork lock safety, and `BaseException` rollback in `tests/test_exec_runner.py`, `tests/test_runtime_safety.py`, and `tests/test_writer.py`
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: Observable behavioral tests verify: (a) `run_exec` closes `EventStream`/log file descriptors and terminates+reaps the child when an error occurs after spawn, and closes `EventStream` + removes `.pubrun.lock` if `KeyboardInterrupt` occurs during post-wait finalization; (b) `_PipeTeeThread.detach_log_file()` prevents concurrent `ValueError`/crash when closing log files after a join timeout; (c) `ExecSignalForwarder._forward_signal_to_child` does not call `proc.poll()` (while still working for duck-typed objects omitting `returncode`), `_on_signal` caps `_pending_signals` at `MAX_SIGNALS_RECORDED`, and `restore()` clears `_proc` and `_pending_signals`; (d) `_after_fork_in_child()` unlocks/resets `_CACHED_INDEX._files_lock` (and clears `_CACHED_INDEX`/`_CACHED_FINGERPRINT`/`_CACHED_PROVIDER`), `_live_probe_sem`, `resource_watcher._stop_event` and `_lock`, `_hardware_future_done`, `_file_io_budget._lock`, and `pubrun.reconcile.base` registry locks (`_DEFAULT_REGISTRY_LOCK`, `_DEFAULT_REGISTRY._lock`) without importing `pubrun.reconcile` when unloaded; and (e) `KeyboardInterrupt` during `_atomic_json_write()`, `ConsoleInterceptor.start()`, and `Run.__init__` (during `_bootstrap_engines()`, `write_startup_manifest()`, or `register_root()`) leaves no `.tmp` file, no open log file descriptors, no leaked `atexit` handler, and no active hooks. All targeted tests and full `pytest tests/ -q` pass.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -153,30 +153,181 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff src/pubrun/exec_wrapper/runner.py` showing unified outer `try...finally`, unawaited-child process-group/child terminate+kill+reap, `_PipeTeeThread` lock-guarded writes/flush/`detach_log_file()`, and post-wait `event_stream`/lock cleanup, plus pasted `python -m pytest tests/test_exec_runner.py -q --no-cov` output with passing tests for post-spawn failure cleanup, post-wait `KeyboardInterrupt` cleanup, and timed-out tee-thread log close (code paths: `src/pubrun/exec_wrapper/runner.py::run_exec`, `src/pubrun/exec_wrapper/runner.py::_PipeTeeThread.detach_log_file`).
   - Observed evidence:
-  - Result: pending
+    - `git diff -w src/pubrun/exec_wrapper/runner.py`:
+      - Added `import signal`, `_CHILD_CLEANUP_GRACE_TIMEOUT_SECONDS = 2.0`, and `_terminate_and_reap_unawaited_child(proc, forwarder, *, grace_timeout=...)` sending `os.killpg(pgid, SIGTERM)` (falling back to `proc.terminate()`), waiting up to `grace_timeout`, escalating to `os.killpg(pgid, SIGKILL)` (falling back to `proc.kill()`), and reaping `proc`.
+      - Added `self._log_lock = threading.Lock()` and `detach_log_file()` on `_PipeTeeThread`, guarding `_emit_log_line()` and `run()`'s final `self._log_file.flush()` under `self._log_lock`.
+      - Moved `EventStream` creation, explicit `--input`/`--output` registration, `stdout.log`/`stderr.log` opening, and `forwarder.install()` inside the unified outer `try...finally` in `run_exec`; terminated and reaped unawaited children before joining tee threads; invoked `detach_log_file()` before closing `stdout_log_fh`/`stderr_log_fh`; and wrapped post-wait finalization (`watcher.record_rusage_floor`, `console_data`, `finalize_pending_registrations`, `writer.write_artifacts`) in `try...finally` closing `run_rec.event_stream` and removing `.pubrun.lock`.
+    - `python3 -m pytest tests/test_exec_runner.py -q --no-cov`:
+      ```text
+      ...................................                                      [100%]
+      35 passed in 6.29s
+      ```
+    - Verbose confirmation of new E-01 tests (`test_run_exec_pre_spawn_interrupt_closes_event_stream_and_log_handles`, `test_run_exec_post_spawn_failure_terminates_reaps_child_and_closes_fds`, `test_terminate_and_reap_escalates_to_sigkill_when_child_ignores_sigterm`, `test_run_exec_post_wait_keyboard_interrupt_closes_event_stream_and_removes_lock`, `test_pipe_tee_thread_detach_log_file_prevents_close_race`): `8 passed, 27 deselected in 0.50s`.
+    - `python3 -m mypy src/pubrun/exec_wrapper/runner.py src/pubrun/exec_wrapper/signals.py src/pubrun/tracker.py src/pubrun/capture/console.py`: `Success: no issues found in 4 source files`.
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff src/pubrun/exec_wrapper/signals.py` showing `getattr(proc, "returncode", None)` checks replacing `proc.poll()`, `_pending_signals` cap, and `self._proc = None` + `self._pending_signals.clear()` after handler restore in `restore()`, plus pasted `python -m pytest tests/test_exec_runner.py -q --no-cov` output passing both existing `test_interactive_tty_sigint_and_sigterm_never_call_killpg` (`_AliveProc` without `returncode`) and new tests verifying a fake `Popen` whose `poll()` raises is not called during signal forwarding, `_pending_signals` stops at `MAX_SIGNALS_RECORDED`, and `_proc`/`_pending_signals` are cleared on `restore()` (code paths: `src/pubrun/exec_wrapper/signals.py::ExecSignalForwarder._forward_signal_to_child`, `_on_signal`, `restore`).
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/exec_wrapper/signals.py`:
+      ```diff
+      --- a/src/pubrun/exec_wrapper/signals.py
+      +++ b/src/pubrun/exec_wrapper/signals.py
+      @@ -133,7 +133,7 @@ class ExecSignalForwarder:
+               self, proc: Any, signum: int, *, from_buffer: bool = False
+           ) -> None:
+               """Deliver ``signum`` to ``proc`` using TTY-safe or process-group semantics."""
+      -        if proc.returncode is not None:
+      +        if getattr(proc, "returncode", None) is not None:
+                   return
+      @@ -174,11 +174,10 @@ class ExecSignalForwarder:
+                   if self._sigint_count <= 1 and not from_buffer:
+                       return
+      -            if proc.returncode is None:
+      -                try:
+      -                    os.kill(proc.pid, int(sigint))
+      -                except (ProcessLookupError, PermissionError, OSError):
+      -                    pass
+      +            try:
+      +                os.kill(proc.pid, int(sigint))
+      +            except (ProcessLookupError, PermissionError, OSError):
+      +                pass
+                   return
+      @@ -197,7 +196,8 @@ class ExecSignalForwarder:
+               proc = self._proc
+               if proc is None:
+      -            self._pending_signals.append(sig_int)
+      +            if len(self._pending_signals) < MAX_SIGNALS_RECORDED:
+      +                self._pending_signals.append(sig_int)
+                   return
+      @@ -232,6 +232,8 @@ class ExecSignalForwarder:
+               self._prev_handlers.clear()
+               self._installed = False
+      +        self._proc = None
+      +        self._pending_signals.clear()
+      ```
+    - `python3 -m pytest tests/test_exec_runner.py -q --no-cov`: `35 passed in 6.29s` (including `test_interactive_tty_sigint_and_sigterm_never_call_killpg`, `test_forward_signal_to_child_never_polls_or_calls_send_signal`, and `test_signal_forwarder_duck_typed_proc_without_returncode_caps_pending_and_clears_on_restore`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `git diff src/pubrun/tracker.py` showing `_after_fork_in_child()` resetting `_CACHED_INDEX._files_lock` and clearing `_CACHED_INDEX`/`_CACHED_FINGERPRINT`/`_CACHED_PROVIDER`, resetting `_live_probe_sem`, replacing `watcher._stop_event` before `.set()` and replacing `watcher._lock`, resetting `_hardware_future_done`, resetting `_file_io_budget._lock`, and resetting `pubrun.reconcile.base` registry locks via `sys.modules.get`, plus pasted `python -m pytest tests/test_runtime_safety.py tests/test_reconcile_cli.py -q --no-cov` output verifying each previously acquired lock/semaphore/event is usable immediately after `_after_fork_in_child()` and `pubrun.reconcile` stays unloaded when not previously imported (code path: `src/pubrun/tracker.py::_after_fork_in_child`).
   - Observed evidence:
-  - Result: pending
+    - `git diff -w src/pubrun/tracker.py` (`_after_fork_in_child` hunks):
+      ```diff
+      @@ -204,10 +204,34 @@ def _after_fork_in_child() -> None:
+           try:
+               pkg_mod: Any = sys.modules.get("pubrun.capture.packages")
+               if pkg_mod is not None:
+      +            old_index = getattr(pkg_mod, "_CACHED_INDEX", None)
+      +            if old_index is not None:
+      +                old_index._files_lock = threading.Lock()
+      +            pkg_mod._CACHED_INDEX = None
+      +            pkg_mod._CACHED_FINGERPRINT = None
+      +            pkg_mod._CACHED_PROVIDER = None
+                   pkg_mod._CACHE_LOCK = threading.Lock()
+           except Exception:
+               pass
 
-- [ ] V-04 validates E-04
+      +    try:
+      +        fs_mod: Any = sys.modules.get("pubrun.capture.filesystem")
+      +        if fs_mod is not None:
+      +            max_probes = getattr(fs_mod, "_MAX_LIVE_PROBES", 8)
+      +            fs_mod._live_probe_sem = threading.BoundedSemaphore(max_probes)
+      +    except Exception:
+      +        pass
+      +
+      +    try:
+      +        reconcile_base_mod: Any = sys.modules.get("pubrun.reconcile.base")
+      +        if reconcile_base_mod is not None:
+      +            reconcile_base_mod._DEFAULT_REGISTRY_LOCK = threading.RLock()
+      +            default_registry = getattr(reconcile_base_mod, "_DEFAULT_REGISTRY", None)
+      +            if default_registry is not None:
+      +                default_registry._lock = threading.RLock()
+      +    except Exception:
+      +        pass
+      @@ -270,6 +294,31 @@ def _after_fork_in_child() -> None:
+      +    try:
+      +        watcher = getattr(run, "resource_watcher", None)
+      +        if watcher is not None:
+      +            watcher._stop_event = threading.Event()
+      +            watcher._stop_event.set()
+      +            watcher._lock = threading.Lock()
+      +            run.resource_watcher = None
+      +    except Exception:
+      +        pass
+      +
+      +    try:
+      +        hw_done = threading.Event()
+      +        hw_done.set()
+      +        run._hardware_future_done = hw_done
+      +        run._hardware_thread = None
+      +    except Exception:
+      +        pass
+      +
+      +    try:
+      +        budget = getattr(run, "_file_io_budget", None)
+      +        if budget is not None:
+      +            budget._lock = threading.Lock()
+      +    except Exception:
+      +        pass
+      ```
+    - `python3 -m pytest tests/test_runtime_safety.py tests/test_reconcile_cli.py -q --no-cov`:
+      ```text
+      .................................................                        [100%]
+      49 passed in 10.88s
+      ```
+    - Includes passing `test_after_fork_in_child_resets_packages_filesystem_watcher_budget_and_reconcile_locks` and `test_plain_status_never_imports_reconcile_or_invokes_slurm_or_writes_sidecar`.
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted `git diff src/pubrun/writer.py src/pubrun/tracker.py src/pubrun/capture/console.py` showing `BaseException` cleanup/rollback paths (including `self.writer.unregister_atexit()` in `Run.__init__`), plus pasted `python -m pytest tests/test_writer.py tests/test_runtime_safety.py -q --no-cov` output verifying `KeyboardInterrupt` during `_atomic_json_write()`, `ConsoleInterceptor.start()`, and `Run.__init__` (`_bootstrap_engines`, `write_startup_manifest`, `register_root`) leaves zero `.tmp` files, zero leaked open log file descriptors, zero leaked `atexit` handlers, and restored `sys.stdout`/`sys.stderr` (code paths: `src/pubrun/writer.py::_atomic_json_write`, `src/pubrun/tracker.py::Run.__init__`, `src/pubrun/capture/console.py::ConsoleInterceptor.start`).
   - Observed evidence:
-  - Result: pending
+    - `src/pubrun/writer.py`: `_atomic_json_write` (lines 181-186) already unlinks `tmp_path` in `except BaseException:` from executed sibling plan `t2hiym` (commit `890c3ea`); preserved unmodified per the plan's Cross-cutting coordination rule.
+    - `git diff src/pubrun/capture/console.py`:
+      ```diff
+      @@ -692,6 +692,10 @@ class ConsoleInterceptor:
+                   self._cleanup_resources()
+                   self._started = False
+                   return False
+      +        except BaseException:
+      +            self._cleanup_resources()
+      +            self._started = False
+      +            raise
+      ```
+    - `git diff -w src/pubrun/tracker.py` (`Run.__init__` Phase 3 and `_bootstrap_engines` `BaseException` handlers): wraps `_bootstrap_engines()` through `_active_run = self` in `except BaseException:` latching `_finalization_started = True`, `_finalized = True`, `_hardware_write_closed = True`, `is_active = False`, and `_finalization_done.set()` under `_run_lock`, calling `self.writer.unregister_atexit()` when `self.writer is not None`, calling `self._rollback_owned_hooks(stage="rollback")`, and re-raising; plus localized `BaseException` guards in `_bootstrap_engines()` Steps 8, 9, and 10 so in-flight `ResourceWatcher`, `SignalExitCapture`, and `_HARDWARE_SEMAPHORE` permits cannot leak.
+    - `python3 -m pytest tests/test_writer.py tests/test_runtime_safety.py -q --no-cov`:
+      ```text
+      ............................................                             [100%]
+      44 passed in 5.73s
+      ```
+    - Includes passing `test_atomic_json_write_keyboard_interrupt_cleans_up_tmp_file`, `test_console_interceptor_start_keyboard_interrupt_cleans_up_streams_and_fds`, and `test_run_init_keyboard_interrupt_rolls_back_hooks_fds_lock_and_atexit[bootstrap|startup_manifest|register_root]`.
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted output of `python -m pytest tests/test_exec_runner.py tests/test_runtime_safety.py tests/test_writer.py tests/test_reconcile_cli.py -q --no-cov` AND pasted output of full `python -m pytest tests/ -q` showing all tests passing with zero failures or unexpected skips.
   - Observed evidence:
-  - Result: pending
+    - Targeted suite (`python3 -m pytest tests/test_exec_runner.py tests/test_runtime_safety.py tests/test_writer.py tests/test_reconcile_cli.py -q --no-cov`):
+      ```text
+      ........................................................................ [ 75%]
+      ........................                                                 [100%]
+      96 passed in 15.24s
+      ```
+    - Randomized targeted suite (`python3 -m pytest -p randomly tests/test_exec_runner.py tests/test_runtime_safety.py tests/test_writer.py tests/test_reconcile_cli.py -q --no-cov`):
+      ```text
+      ........................................................................ [ 75%]
+      ........................                                                 [100%]
+      96 passed in 16.15s
+      ```
+    - Full repository suite (`aw suite`, 6 workers, 3754 items):
+      ```text
+      ================= 3753 passed, 1 skipped in 175.45s (0:02:55) ==================
+      ```
+      (The single skip is the expected platform-guarded test on Linux; zero failures or unexpected skips.)
+    - Full package type check (`python3 -m mypy src/pubrun`): `Success: no issues found in 92 source files`.
+  - Result: pass
 
 ## Approval and execution gate
 

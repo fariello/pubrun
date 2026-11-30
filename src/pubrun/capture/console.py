@@ -692,6 +692,10 @@ class ConsoleInterceptor:
             self._cleanup_resources()
             self._started = False
             return False
+        except BaseException:
+            self._cleanup_resources()
+            self._started = False
+            raise
 
     def stop(self) -> Dict[str, Any]:
         """Restore original streams, close log files, and return capture metrics.

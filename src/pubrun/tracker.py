@@ -204,7 +204,31 @@ def _after_fork_in_child() -> None:
     try:
         pkg_mod: Any = sys.modules.get("pubrun.capture.packages")
         if pkg_mod is not None:
+            old_index = getattr(pkg_mod, "_CACHED_INDEX", None)
+            if old_index is not None:
+                old_index._files_lock = threading.Lock()
+            pkg_mod._CACHED_INDEX = None
+            pkg_mod._CACHED_FINGERPRINT = None
+            pkg_mod._CACHED_PROVIDER = None
             pkg_mod._CACHE_LOCK = threading.Lock()
+    except Exception:
+        pass
+
+    try:
+        fs_mod: Any = sys.modules.get("pubrun.capture.filesystem")
+        if fs_mod is not None:
+            max_probes = getattr(fs_mod, "_MAX_LIVE_PROBES", 8)
+            fs_mod._live_probe_sem = threading.BoundedSemaphore(max_probes)
+    except Exception:
+        pass
+
+    try:
+        reconcile_base_mod: Any = sys.modules.get("pubrun.reconcile.base")
+        if reconcile_base_mod is not None:
+            reconcile_base_mod._DEFAULT_REGISTRY_LOCK = threading.RLock()
+            default_registry = getattr(reconcile_base_mod, "_DEFAULT_REGISTRY", None)
+            if default_registry is not None:
+                default_registry._lock = threading.RLock()
     except Exception:
         pass
 
@@ -267,6 +291,31 @@ def _after_fork_in_child() -> None:
         run._errors_lock = threading.Lock()
         run._data_files_lock = threading.Lock()
         run._print_log_lock = threading.Lock()
+    except Exception:
+        pass
+
+    try:
+        watcher = getattr(run, "resource_watcher", None)
+        if watcher is not None:
+            watcher._stop_event = threading.Event()
+            watcher._stop_event.set()
+            watcher._lock = threading.Lock()
+            run.resource_watcher = None
+    except Exception:
+        pass
+
+    try:
+        hw_done = threading.Event()
+        hw_done.set()
+        run._hardware_future_done = hw_done
+        run._hardware_thread = None
+    except Exception:
+        pass
+
+    try:
+        budget = getattr(run, "_file_io_budget", None)
+        if budget is not None:
+            budget._lock = threading.Lock()
     except Exception:
         pass
 
@@ -788,75 +837,103 @@ class Run:
         # so an individual engine failure degrades only that section rather than
         # entering ghost mode. If an unexpected exception still escapes bootstrap,
         # latch finalized/inactive under _run_lock, roll back owned hooks and lock
-        # file, and enter ghost mode cleanly.
+        # file, and enter ghost mode cleanly. Non-Exception BaseException (such as
+        # KeyboardInterrupt) rolls back owned hooks, unregisters atexit, and
+        # re-raises.
         try:
-            self._bootstrap_engines()
-        except Exception as bootstrap_exc:
-            from pubrun.capture.redaction import format_safe_error_detail
-            from pubrun.core import _run_lock
+            try:
+                self._bootstrap_engines()
+            except Exception as bootstrap_exc:
+                from pubrun.capture.redaction import format_safe_error_detail
+                from pubrun.core import _run_lock
 
-            reason = format_safe_error_detail(bootstrap_exc, self.config)
-            with _run_lock:
+                reason = format_safe_error_detail(bootstrap_exc, self.config)
+                with _run_lock:
+                    self._finalization_started = True
+                    self._finalized = True
+                    self._hardware_write_closed = True
+                    self.is_active = False
+                    self._finalization_done.set()
+                self._rollback_owned_hooks(stage="rollback")
+                self._enter_ghost_mode(reason)
+                return
+            # ---------------------------------------------
+
+            # Wire up crash-safety and verify startup output is writable before
+            # registering atexit or publishing the active run.
+            self.writer = _get_dep("ArtifactWriter")(self)
+            startup_ok: Any = False
+            startup_err: Optional[str] = None
+            try:
+                startup_ok = self.writer.write_startup_manifest()
+            except Exception as write_exc:
+                from pubrun.capture.redaction import format_safe_error_detail
+                startup_err = format_safe_error_detail(write_exc, self.config)
+                startup_ok = False
+
+            if startup_ok is False or (
+                startup_ok is None and getattr(self.writer, "last_error", None) is not None
+            ):
+                # Output directory is unusable (e.g. read-only storage after mkdir).
+                # Latch _finalized under _run_lock FIRST so background threads cannot
+                # race with rollback, roll back all hooks/threads/handles this run
+                # owns, and enter ghost mode without registering atexit.
+                reason = (
+                    startup_err
+                    or getattr(self.writer, "last_error", None)
+                    or "unable to write startup manifest"
+                )
+                from pubrun.core import _run_lock
+                with _run_lock:
+                    self._finalization_started = True
+                    self._finalized = True
+                    self._hardware_write_closed = True
+                    self.is_active = False
+                    self._finalization_done.set()
+                self._rollback_owned_hooks(stage="rollback")
+                self._enter_ghost_mode(reason)
+                return
+
+            self.writer.register_atexit()
+
+            # Best-effort user-level run-root registration (NFS-safe single-stat fast path).
+            try:
+                from pubrun.roots import register_root
+                register_root(self.output_base_dir, source="auto", config=self.config)
+            except Exception as exc:
+                logging.getLogger("pubrun").debug("pubrun: root auto-registration skipped: %s", exc)
+
+            # Anchor t1: synchronous startup complete; observed tracked workload begins.
+            self._workload_start_mono = time.perf_counter()
+            self.workload_started_at_utc = time.time()
+
+            # Update global reference
+            _active_run = self
+        except BaseException:
+            try:
+                from pubrun.core import _run_lock
+                with _run_lock:
+                    self._finalization_started = True
+                    self._finalized = True
+                    self._hardware_write_closed = True
+                    self.is_active = False
+                    self._finalization_done.set()
+            except Exception:
                 self._finalization_started = True
                 self._finalized = True
                 self._hardware_write_closed = True
                 self.is_active = False
                 self._finalization_done.set()
-            self._rollback_owned_hooks(stage="rollback")
-            self._enter_ghost_mode(reason)
-            return
-        # ---------------------------------------------
-
-        # Wire up crash-safety and verify startup output is writable before
-        # registering atexit or publishing the active run.
-        self.writer = _get_dep("ArtifactWriter")(self)
-        startup_ok: Any = False
-        startup_err: Optional[str] = None
-        try:
-            startup_ok = self.writer.write_startup_manifest()
-        except Exception as write_exc:
-            from pubrun.capture.redaction import format_safe_error_detail
-            startup_err = format_safe_error_detail(write_exc, self.config)
-            startup_ok = False
-
-        if startup_ok is False or (
-            startup_ok is None and getattr(self.writer, "last_error", None) is not None
-        ):
-            # Output directory is unusable (e.g. read-only storage after mkdir).
-            # Latch _finalized under _run_lock FIRST so background threads cannot
-            # race with rollback, roll back all hooks/threads/handles this run
-            # owns, and enter ghost mode without registering atexit.
-            reason = (
-                startup_err
-                or getattr(self.writer, "last_error", None)
-                or "unable to write startup manifest"
-            )
-            from pubrun.core import _run_lock
-            with _run_lock:
-                self._finalization_started = True
-                self._finalized = True
-                self._hardware_write_closed = True
-                self.is_active = False
-                self._finalization_done.set()
-            self._rollback_owned_hooks(stage="rollback")
-            self._enter_ghost_mode(reason)
-            return
-
-        self.writer.register_atexit()
-
-        # Best-effort user-level run-root registration (NFS-safe single-stat fast path).
-        try:
-            from pubrun.roots import register_root
-            register_root(self.output_base_dir, source="auto", config=self.config)
-        except Exception as exc:
-            logging.getLogger("pubrun").debug("pubrun: root auto-registration skipped: %s", exc)
-
-        # Anchor t1: synchronous startup complete; observed tracked workload begins.
-        self._workload_start_mono = time.perf_counter()
-        self.workload_started_at_utc = time.time()
-
-        # Update global reference
-        _active_run = self
+            if self.writer is not None:
+                try:
+                    self.writer.unregister_atexit()
+                except Exception:
+                    pass
+            try:
+                self._rollback_owned_hooks(stage="rollback")
+            except Exception:
+                pass
+            raise
 
     # ------------------------------------------------------------------
     # Error recording, ghost mode, and transactional rollback helpers
@@ -1439,17 +1516,39 @@ class Run:
                 self.resource_watcher = None
                 detail = self._record_capture_error("resources", "bootstrap", exc)
                 self.resources_data = {"capture_state": {"status": "failed", "detail": detail}}
+            except BaseException:
+                if watcher is not None:
+                    try:
+                        watcher.stop()
+                    except Exception:
+                        pass
+                self.resource_watcher = None
+                raise
 
         # 9. Signal and exit-code capture (standard registration hook)
         if _signal_hooks and _section(capture_cfg, "signals").get("enabled", True):
+            sig_cap = None
             try:
                 sig_cap = _get_dep("SignalExitCapture")(config=self.config)
                 sig_cap.install()
                 self.signal_capture = sig_cap
             except Exception as exc:
+                if sig_cap is not None:
+                    try:
+                        sig_cap.uninstall()
+                    except Exception:
+                        pass
                 self.signal_capture = None
                 detail = self._record_capture_error("signals", "bootstrap", exc)
                 self.signals_data = {"capture_state": {"status": "failed", "detail": detail}}
+            except BaseException:
+                if sig_cap is not None:
+                    try:
+                        sig_cap.uninstall()
+                    except Exception:
+                        pass
+                self.signal_capture = None
+                raise
 
         # 10. Start deferred background hardware/host/filesystem capture after
         # synchronous Steps 5 through 9 complete, pre-loading its dependencies on
@@ -1471,89 +1570,102 @@ class Run:
                 self._hardware_thread = None
                 self._hardware_future_done.set()
             else:
-                # Best-effort main-thread pre-load before starting pubrun-hw.
-                # Each load is isolated so a broken or fault-injected module never
-                # leaks _HARDWARE_SEMAPHORE or escapes bootstrap into Ghost Mode.
-                import importlib as _importlib
-                for _preload_mod in (
-                    "pubrun.core",
-                    "pubrun.capture.console",
-                    "pubrun.capture.redaction",
-                    "pubrun.capture.signals",
-                    "pubrun.capture.filesystem",
-                    "pubrun.config",
-                    "pubrun._bootstrap",
-                    "tempfile",
-                ):
-                    if _preload_mod not in sys.modules:
+                hw_thread_started = False
+                try:
+                    # Best-effort main-thread pre-load before starting pubrun-hw.
+                    # Each load is isolated so a broken or fault-injected module never
+                    # leaks _HARDWARE_SEMAPHORE or escapes bootstrap into Ghost Mode.
+                    import importlib as _importlib
+                    for _preload_mod in (
+                        "pubrun.core",
+                        "pubrun.capture.console",
+                        "pubrun.capture.redaction",
+                        "pubrun.capture.signals",
+                        "pubrun.capture.filesystem",
+                        "pubrun.config",
+                        "pubrun._bootstrap",
+                        "tempfile",
+                    ):
+                        if _preload_mod not in sys.modules:
+                            try:
+                                _importlib.import_module(_preload_mod)
+                            except Exception:
+                                pass
+                    for _preload_dep in ("get_hardware", "get_host"):
                         try:
-                            _importlib.import_module(_preload_mod)
+                            _get_dep(_preload_dep)
                         except Exception:
                             pass
-                for _preload_dep in ("get_hardware", "get_host"):
-                    try:
-                        _get_dep(_preload_dep)
-                    except Exception:
-                        pass
 
-                def _collect_hardware() -> None:
-                    core_mod: Any = sys.modules.get("pubrun.core")
-                    if core_mod is not None and hasattr(core_mod, "_run_lock"):
-                        _run_lock = core_mod._run_lock
-                    else:
-                        from pubrun.core import _run_lock
+                    def _collect_hardware() -> None:
+                        core_mod: Any = sys.modules.get("pubrun.core")
+                        if core_mod is not None and hasattr(core_mod, "_run_lock"):
+                            _run_lock = core_mod._run_lock
+                        else:
+                            from pubrun.core import _run_lock
 
-                    hw_start = time.perf_counter()
-                    try:
+                        hw_start = time.perf_counter()
                         try:
-                            self._collect_hardware_section()
-                            self._collect_host_and_filesystem()
+                            try:
+                                self._collect_hardware_section()
+                                self._collect_host_and_filesystem()
+                            finally:
+                                self._background_hardware_seconds = max(
+                                    0.0, time.perf_counter() - hw_start
+                                )
+                                if self._hardware_future_done is not None:
+                                    self._hardware_future_done.set()
+
+                            # Coalesced refresh: skip when the initial startup write already
+                            # included completed hardware data or when the run is inactive or
+                            # finalized. Always acquire _run_lock before _write_lock.
+                            try:
+                                with _run_lock:
+                                    writer = getattr(self, "writer", None)
+                                    if (
+                                        writer is not None
+                                        and self.is_active
+                                        and not self._finalized
+                                        and not getattr(writer, "_startup_included_hardware", False)
+                                    ):
+                                        writer.write_startup_manifest(is_refresh=True)
+                            except Exception:
+                                pass  # Best-effort
                         finally:
-                            self._background_hardware_seconds = max(
-                                0.0, time.perf_counter() - hw_start
-                            )
-                            if self._hardware_future_done is not None:
-                                self._hardware_future_done.set()
+                            try:
+                                sem.release()
+                            except ValueError:
+                                pass
 
-                        # Coalesced refresh: skip when the initial startup write already
-                        # included completed hardware data or when the run is inactive or
-                        # finalized. Always acquire _run_lock before _write_lock.
-                        try:
-                            with _run_lock:
-                                writer = getattr(self, "writer", None)
-                                if (
-                                    writer is not None
-                                    and self.is_active
-                                    and not self._finalized
-                                    and not getattr(writer, "_startup_included_hardware", False)
-                                ):
-                                    writer.write_startup_manifest(is_refresh=True)
-                        except Exception:
-                            pass  # Best-effort
-                    finally:
+                    self._hardware_thread = _threading.Thread(
+                        target=_collect_hardware, daemon=True, name="pubrun-hw"
+                    )
+                    try:
+                        self._hardware_thread.start()
+                        hw_thread_started = True
+                    except Exception as exc:
                         try:
                             sem.release()
                         except ValueError:
                             pass
-
-                self._hardware_thread = _threading.Thread(
-                    target=_collect_hardware, daemon=True, name="pubrun-hw"
-                )
-                try:
-                    self._hardware_thread.start()
-                except Exception as exc:
-                    try:
-                        sem.release()
-                    except ValueError:
-                        pass
-                    detail = self._record_capture_error("hardware", "bootstrap", exc)
-                    self._record_capture_error("host", "bootstrap", exc, warn=False)
-                    self._record_capture_error("filesystem", "bootstrap", exc, warn=False)
-                    self.hardware_data = {"capture_state": {"status": "failed", "detail": detail}}
-                    self.host_data = {"capture_state": {"status": "failed", "detail": detail}}
-                    self.filesystem_data = {"capture_state": {"status": "failed", "detail": detail}}
-                    self._hardware_thread = None
-                    self._hardware_future_done.set()
+                        hw_thread_started = True
+                        detail = self._record_capture_error("hardware", "bootstrap", exc)
+                        self._record_capture_error("host", "bootstrap", exc, warn=False)
+                        self._record_capture_error("filesystem", "bootstrap", exc, warn=False)
+                        self.hardware_data = {"capture_state": {"status": "failed", "detail": detail}}
+                        self.host_data = {"capture_state": {"status": "failed", "detail": detail}}
+                        self.filesystem_data = {"capture_state": {"status": "failed", "detail": detail}}
+                        self._hardware_thread = None
+                        self._hardware_future_done.set()
+                except BaseException:
+                    if not hw_thread_started:
+                        try:
+                            sem.release()
+                        except ValueError:
+                            pass
+                        self._hardware_thread = None
+                        self._hardware_future_done.set()
+                    raise
 
     def _merge_and_migrate(self, overrides: Dict[str, Any]) -> None:
         """Merge new overrides into a running config. Migrates the run directory

@@ -1241,3 +1241,320 @@ def test_resource_watcher_bounds_linux_rparen_and_windows_ctypes_cache(
         assert all(t is resources_mod._PROCESS_MEMORY_COUNTERS for t in seen_struct_types)
     finally:
         resources_mod._WIN_RSS_API = None
+
+
+def test_after_fork_in_child_resets_packages_filesystem_watcher_budget_and_reconcile_locks(
+    tmp_path: Path,
+) -> None:
+    """_after_fork_in_child resets held locks/permits/events and never imports pubrun.reconcile."""
+    import threading
+    from types import SimpleNamespace
+
+    import pubrun.capture.file_io as file_io_mod
+    import pubrun.capture.filesystem as fs_mod
+    import pubrun.capture.packages as pkg_mod
+    import pubrun.tracker as tracker_mod
+
+    # 1. Verify _after_fork_in_child never imports pubrun.reconcile when unloaded.
+    src_dir = str(Path(__file__).resolve().parent.parent / "src")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = src_dir + os.pathsep + env.get("PYTHONPATH", "")
+    sub = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; import pubrun.tracker as t; "
+                "assert 'pubrun.reconcile' not in sys.modules; "
+                "assert 'pubrun.reconcile.base' not in sys.modules; "
+                "t._after_fork_in_child(); "
+                "assert 'pubrun.reconcile' not in sys.modules; "
+                "assert 'pubrun.reconcile.base' not in sys.modules"
+            ),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert sub.returncode == 0, f"stdout={sub.stdout}\nstderr={sub.stderr}"
+
+    # 2. Simulate held locks/semaphores/events across packages, filesystem, run, and reconcile.base.
+    import pubrun.reconcile.base as reconcile_base_mod
+
+    saved_active = tracker_mod._active_run
+    saved_pkg_index = pkg_mod._CACHED_INDEX
+    saved_pkg_fp = pkg_mod._CACHED_FINGERPRINT
+    saved_pkg_prov = pkg_mod._CACHED_PROVIDER
+    saved_rec_lock = reconcile_base_mod._DEFAULT_REGISTRY_LOCK
+    saved_reg_lock = reconcile_base_mod._DEFAULT_REGISTRY._lock
+
+    held_ready = threading.Event()
+    release_held = threading.Event()
+
+    old_index = pkg_mod._DistributionIndex(
+        fingerprint=("fake",),
+        by_normalized_name={},
+        module_to_dists={},
+        metadata_errors=(),
+    )
+    old_stop_event = threading.Event()
+    old_watcher = SimpleNamespace(
+        _stop_event=old_stop_event,
+        _lock=threading.Lock(),
+    )
+    old_hw_event = threading.Event()
+    budget = file_io_mod.FileIoBudgetTracker()
+    fake_run = SimpleNamespace(
+        resource_watcher=old_watcher,
+        _hardware_future_done=old_hw_event,
+        _hardware_thread=object(),
+        _file_io_budget=budget,
+    )
+
+    def _hold_all() -> None:
+        # Hold RLocks and Event internal condition locks in a background thread so
+        # any attempt on the calling thread to acquire or call .set() on the old
+        # objects would deadlock.
+        with reconcile_base_mod._DEFAULT_REGISTRY_LOCK:
+            with reconcile_base_mod._DEFAULT_REGISTRY._lock:
+                with old_stop_event._cond:
+                    with old_hw_event._cond:
+                        held_ready.set()
+                        release_held.wait(timeout=10.0)
+
+    holder = threading.Thread(target=_hold_all, daemon=True)
+    try:
+        pkg_mod._CACHED_INDEX = old_index
+        pkg_mod._CACHED_FINGERPRINT = ("fake",)
+        pkg_mod._CACHED_PROVIDER = object()
+        assert old_index._files_lock.acquire(blocking=False)
+        assert pkg_mod._CACHE_LOCK.acquire(blocking=False)
+
+        # Exhaust all permits from _live_probe_sem.
+        for _ in range(fs_mod._MAX_LIVE_PROBES):
+            assert fs_mod._live_probe_sem.acquire(blocking=False)
+        assert fs_mod._live_probe_sem.acquire(blocking=False) is False
+
+        assert old_watcher._lock.acquire(blocking=False)
+        assert budget._lock.acquire(blocking=False)
+
+        holder.start()
+        assert held_ready.wait(timeout=5.0)
+
+        tracker_mod._active_run = fake_run  # type: ignore[assignment]
+        tracker_mod._after_fork_in_child()
+
+        # Packages cache cleared and both locks replaced and immediately usable.
+        assert pkg_mod._CACHED_INDEX is None
+        assert pkg_mod._CACHED_FINGERPRINT is None
+        assert pkg_mod._CACHED_PROVIDER is None
+        assert pkg_mod._CACHE_LOCK.acquire(blocking=False)
+        pkg_mod._CACHE_LOCK.release()
+        assert old_index._files_lock.acquire(blocking=False)
+        old_index._files_lock.release()
+
+        # Filesystem live-probe semaphore restored to full capacity.
+        for _ in range(fs_mod._MAX_LIVE_PROBES):
+            assert fs_mod._live_probe_sem.acquire(blocking=False)
+        assert fs_mod._live_probe_sem.acquire(blocking=False) is False
+        for _ in range(fs_mod._MAX_LIVE_PROBES):
+            fs_mod._live_probe_sem.release()
+
+        # ResourceWatcher disarmed with fresh set Event (old held Event untouched) and fresh lock.
+        assert fake_run.resource_watcher is None
+        assert old_watcher._stop_event is not old_stop_event
+        assert old_watcher._stop_event.is_set()
+        assert old_watcher._lock.acquire(blocking=False)
+        old_watcher._lock.release()
+
+        # Hardware future Event replaced and set; thread ref cleared.
+        assert fake_run._hardware_future_done is not old_hw_event
+        assert fake_run._hardware_future_done.is_set()
+        assert fake_run._hardware_thread is None
+
+        # FileIoBudgetTracker lock replaced and usable.
+        assert budget._lock.acquire(blocking=False)
+        budget._lock.release()
+
+        # Reconcile base locks replaced and immediately acquirable while old ones are held.
+        assert reconcile_base_mod._DEFAULT_REGISTRY_LOCK.acquire(blocking=False)
+        reconcile_base_mod._DEFAULT_REGISTRY_LOCK.release()
+        assert reconcile_base_mod._DEFAULT_REGISTRY._lock.acquire(blocking=False)
+        reconcile_base_mod._DEFAULT_REGISTRY._lock.release()
+    finally:
+        release_held.set()
+        holder.join(timeout=5.0)
+        tracker_mod._active_run = saved_active
+        pkg_mod._CACHED_INDEX = saved_pkg_index
+        pkg_mod._CACHED_FINGERPRINT = saved_pkg_fp
+        pkg_mod._CACHED_PROVIDER = saved_pkg_prov
+        pkg_mod._CACHE_LOCK = threading.Lock()
+        fs_mod._live_probe_sem = threading.BoundedSemaphore(fs_mod._MAX_LIVE_PROBES)
+        reconcile_base_mod._DEFAULT_REGISTRY_LOCK = saved_rec_lock
+        reconcile_base_mod._DEFAULT_REGISTRY._lock = saved_reg_lock
+
+
+def test_console_interceptor_start_keyboard_interrupt_cleans_up_streams_and_fds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """KeyboardInterrupt inside ConsoleInterceptor.start restores streams and closes log FDs."""
+    import faulthandler
+    from pubrun.capture.console import ConsoleInterceptor
+
+    orig_stdout = sys.stdout
+    orig_stderr = sys.stderr
+
+    # Case 1: KeyboardInterrupt while opening stderr.log (after stdout.log opened).
+    opened_logs = []
+    real_open = open
+
+    def _interrupt_on_stderr_open(file, mode="r", *args, **kwargs):
+        if str(file).endswith("stderr.log"):
+            raise KeyboardInterrupt("interrupt on stderr.log open")
+        fh = real_open(file, mode, *args, **kwargs)
+        if str(file).endswith("stdout.log"):
+            opened_logs.append(fh)
+        return fh
+
+    monkeypatch.setattr("builtins.open", _interrupt_on_stderr_open)
+    ci1 = ConsoleInterceptor(tmp_path, "basic")
+    with pytest.raises(KeyboardInterrupt, match="interrupt on stderr.log open"):
+        ci1.start()
+    assert ci1._started is False
+    assert ci1.stdout_log is None
+    assert ci1.stderr_log is None
+    assert len(opened_logs) == 1 and opened_logs[0].closed
+    assert sys.stdout is orig_stdout
+    assert sys.stderr is orig_stderr
+
+    # Case 2: KeyboardInterrupt during faulthandler.enable (after both streams replaced).
+    opened_logs_2 = []
+
+    def _track_both_opens(file, mode="r", *args, **kwargs):
+        fh = real_open(file, mode, *args, **kwargs)
+        if str(file).endswith(("stdout.log", "stderr.log")):
+            opened_logs_2.append(fh)
+        return fh
+
+    monkeypatch.setattr("builtins.open", _track_both_opens)
+    monkeypatch.setattr(faulthandler, "is_enabled", lambda: False)
+
+    def _interrupt_faulthandler(*args, **kwargs):
+        raise KeyboardInterrupt("interrupt during faulthandler.enable")
+
+    monkeypatch.setattr(faulthandler, "enable", _interrupt_faulthandler)
+    ci2 = ConsoleInterceptor(tmp_path, "standard")
+    with pytest.raises(KeyboardInterrupt, match="interrupt during faulthandler.enable"):
+        ci2.start()
+
+    assert ci2._started is False
+    assert ci2.stdout_log is None
+    assert ci2.stderr_log is None
+    assert len(opened_logs_2) == 2 and all(fh.closed for fh in opened_logs_2)
+    assert sys.stdout is orig_stdout
+    assert sys.stderr is orig_stderr
+
+
+@pytest.mark.parametrize("stage", ["bootstrap", "startup_manifest", "register_root"])
+def test_run_init_keyboard_interrupt_rolls_back_hooks_fds_lock_and_atexit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    """KeyboardInterrupt in Run.__init__ rolls back hooks, closes FDs, removes lock, and unregisters atexit."""
+    import atexit
+    import pubrun.roots as roots_mod
+    import pubrun.tracker as tracker_mod
+    from pubrun.capture.subprocesses import SubprocessSpy
+    from pubrun.writer import ArtifactWriter
+
+    orig_stdout = sys.stdout
+    orig_stderr = sys.stderr
+    saved_active = tracker_mod._active_run
+    tracker_mod._active_run = None
+
+    registered_atexit: list = []
+    unregistered_atexit: list = []
+    real_atexit_reg = atexit.register
+    real_atexit_unreg = atexit.unregister
+
+    def _spy_register(fn, *args, **kwargs):
+        registered_atexit.append(fn)
+        return real_atexit_reg(fn, *args, **kwargs)
+
+    def _spy_unregister(fn):
+        unregistered_atexit.append(fn)
+        return real_atexit_unreg(fn)
+
+    monkeypatch.setattr(atexit, "register", _spy_register)
+    monkeypatch.setattr(atexit, "unregister", _spy_unregister)
+
+    opened_log_fhs = []
+    real_open = open
+
+    def _track_log_open(file, mode="r", *args, **kwargs):
+        fh = real_open(file, mode, *args, **kwargs)
+        if str(file).endswith(("stdout.log", "stderr.log", "events.jsonl")):
+            opened_log_fhs.append(fh)
+        return fh
+
+    monkeypatch.setattr("builtins.open", _track_log_open)
+
+    if stage == "bootstrap":
+        from pubrun.capture.signals import SignalExitCapture
+
+        def _interrupt_sig_install(self_sig):
+            raise KeyboardInterrupt("interrupt in _bootstrap_engines")
+
+        monkeypatch.setattr(SignalExitCapture, "install", _interrupt_sig_install)
+    elif stage == "startup_manifest":
+
+        def _interrupt_startup(self_writer, *args, **kwargs):
+            raise KeyboardInterrupt("interrupt in write_startup_manifest")
+
+        monkeypatch.setattr(ArtifactWriter, "write_startup_manifest", _interrupt_startup)
+    elif stage == "register_root":
+
+        def _interrupt_register_root(*args, **kwargs):
+            raise KeyboardInterrupt("interrupt in register_root")
+
+        monkeypatch.setattr(roots_mod, "register_root", _interrupt_register_root)
+
+    out_dir = tmp_path / f"runs_{stage}"
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            tracker_mod.Run(
+                overrides={
+                    "core": {"output_dir": str(out_dir)},
+                    "console": {"capture_mode": "basic", "non_tty_mode": "basic"},
+                    "events": {"enabled": True},
+                    "capture": {
+                        "hardware": {"depth": "off"},
+                        "subprocesses": {"enabled": True},
+                        "resources": {"depth": "off"},
+                    },
+                }
+            )
+
+        assert tracker_mod._active_run is None
+        assert sys.stdout is orig_stdout
+        assert sys.stderr is orig_stderr
+        assert SubprocessSpy._installed is False
+        assert len(opened_log_fhs) >= 2
+        assert all(fh.closed for fh in opened_log_fhs)
+
+        run_dirs = [p for p in out_dir.iterdir() if p.is_dir() and p.name.startswith("pubrun-")]
+        assert len(run_dirs) == 1
+        assert not (run_dirs[0] / ".pubrun.lock").exists()
+
+        if stage == "register_root":
+            assert len(registered_atexit) == 1
+            assert registered_atexit[0] in unregistered_atexit
+        else:
+            assert registered_atexit == []
+    finally:
+        # Ensure clean global state for subsequent tests.
+        for fn in registered_atexit:
+            real_atexit_unreg(fn)
+        tracker_mod._active_run = saved_active
+        sys.stdout = orig_stdout
+        sys.stderr = orig_stderr
