@@ -6,7 +6,7 @@
 - Scope: Coordination of three ordered, file-disjoint child plans for Set `a1128-compat`: `lmu6rh` (Order 01: bundle schema alignment and host-path redaction), `mcm1er` (Order 02: Windows and macOS capture, liveness, filesystem `WinDLL`, and `pubrun exec` resolution seams), and `hs7ist` (Order 03: Windows case-insensitive path keys, `pubrun report` alias parity and doc sync, Python 3.10 `mypy` compatibility and CI gate, and whole-Set validation). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-a1128-compat-00-d6gyw9-compatibility-assessment-remediation-set.ipd.md
 - Item-Dependencies: executed:lmu6rh, executed:mcm1er, executed:hs7ist
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -20,11 +20,13 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: d6gyw9
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE; no findings
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005

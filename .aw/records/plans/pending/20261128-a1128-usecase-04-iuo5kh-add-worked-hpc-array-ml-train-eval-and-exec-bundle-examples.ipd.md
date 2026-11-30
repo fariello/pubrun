@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, README.md, docs/research-use.md, CHANGELOG.md, tests/test_examples_smoke.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -16,11 +16,13 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: iuo5kh
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-014 (13 fixed, 1 deferred: PR-014, orchestrator `vyqd2t` Scope-Paths lacks the two added doc paths); split E-04 into E-04 (README and docs) and E-05 (smoke test and harness run); review record `.aw/records/reviews/20261128-a1128-usecase-04-iuo5kh-add-worked-hpc-array-ml-train-eval-and-exec-bundle-examples.review.md`.

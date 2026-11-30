@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun); coordinates child IPDs 8uh9hj, d30p1u, and 6i97se with zero direct code edits
 - Scope-Paths: .aw/records/plans/pending/20261128-a1128-perf-00-9ptewu-performance-optimization-set-startup-hot-paths-bundle-redact.ipd.md
 - Item-Dependencies: executed:8uh9hj, executed:d30p1u, executed:6i97se
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,11 +19,13 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: 9ptewu
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-007
 - 2026-11-30 coverage pass (aw oc run): fingerprint 0407c9cdf309, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-30 coverage fail (aw oc run): fingerprint 6a9e8c06ae38, model uri/its_direct/pt3-claude-opus-5.5-1m-us

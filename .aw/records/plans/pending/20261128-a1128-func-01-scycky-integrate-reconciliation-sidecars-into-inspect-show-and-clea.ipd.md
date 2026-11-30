@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, tests/test_reconcile_consumers.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: feature
@@ -16,11 +16,13 @@
 - Highest E allocated: 06
 - Author: Antigravity
 - Id: scycky
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010; review record `.aw/records/reviews/20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.review.md`
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002

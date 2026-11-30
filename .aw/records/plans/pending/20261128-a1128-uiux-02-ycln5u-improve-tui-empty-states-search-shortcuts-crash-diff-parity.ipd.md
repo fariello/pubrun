@@ -6,7 +6,7 @@
 - Scope: TUI empty states, keyboard navigation, CLI parity, config provenance, and safe rendering (`src/pubrun/tui/`)
 - Scope-Paths: src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/resources.py, src/pubrun/tui/widgets/actions.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:dri5dn
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -16,9 +16,11 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: ycln5u
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-005, PR-006, PR-007, PR-008, PR-009
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004

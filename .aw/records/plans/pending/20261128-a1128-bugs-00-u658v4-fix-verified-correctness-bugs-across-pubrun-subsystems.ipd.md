@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/_bootstrap.py, src/pubrun/core.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/roots.py, src/pubrun/capture/file_io.py, src/pubrun/capture/signals.py, src/pubrun/capture/console.py, src/pubrun/capture/resources.py, src/pubrun/capture/liveness.py, src/pubrun/capture/redaction.py, src/pubrun/capture/invocation.py, src/pubrun/capture/subprocesses.py, src/pubrun/bundle/redact.py, src/pubrun/bundle/share_safety.py, src/pubrun/reconcile/engine.py, src/pubrun/reconcile/slurm.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/base.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/exec_wrapper/runner.py, src/pubrun/__main__.py, src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, src/pubrun/report/utils.py, src/pubrun/report/reproducibility.py, src/pubrun/analysis/diff.py, src/pubrun/analysis/regression.py, src/pubrun/analysis/render.py, src/pubrun/_bench/harness.py, src/pubrun/tui/app.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/widgets/resources.py, docs/functional_spec.md, docs/hpc.md, docs/manifest.md, tests/test_core_lifecycle_bugs.py, tests/test_import_modes.py, tests/test_capture_engine_bugs.py, tests/test_redaction.py, tests/test_invocation.py, tests/test_capture.py, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_export.py, tests/test_reconcile_core.py, tests/test_reconcile_slurm.py, tests/test_exec_runner.py, tests/test_report_checks_bugs.py, tests/test_structured_read_builders.py, tests/test_cli_diff_bugs.py, tests/test_cli_negative_paths.py, tests/test_bench_command.py, tests/test_tui_bugs.py, tests/test_tui_widgets.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,11 +19,13 @@
 - Highest E allocated: 08
 - Author: Antigravity
 - Id: u658v4
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203, PR-204
 - 2026-11-30 coverage pass (aw oc run): fingerprint e9ecc5033a3a, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.

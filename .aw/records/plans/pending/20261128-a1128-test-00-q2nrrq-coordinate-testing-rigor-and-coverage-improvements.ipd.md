@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: none
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,11 +19,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: q2nrrq
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-006
 - 2026-11-30 coverage pass (aw oc run): fingerprint a9370a8d5d30, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.

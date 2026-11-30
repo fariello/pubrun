@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: .github/workflows/ci.yml, pyproject.toml, CONTRIBUTING.md
 - Item-Dependencies: executed:nnx2ae, executed:8h0pq4, executed:z1mzab
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
@@ -16,11 +16,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: vslh3s
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004..PR-006
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003

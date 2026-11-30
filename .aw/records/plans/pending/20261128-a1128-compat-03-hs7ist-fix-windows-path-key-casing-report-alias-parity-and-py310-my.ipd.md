@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/reconcile/engine.py, src/pubrun/__main__.py, src/pubrun/capture/file_io.py, src/pubrun/__init__.py, .github/workflows/ci.yml, docs/cli.md, docs/functional_spec.md, tests/test_reconcile_core.py, tests/test_file_io_provenance.py, tests/test_compatibility.py
 - Item-Dependencies: executed:lmu6rh, executed:mcm1er
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Short-Description: Apply normcase to Windows path keys, restore report alias options, fix __init__.py toml_mod redef, and add mypy --python-version 3.10 in CI.
@@ -17,11 +17,13 @@
 - Highest E allocated: 08
 - Author: Antigravity
 - Id: hs7ist
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009

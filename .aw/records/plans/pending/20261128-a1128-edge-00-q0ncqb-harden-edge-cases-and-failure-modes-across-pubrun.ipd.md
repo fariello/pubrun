@@ -6,7 +6,7 @@
 - Scope: Coordination of nine subsystem-focused child plans in Set `a1128-edge` (`8g5pa9`, `piuxhc`, `kvwplo`, `7q60g8`, `nigkvw`, `wr3nlm`, `av9iix`, `9y3v5i`, `386ej4`). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-a1128-edge-00-q0ncqb-harden-edge-cases-and-failure-modes-across-pubrun.ipd.md
 - Item-Dependencies: executed:8g5pa9, executed:piuxhc, executed:kvwplo, executed:7q60g8, executed:nigkvw, executed:wr3nlm, executed:av9iix, executed:9y3v5i, executed:386ej4
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,11 +19,13 @@
 - Highest E allocated: 09
 - Author: Antigravity
 - Id: q0ncqb
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
 - 2026-11-30 coverage pass (aw agy run): fingerprint c0a46d790f51, model by host-default
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.

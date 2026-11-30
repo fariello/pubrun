@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: none
 - Item-Dependencies: executed:3x0j7d, executed:ykk38s, executed:499yzi, executed:x4ggi3
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,11 +19,13 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 39h53h
+- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203
 - 2026-11-30 coverage pass (aw oc run): fingerprint 927a02915fa3, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-30 coverage pass (aw oc run): fingerprint 231005f43233, model uri/its_direct/pt3-claude-opus-5.5-1m-us
