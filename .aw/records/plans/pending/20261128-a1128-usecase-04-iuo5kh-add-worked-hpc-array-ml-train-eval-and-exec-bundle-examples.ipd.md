@@ -90,7 +90,7 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
 
 ### Task group 1: Author three runnable offline worked examples
 
-- [ ] E-01 Create `examples/13_hpc_array_meta_ref.py`, a simulated Slurm job array with a shared parent snapshot.
+- [x] E-01 Create `examples/13_hpc_array_meta_ref.py`, a simulated Slurm job array with a shared parent snapshot.
   - Depends on: none
   - Steps, in order:
     1. Create a subdirectory `hpc_project/` under the working directory. Write `hpc_project/.pubrun.toml` containing `[report]` and `meta_ref_allowed_dirs = [<json.dumps of the absolute hpc_project path>]`. This allowlist is required: without it, `src/pubrun/report/utils.py::_is_meta_ref_allowed` refuses a snapshot outside the child run's own directory, and hydration reports `blocked_by_policy` (measured at review).
@@ -103,9 +103,9 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
     6. Run `python -m pubrun diff <task 0 run_dir> <task 1 run_dir> --json` and require exit 0 and that the changed keys include `scheduler.array_task_id`.
     7. Print a short human-readable summary of steps 4 to 6, then `[PASS]`.
   - Expected outcome: `python examples/13_hpc_array_meta_ref.py`, run in an empty temporary directory with `PYTHONPATH=src`, exits 0 and prints `[PASS]`. Three task manifests exist under `runs/`, and no `.pubrun.toml` exists in the working directory itself. A review prototype of steps 1 to 6 passed in about 2 seconds on CPython 3.12.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Create `examples/14_ml_train_eval.py`, an offline training and evaluation workflow with two variants.
+- [x] E-02 Create `examples/14_ml_train_eval.py`, an offline training and evaluation workflow with two variants.
   - Depends on: none
   - Steps, in order:
     1. Set `os.environ["PUBRUN_AUTO_START"] = "false"` before `import pubrun`, or import `pubrun.noauto`, so no extra auto-started run wraps the script.
@@ -116,9 +116,9 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
     6. Read `eval_summary.json` from both run directories, require that the tuned MSE is lower than the baseline MSE, print both values, then print `[PASS]`.
   - Note: `pubrun.diff` compares manifests. Annotations are stored in each run's `events.jsonl`, not in the manifest, so the hyperparameter difference does not appear in the diff result (measured at review). The script shows the hyperparameters through `eval_summary.json` and must not claim that `diff` reports them.
   - Expected outcome: `python examples/14_ml_train_eval.py` exits 0, prints `[PASS]`, writes two completed manifests under `runs/`, and prints the phase list and both MSE values. A review prototype of steps 2 to 6 passed on CPython 3.12.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Create `examples/15_exec_and_bundle.py`, a wrapped pipeline step exported as a verified share-safe bundle.
+- [x] E-03 Create `examples/15_exec_and_bundle.py`, a wrapped pipeline step exported as a verified share-safe bundle.
   - Depends on: none
   - Steps, in order:
     1. Write a small input file (for example `exec_demo/input.csv`) in a subdirectory the example owns.
@@ -129,25 +129,25 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
     6. Run `python -m pubrun bundle --verify exec_demo/bundle.zip --json`. Require exit 0, `valid` true, `share_safe` true, and an empty `share_safety_findings` list.
     7. Open the archive with `zipfile` and decode each member as Unicode Transformation Format 8-bit (UTF-8). Require that no member contains the dummy secret value as a substring. Inspect the bundled `manifest.json` inside the archive and require that `host.hostname` (if present) is `"[REDACTED]"` and `process.user.username` (if present) is redacted. Gather local identity needles by calling `getpass.getuser()` and `socket.gethostname()` inside `try/except Exception` (container-safe), keeping only names with length `>= 3` whose lowercase is not in `{"unknown", "localhost", "local"}` (matching `src/pubrun/bundle/share_safety.py::_DEGENERATE_IDENTITY_LOWER`). For each kept name, require no whole-word match (`(?<![A-Za-z0-9_])` + `re.escape(name)` + `(?![A-Za-z0-9_])`, matching `src/pubrun/bundle/share_safety.py::_matches_identity_needles`) in any JSON string value of `.json`/`.jsonl` members (walking values so JSON schema keys like `"user"` or `"host"` never cause false hits) or in any non-JSON member's text. Print the member list, then `[PASS]`.
   - Expected outcome: `python examples/15_exec_and_bundle.py` exits 0, prints `[PASS]`, creates an `exec` run manifest under `runs/`, and writes a verified share-safe `exec_demo/bundle.zip`. A review prototype of steps 3 to 7 passed on CPython 3.12: the bundle held 5 members and contained neither the secret, the username, nor the hostname, while the raw manifest contained the username and hostname.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Document the examples and validate them under both harnesses
 
-- [ ] E-04 Update the user documentation that lists the examples.
+- [x] E-04 Update the user documentation that lists the examples.
   - Depends on: E-01, E-02, E-03
   - `README.md`, section "Examples": replace the two bullets "**An HPC array job:** no dedicated worked example yet; ..." and "**An ML training and evaluation run:** no dedicated worked example yet; ..." with links to `examples/13_hpc_array_meta_ref.py` and `examples/14_ml_train_eval.py`, keeping the `docs/hpc.md` link on the HPC bullet. Add one bullet for `examples/15_exec_and_bundle.py` (wrapping a non-Python step and sharing the result). Change "(`00_*` through `12_*`, plus a `verify_all.py` harness)" to "`00_*` through `15_*`" (or the highest numbered example present at execution time). Use the same absolute GitHub URL form as the neighbouring bullets.
   - `docs/research-use.md`: change "(`00_auto_start.py` through `12_external_file_provenance.py`, all 13 numbered scripts)" to name `15_exec_and_bundle.py` and the current total count of `examples/[0-9]*.py` scripts (16 at authoring time).
   - `CHANGELOG.md`, `## [Unreleased]` > `### Documentation`: add one entry naming the three new examples.
   - Write no em dash and no en dash in any added or changed line (`AGENTS.md` dash rule for user-facing prose).
   - Expected outcome: no "no dedicated worked example yet" text remains in `README.md`; all three files name the new examples; the dash check below finds nothing.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Run both example harnesses and confirm that they pick up the new examples.
+- [x] E-05 Run both example harnesses and confirm that they pick up the new examples.
   - Depends on: E-01, E-02, E-03
   - `tests/test_examples_smoke.py` collects `examples/[0-9]*.py` by glob, so it needs no edit to find the new scripts. Edit it only if a run shows that it cannot check one of them; a behavior assertion added there must call the script and check its output, never read the script's source text (`AGENTS.md`, "TEST OUTCOMES, NOT CODE STRUCTURE"). If no edit is needed, acknowledge the declared path at finalization with `--scope-ack`.
   - Run `python -m pytest tests/test_examples_smoke.py -v --no-cov` and `python examples/verify_all.py`.
   - Expected outcome: every numbered example collected from `examples/[0-9]*.py` at execution time passes under `tests/test_examples_smoke.py` with zero failures and zero skips (16 at authoring time), explicitly including `13_hpc_array_meta_ref.py`, `14_ml_train_eval.py`, and `15_exec_and_bundle.py`. `verify_all.py` reports every script, including the three new ones and `minimal-research-workflow/analysis.py`, with no `[FAIL]` line and exit 0.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -207,30 +207,237 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: paste the output of `python <repo>/examples/13_hpc_array_meta_ref.py` run in an empty temporary directory with `PYTHONPATH=<repo>/src`, showing the array rollup (`array_groups`), `--job` drill-down, hydration, and diff summary lines, `[PASS]`, and exit code 0. Paste `ls runs` (3 run directories) and the result of checking that no `.pubrun.toml` exists in that working directory. Paste `grep -n "pubrun snapshot" examples/13_hpc_array_meta_ref.py` with no match.
   - Observed evidence:
-  - Result: pending
+    ```text
+    Testing 13_hpc_array_meta_ref...
+      array_groups rollup: array_job_id=990013, task_count=3
+      --job drill-down: matched_runs=3, array_task_ids=['0', '1', '2']
+      show hydration: status=hydrated, inherited_sections=['packages', 'git']
+      diff changed scheduler keys: ['scheduler.array_task_id', 'scheduler.job_id']
+    [PASS] PASS: 13_hpc_array_meta_ref.py
+    V01_EXIT=0
+    --- ls runs ---
+    pubrun-inline-20261130T164808Z-741776-3fc980d9
+    pubrun-inline-20261130T164808Z-741784-cf8712a8
+    pubrun-inline-20261130T164808Z-741792-f47027bb
+    --- root .pubrun.toml check ---
+    no .pubrun.toml in working directory (exit 0)
+    --- grep pubrun snapshot ---
+    GREP_SNAPSHOT_EXIT=1
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: paste the output of `python <repo>/examples/14_ml_train_eval.py` run in an empty temporary directory, showing the phase names `data_prep`, `train`, `eval`, both MSE values with the tuned value lower, `[PASS]`, and exit code 0. Paste `ls runs` showing 2 run directories.
   - Observed evidence:
-  - Result: pending
+    ```text
+    Testing 14_ml_train_eval...
+      phases: ['data_prep', 'eval', 'train']
+      baseline (eval_summary.json): lr=0.01, mse=0.077948
+      tuned (eval_summary.json):    lr=0.05, mse=0.015387
+    [PASS] PASS: 14_ml_train_eval.py
+    V02_EXIT=0
+    --- ls runs ---
+    pubrun-14_ml_train_eval-20261130T164809Z-741812-c3b1c48a
+    pubrun-14_ml_train_eval-20261130T164809Z-741812-d3dcf61f
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: paste the output of `python <repo>/examples/15_exec_and_bundle.py` run in an empty temporary directory, showing the bundle member list, `[PASS]`, and exit code 0. Paste `python -m pubrun bundle --verify exec_demo/bundle.zip --json` output from that directory showing `"valid": true`, `"share_safe": true`, and `"share_safety_findings": []`. Paste `git grep -nE "not-a-real-key-[0-9a-f]{8}" -- examples/15_exec_and_bundle.py` showing no match, which shows the dummy secret is built at runtime and never committed whole.
   - Observed evidence:
-  - Result: pending
+    Note: `src/pubrun/bundle/share_safety.py::REDACTED` defines `"<redacted>"` (not `"[REDACTED]"`) for `host.hostname` and `{"representation": "redacted"}` for `process.user.username`; `examples/15_exec_and_bundle.py` checks pubrun's real contract.
+    ```text
+    Testing 15_exec_and_bundle...
+      bundle members (5): ['bundle_manifest.json', 'runs/93a797cf/config.resolved.json', 'runs/93a797cf/events.jsonl', 'runs/93a797cf/manifest.json', 'runs/93a797cf/methods.md']
+    [PASS] PASS: 15_exec_and_bundle.py
+    V03_EXIT=0
+    --- bundle verify ---
+    {
+      "schema_version": "1.0",
+      "pubrun_version": "1.4.0",
+      "mode": "verify",
+      "archive_path": "exec_demo/bundle.zip",
+      "format": "zip",
+      "valid": true,
+      "share_safe": true,
+      "share_safety_version": 1,
+      "ro_crate_present": false,
+      "ro_crate_valid": null,
+      "file_count": 5,
+      "run_ids": [
+        "93a797cf"
+      ],
+      "errors": [],
+      "share_safety_findings": []
+    }
+    VERIFY_EXIT=0
+    --- git grep -nE "not-a-real-key-[0-9a-f]{8}" -- examples/15_exec_and_bundle.py (post-commit) ---
+    GIT_GREP_EXIT=1
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: paste `git diff -- README.md docs/research-use.md CHANGELOG.md`. Paste `grep -n "no dedicated worked example yet" README.md` with no match. Paste the output of a portable dash check (`git diff -U0 -- README.md docs/research-use.md CHANGELOG.md | python -c 'import sys; bad = [l for l in sys.stdin if l.startswith("+") and not l.startswith("+++") and ("\u2014" in l or "\u2013" in l)]; print("".join(bad)); sys.exit(1 if bad else 0)'`) showing no match and exit 0.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/CHANGELOG.md b/CHANGELOG.md
+    index cdfbf5d..5138d5f 100644
+    --- a/CHANGELOG.md
+    +++ b/CHANGELOG.md
+    @@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+     - **Cross-platform and HPC shell compatibility.** Fixed Bash 3.2/4.2 compatibility (`mapfile` replacement, empty `PUBRUN_EXCLUDE` array guard in `submit_bench.sh`, and PBS/LSF/SGE heredoc stdin forwarding), passed `GIT_OPTIONAL_LOCKS=0` on all read-only `git` subprocesses to prevent `.git/index.lock` collisions across concurrent HPC array tasks, fixed Windows `ctypes` structure/DLL caching and native memory/GPU capture, POSIX `popen` signal exit decoding, `git.py` `SubprocessSpy` bypass without importing `subprocesses` under `nopatch`, and Windows Textual modal-mount test stability.
 
-- [ ] V-05 validates E-05
+     ### Documentation
+    +- Added three offline worked example scripts (`examples/13_hpc_array_meta_ref.py` for a simulated Slurm job array with `PUBRUN_META_REF` parent hydration, `examples/14_ml_train_eval.py` for an ML training and evaluation comparison, and `examples/15_exec_and_bundle.py` for `pubrun exec` plus share-safe `pubrun bundle` verification) and updated example links and counts in `README.md` and `docs/research-use.md`.
+     - Synchronized `docs/functional_spec.md`, `docs/architecture.md`, `docs/cli.md`, `docs/configuration.md`, `docs/manifest.md`, `docs/hpc.md`, `docs/api.md`, `docs/design/file-io-provenance-evaluation.md`, `README.md`, `CONTRIBUTING.md`, `CITATION.cff`, `benchmarks/README.md`, and `examples/` with the current runtime surface, fixed five broken markdown anchors, removed Unicode em dashes from user-facing strings and docs, and switched examples `00` and `03` to public `pubrun.get_current_run()`.
+
+     ## [1.4.0] - 2026-11-26
+    diff --git a/README.md b/README.md
+    index ebd7140..4f7d10b 100644
+    --- a/README.md
+    +++ b/README.md
+    @@ -54,10 +54,11 @@ The [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) directo
+     - **A data or analysis run:** [`examples/minimal-research-workflow/`](https://github.com/fariello/pubrun/tree/main/examples/minimal-research-workflow) (a full round trip on synthetic data: run, inspect, diff two runs, extract a rerun command).
+     - **Recording inputs and outputs** (ETL, scrapers, file-producing jobs): [`examples/12_external_file_provenance.py`](https://github.com/fariello/pubrun/blob/main/examples/12_external_file_provenance.py) (`register_input()`/`register_output()`), and [`examples/07_file_capture.py`](https://github.com/fariello/pubrun/blob/main/examples/07_file_capture.py) for detection of input files named on the command line.
+     - **Comparing two runs:** [`examples/08_diff_engine.py`](https://github.com/fariello/pubrun/blob/main/examples/08_diff_engine.py).
+    -- **An HPC array job:** no dedicated worked example yet; see [HPC](https://github.com/fariello/pubrun/blob/main/docs/hpc.md) for the parent-child `PUBRUN_META_REF` pattern.
+    -- **An ML training and evaluation run:** no dedicated worked example yet; the pattern is the same one import, plus the deep-dive links above.
+    +- **An HPC array job:** [`examples/13_hpc_array_meta_ref.py`](https://github.com/fariello/pubrun/blob/main/examples/13_hpc_array_meta_ref.py) (simulated Slurm job array sharing one `pubrun meta` parent snapshot through `PUBRUN_META_REF`, with array rollup, per-task drill-down, hydration, and task-to-task diff; see [HPC](https://github.com/fariello/pubrun/blob/main/docs/hpc.md) for cluster guidance).
+    +- **An ML training and evaluation run:** [`examples/14_ml_train_eval.py`](https://github.com/fariello/pubrun/blob/main/examples/14_ml_train_eval.py) (offline baseline and tuned runs using phases, annotations, registered model outputs, evaluation reports, and `pubrun diff`).
+    +- **Wrapping a non-Python step and sharing the result:** [`examples/15_exec_and_bundle.py`](https://github.com/fariello/pubrun/blob/main/examples/15_exec_and_bundle.py) (`pubrun exec` with explicit input, output, and label, followed by `pubrun bundle` export, `--verify`, and secret and identity redaction checks).
+
+    -See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the full set (`00_*` through `12_*`, plus a `verify_all.py` harness).
+    +See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the full set (`00_*` through `15_*`, plus a `verify_all.py` harness).
+
+     ## Features
+
+    diff --git a/docs/research-use.md b/docs/research-use.md
+    index cb2daac..edaae24 100644
+    --- a/docs/research-use.md
+    +++ b/docs/research-use.md
+    @@ -41,8 +41,8 @@ demonstrates the full round trip:
+     7. Extracting a rerun command
+
+     It is exercised by `tests/test_example_minimal_research_workflow.py`, so it stays runnable as
+    -the code evolves. The `examples/` directory also holds focused single-feature scripts
+    -(`00_auto_start.py` through `12_external_file_provenance.py`, all 13 numbered scripts) plus a
+    +the code evolves. The `examples/` directory also holds focused single-feature and workflow scripts
+    +(`00_auto_start.py` through `15_exec_and_bundle.py`, all 16 numbered scripts) plus a
+     `verify_all.py` harness.
+
+     ## How to cite pubrun
+    ```
+    ```text
+    --- grep no dedicated worked example yet ---
+    GREP_NO_EXAMPLE_EXIT=1
+    --- dash check ---
+    DASH_CHECK_EXIT=0
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: paste the actual output of `python -m pytest tests/test_examples_smoke.py -v --no-cov` showing zero failures and zero skips across every numbered example collected from `examples/[0-9]*.py` at execution time (re-derived from disk; 16 at authoring time), explicitly including `13_hpc_array_meta_ref.py`, `14_ml_train_eval.py`, and `15_exec_and_bundle.py`. Paste the actual output of `python examples/verify_all.py` showing each new script and `minimal-research-workflow/analysis.py`, no `[FAIL]` line, and exit code 0. State that the CI matrix confirmation is outstanding until a maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    `tests/test_examples_smoke.py` required no edit because it collects `examples/[0-9]*.py` by glob and collected all 16 numbered scripts automatically. Python 3.8 AST compatibility verified with `ast.parse(..., feature_version=(3, 8))` on all three new scripts. CI matrix confirmation (Windows and macOS, Python 3.8 to 3.14) remains outstanding until a maintainer pushes.
+    ```text
+    ============================= test session starts ==============================
+    collecting ... collected 16 items
+
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[00_auto_start.py] PASSED [  6%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[01_minimal_start_stop.py] PASSED [ 12%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[02_context_manager.py] PASSED [ 18%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[03_audit_decorator.py] PASSED [ 25%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[04_annotate_events.py] PASSED [ 31%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[05_execution_phases.py] PASSED [ 37%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[06_subprocess_spy.py] PASSED [ 43%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[07_file_capture.py] PASSED [ 50%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[08_diff_engine.py] PASSED [ 56%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[09_cli_methods.py] PASSED [ 62%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[10_hardware_probe.py] PASSED [ 68%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[11_cli_report.py] PASSED [ 75%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[12_external_file_provenance.py] PASSED [ 81%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[13_hpc_array_meta_ref.py] PASSED [ 87%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[14_ml_train_eval.py] PASSED [ 93%]
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[15_exec_and_bundle.py] PASSED [100%]
+
+    ============================== 16 passed in 6.76s ==============================
+    PYTEST_EXIT=0
+    ```
+    ```text
+    Starting pubrun examples verification...
+    ============================================================
+    Executing 00_auto_start.py...
+    Testing 00_auto_start...
+    [PASS] PASS: 00_auto_start.py
+    ------------------------------------------------------------
+    Executing 01_minimal_start_stop.py...
+    Testing 01_minimal_start_stop...
+    [PASS] PASS: 01_minimal_start_stop.py
+    ------------------------------------------------------------
+    Executing 02_context_manager.py...
+    Testing 02_context_manager...
+    [PASS] PASS: 02_context_manager.py
+    ------------------------------------------------------------
+    Executing 03_audit_decorator.py...
+    Testing 03_audit_decorator...
+    [PASS] PASS: 03_audit_decorator.py
+    ------------------------------------------------------------
+    Executing 04_annotate_events.py...
+    Testing 04_annotate_events...
+    [PASS] PASS: 04_annotate_events.py
+    ------------------------------------------------------------
+    Executing 05_execution_phases.py...
+    Testing 05_execution_phases...
+    [PASS] PASS: 05_execution_phases.py
+    ------------------------------------------------------------
+    Executing 06_subprocess_spy.py...
+    Testing 06_subprocess_spy...
+    [PASS] PASS: 06_subprocess_spy.py
+    ------------------------------------------------------------
+    Executing 07_file_capture.py...
+    Testing 07_file_capture...
+    [PASS] PASS: 07_file_capture.py
+    ------------------------------------------------------------
+    Executing 08_diff_engine.py...
+    Testing 08_diff_engine...
+    [PASS] PASS: 08_diff_engine.py
+    ------------------------------------------------------------
+    Executing 09_cli_methods.py...
+    Testing 09_cli_methods...
+    [PASS] PASS: 09_cli_methods.py
+    ------------------------------------------------------------
+    Executing 10_hardware_probe.py...
+    Testing 10_hardware_probe...
+    [PASS] PASS: 10_hardware_probe.py
+    ------------------------------------------------------------
+    Executing 11_cli_report.py...
+    Testing 11_cli_report...
+    [PASS] PASS: 11_cli_report.py
+    ------------------------------------------------------------
+    Executing 12_external_file_provenance.py...
+    Testing 12_external_file_provenance...
+    [PASS] PASS: 12_external_file_provenance.py
+    ------------------------------------------------------------
+    Executing 13_hpc_array_meta_ref.py...
+    Testing 13_hpc_array_meta_ref...
+    [PASS] PASS: 13_hpc_array_meta_ref.py
+    ------------------------------------------------------------
+    Executing 14_ml_train_eval.py...
+    Testing 14_ml_train_eval...
+    [PASS] PASS: 14_ml_train_eval.py
+    ------------------------------------------------------------
+    Executing 15_exec_and_bundle.py...
+    Testing 15_exec_and_bundle...
+    [PASS] PASS: 15_exec_and_bundle.py
+    ------------------------------------------------------------
+    Executing minimal-research-workflow/analysis.py...
+    ------------------------------------------------------------
+    [SUCCESS] All examples passed.
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
