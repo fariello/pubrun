@@ -1501,3 +1501,208 @@ def test_export_refuses_dangling_symlink_at_explicit_and_default_output_paths(
         )
     assert default_link.is_symlink()
     assert not missing_target.exists()
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ["max_log_bytes", "max_events_bytes", "max_uncompressed_bytes"],
+)
+@pytest.mark.parametrize("bad_value", [-1, True, False, "1024", 1.5])
+def test_export_bundle_rejects_invalid_size_limit_options(
+    tmp_path: Path, field_name: str, bad_value: Any
+) -> None:
+    run_dir = tmp_path / "run_invalid_opt"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest("20261128_180000_opt00001"),
+        include_events=False,
+        include_logs=False,
+        include_disallowed=False,
+    )
+    opts = BundleExportOptions(
+        output_path=tmp_path / "invalid.zip",
+        **{field_name: bad_value},
+    )
+    with pytest.raises(ValueError, match=field_name):
+        export_bundle([run_dir], opts)
+    assert not (tmp_path / "invalid.zip").exists()
+
+
+def test_export_bundle_enforces_max_events_bytes_and_writes_zero_files(
+    tmp_path: Path,
+) -> None:
+    run_dir = tmp_path / "run_big_events"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest("20261128_180000_evt00001"),
+        include_events=False,
+        include_logs=False,
+        include_disallowed=False,
+    )
+    big_event = json.dumps({"type": "annotation", "name": "huge", "payload": {"pad": "a" * 2048}})
+    (run_dir / "events.jsonl").write_text(big_event + "\n", encoding="utf-8")
+
+    out_zip = tmp_path / "big_events.zip"
+    with pytest.raises(BundleError, match="max_events_bytes"):
+        export_bundle(
+            [run_dir],
+            BundleExportOptions(
+                output_path=out_zip,
+                include_events=True,
+                max_events_bytes=512,
+            ),
+        )
+    assert not out_zip.exists()
+
+
+def test_export_bundle_enforces_pass1_and_pass34_max_uncompressed_bytes(
+    tmp_path: Path,
+) -> None:
+    # 1. Pass 1 single-run non-log file exceeds max_uncompressed_bytes.
+    run1 = tmp_path / "run_cap_1"
+    _populate_run_dir(
+        run1,
+        _make_schema_valid_manifest("20261128_180000_cap00001"),
+        include_events=False,
+        include_logs=False,
+        include_disallowed=False,
+    )
+    manifest_len = (run1 / "manifest.json").stat().st_size
+    (run1 / "methods.md").write_text("M" * 4096, encoding="utf-8")
+
+    out_p1_single = tmp_path / "p1_single.zip"
+    with pytest.raises(BundleError, match="max_uncompressed_bytes"):
+        export_bundle(
+            [run1],
+            BundleExportOptions(
+                output_path=out_p1_single,
+                include_events=False,
+                max_uncompressed_bytes=manifest_len + 256,
+            ),
+        )
+    assert not out_p1_single.exists()
+
+    # 2. Pass 1 cumulative raw bytes across two runs exceed max_uncompressed_bytes.
+    run2 = tmp_path / "run_cap_2"
+    _populate_run_dir(
+        run2,
+        _make_schema_valid_manifest("20261128_180000_cap00002"),
+        include_events=False,
+        include_logs=False,
+        include_disallowed=False,
+    )
+    (run1 / "methods.md").unlink()
+    run1_raw = sum(p.stat().st_size for p in run1.iterdir() if p.is_file())
+    run2_raw = sum(p.stat().st_size for p in run2.iterdir() if p.is_file())
+    assert run1_raw > 0 and run2_raw > 0
+
+    out_p1_multi = tmp_path / "p1_multi.zip"
+    with pytest.raises(BundleError, match="max_uncompressed_bytes"):
+        export_bundle(
+            [run1, run2],
+            BundleExportOptions(
+                output_path=out_p1_multi,
+                include_events=False,
+                max_uncompressed_bytes=run1_raw + max(1, run2_raw // 2),
+            ),
+        )
+    assert not out_p1_multi.exists()
+
+    # 3. Pass 3/4 cumulative members (with generated methods.md + bundle_manifest + ro-crate)
+    # exceed max_uncompressed_bytes even when Pass 1 raw bytes fit.
+    out_full = tmp_path / "measure_full.zip"
+    full_res = export_bundle(
+        [run1],
+        BundleExportOptions(
+            output_path=out_full,
+            ro_crate=True,
+            include_events=False,
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert full_res.total_bytes > run1_raw
+
+    out_p4 = tmp_path / "p4_cap.zip"
+    tight_cap = run1_raw + (full_res.total_bytes - run1_raw) // 2
+    assert run1_raw < tight_cap < full_res.total_bytes
+    with pytest.raises(BundleError, match="max_uncompressed_bytes"):
+        export_bundle(
+            [run1],
+            BundleExportOptions(
+                output_path=out_p4,
+                ro_crate=True,
+                include_events=False,
+                max_uncompressed_bytes=tight_cap,
+                created_at_utc=1732800000.0,
+            ),
+        )
+    assert not out_p4.exists()
+
+    # 4. max_uncompressed_bytes=0 disables cumulative uncompressed limit.
+    out_unlimited = tmp_path / "unlimited.zip"
+    res_unlim = export_bundle(
+        [run1],
+        BundleExportOptions(
+            output_path=out_unlimited,
+            ro_crate=True,
+            include_events=False,
+            max_uncompressed_bytes=0,
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert out_unlimited.exists()
+    assert res_unlim.total_bytes == full_res.total_bytes
+
+
+def test_export_bundle_releases_collected_run_raw_buffers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pubrun.bundle.export as export_mod
+
+    run_dir = tmp_path / "run_release"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest("20261128_180000_rel00001"),
+        include_events=True,
+        include_logs=True,
+        include_disallowed=False,
+    )
+    (run_dir / "reconciliation.json").write_text(
+        json.dumps({"status": "completed", "adapter": "local"}),
+        encoding="utf-8",
+    )
+    (run_dir / "methods.md").write_text("# Methods\nSample run.\n", encoding="utf-8")
+    (run_dir / "methods.tex").write_text("\\section{Methods}\nSample run.\n", encoding="utf-8")
+
+    created_items: list = []
+    orig_cls = export_mod._CollectedRun
+
+    def _capture_collected(*args: Any, **kwargs: Any) -> Any:
+        inst = orig_cls(*args, **kwargs)
+        created_items.append(inst)
+        return inst
+
+    monkeypatch.setattr(export_mod, "_CollectedRun", _capture_collected)
+
+    out_zip = tmp_path / "release.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_zip,
+            include_events=True,
+            include_logs=True,
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+    assert len(created_items) == 1
+    item = created_items[0]
+    assert item.raw_manifest == {}
+    assert item.hydrated_manifest_raw == {}
+    assert item.hydrated_stripped == {}
+    assert item.config_doc is None
+    assert item.reconciliation_doc is None
+    assert item.events_raw is None
+    assert item.methods_md_raw is None
+    assert item.methods_tex_raw is None
+    assert item.logs_raw == {}

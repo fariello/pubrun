@@ -35,6 +35,7 @@ _MAX_DIAGNOSTIC_DETAIL_LEN = 160
 _MAX_DISPLAYED_CAPTURE_ERRORS = 10
 _MAX_CHART_WIDTH = 1000
 _MAX_CHART_HEIGHT = 200
+_MAX_EVENT_LINE_BYTES = 262_144
 _FINALIZED_MANIFEST_OUTCOMES = frozenset(("completed", "failed", "interrupted", "ghost"))
 
 
@@ -497,6 +498,33 @@ def _load_manifest_json(manifest_path: str) -> Any:
         ) from e
 
 
+def _iter_bounded_event_lines(
+    events_path: Any,
+    max_line_bytes: int = _MAX_EVENT_LINE_BYTES,
+) -> Iterator[Tuple[Optional[str], bool]]:
+    """Stream ``events.jsonl`` lines in bounded memory, draining oversized lines.
+
+    Yields ``(decoded_line, False)`` for lines within ``max_line_bytes`` bytes and
+    ``(None, True)`` for any line exceeding ``max_line_bytes`` bytes without
+    accumulating the oversized remainder.
+    """
+    drain_chunk = max(1, max_line_bytes)
+    with open(events_path, "rb") as ef:
+        while True:
+            raw = ef.readline(max_line_bytes + 1)
+            if not raw:
+                break
+            if len(raw) > max_line_bytes:
+                if not raw.endswith(b"\n"):
+                    while True:
+                        more = ef.readline(drain_chunk)
+                        if not more or more.endswith(b"\n"):
+                            break
+                yield None, True
+                continue
+            yield raw.decode("utf-8", errors="replace"), False
+
+
 def read_resource_series(events_path) -> Dict[str, Any]:
     """Read per-sample resource series from an events.jsonl.
 
@@ -508,33 +536,34 @@ def read_resource_series(events_path) -> Dict[str, Any]:
     if not _is_regular_file(events_path):
         return out
     try:
-        with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
-            for line in ef:
-                if '"resource_sample"' not in line:
+        for line, oversized in _iter_bounded_event_lines(events_path):
+            if oversized or line is None:
+                continue
+            if '"resource_sample"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+                if not isinstance(e, dict) or e.get("type") != "resource_sample":
                     continue
-                try:
-                    e = json.loads(line)
-                    if not isinstance(e, dict) or e.get("type") != "resource_sample":
-                        continue
-                    p = e.get("payload")
-                    if not isinstance(p, dict):
-                        continue
-                    ts = _as_finite_float(e.get("timestamp_utc"))
-                    rss = _as_finite_float(p.get("rss_bytes"))
-                    cpu = _as_finite_float(p.get("cpu_percent"))
-                    if ts is None or rss is None or cpu is None:
-                        continue
-                    out["timestamps"].append(ts)
-                    out["rss"].append(rss)
-                    out["cpu"].append(cpu)
-                    tree_rss = _as_finite_float(p.get("tree_rss_bytes"))
-                    if tree_rss is not None:
-                        out["tree_rss"].append(tree_rss)
-                    tree_cpu = _as_finite_float(p.get("tree_cpu_percent"))
-                    if tree_cpu is not None:
-                        out["tree_cpu"].append(tree_cpu)
-                except Exception:
+                p = e.get("payload")
+                if not isinstance(p, dict):
                     continue
+                ts = _as_finite_float(e.get("timestamp_utc"))
+                rss = _as_finite_float(p.get("rss_bytes"))
+                cpu = _as_finite_float(p.get("cpu_percent"))
+                if ts is None or rss is None or cpu is None:
+                    continue
+                out["timestamps"].append(ts)
+                out["rss"].append(rss)
+                out["cpu"].append(cpu)
+                tree_rss = _as_finite_float(p.get("tree_rss_bytes"))
+                if tree_rss is not None:
+                    out["tree_rss"].append(tree_rss)
+                tree_cpu = _as_finite_float(p.get("tree_cpu_percent"))
+                if tree_cpu is not None:
+                    out["tree_cpu"].append(tree_cpu)
+            except Exception:
+                continue
     except Exception:
         pass
     return out
@@ -1185,23 +1214,25 @@ def print_report(
                 tail_events: Deque[Dict[str, Any]] = collections.deque(maxlen=10)
                 total_events = 0
                 skipped_lines = 0
-                with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
-                    for raw_line in ef:
-                        if not raw_line.strip():
-                            continue
-                        try:
-                            parsed = json.loads(raw_line)
-                        except json.JSONDecodeError:
-                            skipped_lines += 1
-                            continue
-                        if not isinstance(parsed, dict):
-                            skipped_lines += 1
-                            continue
-                        total_events += 1
-                        if len(head_events) < 10:
-                            head_events.append(parsed)
-                        else:
-                            tail_events.append(parsed)
+                for raw_line, oversized in _iter_bounded_event_lines(events_path):
+                    if oversized or raw_line is None:
+                        skipped_lines += 1
+                        continue
+                    if not raw_line.strip():
+                        continue
+                    try:
+                        parsed = json.loads(raw_line)
+                    except json.JSONDecodeError:
+                        skipped_lines += 1
+                        continue
+                    if not isinstance(parsed, dict):
+                        skipped_lines += 1
+                        continue
+                    total_events += 1
+                    if len(head_events) < 10:
+                        head_events.append(parsed)
+                    else:
+                        tail_events.append(parsed)
 
                 def _print_ev(e: Dict[str, Any]) -> None:
                     ts_str = _format_report_timestamp(e.get("timestamp_utc"), utc=utc)
@@ -2315,23 +2346,25 @@ def _scan_events_summary(events_path: Path) -> Tuple[Dict[str, Any], List[str]]:
     total_events = 0
     skipped_lines = 0
     try:
-        with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
-            for raw_line in ef:
-                if not raw_line.strip():
-                    continue
-                try:
-                    parsed = json.loads(raw_line)
-                except json.JSONDecodeError:
-                    skipped_lines += 1
-                    continue
-                if not isinstance(parsed, dict):
-                    skipped_lines += 1
-                    continue
-                total_events += 1
-                if len(head_events) < 10:
-                    head_events.append(parsed)
-                else:
-                    tail_events.append(parsed)
+        for raw_line, oversized in _iter_bounded_event_lines(events_path):
+            if oversized or raw_line is None:
+                skipped_lines += 1
+                continue
+            if not raw_line.strip():
+                continue
+            try:
+                parsed = json.loads(raw_line)
+            except json.JSONDecodeError:
+                skipped_lines += 1
+                continue
+            if not isinstance(parsed, dict):
+                skipped_lines += 1
+                continue
+            total_events += 1
+            if len(head_events) < 10:
+                head_events.append(parsed)
+            else:
+                tail_events.append(parsed)
     except OSError as exc:
         return (
             {

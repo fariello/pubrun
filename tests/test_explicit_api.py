@@ -1280,3 +1280,50 @@ def test_phase_profile_save_oserror_unlinks_sentinel_and_skips_event(active_run,
     ]
     assert not any(e.get("type") == "profile_saved" for e in yp_events)
     assert any(e.get("type") == "phase_end" and e.get("name") == "yappi_fail" for e in yp_events)
+
+
+def test_report_bounds_large_dict_summary_and_caps_keys(active_run, tmp_path):
+    tracker = active_run()
+
+    # 1. Small dict (<= 8 KiB) preserves full summary with Path -> str coercion.
+    small_payload = {"accuracy": 0.95, "artifact_dir": tmp_path}
+    pubrun.report("small_metrics", small_payload)
+
+    # 2. Large dict (> 8 KiB) with > 20 keys and an oversized key (> 120 chars).
+    long_key = "k" * 300
+    large_payload = {long_key: "x" * 9000}
+    for idx in range(25):
+        large_payload[f"metric_{idx:02d}"] = idx
+    pubrun.report("large_metrics", large_payload)
+
+    tracker.stop()
+
+    # Full JSON file on disk retains the complete large dict without truncation.
+    large_file_text = (tracker.run_dir / "large_metrics.json").read_text(encoding="utf-8")
+    large_on_disk = json.loads(large_file_text)
+    assert len(large_on_disk) == 26
+    assert large_on_disk[long_key] == "x" * 9000
+
+    events = [
+        json.loads(line)
+        for line in (tracker.run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    small_ev = [e for e in events if e.get("name") == "report: small_metrics"]
+    large_ev = [e for e in events if e.get("name") == "report: large_metrics"]
+    assert len(small_ev) == 1
+    assert len(large_ev) == 1
+
+    assert small_ev[0]["payload"]["summary"] == {
+        "accuracy": 0.95,
+        "artifact_dir": str(tmp_path),
+    }
+
+    summary = large_ev[0]["payload"]["summary"]
+    assert summary["truncated"] is True
+    assert summary["key_count"] == 26
+    assert summary["size_bytes"] == len(large_file_text.encode("utf-8"))
+    assert summary["size_bytes"] > 8192
+    assert len(summary["keys"]) == 20
+    assert all(len(k) <= 120 for k in summary["keys"])
+    assert summary["keys"][0] == "k" * 120

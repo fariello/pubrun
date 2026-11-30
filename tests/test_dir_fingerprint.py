@@ -1099,3 +1099,81 @@ class TestDirectoryFingerprintEdgeCases:
         assert rec["caller_digest"]["verified"] is True
         assert rec["evidence_strength"] == "metadata_only"
         _validate_manifest(manifest)
+
+    def test_bounded_scandir_top_k_determinism_and_max_depth_zero(
+        self, tmp_path: Path
+    ) -> None:
+        from pubrun.capture.dir_fingerprint import _walk_directory_bounded
+
+        # Two copies of a 40-file flat directory populated in opposite creation orders.
+        dir_asc = tmp_path / "flat_asc"
+        dir_desc = tmp_path / "flat_desc"
+        dir_asc.mkdir()
+        dir_desc.mkdir()
+        names = [f"item_{i:03d}.bin" for i in range(40)]
+        for name in names:
+            (dir_asc / name).write_bytes(name.encode("ascii"))
+        for name in reversed(names):
+            (dir_desc / name).write_bytes(name.encode("ascii"))
+
+        cfg = DirectoryFingerprintConfig(max_entries=10)
+        res_asc = fingerprint_directory(dir_asc, config=cfg)
+        res_desc = fingerprint_directory(dir_desc, config=cfg)
+        assert res_asc["hash_status"] == "sampled"
+        assert res_desc["hash_status"] == "sampled"
+        assert res_asc["digest"] == res_desc["digest"]
+        assert res_asc["directory_fingerprint"]["truncated"] is True
+        assert res_asc["directory_fingerprint"]["truncation_reason"] == "dir_max_entries"
+        assert res_asc["directory_fingerprint"]["file_count"] == 10
+
+        walk = _walk_directory_bounded(str(dir_desc), cfg, None)
+        assert walk.truncated is True
+        assert walk.truncation_reason == "dir_max_entries"
+        assert [e.name for e in walk.entries] == names[:10]
+
+        # max_depth == 0 on a non-empty directory triggers dir_max_depth truncation.
+        res_depth0 = fingerprint_directory(
+            dir_asc, config=DirectoryFingerprintConfig(max_depth=0)
+        )
+        assert res_depth0["hash_status"] == "sampled"
+        assert res_depth0["directory_fingerprint"]["truncated"] is True
+        assert res_depth0["directory_fingerprint"]["truncation_reason"] == "dir_max_depth"
+        assert res_depth0["directory_fingerprint"]["file_count"] == 0
+
+        # max_depth == 0 on an empty directory is not truncated.
+        empty_d = tmp_path / "empty_depth0"
+        empty_d.mkdir()
+        res_empty = fingerprint_directory(
+            empty_d, config=DirectoryFingerprintConfig(max_depth=0)
+        )
+        assert res_empty["directory_fingerprint"]["truncated"] is False
+        assert res_empty["directory_fingerprint"]["truncation_reason"] is None
+
+    def test_bounded_scandir_honors_max_seconds_over_256_entries(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ds = tmp_path / "big_flat_timeout"
+        ds.mkdir()
+        for i in range(300):
+            (ds / f"f_{i:04d}.bin").write_bytes(b"x")
+
+        calls = {"n": 0}
+
+        def _scandir_timeout_clock() -> float:
+            calls["n"] += 1
+            # Call 1: t_start; Call 2: BFS while-loop dir check;
+            # Call 3: 1-based scanned_in_dir == 256 check inside os.scandir -> exceeds deadline.
+            if calls["n"] <= 2:
+                return 100.0
+            return 110.0
+
+        monkeypatch.setattr(time, "monotonic", _scandir_timeout_clock)
+        res = fingerprint_directory(
+            ds, config=DirectoryFingerprintConfig(max_seconds=5.0)
+        )
+        assert res["hash_status"] == "over_budget"
+        assert res["digest"] is None
+        assert res["directory_fingerprint"]["truncated"] is True
+        assert res["directory_fingerprint"]["truncation_reason"] == "dir_max_seconds"
+        assert res["directory_fingerprint"]["file_count"] == 0
+        assert calls["n"] == 4

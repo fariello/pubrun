@@ -122,6 +122,8 @@ class BundleExportOptions:
     redact_patterns: Tuple[str, ...] = ()
     force: bool = False
     created_at_utc: Optional[float] = None
+    max_events_bytes: int = _DEFAULT_MAX_LOG_BYTES
+    max_uncompressed_bytes: int = _DEFAULT_MAX_UNCOMPRESSED_BYTES
 
 
 @dataclass(frozen=True)
@@ -282,6 +284,7 @@ def _read_allowlisted_regular_file(
     *,
     required: bool = False,
     max_bytes: Optional[int] = None,
+    limit_name: str = "max_log_bytes",
 ) -> Optional[bytes]:
     """Read an allowlisted regular file directly inside ``run_dir`` safely.
 
@@ -309,9 +312,10 @@ def _read_allowlisted_regular_file(
     except (OSError, ValueError) as exc:
         raise BundleError(f"Allowlisted file {filename!r} resolves outside run directory") from exc
 
+    file_label = "Log file" if limit_name == "max_log_bytes" else "Allowlisted file"
     if max_bytes is not None and st.st_size > max_bytes:
         raise BundleError(
-            f"Log file {filename!r} exceeds max_log_bytes ({st.st_size} > {max_bytes} bytes)"
+            f"{file_label} {filename!r} exceeds {limit_name} ({st.st_size} > {max_bytes} bytes)"
         )
 
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -330,7 +334,7 @@ def _read_allowlisted_regular_file(
                 data = fh.read(max_bytes + 1)
                 if len(data) > max_bytes:
                     raise BundleError(
-                        f"Log file {filename!r} exceeds max_log_bytes ({max_bytes} bytes)"
+                        f"{file_label} {filename!r} exceeds {limit_name} ({max_bytes} bytes)"
                     )
                 return data
             return fh.read()
@@ -490,8 +494,13 @@ def export_bundle(
     """Export one or more tracked runs into a fail-closed share-safe provenance bundle."""
     if not run_dirs:
         raise BundleError("At least one run directory must be provided")
-    if isinstance(options.max_log_bytes, bool) or options.max_log_bytes < 0:
-        raise ValueError("max_log_bytes must be a non-negative integer")
+    for opt_name, opt_val in (
+        ("max_log_bytes", options.max_log_bytes),
+        ("max_events_bytes", options.max_events_bytes),
+        ("max_uncompressed_bytes", options.max_uncompressed_bytes),
+    ):
+        if not isinstance(opt_val, int) or isinstance(opt_val, bool) or opt_val < 0:
+            raise ValueError(f"{opt_name} must be a non-negative integer")
 
     created_at_ts = _resolve_created_timestamp(options.created_at_utc)
     explicit_output = Path(options.output_path) if options.output_path is not None else None
@@ -524,14 +533,57 @@ def export_bundle(
 
     # Pass 1: Validate directories, collect allowlisted regular files, and hydrate manifests.
     collected: List[_CollectedRun] = []
+    raw_bytes_read = 0
+
+    def _read_bounded_run_file(
+        run_dir: Path,
+        resolved_run_dir: Path,
+        filename: str,
+        *,
+        required: bool = False,
+        per_file_max: Optional[int] = None,
+        per_file_limit_name: str = "max_log_bytes",
+    ) -> Optional[bytes]:
+        nonlocal raw_bytes_read
+        effective_max = per_file_max
+        limit_name = per_file_limit_name
+        if options.max_uncompressed_bytes > 0:
+            remaining = max(0, options.max_uncompressed_bytes - raw_bytes_read)
+            if effective_max is None or remaining < effective_max:
+                effective_max = remaining
+                limit_name = "max_uncompressed_bytes"
+        data = _read_allowlisted_regular_file(
+            run_dir,
+            resolved_run_dir,
+            filename,
+            required=required,
+            max_bytes=effective_max,
+            limit_name=limit_name,
+        )
+        if data is not None:
+            raw_bytes_read += len(data)
+            if (
+                options.max_uncompressed_bytes > 0
+                and raw_bytes_read > options.max_uncompressed_bytes
+            ):
+                raise BundleError(
+                    f"Allowlisted file {filename!r} exceeds max_uncompressed_bytes "
+                    f"({raw_bytes_read} > {options.max_uncompressed_bytes} bytes)"
+                )
+        return data
+
     for raw_dir in run_dirs:
         run_dir = Path(raw_dir)
         if not run_dir.exists() or not run_dir.is_dir():
             raise BundleError(f"Run directory does not exist or is not a directory: {run_dir}")
         resolved_run_dir = run_dir.resolve()
 
-        manifest_bytes = _read_allowlisted_regular_file(
-            run_dir, resolved_run_dir, "manifest.json", required=True
+        manifest_bytes = _read_bounded_run_file(
+            run_dir,
+            resolved_run_dir,
+            "manifest.json",
+            required=True,
+            per_file_limit_name="max_uncompressed_bytes",
         )
         assert manifest_bytes is not None
         try:
@@ -562,8 +614,12 @@ def export_bundle(
                         mismatch_hostnames.append(val.strip())
 
         config_doc: Optional[Dict[str, Any]] = None
-        cfg_bytes = _read_allowlisted_regular_file(
-            run_dir, resolved_run_dir, "config.resolved.json", required=False
+        cfg_bytes = _read_bounded_run_file(
+            run_dir,
+            resolved_run_dir,
+            "config.resolved.json",
+            required=False,
+            per_file_limit_name="max_uncompressed_bytes",
         )
         if cfg_bytes is not None:
             try:
@@ -576,8 +632,12 @@ def export_bundle(
 
         reconciliation_doc: Any = None
         has_reconciliation = False
-        rec_bytes = _read_allowlisted_regular_file(
-            run_dir, resolved_run_dir, "reconciliation.json", required=False
+        rec_bytes = _read_bounded_run_file(
+            run_dir,
+            resolved_run_dir,
+            "reconciliation.json",
+            required=False,
+            per_file_limit_name="max_uncompressed_bytes",
         )
         if rec_bytes is not None:
             try:
@@ -588,8 +648,13 @@ def export_bundle(
 
         events_raw: Optional[str] = None
         if options.include_events:
-            ev_bytes = _read_allowlisted_regular_file(
-                run_dir, resolved_run_dir, "events.jsonl", required=False
+            ev_bytes = _read_bounded_run_file(
+                run_dir,
+                resolved_run_dir,
+                "events.jsonl",
+                required=False,
+                per_file_max=options.max_events_bytes,
+                per_file_limit_name="max_events_bytes",
             )
             if ev_bytes is not None:
                 try:
@@ -598,8 +663,12 @@ def export_bundle(
                     raise BundleError(f"events.jsonl is not valid UTF-8: {exc}") from exc
 
         methods_md_raw: Optional[str] = None
-        md_bytes = _read_allowlisted_regular_file(
-            run_dir, resolved_run_dir, "methods.md", required=False
+        md_bytes = _read_bounded_run_file(
+            run_dir,
+            resolved_run_dir,
+            "methods.md",
+            required=False,
+            per_file_limit_name="max_uncompressed_bytes",
         )
         if md_bytes is not None:
             try:
@@ -608,8 +677,12 @@ def export_bundle(
                 raise BundleError(f"methods.md is not valid UTF-8: {exc}") from exc
 
         methods_tex_raw: Optional[str] = None
-        tex_bytes = _read_allowlisted_regular_file(
-            run_dir, resolved_run_dir, "methods.tex", required=False
+        tex_bytes = _read_bounded_run_file(
+            run_dir,
+            resolved_run_dir,
+            "methods.tex",
+            required=False,
+            per_file_limit_name="max_uncompressed_bytes",
         )
         if tex_bytes is not None:
             try:
@@ -620,12 +693,13 @@ def export_bundle(
         logs_raw: Dict[str, str] = {}
         if options.include_logs:
             for log_name in _LOG_FILENAMES:
-                log_bytes = _read_allowlisted_regular_file(
+                log_bytes = _read_bounded_run_file(
                     run_dir,
                     resolved_run_dir,
                     log_name,
                     required=False,
-                    max_bytes=options.max_log_bytes,
+                    per_file_max=options.max_log_bytes,
+                    per_file_limit_name="max_log_bytes",
                 )
                 if log_bytes is not None:
                     logs_raw[log_name] = log_bytes.decode("utf-8", errors="replace")
@@ -670,11 +744,28 @@ def export_bundle(
                     include_runtime=False,
                 )
             )
+        item.raw_manifest = {}
+        item.hydrated_manifest_raw = {}
     combined_identity = IdentityContext.merge(identity_parts)
 
     # Pass 3: Assign collision-free safe archive run IDs, redact every member, and collect metadata.
     used_safe_ids: Set[str] = set()
     members: Dict[str, bytes] = {}
+    uncompressed_member_bytes = 0
+
+    def _add_member(member_path: str, payload: bytes) -> None:
+        nonlocal uncompressed_member_bytes
+        uncompressed_member_bytes += len(payload)
+        if (
+            options.max_uncompressed_bytes > 0
+            and uncompressed_member_bytes > options.max_uncompressed_bytes
+        ):
+            raise BundleError(
+                f"Bundle uncompressed payload exceeds max_uncompressed_bytes "
+                f"({uncompressed_member_bytes} > {options.max_uncompressed_bytes} bytes)"
+            )
+        members[member_path] = payload
+
     redacted_runs: List[Tuple[str, Dict[str, Any]]] = []
     bundle_runs_meta: List[Dict[str, Any]] = []
     all_warnings: List[str] = []
@@ -686,6 +777,7 @@ def export_bundle(
             identity=combined_identity,
             config=resolved_config,
         )
+        item.hydrated_stripped = {}
 
         raw_run_id: Any = None
         run_sec = redacted_manifest.get("run") if isinstance(redacted_manifest, dict) else None
@@ -710,7 +802,7 @@ def export_bundle(
         redacted_runs.append((safe_run_id, redacted_manifest))
 
         prefix = f"runs/{safe_run_id}"
-        members[f"{prefix}/manifest.json"] = _dump_strict_json_bytes(redacted_manifest)
+        _add_member(f"{prefix}/manifest.json", _dump_strict_json_bytes(redacted_manifest))
 
         if item.config_doc is not None:
             redacted_cfg = redact_config_for_bundle(
@@ -718,7 +810,8 @@ def export_bundle(
                 identity=combined_identity,
                 config=resolved_config,
             )
-            members[f"{prefix}/config.resolved.json"] = _dump_strict_json_bytes(redacted_cfg)
+            item.config_doc = None
+            _add_member(f"{prefix}/config.resolved.json", _dump_strict_json_bytes(redacted_cfg))
 
         if item.has_reconciliation:
             redacted_rec = redact_json_document_for_bundle(
@@ -726,7 +819,8 @@ def export_bundle(
                 identity=combined_identity,
                 config=resolved_config,
             )
-            members[f"{prefix}/reconciliation.json"] = _dump_strict_json_bytes(redacted_rec)
+            item.reconciliation_doc = None
+            _add_member(f"{prefix}/reconciliation.json", _dump_strict_json_bytes(redacted_rec))
 
         if item.events_raw is not None:
             try:
@@ -737,7 +831,12 @@ def export_bundle(
                 )
             except ValueError as exc:
                 raise BundleError(f"events.jsonl contains malformed JSON: {exc}") from exc
-            members[f"{prefix}/events.jsonl"] = redacted_events.encode("utf-8")
+            finally:
+                item.events_raw = None
+            _add_member(f"{prefix}/events.jsonl", redacted_events.encode("utf-8"))
+
+        has_methods_md = item.methods_md_raw is not None
+        has_methods_tex = item.methods_tex_raw is not None
 
         if item.methods_md_raw is not None:
             redacted_md = redact_text_for_bundle(
@@ -745,7 +844,8 @@ def export_bundle(
                 identity=combined_identity,
                 config=resolved_config,
             )
-            members[f"{prefix}/methods.md"] = redacted_md.encode("utf-8")
+            item.methods_md_raw = None
+            _add_member(f"{prefix}/methods.md", redacted_md.encode("utf-8"))
 
         if item.methods_tex_raw is not None:
             redacted_tex = redact_text_for_bundle(
@@ -753,16 +853,17 @@ def export_bundle(
                 identity=combined_identity,
                 config=resolved_config,
             )
-            members[f"{prefix}/methods.tex"] = redacted_tex.encode("utf-8")
+            item.methods_tex_raw = None
+            _add_member(f"{prefix}/methods.tex", redacted_tex.encode("utf-8"))
 
-        if item.methods_md_raw is None and item.methods_tex_raw is None:
+        if not has_methods_md and not has_methods_tex:
             generated_md = generate_report(redacted_manifest, format_type="markdown")
             redacted_gen_md = redact_text_for_bundle(
                 generated_md,
                 identity=combined_identity,
                 config=resolved_config,
             )
-            members[f"{prefix}/methods.md"] = redacted_gen_md.encode("utf-8")
+            _add_member(f"{prefix}/methods.md", redacted_gen_md.encode("utf-8"))
 
         for log_name, log_text in sorted(item.logs_raw.items()):
             redacted_log = redact_text_for_bundle(
@@ -770,7 +871,8 @@ def export_bundle(
                 identity=combined_identity,
                 config=resolved_config,
             )
-            members[f"{prefix}/{log_name}"] = redacted_log.encode("utf-8")
+            _add_member(f"{prefix}/{log_name}", redacted_log.encode("utf-8"))
+        item.logs_raw.clear()
 
         scrubbed_run_warnings = [
             _scrub_hydration_warning(
@@ -793,6 +895,7 @@ def export_bundle(
                 "warnings": scrubbed_run_warnings,
             }
         )
+    collected.clear()
 
     # Resolve final output path (checking overwrite protection if default name was computed).
     output_path = (
@@ -835,7 +938,7 @@ def export_bundle(
         "files": run_file_entries,
     }
     bundle_manifest_bytes = _dump_strict_json_bytes(bundle_manifest)
-    members["bundle_manifest.json"] = bundle_manifest_bytes
+    _add_member("bundle_manifest.json", bundle_manifest_bytes)
 
     if options.ro_crate:
         bm_entry = {
@@ -853,7 +956,17 @@ def export_bundle(
             bundle_name=options.bundle_name,
             license_id=options.license_id,
         )
-        members["ro-crate-metadata.json"] = _dump_strict_json_bytes(rocrate_doc)
+        _add_member("ro-crate-metadata.json", _dump_strict_json_bytes(rocrate_doc))
+
+    total_uncompressed_bytes = sum(len(v) for v in members.values())
+    if (
+        options.max_uncompressed_bytes > 0
+        and total_uncompressed_bytes > options.max_uncompressed_bytes
+    ):
+        raise BundleError(
+            f"Bundle uncompressed payload exceeds max_uncompressed_bytes "
+            f"({total_uncompressed_bytes} > {options.max_uncompressed_bytes} bytes)"
+        )
 
     # Pass 5: Fail-closed share-safety gate across EVERY archive member BEFORE creating any file.
     safety_report = check_bundle_members_share_safe(

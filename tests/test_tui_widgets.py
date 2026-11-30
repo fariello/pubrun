@@ -2338,3 +2338,60 @@ class TestTuiSecurityAndMarkupHardening:
             return panel._target_path()
 
         assert asyncio.run(_resolve_target()) == proj / ".pubrun.toml"
+
+    def test_archive_selected_run_atomic_cleanup_on_failure_and_success(
+        self, tmp_path, monkeypatch
+    ):
+        runs = tmp_path / "runs"
+        run_dir = _write_run(runs, "atom0001")
+        (run_dir / "stdout.log").write_text("line 1\n", encoding="utf-8")
+
+        orig_write = zipfile.ZipFile.write
+
+        async def _body(app, pilot, notes):
+            panel = app.query_one("#actions-view", ActionsPanel)
+            panel.display_run(RunInfo(run_dir))
+            await pilot.pause()
+
+            archive_dir = runs / "archive"
+
+            # 1. Exception mid-archive leaves neither a .zip nor a .tmp file.
+            def _fail_oserror(self, *args, **kwargs):
+                raise OSError("simulated disk full")
+
+            with monkeypatch.context() as mp:
+                mp.setattr(zipfile.ZipFile, "write", _fail_oserror)
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+
+            assert any(sev == "error" and "Archive failed" in msg for msg, sev in notes)
+            assert list(archive_dir.glob("*.zip")) == []
+            assert list(archive_dir.glob("*.tmp")) == []
+
+            # 2. BaseException mid-archive cleans up temp file and leaves no .zip.
+            def _fail_base_exc(self, *args, **kwargs):
+                raise KeyboardInterrupt("simulated interrupt")
+
+            with monkeypatch.context() as mp:
+                mp.setattr(zipfile.ZipFile, "write", _fail_base_exc)
+                with pytest.raises(KeyboardInterrupt, match="simulated interrupt"):
+                    panel.archive_selected_run()
+
+            assert list(archive_dir.glob("*.zip")) == []
+            assert list(archive_dir.glob("*.tmp")) == []
+
+            # 3. Successful archive writes a valid .zip and leaves zero .tmp files.
+            assert zipfile.ZipFile.write is orig_write
+            notes.clear()
+            panel.archive_selected_run()
+            await pilot.pause()
+
+            zip_path = archive_dir / "atom0001.zip"
+            assert zip_path.exists()
+            assert list(archive_dir.glob("*.tmp")) == []
+            with zipfile.ZipFile(zip_path) as zf:
+                assert "manifest.json" in zf.namelist()
+                assert "stdout.log" in zf.namelist()
+
+        _run_app(runs, _body, monkeypatch)

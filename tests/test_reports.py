@@ -1577,3 +1577,114 @@ class TestMetaSnapshotAndHydrationHardening:
         assert rep_txt.status == "invalid_extension"
         _, _, rep_ext_json = hydrate_manifest_with_report(str(sub / "manifest.json"), {"meta_ref": "../META.JSON"})
         assert rep_ext_json.status == "blocked_by_policy"
+
+
+def test_diagnostics_event_readers_skip_oversized_jsonl_lines(tmp_path):
+    import io
+
+    from pubrun.report.diagnostics import (
+        _MAX_EVENT_LINE_BYTES,
+        _scan_events_summary,
+        print_report,
+        read_resource_series,
+    )
+
+    run_dir = tmp_path / "run_oversized_events"
+    run_dir.mkdir()
+    manifest_path = run_dir / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "run": {"run_id": "over0001"},
+                "status": {"outcome": "completed", "exit_code": 0},
+                "timing": {"started_at_utc": 1700000000.0, "ended_at_utc": 1700000010.0},
+                "invocation": {"script": {"path": "train.py"}, "argv": ["train.py"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    ev_res_1 = json.dumps(
+        {
+            "type": "resource_sample",
+            "timestamp_utc": 1700000001.0,
+            "payload": {
+                "rss_bytes": 1024.0,
+                "cpu_percent": 12.5,
+                "tree_rss_bytes": 2048.0,
+                "tree_cpu_percent": 18.0,
+            },
+        }
+    )
+    ev_note_1 = json.dumps(
+        {
+            "type": "annotation",
+            "timestamp_utc": 1700000002.0,
+            "name": "before_oversized",
+            "payload": {"step": 1},
+        }
+    )
+    oversized_line = json.dumps(
+        {
+            "type": "resource_sample",
+            "timestamp_utc": 1700000003.0,
+            "payload": {
+                "rss_bytes": 999999.0,
+                "cpu_percent": 99.0,
+                "huge_blob": "Z" * (_MAX_EVENT_LINE_BYTES + 4096),
+            },
+        }
+    )
+    assert len(oversized_line.encode("utf-8")) > _MAX_EVENT_LINE_BYTES
+    ev_res_2 = json.dumps(
+        {
+            "type": "resource_sample",
+            "timestamp_utc": 1700000004.0,
+            "payload": {
+                "rss_bytes": 4096.0,
+                "cpu_percent": 25.0,
+                "tree_rss_bytes": 8192.0,
+                "tree_cpu_percent": 30.0,
+            },
+        }
+    )
+    ev_note_2 = json.dumps(
+        {
+            "type": "annotation",
+            "timestamp_utc": 1700000005.0,
+            "name": "after_oversized",
+            "payload": {"step": 2},
+        }
+    )
+    events_path = run_dir / "events.jsonl"
+    events_path.write_text(
+        "\n".join([ev_res_1, ev_note_1, oversized_line, ev_res_2, ev_note_2]) + "\n",
+        encoding="utf-8",
+    )
+
+    # 1. read_resource_series() skips the oversized sample while keeping samples before and after.
+    series = read_resource_series(events_path)
+    assert series["timestamps"] == [1700000001.0, 1700000004.0]
+    assert series["rss"] == [1024.0, 4096.0]
+    assert series["cpu"] == [12.5, 25.0]
+    assert series["tree_rss"] == [2048.0, 8192.0]
+    assert series["tree_cpu"] == [18.0, 30.0]
+
+    # 2. _scan_events_summary() skips the oversized line and increments skipped_lines.
+    summary, warnings = _scan_events_summary(events_path)
+    assert summary["present"] is True
+    assert summary["total_events"] == 4
+    assert summary["skipped_lines"] == 1
+    sample_names = [s.get("name") for s in summary["samples"]]
+    assert "before_oversized" in sample_names
+    assert "after_oversized" in sample_names
+    assert any("Skipped 1" in w for w in warnings)
+
+    # 3. print_report() renders events before and after and warns on skipped oversized line.
+    buf = io.StringIO()
+    print_report(str(manifest_path), depth="basic", out=buf)
+    rendered = buf.getvalue()
+    assert "before_oversized" in rendered
+    assert "after_oversized" in rendered
+    assert "Skipped 1" in rendered
+    assert "ZZZZZZZZ" not in rendered

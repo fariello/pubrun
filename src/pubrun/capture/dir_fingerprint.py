@@ -14,6 +14,7 @@ machines and mount points yield identical hashes.
 from collections import deque
 from dataclasses import dataclass
 import hashlib
+import heapq
 import os
 import re
 import stat
@@ -241,6 +242,20 @@ def detect_dataset_format(entries: Sequence[_WalkEntry]) -> str:
     return "directory"
 
 
+class _ReverseDirEntry:
+    """Max-heap wrapper retaining the lexicographically smallest ``os.DirEntry`` items."""
+
+    __slots__ = ("key", "seq", "entry")
+
+    def __init__(self, key: bytes, seq: int, entry: Any) -> None:
+        self.key = key
+        self.seq = seq
+        self.entry = entry
+
+    def __lt__(self, other: "_ReverseDirEntry") -> bool:
+        return (self.key, self.seq) > (other.key, other.seq)
+
+
 def _walk_directory_bounded(
     root_path: str,
     config: DirectoryFingerprintConfig,
@@ -274,15 +289,43 @@ def _walk_directory_bounded(
                 outcome.changed_rel_path = "/".join(rel_parts)
                 return outcome
 
+        child_depth = dir_depth + 1
+        remaining = config.max_entries - len(outcome.entries)
+        if child_depth > config.max_depth or remaining <= 0:
+            keep_limit = 1
+        else:
+            keep_limit = remaining + 1
+
+        top_heap: List[_ReverseDirEntry] = []
+        scanned_in_dir = 0
         try:
             with os.scandir(current_dir) as it:
-                dir_entries = list(it)
+                for entry in it:
+                    scanned_in_dir += 1
+                    if (
+                        deadline_mono is not None
+                        and scanned_in_dir % 256 == 0
+                        and time.monotonic() >= deadline_mono
+                    ):
+                        outcome.time_exceeded = True
+                        outcome.truncated = True
+                        outcome.truncation_reason = "dir_max_seconds"
+                        return outcome
+                    key = _sort_key_surrogate(entry.name)
+                    if len(top_heap) < keep_limit:
+                        heapq.heappush(
+                            top_heap, _ReverseDirEntry(key, scanned_in_dir, entry)
+                        )
+                    elif (key, scanned_in_dir) < (top_heap[0].key, top_heap[0].seq):
+                        heapq.heapreplace(
+                            top_heap, _ReverseDirEntry(key, scanned_in_dir, entry)
+                        )
         except OSError as exc:
             outcome.error_detail = f"{type(exc).__name__}: {exc}"[:300]
             return outcome
 
-        dir_entries.sort(key=lambda item: _sort_key_surrogate(item.name))
-        child_depth = dir_depth + 1
+        top_heap.sort(key=lambda item: item.key)
+        dir_entries = [item.entry for item in top_heap]
 
         for de in dir_entries:
             if deadline_mono is not None and time.monotonic() >= deadline_mono:

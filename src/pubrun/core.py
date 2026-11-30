@@ -1109,6 +1109,10 @@ def _resolve_within_run_dir(run_dir: Path, rel_name: str) -> Path:
     return dest
 
 
+_MAX_REPORT_SUMMARY_BYTES = 8192
+_MAX_REPORT_SUMMARY_KEY_CHARS = 120
+
+
 def report(name: str, data: Any) -> None:
     """Save a custom structured report to the active run directory.
 
@@ -1151,9 +1155,22 @@ def report(name: str, data: Any) -> None:
             dest = _resolve_within_run_dir(run.run_dir, filename)
             sanitized = _sanitize_json_value(data)
             content = json.dumps(sanitized, indent=2, allow_nan=False, default=str)
-            summary: Dict[str, Any] = (
-                json.loads(content) if isinstance(data, dict) else {"items": len(data)}
-            )
+            if isinstance(data, dict):
+                byte_len = len(content.encode("utf-8"))
+                if byte_len <= _MAX_REPORT_SUMMARY_BYTES:
+                    summary: Dict[str, Any] = json.loads(content)
+                else:
+                    summary = {
+                        "key_count": len(data),
+                        "keys": [
+                            str(k)[:_MAX_REPORT_SUMMARY_KEY_CHARS]
+                            for k in list(data.keys())[:20]
+                        ],
+                        "size_bytes": byte_len,
+                        "truncated": True,
+                    }
+            else:
+                summary = {"items": len(data)}
         else:
             filename = f"{name}.txt"
             dest = _resolve_within_run_dir(run.run_dir, filename)
