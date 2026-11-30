@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: tests/test_import_modes.py, tests/test_invocation.py, tests/test_exec_runner.py, tests/test_bench_command.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-012, PR-013, PR-014, PR-015
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 5 changes covering TEST-01, TEST-02, TEST-03, TEST-04, and TEST-06
@@ -63,13 +65,13 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
   - Depends on: none
   - Change 1: in class `TestSpecProbeAndBackgroundImportLockSafety` (line 1606), add a static method `_cov_child_env(tmp_path)` that starts from `_clean_env()` (line 1610), drops every key starting with `COVERAGE_` or `COV_CORE_`, and then sets `COVERAGE_FILE` to `str(tmp_path / ".coverage.child")`. Dropping the `COVERAGE_` prefix also removes `COVERAGE_PROCESS_START` and `COVERAGE_PROCESS_CONFIG`, which the installed `coverage` startup hook reads. Leave `_clean_env()` unchanged, because nine other call sites in the class use it.
   - Change 2: in `test_pytest_randomly_cov_submodule_collect_clean` (line 1843), pass `env=self._cov_child_env(tmp_path)` and add `"-o", f"cache_dir={tmp_path / '.pytest_cache'}"` to the child command. Keep every existing assertion.
-  - Test to add, `test_pytest_cov_child_leaves_parent_coverage_file_untouched`, in the same class: `monkeypatch.setenv("COVERAGE_FILE", str(parent))`, where `parent = tmp_path / "parent" / ".coverage.parent"` holds `b"SENTINEL"`. Run the same child command as Change 2 with `--cov=pubrun.config` and `cwd=tmp_path / "work"`. Assert exit code `0`, `parent.read_bytes() == b"SENTINEL"`, `sorted(p.name for p in parent.parent.iterdir()) == [".coverage.parent"]`, and that `tmp_path / ".pytest_cache"` exists. Use the same three `importorskip` calls as the existing test. Measured at HEAD with `_clean_env()`, the sentinel became a file starting `b"SQLite format 3"`. With the planned environment, it stayed `b"SENTINEL"`, and the child wrote `.coverage.child` and `.pytest_cache` under its own directory.
+  - Test to add, `test_pytest_cov_child_leaves_parent_coverage_file_untouched`, in the same class: create `parent_dir = tmp_path / "parent"` and `work = tmp_path / "work"` with `mkdir()`, write `b"SENTINEL"` to `parent = parent_dir / ".coverage.parent"`, and set `monkeypatch.setenv("COVERAGE_FILE", str(parent))`. Run the same child command as Change 2 with `--cov=pubrun.config`, `env=self._cov_child_env(work)`, `"-o", f"cache_dir={work / '.pytest_cache'}"`, and `cwd=str(work)`. Assert exit code `0`, `parent.read_bytes() == b"SENTINEL"`, `sorted(p.name for p in parent_dir.iterdir()) == [".coverage.parent"]`, and that `(work / ".pytest_cache").exists()`. Use the same three `importorskip` calls as the existing test. Measured at HEAD with `_clean_env()`, the sentinel became a file starting `b"SQLite format 3"`. With the planned environment, it stayed `b"SENTINEL"`, and the child wrote `.coverage.child` and `.pytest_cache` under its own directory.
   - Expected outcome: the three parametrized cases and the new test pass, and running the file leaves no `.pytest_cache/` in the repository root.
   - Execution state: pending
 
 ### Task group 2: Invocation fallbacks
 
-- [ ] E-02 Add class `TestOrigArgvFallbacksAndInlineEdgeCases` to `tests/test_invocation.py` for `_get_orig_argv` (lines 18 to 77 of `src/pubrun/capture/invocation.py`) and `_extract_inline_code`.
+- [ ] E-02 Add class `TestOrigArgvFallbacksAndInlineEdgeCases` to `tests/test_invocation.py` for `_get_orig_argv` (lines 18 to 78 of `src/pubrun/capture/invocation.py`) and `_extract_inline_code`.
   - Depends on: none
   - Setup for every `_get_orig_argv` test: `monkeypatch.delattr(sys, "orig_argv", raising=False)` and `monkeypatch.setattr(sys, "platform", "<name>")`, then call `_get_orig_argv()` directly. Each test runs on every CI OS, because every OS call is replaced by a fake.
   - Linux tests: replace `pubrun.capture.invocation.Path` with a fake class whose `read_bytes()` returns a set value or raises, so the test does not depend on the real `/proc`. Expect `b"python3\x00-c\x00print(1)\x00"` to give `["python3", "-c", "print(1)"]`, and `b""` to give `[]`. Expect `OSError` to give `[]`.
@@ -82,7 +84,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - The call returns `["python3", "-c", "x"]`, and `LocalFree` is called once with the returned list object.
     - When `CommandLineToArgvW` returns an object whose `__getitem__` raises `RuntimeError`, the call returns `[]` and `LocalFree` is still called once.
     - When `GetCommandLineW` returns `None`, the call returns `[]` and `LocalFree` is never called.
-  - macOS tests: `monkeypatch.setattr(ctypes, "CDLL", fake_cdll)`, where `fake_cdll(None)` returns an object with `_NSGetArgc` and `_NSGetArgv` callables. `_NSGetArgc().contents.value` is `2`, and `_NSGetArgv().contents` is `[b"python3", b"-c"]`. Expect `["python3", "-c"]`. When `fake_cdll` raises `OSError`, expect `[]`.
+  - macOS tests: `monkeypatch.setattr(ctypes, "CDLL", fake_cdll)`, where `fake_cdll(None)` returns an object with `_NSGetArgc` and `_NSGetArgv` callables that accept `.restype` attribute assignment (plain functions or callable class instances, not bound methods, because `_get_orig_argv` sets `.restype` on both and silently swallows `AttributeError`). `_NSGetArgc().contents.value` is `2`, and `_NSGetArgv().contents` is `[b"python3", b"-c"]`. Expect `["python3", "-c"]`. When `fake_cdll` raises `OSError`, expect `[]`.
   - `_extract_inline_code` tests: set `sys.orig_argv` with `monkeypatch.setattr(sys, "orig_argv", [...], raising=False)`, as the test at line 304 does. Expected results:
     - `["python3", "-cprint(1)"]` gives `"print(1)"`.
     - `["python3", "-ucprint(2)"]` gives `"print(2)"`.
@@ -94,7 +96,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
 
 ### Task group 3: `pubrun exec` exit codes and console fallback
 
-- [ ] E-03 Add class `TestPassthroughAndSpawnFailureExitCodes` to `tests/test_exec_runner.py` for `_passthrough_exec` (`src/pubrun/exec_wrapper/runner.py` lines 526 to 545) and the `run_exec` console-open and spawn-failure branches (lines 865 to 914 and 945 to 953).
+- [ ] E-03 Add class `TestPassthroughAndSpawnFailureExitCodes` to `tests/test_exec_runner.py` for `_passthrough_exec` (`src/pubrun/exec_wrapper/runner.py` lines 526 to 545) and the `run_exec` console-open and spawn-failure branches (lines 865 to 915 and 945 to 953).
   - Depends on: none
   - `_passthrough_exec` tests:
     - With the real child `[sys.executable, "-c", "import sys; sys.exit(N)"]`, the function returns `0` for `N=0` and `5` for `N=5`.
@@ -104,7 +106,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - `FileNotFoundError("gone")` returns `127`, with "executable not found".
     - `OSError("boom")` returns `126`, with "failed to execute".
   - `run_exec` spawn-failure tests: patch `spawn` the same way, then call `run_exec([sys.executable, "-c", "pass"], output_dir=str(tmp_path / "runs"), probe_version=False, quiet=True)`. Expect the same three exit codes and messages. Do not assert whether a run directory remains, because plan `4bmoz0` E-03 (`BUG-34`) removes it.
-  - `run_exec` console-open test: patch `pubrun.exec_wrapper.runner.open` with `raising=False` (it then shadows the built-in `open` for that module only). The fake raises `OSError("disk full")` for a path named `stdout.log` and calls the real `open` for every other path. Run `run_exec([sys.executable, "-c", "import sys; print('hi'); sys.exit(4)"], output_dir=..., console_mode="standard", probe_version=False, quiet=True)`. Expected results, measured at HEAD:
+  - `run_exec` console-open test: patch `pubrun.exec_wrapper.runner.open` with `raising=False` (it then shadows the built-in `open` for that module only). The fake raises `OSError("disk full")` when `Path(file).name == "stdout.log"` (so the check stays portable across Windows and POSIX paths) and calls the real `open` for every other path. Run `run_exec([sys.executable, "-c", "import sys; print('hi'); sys.exit(4)"], output_dir=..., console_mode="standard", probe_version=False, quiet=True)`. Expected results, measured at HEAD:
     - The return value is `4`, and `capfd` shows `hi` on stdout.
     - The run directory holds `manifest.json` and no `stdout.log`.
     - The manifest `console` section has `capture_state.status == "failed"`, "disk full" in `capture_state.detail`, and `stdout.captured is False`.
@@ -147,7 +149,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
 
 - [ ] E-05 Add class `TestFileReadWorkload` to `tests/test_bench_command.py` for `src/pubrun/_bench/workloads/file_read.py`.
   - Depends on: none
-  - Setup: `monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))`, so every temporary file and directory the workload makes lands in `tmp_path`. Also `monkeypatch.setenv("PUBRUN_BENCH_FILE_BYTES", "4096")` and `monkeypatch.setenv("PUBRUN_AUTO_START", "false")`. `measure_detail` calls `os.environ.setdefault("PUBRUN_AUTO_START", "false")`, which would otherwise leak into later tests; setting the variable through `monkeypatch` first makes the change undo itself. Unset `PUBRUN_BENCH_FILE_MODE` with `monkeypatch.delenv(..., raising=False)` unless a test sets it.
+  - Setup: `monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))`, so every temporary file and directory the workload makes lands in `tmp_path`. Also `monkeypatch.setenv("PUBRUN_BENCH_FILE_BYTES", "4096")` and `monkeypatch.setenv("PUBRUN_AUTO_START", "false")`. `measure_detail` calls `os.environ.setdefault("PUBRUN_AUTO_START", "false")`; setting the variable through `monkeypatch` first keeps the test self-contained even without relying on `tests/conftest.py::pubrun_state_isolation` to restore `os.environ`. Unset `PUBRUN_BENCH_FILE_MODE` with `monkeypatch.delenv(..., raising=False)` unless a test sets it.
   - Helper tests:
     - `level_for` gives `"none"` for `baseline`, `"stat"` for `open-stat` and `register-stat`, and `"hash"` for the other three modes.
     - With `PUBRUN_BENCH_FILE_MODE=bogus`, `_mode()` raises `SystemExit` whose message contains "unknown PUBRUN_BENCH_FILE_MODE".
@@ -194,15 +196,16 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
 
 ### Task group 7: Combined random-order run
 
-- [ ] E-07 Run the four edited files together under random order with coverage of the six target modules.
+- [ ] E-07 Run the four edited files together under random order with coverage of the five target modules.
   - Depends on: E-01, E-02, E-03, E-04, E-05, E-06
   - Command: `COVERAGE_FILE=/tmp/.coverage_nnx2ae python -m pytest tests/test_import_modes.py tests/test_invocation.py tests/test_exec_runner.py tests/test_bench_command.py -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae --cov=pubrun.capture.invocation --cov=pubrun.exec_wrapper.runner --cov=pubrun.exec_wrapper.signals --cov=pubrun.__main__ --cov=pubrun._bench.workloads.file_read --cov-report=term-missing`.
   - Expected outcome: exit code `0` with zero failures. New tests patch `sys.platform`, `tempfile.tempdir`, and `os` functions, so this run is the check that none of them leaks into another test. In the `term-missing` table:
-    - No line in the body of `_get_orig_argv` in `invocation.py` (lines 23 to 75 at HEAD `7c3629f`) is listed as missing.
+    - No line in the body of `_get_orig_argv` in `invocation.py` (lines 20 to 78 at HEAD `aab6994`) is listed as missing.
     - `file_read.py` is above `80%`.
     - In `runner.py`, no line of `_passthrough_exec`, of the console-open `except OSError` block, or of the three spawn `except` blocks in `run_exec` is listed as missing.
     - In `signals.py`, no line of the `win32` branch of `_forward_signal_to_child`, of either `except KeyboardInterrupt` block in `wait_child`, or of the `darwin` memory-unit branch is listed as missing.
-    - This run covers four test files, not the whole suite, so its percentages for `runner.py` and `signals.py` are not comparable with the full-suite baseline under Project conventions and are not a pass criterion.
+    - In `__main__.py`, no line of `_slurm_wait_and_contribute` or `_print_slurm_finish_later`, and no `squeue` or non-exception `sacct` branch in `_slurm_job_state`, is listed as missing.
+    - This run covers four test files, not the whole suite, so its percentages for `runner.py`, `signals.py`, and `__main__.py` are not comparable with the full-suite baseline under Project conventions and are not a pass criterion.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -234,7 +237,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
 ## Proposed changes (ordered, validatable)
 
 1. **`tests/test_import_modes.py`** (`TEST-01`, E-01, Remediation Risk: Low): Give the child `pytest --cov` process a `COVERAGE_FILE` and `cache_dir` under `tmp_path`, with no inherited `COVERAGE_*` or `COV_CORE_*` variables, and add a test proving the parent's coverage file is untouched.
-2. **`tests/test_invocation.py`** (`TEST-02`, E-02, Remediation Risk: Low): Add `TestOrigArgvFallbacksAndInlineEdgeCases`, with faked Linux, Windows, and macOS command-line sources and four `_extract_inline_code` edge cases.
+2. **`tests/test_invocation.py`** (`TEST-02`, E-02, Remediation Risk: Low): Add `TestOrigArgvFallbacksAndInlineEdgeCases`, with faked Linux, Windows, and macOS command-line sources and five `_extract_inline_code` edge cases.
 3. **`tests/test_exec_runner.py`** (`TEST-03`, E-03, Remediation Risk: Low): Add `TestPassthroughAndSpawnFailureExitCodes` for `_passthrough_exec` and `run_exec` exit codes `126` and `127`, and for the console-log open failure.
 4. **`tests/test_bench_command.py`** (`TEST-04`, E-04, Remediation Risk: Low): Add `TestSlurmWaitAndContribute` for every return value of `_slurm_job_state` and every exit path of `_slurm_wait_and_contribute`.
 5. **`tests/test_bench_command.py`** (`TEST-06`, E-05, Remediation Risk: Low): Add `TestFileReadWorkload` for the helpers, all six `measure_detail` modes with measured expected values, and `main`.
@@ -298,7 +301,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Paste `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestSlurmWaitAndContribute` output with exit code `0`, showing each `_slurm_job_state` case, each `_slurm_wait_and_contribute` exit path, and each flag case passing by name, with a total time under one second.
+  - Required evidence: Paste `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestSlurmWaitAndContribute` output with exit code `0`, showing each `_slurm_job_state` case, each `_slurm_wait_and_contribute` exit path, each flag case, and the `_print_slurm_finish_later` test passing by name, with a total time under one second.
   - Observed evidence:
   - Result: pending
 
