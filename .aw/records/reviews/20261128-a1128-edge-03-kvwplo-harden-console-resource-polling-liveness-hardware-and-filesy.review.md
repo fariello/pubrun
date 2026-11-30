@@ -3,7 +3,7 @@
 - Subject-Id: kvwplo
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -163,5 +163,111 @@ AW-REVIEW: AGAIN
 ### Step S6
 
 - Checked: Round 2 changed no E-item, V-item, Scope-Path, or dependency. Ready to finalize.
+
+AW-REVIEW: DONE
+
+
+## Round 3
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-edge-03-kvwplo-harden-console-resource-polling-liveness-hardware-and-filesy.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 after demotion to `to-review`. Both Mermaid diagrams used unquoted node labels containing colons, commas, question marks, and equals signs; sibling cross-references to `ohej4n` and `8uh9hj` had drifted after those plans were revised; `E-07` item 1 inaccurately called `pubrun.config` standard-library-only (omitting conditional `tomli` on Python `< 3.11`); and `## Approval and execution gate` still read `- Size assessment: standard` despite two `IPD-Z603` advisories.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `## Goal` & Mermaid diagrams | Stale `ohej4n` E-03/E-04 refs; unquoted Mermaid labels with `:`, `,`, `?`, `=` | Updated to `ohej4n` E-06/E-07; quoted Mermaid node labels and edge labels with commas; included `actual_start` in finite check label | Requirement 12; cross-plan parity (`PR-019`, `PR-021`) |
+| `E-07` items 1, 2, 4 & `V-07` | Called `pubrun.config` stdlib-only; bare inline `from pubrun.capture.console import _normalize_console_mode` inside `Run.to_manifest_dict` | Accurate `tomli` `< 3.11` wording; module-level `_section` import in `console.py`; house `sys.modules.get("pubrun.capture.console")` lookup in `to_manifest_dict` plus `_preload_mod` entry in `_bootstrap_engines` | Avoid `pubrun-hw` import-lock deadlock; accuracy (`PR-017`, `PR-019`) |
+| `E-02` item 3 | Described `8uh9hj` E-05 as adding a separate single-pass helper beside `_get_tree_cpu_jiffies_linux` | Aligned to `8uh9hj` E-05 passing pre-collected PIDs via optional keyword argument | Cross-plan parity (`PR-019`) |
+| `E-03` items 1, 3, 4, 5 | Missing `encoding="utf-8", errors="replace"` on `/proc/<pid>/stat`; missing `import math` and `actual_start` finiteness check; `os.fork()` in pytest zombie test | Added `encoding="utf-8", errors="replace"`, `import math`, `math.isfinite(actual_start)`, `_is_valid_pid(pid: Any) -> bool` on `is_pid_alive`, and `subprocess.Popen` + `finally: proc.wait(timeout=5)` for the Linux zombie test | Robustness and Python 3.12-3.14 multithreaded pytest safety (`PR-018`) |
+| `E-04` item 2 & `V-04` | Did not constrain import site of `pubrun.config._section` in `hardware.py`; `grep -n "text=True"` could not display multi-line `errors="replace"` | Module-level `from pubrun.config import _section` in `hardware.py`; `grep -n -A 2 "text=True"` in V-04 | Avoid `pubrun-hw` import-lock acquisition; accurate V-04 command (`PR-017`, `PR-020`) |
+| `E-08`, `V-08`, `## Spec / documentation sync`, `E-05`, `V-05` | Missing no-dash requirement in E-08 and `grep` exit code `1` note in V-08; E-05 omitted `--no-cov -p randomly`, `test_manifest_schema.py`, and `test_tracker.py` | Added no-dash rule to E-08 item 4 (renumbered item 5 + sync reference), exit code `1` / `HEAD~1` note in V-08, and `--no-cov -p randomly` + both test suites in E-05/V-05 | Verification completeness and CI parity (`PR-020`) |
+| `## Findings`, `## Deferred`, `## Approval and execution gate` | Stale `ohej4n` E-03/E-04 refs; `- Size assessment: standard` | Updated to `ohej4n` E-06/E-07; set `- Size assessment: exception` with `- Cohesion rationale:` | Cross-plan parity and R6/IPD-Z603 consistency (`PR-019`, `PR-021`) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-edge`, `- Order: 3`, `- Item-Dependencies: none`, 8 E-items, 15 Scope-Paths, orchestrator `q0ncqb`).
+- Re-verified all five tier questions independently:
+  1. Yes: changes `console` manifest `capture_state` on never-started `stop()`, normalized `capture.console_capture_mode`, console mode resolution, and Linux zombie liveness verdicts.
+  2. No: does not touch git, worktree, or sandbox code.
+  3. Yes: six production modules (`console.py`, `tracker.py`, `resources.py`, `liveness.py`, `hardware.py`, `filesystem.py`) and two user-facing docs.
+  4. Yes: touches `Run.to_manifest_dict` (called from `pubrun-hw` thread) and `hardware.get_hardware` (runs inside `pubrun-hw` thread), plus cross-plan seams with `ohej4n`, `mcm1er`, `561xy8`, `7et7z8`, and `8uh9hj`.
+  5. Yes: `is_pid_alive` / `is_same_process` drive crashed-run closeout in `status.py`, `reconcile/local.py`, and `crash_diag.py`, and `to_manifest_dict` runs under `_run_lock` inside `pubrun-hw`.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: independently read all six production modules (`src/pubrun/capture/console.py`, `src/pubrun/tracker.py`, `src/pubrun/capture/resources.py`, `src/pubrun/capture/liveness.py`, `src/pubrun/capture/hardware.py`, `src/pubrun/capture/filesystem.py`), `src/pubrun/exec_wrapper/runner.py`, `src/pubrun/config.py`, `docs/configuration.md`, `docs/manifest.md`, `schemas/manifest.schema.json`, and existing test suites (`tests/test_capture.py`, `tests/test_new_features.py`, `tests/test_runtime_safety.py`, `tests/test_liveness.py`, `tests/test_env_capture.py`, `tests/test_hardware.py`, `tests/test_exec_runner.py`). Verified `/proc/self/stat` field indices empirically on Linux (`fields[0]` = state, `fields[17]` = `num_threads`, `fields[19]` = `starttime`).
+- Found and fixed:
+  - `src/pubrun/tracker.py:1445-1496,2474-2481,2535`: `Run.to_manifest_dict` is called from the background `pubrun-hw` thread under `_run_lock` (`writer.write_startup_manifest(is_refresh=True)`), where every existing module lookup uses `sys.modules.get(...)` backed by `_preload_mod` (`lines 1445-1453`) to avoid Python import-lock deadlocks; E-07 item 4 prescribed a bare inline import. Likewise `hardware.py::get_hardware` runs inside `pubrun-hw` and must import `_section` at module level (`PR-017`).
+  - `src/pubrun/capture/liveness.py:1-14,44-60,269-277`: `math` is not imported yet; `/proc/<pid>/stat` can contain non-UTF-8 bytes in `comm` (`encoding="utf-8", errors="replace"` needed); checking `math.isfinite(actual_start)` covers non-finite actual timestamps too; and `os.fork()` in `tests/test_liveness.py` risks deadlocks and `DeprecationWarning` on Python 3.12-3.14 in multithreaded pytest runs (`subprocess.Popen` + `finally: proc.wait(timeout=5)` creates a real Linux zombie cleanly) (`PR-018`).
+  - `src/pubrun/config.py:18-26`: imports conditional `tomli` on Python `< 3.11`, so E-07 item 1's "imports only the standard library" claim was slightly inaccurate (`PR-019`).
+  - `src/pubrun/capture/hardware.py:505-801`: all 7 strict `text=True` `subprocess.check_output` calls verified; `text=True,` is on a separate line from `errors="replace",`, so V-04's `grep -n "text=True"` needed `-A 2` (`PR-020`).
+
+### Step R2
+
+- Checked: `E-01`..`E-08` and `V-01`..`V-08` bijection holds (`Highest E allocated: 08`). Every V-item demands pasted diffs and command/pytest outputs. Updated V-04 (`grep -n -A 2`), V-05 (`--no-cov -p randomly` + randomized seed), V-07 (`_preload_mod` + `sys.modules.get`), and V-08 (`grep` exit code `1` / `HEAD~1`). Confirmed `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: "clean"`, 0 errors, 0 warnings, 2 info `IPD-Z603` advisories).
+
+### Step R3
+
+- Checked: security, privacy, and concurrency safety. Fixing `PR-017` eliminates a `pubrun-hw` import-lock inversion hazard when `to_manifest_dict` or `get_hardware` executes concurrently with main-thread imports. No secret leakage or new egress introduced.
+
+### Step R4
+
+- Checked: Python 3.8-3.14 compatibility, CI `pytest -p randomly` (`pyproject.toml:106`, `.github/workflows/ci.yml:45`), and 3-platform `mypy` (`mypy`, `--platform win32`, `--platform darwin`). Added `--no-cov -p randomly`, `tests/test_manifest_schema.py`, and `tests/test_tracker.py` to E-05 (`PR-020`). Replaced `os.fork()` with `subprocess.Popen` in E-03's Linux zombie test for Python 3.12-3.14 multithreaded pytest safety (`PR-018`). Verified `TqdmSafeTee._handle_log_error` thread-local guard test does not deadlock because `self.log_file = None` is set before calling `logger.debug`, so the second thread bypasses `self._lock`.
+
+### Step R5
+
+- Checked: all eight reviewer personas against the revised plan:
+  - QA / QC: caught `pubrun-hw` import-lock hazard (`PR-017`), `os.fork()` multithreaded pytest hazard (`PR-018`), non-UTF-8 `/proc/<pid>/stat` `comm` decoding (`PR-018`), and multi-line `grep -A 2` in V-04 (`PR-020`).
+  - Testing & regression: added `--no-cov -p randomly`, `tests/test_manifest_schema.py`, and `tests/test_tracker.py` (`PR-020`), plus guaranteed zombie reaping in `finally:` (`PR-018`).
+  - Software engineer: clean module-level `_section` imports in `console.py` and `hardware.py`, house `sys.modules.get` + `_preload_mod` pattern in `tracker.py`, explicit `import math` and `_is_valid_pid(pid: Any) -> bool` in `liveness.py`.
+  - Architect: aligns cleanly with `tracker.py`'s background `pubrun-hw` non-blocking import discipline and composes cleanly with `ohej4n`, `mcm1er`, `561xy8`, `7et7z8`, and `8uh9hj`.
+  - UI / UX & docs: explicit no-em/en-dash rule in E-08 matching V-08 (`PR-020`); Mermaid diagrams safely quoted (`PR-021`).
+  - Operations / HPC user: Linux zombie detection uses `num_threads <= 1` and handles arbitrary `comm` bytes without false-dead classification.
+  - Novice: clear numbered Goal outcomes and readable Mermaid flowcharts.
+  - Release manager / stakeholder: `CHANGELOG.md` declined per release-notes convention; whole-Set validation stays with `386ej4`.
+
+### Step R6
+
+- Checked: decomposition (`IPD-Z603` advisories: 8 E-items vs guidance 5; 15 work Scope-Paths vs guidance 8). Splitting is NOT recommended: `kvwplo` is Order 03 of Set `a1128-edge` (referenced by `q0ncqb` and `386ej4`), 9 of 15 Scope-Paths are test and doc files, and each E-item maps cleanly to one module or one doc/validation pass. Updated `- Size assessment: exception` with `- Cohesion rationale:` (`PR-021`, Decision `D-11`).
+
+### Step R7
+
+- Checked: Set `a1128-edge` orchestrator `q0ncqb` and verifier `386ej4` (`- Item-Dependencies: ..., executed:kvwplo, ...`), plus cross-Set overlapping plans `ohej4n` (`a1128-bugs` Order 02), `mcm1er` (`a1128-compat` Order 02), `561xy8` (`a1128-memres` Order 01), `7et7z8` (`a1128-memres` Order 02), and `8uh9hj` (`a1128-perf` Order 01).
+- Found and fixed: updated stale `ohej4n` E-item refs (`E-03` -> `E-06` for `BUG-15`, `E-04` -> `E-07` for `BUG-14`) across Goal, Findings, and Deferred, and aligned `8uh9hj` E-05 description in E-02 item 3 to optional keyword parameter on `_get_tree_cpu_jiffies_linux` (`PR-019`). Confirmed `7et7z8` E-02 (Win32 ctypes locking in `hardware.py`) and `561xy8` E-04 (`BaseException` cleanup in `ConsoleInterceptor.start`) do not conflict with `kvwplo`.
+
+### Step S5
+
+- Checked: `## Open questions` is `None.`. All five Round 3 findings (`PR-017`..`PR-021`) have Low overall Remediation Risk and were fixed in place from repository evidence. All Round 3 decisions (`D-9`..`D-11`) are reversible (`Reversible: yes`). Zero blocking or human-only questions remain; lane outcome JSON carries `"questions": []`.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-017 | HIGH | IN-SCOPE | R1 / R4 / Concurrency | `src/pubrun/tracker.py:1445-1496`, `:2474-2481`, `:2535`; `src/pubrun/capture/hardware.py:840` | `Run.to_manifest_dict` is called from the background `pubrun-hw` thread under `_run_lock` (`write_startup_manifest(is_refresh=True)`), and `get_hardware` runs inside `pubrun-hw`; bare inline `from ... import ...` inside either acquires Python's global import lock from `pubrun-hw`, risking import-lock deadlock (the exact hazard `tracker.py`'s `_preload_mod` + `sys.modules.get` avoids). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-07 item 4 / V-07 to use `sys.modules.get("pubrun.capture.console")` (with fallback) and add `"pubrun.capture.console"` to `_preload_mod`, and updated E-04 item 2 to import `_section` at module level in `hardware.py` (recommendation strength: `very strong`). |
+| PR-018 | MEDIUM | IN-SCOPE | R4 / R2 / EC-18b | `src/pubrun/capture/liveness.py:1-14`, `:44-60`, `:269-277`; plan E-03 items 1, 3, 5 | E-03 item 5 used `os.fork()` in `tests/test_liveness.py` (unsafe / `DeprecationWarning` in multithreaded `pytest -p randomly` on Python 3.12-3.14); `_is_linux_zombie` omitted `encoding="utf-8", errors="replace"` for non-UTF-8 `/proc/<pid>/stat` `comm`; `liveness.py` lacked `import math` and `math.isfinite(actual_start)`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-03 items 1, 3, 4, 5 to use `subprocess.Popen` + `finally: proc.wait(timeout=5)`, `encoding="utf-8", errors="replace"`, `import math`, `math.isfinite(actual_start)`, and `_is_valid_pid(pid: Any) -> bool` on `is_pid_alive` (recommendation strength: `strong`). |
+| PR-019 | MEDIUM | IN-SCOPE | R1 / R7 | `ohej4n` E-06 (`BUG-15`), E-07 (`BUG-14`); `8uh9hj` E-05; `src/pubrun/config.py:18-26` | Sibling references drifted after `ohej4n` and `8uh9hj` were revised (`ohej4n` E-03/E-04 -> E-06/E-07; `8uh9hj` E-05 passes pre-collected PIDs via optional kwarg to `_get_tree_cpu_jiffies_linux`), and E-07 item 1 called `pubrun.config` stdlib-only despite conditional `tomli` on Python `< 3.11`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated all `ohej4n` and `8uh9hj` references in Goal, E-02, Findings, and Deferred, and corrected `pubrun.config` dependency wording in E-07 item 1 (recommendation strength: `very strong`). |
+| PR-020 | MEDIUM | UNDER-SCOPE | R2 / R4 | `pyproject.toml:106`; `.github/workflows/ci.yml:45`; `src/pubrun/capture/hardware.py:505-801`; plan E-05, V-04, V-05, E-08, V-08 | E-05 omitted `--no-cov -p randomly`, `tests/test_manifest_schema.py`, and `tests/test_tracker.py`; V-04's plain `grep -n "text=True"` cannot show multi-line `errors="replace"` lines; E-08 omitted the no-dash requirement checked by V-08, and V-08 omitted `grep` exit code `1` / `HEAD~1`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `--no-cov -p randomly` and both test files to E-05/V-05, updated V-04 to `grep -n -A 2`, added the no-dash requirement to E-08 item 4 (updating the sync ref to item 5), and clarified V-08's `grep` exit code `1` (recommendation strength: `strong`). |
+| PR-021 | LOW | IN-SCOPE | Step P / R6 | plan Goal lines 42-83, Gate lines 292-293; `aw ipd lint` (`IPD-Z603`) | Unquoted Mermaid node/edge labels with special characters (`:`, `,`, `?`, `=`), and `- Size assessment: standard` despite two `IPD-Z603` advisories that Step R6 justified keeping unsplit. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Quoted Mermaid labels in both diagrams and set `- Size assessment: exception` with `- Cohesion rationale:` (recommendation strength: `strong`). |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-9 | How `Run.to_manifest_dict` and `get_hardware` should import `_normalize_console_mode` and `_section` (`PR-017`) | `sys.modules.get("pubrun.capture.console")` + `_preload_mod` in `tracker.py`; module-level `from pubrun.config import _section` in `hardware.py` and `console.py` | Inline `from ... import ...` inside each function | Matches `tracker.py:1445-1458,2474` and prevents `pubrun-hw` from acquiring Python's global import lock under `_run_lock`. | yes |
+| D-10 | How to create a real Linux zombie in `tests/test_liveness.py` (`PR-018`) | `subprocess.Popen([sys.executable, "-c", "pass"])` with `finally: proc.wait(timeout=5)` | `os.fork()` + `os._exit(0)` + `os.waitpid` | Produces a real unreaped `Z` child without `os.fork()` deadlock/warning hazards in multithreaded `pytest -p randomly` on Python 3.12-3.14. | yes |
+| D-11 | Record `- Size assessment: exception` vs split `kvwplo` (`PR-021` / R6) | No split; `- Size assessment: exception` with cohesion rationale | Split into two child plans | Already Order 03 of Set `a1128-edge` (`q0ncqb`, `386ej4`); 9 of 15 Scope-Paths are tests/docs; every E-item targets one module. | yes |
+
+### Step S6
+
+- Checked: whether Round 3 edits require another full pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read modified sections and ran `aw ipd lint --phase review-finalize --agent` (`outcome: "clean"`, exit `0`). No stale tokens or contradictions remain.
 
 AW-REVIEW: DONE
