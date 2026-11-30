@@ -8,12 +8,14 @@ import re
 import sys
 from typing import Any, Dict, Iterable, List, Optional, TextIO, Tuple
 
+from pubrun.analysis.diff import _tag as _tag
 from pubrun.report.output import use_color as _output_use_color
 
 _ANSI_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
 _ANSI_ANY_ESC_RE = re.compile(
     r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
 )
+_LINE_SPLIT_RE = re.compile(r"\r\n|\r|\n")
 
 
 class Colors:
@@ -23,13 +25,6 @@ class Colors:
     DIM = '\033[2m'
     BOLD = '\033[1m'
     RESET = '\033[0m'
-
-
-def _tag(x: Any) -> Any:
-    """Type-tagged comparison key so ``True``/``1`` stay distinct and ``NaN == NaN``."""
-    if isinstance(x, float) and math.isnan(x):
-        return ("float", "nan")
-    return (type(x).__name__, x)
 
 
 def _can_encode(text: str, stream: Optional[TextIO] = None) -> bool:
@@ -168,9 +163,16 @@ def _truncate_ansi_aware(text: str, max_length: int) -> str:
     return prefix + " ... [TRUNCATED]"
 
 
-def _fmt(val: Any, max_length: int, wrap: bool) -> str:
-    """Format a value for display, handling truncation or wrapping."""
-    s = json.dumps(val, indent=2) if isinstance(val, (dict, list)) else str(val)
+def _sanitize_multiline_text(value: str) -> str:
+    """Strip ANSI escapes and ASCII control characters line-by-line while preserving indentation."""
+    return "\n".join(_sanitize_patch_line(line) for line in _LINE_SPLIT_RE.split(value))
+
+
+def _fmt(val: Any, max_length: int, wrap: bool, *, sanitize: bool = True) -> str:
+    """Format a value for display, handling sanitization and truncation or wrapping."""
+    s = json.dumps(val, indent=2, default=str) if isinstance(val, (dict, list)) else str(val)
+    if sanitize:
+        s = _sanitize_multiline_text(s)
     if wrap:
         return s  # Let the terminal wrap naturally
     return _truncate_ansi_aware(s, max_length)
@@ -628,6 +630,12 @@ def _render_extensions(
         _render_git_diff_section(git_diff, use_color, max_length=max_length, wrap=wrap)
 
 
+def _dict_bucket(report: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """Return a dict bucket from *report*, falling back to ``{}`` for ``None`` or non-dict values."""
+    raw = report.get(key)
+    return raw if isinstance(raw, dict) else {}
+
+
 def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int = 300, wrap: bool = False, depth: str = "basic") -> None:
     """Print a plain-text diff using +/- prefixes (git-style)."""
     grn = Colors.GREEN if use_color else ""
@@ -637,9 +645,9 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
 
     print("--- Pubrun Diagnostic Difference ---")
 
-    added = diff_report.get("added", {})
-    removed = diff_report.get("removed", {})
-    modified = diff_report.get("modified", {})
+    added = _dict_bucket(diff_report, "added")
+    removed = _dict_bucket(diff_report, "removed")
+    modified = _dict_bucket(diff_report, "modified")
     extensions = diff_report.get("extensions")
     has_ext_output = _has_extension_output(extensions)
     if not added and not removed and not modified and not has_ext_output:
@@ -647,33 +655,46 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
 
     # ADDED
     for k, v in sorted(added.items()):
-        print(f"{grn}+ [ADDED] {k}: {_fmt(v, max_length, wrap)}{rst}")
+        print(f"{grn}+ [ADDED] {_sanitize_untrusted_text(str(k))}: {_fmt(v, max_length, wrap)}{rst}")
 
     # REMOVED
     for k, v in sorted(removed.items()):
-        print(f"{red}- [REMOVED] {k}: {_fmt(v, max_length, wrap)}{rst}")
+        print(f"{red}- [REMOVED] {_sanitize_untrusted_text(str(k))}: {_fmt(v, max_length, wrap)}{rst}")
 
     # MODIFIED
     for k, mod in sorted(modified.items()):
-        print(f"\n{yel}~ [CHANGED] {k}:{rst}")
+        print(f"\n{yel}~ [CHANGED] {_sanitize_untrusted_text(str(k))}:{rst}")
 
-        if mod["type"] == "path_split":
+        if not isinstance(mod, dict):
+            print(f"    {yel}~ {_fmt(mod, max_length, wrap)}{rst}")
+            continue
+
+        mod_type = mod.get("type")
+        if mod_type == "path_split":
             # PATH-style: show added/removed path segments
-            for p_add in mod.get("added", []):
-                print(f"    {grn}+ {p_add}{rst}")
-            for p_sub in mod.get("removed", []):
-                print(f"    {red}- {p_sub}{rst}")
-            if mod.get("order_changed") or (not mod.get("added") and not mod.get("removed")):
+            raw_added = mod.get("added")
+            path_added = raw_added if isinstance(raw_added, list) else []
+            raw_removed = mod.get("removed")
+            path_removed = raw_removed if isinstance(raw_removed, list) else []
+            for p_add in path_added:
+                print(f"    {grn}+ {_sanitize_untrusted_text(str(p_add))}{rst}")
+            for p_sub in path_removed:
+                print(f"    {red}- {_sanitize_untrusted_text(str(p_sub))}{rst}")
+            if mod.get("order_changed") or (not path_added and not path_removed):
                 print(f"    {yel}~ [ORDER CHANGED]{rst}")
                 if "old" in mod and "new" in mod:
                     print(f"    {red}- {_fmt(mod.get('old', ''), max_length, wrap)}{rst}")
                     print(f"    {grn}+ {_fmt(mod.get('new', ''), max_length, wrap)}{rst}")
-        elif mod["type"] == "list_diff":
+        elif mod_type == "list_diff":
+            raw_added = mod.get("added")
+            added_list = raw_added if isinstance(raw_added, list) else []
+            raw_removed = mod.get("removed")
+            removed_list = raw_removed if isinstance(raw_removed, list) else []
             if depth in ("standard", "deep"):
-                added_set = list(mod.get("added", []))
-                removed_set = list(mod.get("removed", []))
-                val_a = mod.get("old", [])
-                val_b = mod.get("new", [])
+                raw_old = mod.get("old")
+                val_a = raw_old if isinstance(raw_old, list) else []
+                raw_new = mod.get("new")
+                val_b = raw_new if isinstance(raw_new, list) else []
 
                 rem_a = collections.Counter(_tag(x) for x in val_a)
                 rem_b = collections.Counter(_tag(x) for x in val_b)
@@ -690,17 +711,17 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
                         rem_a[t] -= 1
                         common_b.append(x)
 
-                old_repr = _format_array_diff(val_a, False, added_set, removed_set, common_a, common_b, use_color)
-                new_repr = _format_array_diff(val_b, True, added_set, removed_set, common_a, common_b, use_color)
+                old_repr = _format_array_diff(val_a, False, added_list, removed_list, common_a, common_b, use_color)
+                new_repr = _format_array_diff(val_b, True, added_list, removed_list, common_a, common_b, use_color)
 
-                print(f"    {red}-{rst} {_fmt(old_repr, max_length, wrap)}")
-                print(f"    {grn}+{rst} {_fmt(new_repr, max_length, wrap)}")
+                print(f"    {red}-{rst} {_fmt(old_repr, max_length, wrap, sanitize=False)}")
+                print(f"    {grn}+{rst} {_fmt(new_repr, max_length, wrap, sanitize=False)}")
             else:
                 # List-style: show added/removed elements, order change warning
-                for p_sub in mod.get("removed", []):
-                    print(f"    {red}- {p_sub}{rst}")
-                for p_add in mod.get("added", []):
-                    print(f"    {grn}+ {p_add}{rst}")
+                for p_sub in removed_list:
+                    print(f"    {red}- {_sanitize_untrusted_text(str(p_sub))}{rst}")
+                for p_add in added_list:
+                    print(f"    {grn}+ {_sanitize_untrusted_text(str(p_add))}{rst}")
                 if mod.get("order_changed", False):
                     print(f"    {yel}~ [ORDER CHANGED]{rst}")
         else:
@@ -709,7 +730,7 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
             print(f"    {red}- {old_val}{rst}")
             print(f"    {grn}+ {new_val}{rst}")
 
-        note = mod.get("note")
+        note = _sanitize_untrusted_text(mod.get("note"))
         if note:
             print(f"    {yel}note: {note}{rst}")
 
@@ -718,11 +739,11 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
         _render_extensions(extensions, use_color=use_color, max_length=max_length, wrap=wrap)
 
     # SAME (if present)
-    same = diff_report.get("same", {})
+    same = _dict_bucket(diff_report, "same")
     if same:
         print("\n--- Unchanged ---")
         for k, v in sorted(same.items()):
-            print(f"= {k}: {_fmt(v, max_length, wrap)}")
+            print(f"= {_sanitize_untrusted_text(str(k))}: {_fmt(v, max_length, wrap)}")
 
 
 def _truncate_table_cell(text: str, max_length: int, wrap: bool) -> str:
@@ -735,14 +756,18 @@ def _truncate_table_cell(text: str, max_length: int, wrap: bool) -> str:
     return text
 
 
-def _summarize_change(mod: Dict[str, Any], max_length: int, wrap: bool = False) -> str:
+def _summarize_change(mod: Any, max_length: int, wrap: bool = False) -> str:
     """One-cell 'A -> B' summary of a modified entry for the table view."""
+    if not isinstance(mod, dict):
+        return _truncate_table_cell(_sanitize_untrusted_text(str(mod)), max_length, wrap)
     t = mod.get("type")
-    note = mod.get("note")
+    note = _sanitize_untrusted_text(mod.get("note"))
     note_suffix = f" [{note}]" if note else ""
     if t == "path_split":
-        added = mod.get("added", [])
-        removed = mod.get("removed", [])
+        raw_added = mod.get("added")
+        raw_removed = mod.get("removed")
+        added = raw_added if isinstance(raw_added, list) else []
+        removed = raw_removed if isinstance(raw_removed, list) else []
         bits = []
         if added:
             bits.append(f"+{len(added)}")
@@ -753,8 +778,10 @@ def _summarize_change(mod: Dict[str, Any], max_length: int, wrap: bool = False) 
         cell = (f"PATH {' '.join(bits)}" if bits else "PATH changed") + note_suffix
         return _truncate_table_cell(cell, max_length, wrap)
     if t == "list_diff":
-        added = mod.get("added", [])
-        removed = mod.get("removed", [])
+        raw_added = mod.get("added")
+        raw_removed = mod.get("removed")
+        added = raw_added if isinstance(raw_added, list) else []
+        removed = raw_removed if isinstance(raw_removed, list) else []
         parts = []
         if added:
             parts.append(f"+{len(added)}")
@@ -764,8 +791,8 @@ def _summarize_change(mod: Dict[str, Any], max_length: int, wrap: bool = False) 
             parts.append("reordered")
         cell = (f"list [{', '.join(parts)}]" if parts else "list changed") + note_suffix
         return _truncate_table_cell(cell, max_length, wrap)
-    old = str(mod.get("old", ""))
-    new = str(mod.get("new", ""))
+    old = _sanitize_untrusted_text(str(mod.get("old", "")))
+    new = _sanitize_untrusted_text(str(mod.get("new", "")))
     cell = f"{old}  ->  {new}{note_suffix}"
     return _truncate_table_cell(cell, max_length, wrap)
 
@@ -779,18 +806,23 @@ def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int 
     rst = Colors.RESET if use_color else ""
 
     def _cell(v: Any) -> str:
-        return _truncate_table_cell(str(v), max_length, wrap)
+        return _truncate_table_cell(_sanitize_untrusted_text(str(v)), max_length, wrap)
+
+    added = _dict_bucket(diff_report, "added")
+    removed = _dict_bucket(diff_report, "removed")
+    modified = _dict_bucket(diff_report, "modified")
+    same = _dict_bucket(diff_report, "same")
 
     rows = []  # (mark, color, key, detail)
-    for k, v in sorted(diff_report.get("added", {}).items()):
-        rows.append(("+", grn, k, _cell(v)))
-    for k, v in sorted(diff_report.get("removed", {}).items()):
-        rows.append(("-", red, k, _cell(v)))
-    for k, mod in sorted(diff_report.get("modified", {}).items()):
-        rows.append(("~", yel, k, _summarize_change(mod, max_length, wrap=wrap)))
+    for k, v in sorted(added.items()):
+        rows.append(("+", grn, _sanitize_untrusted_text(str(k)), _cell(v)))
+    for k, v in sorted(removed.items()):
+        rows.append(("-", red, _sanitize_untrusted_text(str(k)), _cell(v)))
+    for k, mod in sorted(modified.items()):
+        rows.append(("~", yel, _sanitize_untrusted_text(str(k)), _summarize_change(mod, max_length, wrap=wrap)))
     has_differences = bool(rows)
-    for k, v in sorted(diff_report.get("same", {}).items()):
-        rows.append(("=", "", k, _cell(v)))
+    for k, v in sorted(same.items()):
+        rows.append(("=", "", _sanitize_untrusted_text(str(k)), _cell(v)))
 
     extensions = diff_report.get("extensions")
     has_ext_output = _has_extension_output(extensions)

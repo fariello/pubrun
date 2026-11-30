@@ -317,6 +317,49 @@ class TestPhaseTimingDeltas:
         assert timings["epoch"]["count"] == 1
         assert timings["epoch"]["total_seconds"] == pytest.approx(5.0)
 
+    def test_nul_byte_paths_return_none_and_empty_timings(self, monkeypatch):
+        import stat as stat_mod
+        from types import SimpleNamespace
+        from pubrun.analysis.regression import _open_regular_file_binary
+
+        nul_path = Path("bad\x00events.jsonl")
+        assert _open_regular_file_binary(nul_path) is None
+        assert read_phase_timings("bad\x00events.jsonl") == {}
+        assert diff_phase_timings("bad\x00dir_a", "bad\x00dir_b") == {
+            "available": False,
+            "has_changes": False,
+            "phases": [],
+        }
+
+        # Also verify the os.open ValueError guard when os.lstat passes.
+        monkeypatch.setattr(
+            os,
+            "lstat",
+            lambda _p: SimpleNamespace(st_mode=stat_mod.S_IFREG | 0o644),
+        )
+        assert _open_regular_file_binary(nul_path) is None
+
+    def test_empty_and_whitespace_run_dir_ignore_cwd_events_jsonl(self, tmp_path: Path, monkeypatch):
+        _write_events(
+            tmp_path,
+            [
+                {"timestamp_utc": 1.0, "type": "phase_start", "name": "cwd_leak"},
+                {
+                    "timestamp_utc": 3.0,
+                    "type": "phase_end",
+                    "name": "cwd_leak",
+                    "payload": {"elapsed_seconds": 2.0},
+                },
+            ],
+        )
+        monkeypatch.chdir(tmp_path)
+
+        assert read_phase_timings("") == {}
+        assert read_phase_timings("   \t\n  ") == {}
+        for blank_a, blank_b in (("", ""), ("   ", "\t\n"), ("", None), (None, "  ")):
+            res = diff_phase_timings(blank_a, blank_b)
+            assert res == {"available": False, "has_changes": False, "phases": []}
+
 
 # ---------------------------------------------------------------------------
 # 2. Semantic data_files analyzer & diff.py normalization tests
@@ -603,6 +646,103 @@ class TestDataFilesDeltasAndNormalization:
         flat_deep = _normalize_manifest(m_a, _ignores("deep"), depth="deep")
         assert "data_files.inputs.0.path" in flat_deep
         assert "data_files.count" not in flat_deep
+
+    def test_hex_digest_case_insensitive_while_non_hex_preserves_case(self):
+        # Uppercase vs lowercase identical hex digests across all four extraction branches
+        # must NOT emit content_changed.
+        m_a = {
+            "data_files": {
+                "inputs": [
+                    {
+                        "path": "/data/by_digest.bin",
+                        "size_bytes": 100,
+                        "hash_status": "completed",
+                        "digest": {"algorithm": "sha256", "value": "ABCDEF0123456789ABCDEF0123456789"},
+                    },
+                    {
+                        "path": "/data/by_sha256.bin",
+                        "size_bytes": 100,
+                        "hash_status": "completed",
+                        "sha256": "DEADBEEF01234567",
+                    },
+                    {
+                        "path": "/data/by_md5.bin",
+                        "size_bytes": 100,
+                        "hash_status": "completed",
+                        "md5": "CAFEBABE99887766",
+                    },
+                    {
+                        "path": "/data/by_caller.bin",
+                        "size_bytes": 100,
+                        "hash_status": "asserted",
+                        "caller_digest": {"algorithm": "sha256", "value": "FACEFEED11223344"},
+                    },
+                    # Case-sensitive non-hex encodings (base64 and SRI) must still detect case changes.
+                    {
+                        "path": "/data/base64.bin",
+                        "size_bytes": 100,
+                        "hash_status": "asserted",
+                        "digest": {"algorithm": "sha256-b64", "value": "AbCdEf+/01234567=="},
+                    },
+                    {
+                        "path": "/data/sri.bin",
+                        "size_bytes": 100,
+                        "hash_status": "asserted",
+                        "caller_digest": {"algorithm": "sri", "value": "sha256-AbCdEfGhIjKlMnOp=="},
+                    },
+                ],
+                "outputs": [],
+                "mixed": [],
+            }
+        }
+        m_b = {
+            "data_files": {
+                "inputs": [
+                    {
+                        "path": "/data/by_digest.bin",
+                        "size_bytes": 100,
+                        "hash_status": "completed",
+                        "digest": {"algorithm": "SHA256", "value": "abcdef0123456789abcdef0123456789"},
+                    },
+                    {
+                        "path": "/data/by_sha256.bin",
+                        "size_bytes": 100,
+                        "hash_status": "completed",
+                        "sha256": "deadbeef01234567",
+                    },
+                    {
+                        "path": "/data/by_md5.bin",
+                        "size_bytes": 100,
+                        "hash_status": "completed",
+                        "md5": "cafebabe99887766",
+                    },
+                    {
+                        "path": "/data/by_caller.bin",
+                        "size_bytes": 100,
+                        "hash_status": "asserted",
+                        "caller_digest": {"algorithm": "sha256", "value": "facefeed11223344"},
+                    },
+                    {
+                        "path": "/data/base64.bin",
+                        "size_bytes": 100,
+                        "hash_status": "asserted",
+                        "digest": {"algorithm": "sha256-b64", "value": "abcdef+/01234567=="},
+                    },
+                    {
+                        "path": "/data/sri.bin",
+                        "size_bytes": 100,
+                        "hash_status": "asserted",
+                        "caller_digest": {"algorithm": "sri", "value": "sha256-abcdefghijklmnop=="},
+                    },
+                ],
+                "outputs": [],
+                "mixed": [],
+            }
+        }
+
+        res = diff_data_files(m_a, m_b)
+        changed_paths = [x["path"] for x in res["content_changed"]]
+        assert changed_paths == ["/data/base64.bin", "/data/sri.bin"]
 
 
 # ---------------------------------------------------------------------------

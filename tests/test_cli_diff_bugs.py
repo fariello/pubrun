@@ -505,6 +505,120 @@ class TestDiffEngine:
         assert mod_path["type"] == "path_split"
         assert mod_path["added"] == ["/new"]
 
+    def test_unhashable_package_versions_diff_without_type_error(self):
+        a = {
+            "packages": {
+                "records": [
+                    {"name": "pkg_dicts", "version": [{"major": 1}, {"major": 2}]},
+                    {"name": "pkg_nested", "version": [[1, 2], [3, 4]]},
+                    {"name": "pkg_same", "version": [{"k": float("nan")}]},
+                ]
+            }
+        }
+        b = {
+            "packages": {
+                "records": [
+                    {"name": "pkg_dicts", "version": [{"major": 2}, {"major": 3}]},
+                    {"name": "pkg_nested", "version": [[1, 2], [5, 6]]},
+                    {"name": "pkg_same", "version": [{"k": float("nan")}]},
+                ]
+            }
+        }
+        rep = compare_manifests(a, b, show_same=True)
+        mod_dicts = rep["modified"]["packages.pkg_dicts"]
+        assert mod_dicts["type"] == "list_diff"
+        assert mod_dicts["added"] == [{"major": 3}]
+        assert mod_dicts["removed"] == [{"major": 1}]
+        mod_nested = rep["modified"]["packages.pkg_nested"]
+        assert mod_nested["type"] == "list_diff"
+        assert mod_nested["added"] == [[5, 6]]
+        assert mod_nested["removed"] == [[3, 4]]
+        assert "packages.pkg_same" in rep["same"]
+        assert "packages.pkg_same" not in rep["modified"]
+
+    def test_bool_and_non_finite_utc_timestamps_not_coerced(self):
+        from pubrun.analysis.diff import _format_epoch, _normalize_manifest
+
+        manifest = {
+            "timing": {
+                "bool_flag_utc": True,
+                "false_flag_utc": False,
+                "nan_ts_utc": float("nan"),
+                "inf_ts_utc": float("inf"),
+                "ninf_ts_utc": float("-inf"),
+                "list_ts_utc": [True, False, float("nan"), float("inf"), 1700000000.0],
+                "real_ts_utc": 1700000000.0,
+            }
+        }
+        flat = _normalize_manifest(manifest, ignores=[], depth="basic")
+        assert flat["timing.bool_flag_utc"] is True
+        assert flat["timing.false_flag_utc"] is False
+        assert isinstance(flat["timing.nan_ts_utc"], float)
+        assert flat["timing.nan_ts_utc"] != flat["timing.nan_ts_utc"]  # NaN
+        assert flat["timing.inf_ts_utc"] == float("inf")
+        assert flat["timing.ninf_ts_utc"] == float("-inf")
+        assert flat["timing.real_ts_utc"] == "2023-11-14 22:13:20"
+
+        list_vals = flat["timing.list_ts_utc"]
+        assert list_vals[0] is True
+        assert list_vals[1] is False
+        assert isinstance(list_vals[2], float) and list_vals[2] != list_vals[2]
+        assert list_vals[3] == float("inf")
+        assert list_vals[4] == "2023-11-14 22:13:20"
+
+        # Defense in depth inside _format_epoch directly.
+        assert _format_epoch(True, False) == "True"
+        assert _format_epoch(False, True) == "False"
+        assert _format_epoch(float("nan"), False) == "nan"
+        assert _format_epoch(float("inf"), True) == "inf"
+
+    def test_suppressed_and_unavailable_env_sentinels_and_path_exclusion(self):
+        def _linux_env(*variables):
+            manifest = _env_manifest(*variables)
+            manifest["host"] = {"os_name": "Linux"}
+            return manifest
+
+        plain_empty = _linux_env({"name": "SECRET", "value": {"representation": "plain", "value": ""}})
+        suppressed = _linux_env({"name": "SECRET", "value": {"representation": "suppressed"}})
+        unavailable = _linux_env({"name": "SECRET", "value": {"representation": "unavailable"}})
+
+        assert compare_manifests(plain_empty, suppressed)["modified"]["environment.SECRET"] == {
+            "type": "standard",
+            "old": "",
+            "new": "[SUPPRESSED]",
+        }
+        assert compare_manifests(plain_empty, unavailable)["modified"]["environment.SECRET"] == {
+            "type": "standard",
+            "old": "",
+            "new": "[UNAVAILABLE]",
+        }
+        assert compare_manifests(suppressed, unavailable)["modified"]["environment.SECRET"] == {
+            "type": "standard",
+            "old": "[SUPPRESSED]",
+            "new": "[UNAVAILABLE]",
+        }
+
+        # PATH with suppressed or unavailable representation stays a standard diff (not path_split).
+        path_plain = _linux_env({"name": "PATH", "value": "/usr/bin:/bin"})
+        path_supp = _linux_env({"name": "PATH", "value": {"representation": "suppressed"}})
+        path_unavail = _linux_env({"name": "PATH", "value": {"representation": "unavailable"}})
+
+        assert compare_manifests(path_plain, path_supp)["modified"]["environment.PATH"] == {
+            "type": "standard",
+            "old": "/usr/bin:/bin",
+            "new": "[SUPPRESSED]",
+        }
+        assert compare_manifests(path_plain, path_unavail)["modified"]["environment.PATH"] == {
+            "type": "standard",
+            "old": "/usr/bin:/bin",
+            "new": "[UNAVAILABLE]",
+        }
+        assert compare_manifests(path_supp, path_unavail)["modified"]["environment.PATH"] == {
+            "type": "standard",
+            "old": "[SUPPRESSED]",
+            "new": "[UNAVAILABLE]",
+        }
+
 
 # ---------------------------------------------------------------- BUG-50 / BUG-64: render
 

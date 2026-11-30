@@ -410,3 +410,185 @@ class TestRenderTableAndSummarize:
         plain = capsys.readouterr().out
         assert "[TRUNCATED]" in plain
         assert "\x1b" not in plain
+
+
+class TestRenderEdgeHardening:
+    """Behavior tests for ANSI sanitization, unhashable _tag, and malformed report guards."""
+
+    def test_ansi_osc_csi_and_controls_stripped_inline_and_table(self, capsys):
+        osc_title = "\x1b]0;pwned\x07"
+        osc_st = "\x1b]8;;https://evil.example\x1b\\click\x1b]8;;\x1b\\"
+        csi_red = "\x1b[31m"
+        csi_clear = "\x1b[2J"
+        ctrl = "\x00\x08\x07"
+
+        diff = {
+            "added": {f"add{osc_title}_key": f"{csi_red}val_add{ctrl}"},
+            "removed": {f"rem{csi_clear}_key": f"{osc_st}"},
+            "modified": {
+                f"env{csi_red}.PATH": {
+                    "type": "path_split",
+                    "added": [f"/opt/{osc_title}new"],
+                    "removed": [f"/opt/{csi_red}old"],
+                    "order_changed": False,
+                    "old": f"/opt/{csi_red}old",
+                    "new": f"/opt/{osc_title}new",
+                    "note": f"note{csi_clear}_path",
+                },
+                f"cfg{osc_title}.items": {
+                    "type": "list_diff",
+                    "added": [f"item{csi_red}_new"],
+                    "removed": [f"item{osc_title}_old"],
+                    "order_changed": False,
+                    "old": [f"item{osc_title}_old"],
+                    "new": [f"item{csi_red}_new"],
+                    "note": f"note{osc_title}_list",
+                },
+                f"std{csi_clear}.val": {
+                    "type": "standard",
+                    "old": f"{csi_red}old_v",
+                    "new": f"{osc_title}new_v",
+                    "note": f"{csi_red}std_note",
+                },
+            },
+            "same": {f"same{csi_red}_key": f"{osc_title}same_v"},
+        }
+
+        for depth in ("basic", "standard"):
+            _render_inline(diff, use_color=False, depth=depth)
+            out = capsys.readouterr().out
+            assert "\x1b" not in out
+            assert "\x00" not in out and "\x07" not in out and "\x08" not in out
+            assert "add_key" in out and "val_add" in out
+            assert "rem_key" in out and "click" in out
+            assert "note_path" in out and "note_list" in out and "std_note" in out
+
+            _render_inline(diff, use_color=True, depth=depth)
+            out_col = capsys.readouterr().out
+            assert "\x1b]0;" not in out_col
+            assert "\x1b]8;" not in out_col
+            assert "\x1b[31m" not in out_col  # untrusted SGR 31 stripped (pubrun uses 91/92/93)
+            assert "\x1b[2J" not in out_col
+            assert "\x1b[92m" in out_col  # trusted pubrun color preserved
+
+        _render_table(diff, use_color=False)
+        table_out = capsys.readouterr().out
+        assert "\x1b" not in table_out
+        assert "\x00" not in table_out and "\x07" not in table_out and "\x08" not in table_out
+        assert "old_v  ->  new_v [std_note]" in table_out
+        assert "add_key" in table_out and "val_add" in table_out
+
+        _render_table(diff, use_color=True)
+        table_col = capsys.readouterr().out
+        assert "\x1b]0;" not in table_col
+        assert "\x1b[31m" not in table_col
+        assert "\x1b[2J" not in table_col
+        assert "\x1b[93m" in table_col
+
+    def test_fmt_preserves_multiline_json_indentation_and_array_diff_colors(self, capsys):
+        from pubrun.analysis.render import _fmt
+
+        formatted_json = _fmt({"outer": {"inner": [1, 2]}}, max_length=300, wrap=True)
+        assert '\n  "outer": {\n    "inner": [\n      1,\n      2\n    ]\n  }\n' in formatted_json
+
+        formatted_multiline = _fmt("line1\r\n  \x1b[31mindented\x1b[0m\r    deeper\x07", max_length=300, wrap=True)
+        assert formatted_multiline == "line1\n  indented\n    deeper"
+
+        # _format_array_diff trusted SGR colors survive _render_inline(..., depth="standard", use_color=True).
+        diff = {
+            "added": {},
+            "removed": {},
+            "modified": {
+                "invocation.argv": {
+                    "type": "list_diff",
+                    "added": ["new_arg"],
+                    "removed": ["old_arg"],
+                    "order_changed": False,
+                    "old": ["keep", "old_arg"],
+                    "new": ["keep", "new_arg"],
+                }
+            },
+            "same": {},
+        }
+        _render_inline(diff, use_color=True, depth="standard")
+        out = capsys.readouterr().out
+        assert "\033[1m\033[91m-'old_arg'\033[0m" in out
+        assert "\033[1m\033[92m+'new_arg'\033[0m" in out
+
+    def test_unhashable_list_of_dict_renders_at_standard_depth(self, capsys):
+        from pubrun.analysis.diff import compare_manifests
+
+        a = {"packages": {"records": [{"name": "p", "version": [{"a": 1}, {"b": 2}]}]}}
+        b = {"packages": {"records": [{"name": "p", "version": [{"b": 2}, {"c": 3}]}]}}
+        rep = compare_manifests(a, b)
+
+        _render_inline(rep, use_color=False, depth="standard")
+        out = capsys.readouterr().out
+        assert "- [-{'a': 1}, {'b': 2}]" in out
+        assert "+ [{'b': 2}, +{'c': 3}]" in out
+
+        _render_inline(rep, use_color=True, depth="deep")
+        out_col = capsys.readouterr().out
+        assert "\033[1m\033[91m-{'a': 1}\033[0m" in out_col
+        assert "\033[1m\033[92m+{'c': 3}\033[0m" in out_col
+
+    def test_malformed_buckets_mod_entries_and_non_list_fields_do_not_crash(self, capsys):
+        # None / non-dict top-level buckets.
+        bad_buckets = {
+            "added": None,
+            "removed": ["not", "a", "dict"],
+            "modified": "not-a-dict",
+            "same": 123,
+        }
+        _render_inline(bad_buckets, use_color=False, depth="standard")
+        out_empty = capsys.readouterr().out
+        assert "(no differences)" in out_empty
+
+        _render_table(bad_buckets, use_color=False)
+        out_table_empty = capsys.readouterr().out
+        assert "(no differences)" in out_table_empty
+
+        # Non-dict mod entries, missing mod["type"], and non-list added/removed/old/new fields.
+        bad_mods = {
+            "added": {},
+            "removed": {},
+            "modified": {
+                "a_nondict": "raw\x1b[31m_summary",
+                "b_missing_type": {"old": "v1", "new": "v2"},
+                "c_bad_path_split": {
+                    "type": "path_split",
+                    "added": "not-a-list",
+                    "removed": 42,
+                    "old": "/a",
+                    "new": "/b",
+                },
+                "d_bad_list_diff": {
+                    "type": "list_diff",
+                    "added": None,
+                    "removed": {"bad": 1},
+                    "old": "not-a-list",
+                    "new": 99,
+                },
+            },
+            "same": None,
+        }
+
+        for depth in ("basic", "standard"):
+            _render_inline(bad_mods, use_color=False, depth=depth)
+            out = capsys.readouterr().out
+            assert "\x1b" not in out
+            assert "raw_summary" in out
+            assert "b_missing_type" in out
+            assert "v1" in out and "v2" in out
+
+        _render_table(bad_mods, use_color=False)
+        t_out = capsys.readouterr().out
+        assert "\x1b" not in t_out
+        assert "raw_summary" in t_out
+        assert "v1  ->  v2" in t_out
+        assert "PATH changed" in t_out
+        assert "list changed" in t_out
+
+        assert _summarize_change("raw\x1b[31mval", 50) == "rawval"
+        assert _summarize_change({"type": "path_split", "added": "bad", "removed": None}, 50) == "PATH changed"
+        assert _summarize_change({"type": "list_diff", "added": 123, "removed": "bad"}, 50) == "list changed"

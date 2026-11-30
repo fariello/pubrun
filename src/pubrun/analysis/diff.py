@@ -77,7 +77,15 @@ def _tag(x: Any) -> Any:
     """Type-tagged comparison key preserving bool/int distinction and ``NaN == NaN``."""
     if isinstance(x, float) and math.isnan(x):
         return ("float", "nan")
-    return (type(x).__name__, x)
+    try:
+        hash(x)
+        return (type(x).__name__, x)
+    except TypeError:
+        try:
+            canonical = json.dumps(_sanitize_json_floats(x), sort_keys=True, default=str)
+        except TypeError:
+            canonical = repr(x)
+        return ("unhashable", type(x).__name__, canonical)
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -150,15 +158,17 @@ def _is_path_var(key_path: str) -> bool:
 
 
 def _is_protected_env_marker(val: Any) -> bool:
-    """Return True for hashed or redacted sentinel strings produced by ``_normalize_manifest``."""
+    """Return True for hashed, redacted, suppressed, or unavailable sentinel strings from ``_normalize_manifest``."""
     if not isinstance(val, str):
         return False
-    if val in ("[REDACTED]", "[HASHED]"):
+    if val in ("[REDACTED]", "[HASHED]", "[SUPPRESSED]", "[UNAVAILABLE]"):
         return True
     return val.startswith("[HASHED:") and val.endswith("]") and len(val) > len("[HASHED:]")
 
 
 def _format_epoch(ts: float, include_float: bool) -> str:
+    if isinstance(ts, bool) or not math.isfinite(ts):
+        return str(ts)
     try:
         from datetime import datetime, timezone
         dt = datetime.fromtimestamp(ts, tz=timezone.utc)
@@ -208,6 +218,10 @@ def _normalize_manifest(manifest: Dict[str, Any], ignores: List[str], depth: str
                         val = "[HASHED]"
                 elif rep == "redacted":
                     val = "[REDACTED]"
+                elif rep == "suppressed":
+                    val = "[SUPPRESSED]"
+                elif rep == "unavailable":
+                    val = "[UNAVAILABLE]"
                 else:
                     val = val.get("value")
 
@@ -304,7 +318,12 @@ def _normalize_manifest(manifest: Dict[str, Any], ignores: List[str], depth: str
                 # Also check and format elements if they are epoch floats
                 formatted_list = []
                 for x in v:
-                    if isinstance(x, (int, float)) and full_key.endswith("_utc"):
+                    if (
+                        isinstance(x, (int, float))
+                        and not isinstance(x, bool)
+                        and math.isfinite(x)
+                        and full_key.endswith("_utc")
+                    ):
                         formatted_list.append(_format_epoch(float(x), include_float=(depth != "basic")))
                     else:
                         formatted_list.append(x)
@@ -313,7 +332,12 @@ def _normalize_manifest(manifest: Dict[str, Any], ignores: List[str], depth: str
                 for idx, item in enumerate(v):
                     _recruit_val(item, f"{full_key}.{idx}")
         else:
-            if isinstance(v, (int, float)) and full_key.endswith("_utc"):
+            if (
+                isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and math.isfinite(v)
+                and full_key.endswith("_utc")
+            ):
                 flat[full_key] = _format_epoch(float(v), include_float=(depth != "basic"))
             else:
                 flat[full_key] = v

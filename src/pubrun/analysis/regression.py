@@ -35,6 +35,7 @@ _MAX_OPEN_PHASE_STACK: int = 256
 _FLOAT_EPS: float = 1e-9
 
 _HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_HEX_DIGEST_RE = re.compile(r"^[0-9a-fA-F]+$")
 _REDACTED_PLACEHOLDERS = frozenset({"<redacted>", "[redacted]"})
 _GIT_ENV_STRIP_KEYS: Tuple[str, ...] = (
     "GIT_DIR",
@@ -146,7 +147,7 @@ def _open_regular_file_binary(path: Path) -> Optional[Any]:
     """Open *path* in binary read mode only if it is a non-symlink regular file."""
     try:
         st = os.lstat(path)
-    except OSError:
+    except (OSError, ValueError):
         return None
     if not stat.S_ISREG(st.st_mode):
         return None
@@ -154,7 +155,7 @@ def _open_regular_file_binary(path: Path) -> Optional[Any]:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(str(path), flags)
-    except OSError:
+    except (OSError, ValueError):
         return None
     try:
         fd_st = os.fstat(fd)
@@ -180,7 +181,7 @@ def read_phase_timings(events_path: Optional[Union[str, Path]]) -> Dict[str, Dic
     if events_path is None:
         return {}
     raw_str = str(events_path)
-    if not raw_str:
+    if not raw_str.strip():
         return {}
     path = Path(raw_str)
 
@@ -298,13 +299,23 @@ def read_phase_timings(events_path: Optional[Union[str, Path]]) -> Dict[str, Dic
     return result
 
 
+def _events_path_for_run_dir(run_dir: Optional[Union[str, Path]]) -> Optional[Path]:
+    """Return ``Path(run_dir) / 'events.jsonl'`` or ``None`` when *run_dir* is absent or blank."""
+    if run_dir is None:
+        return None
+    raw = str(run_dir)
+    if not raw.strip():
+        return None
+    return Path(raw) / "events.jsonl"
+
+
 def diff_phase_timings(
     run_dir_a: Optional[Union[str, Path]],
     run_dir_b: Optional[Union[str, Path]],
 ) -> Dict[str, Any]:
     """Compare per-phase timings between ``run_dir_a/events.jsonl`` and ``run_dir_b/events.jsonl``."""
-    path_a = (Path(run_dir_a) / "events.jsonl") if run_dir_a is not None else None
-    path_b = (Path(run_dir_b) / "events.jsonl") if run_dir_b is not None else None
+    path_a = _events_path_for_run_dir(run_dir_a)
+    path_b = _events_path_for_run_dir(run_dir_b)
 
     phases_a = read_phase_timings(path_a)
     phases_b = read_phase_timings(path_b)
@@ -398,6 +409,14 @@ def diff_phase_timings(
 # 2. Semantic data_files delta analyzer
 # ---------------------------------------------------------------------------
 
+def _normalize_digest_value(raw: str) -> str:
+    """Strip *raw* and lowercase it only when it is pure hexadecimal."""
+    stripped = raw.strip()
+    if _HEX_DIGEST_RE.fullmatch(stripped):
+        return stripped.lower()
+    return stripped
+
+
 def _extract_canonical_digest(rec: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     """Extract canonical ``(algorithm, value)`` digest pair from a ``data_files`` record."""
     digest = rec.get("digest")
@@ -410,22 +429,22 @@ def _extract_canonical_digest(rec: Dict[str, Any]) -> Optional[Tuple[str, str]]:
                 if isinstance(alg, str) and alg.strip()
                 else "unknown"
             )
-            return (alg_str, val.strip())
+            return (alg_str, _normalize_digest_value(val))
 
     sha256 = rec.get("sha256")
     if isinstance(sha256, str) and sha256.strip():
-        return ("sha256", sha256.strip())
+        return ("sha256", _normalize_digest_value(sha256))
 
     md5 = rec.get("md5")
     if isinstance(md5, str) and md5.strip():
-        return ("md5", md5.strip())
+        return ("md5", _normalize_digest_value(md5))
 
     caller_digest = rec.get("caller_digest")
     if isinstance(caller_digest, dict):
         val = caller_digest.get("value")
         alg = caller_digest.get("algorithm")
         if isinstance(val, str) and val.strip() and isinstance(alg, str) and alg.strip():
-            return (alg.strip().lower(), val.strip())
+            return (alg.strip().lower(), _normalize_digest_value(val))
 
     return None
 
