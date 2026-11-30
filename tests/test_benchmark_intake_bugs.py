@@ -257,6 +257,43 @@ class TestScrubBoundaries:
         out = h._scrub_pii_substrings({"n": 3, "f": 0.5, "b": True, "z": None}, ["ed"])
         assert out == {"n": 3, "f": 0.5, "b": True, "z": None}
 
+    def test_nested_mixed_needles_metacharacters_skip_keys_and_markers_characterization(self):
+        home = "/" + "home" + "/" + "jdoe"
+        needles = ["jdoe", home, "a.b+c", "ed"]
+        payload = {
+            "schema": "pubrun-benchmark/5",
+            "mode": "jdoe",
+            "meta": {
+                "path_with_user": f"{home}/work/run",
+                "metachar_hit": "tag a.b+c done",
+                "metachar_miss": "tag aXb+c done",
+                "larger_ident": "prefix_jdoe_suffix edward",
+                "marker_adjacent": "<redacted> ed <redacted>ed",
+                "items": [
+                    f"file={home}/data.csv",
+                    {"nested": "owner jdoe and a.b+c", "group": "ed"},
+                    42,
+                ],
+            },
+        }
+        out = h._scrub_pii_substrings(payload, needles)
+        assert out == {
+            "schema": "pubrun-benchmark/5",
+            "mode": "jdoe",
+            "meta": {
+                "path_with_user": "<redacted>/work/run",
+                "metachar_hit": "tag <redacted> done",
+                "metachar_miss": "tag aXb+c done",
+                "larger_ident": "prefix_jdoe_suffix edward",
+                "marker_adjacent": "<redacted> <redacted> <redacted><redacted>",
+                "items": [
+                    "file=<redacted>/data.csv",
+                    {"nested": "owner <redacted> and <redacted>", "group": "ed"},
+                    42,
+                ],
+            },
+        }
+
 
 # --------------------------------------------- BUG-54: failed self-check refuses to write
 

@@ -498,6 +498,7 @@ def test_scaling_benchmark_quick_smoke_and_share_safety(tmp_path: Path) -> None:
         "run_scan_lookup",
         "inactive_hot_path",
         "large_manifest_diff",
+        "bundle_redact_and_verify",
     }
 
     fio = scenarios["file_io"]
@@ -534,6 +535,32 @@ def test_scaling_benchmark_quick_smoke_and_share_safety(tmp_path: Path) -> None:
     assert lmd["deep_diff_median_ms"] >= 0
     assert lmd["array_diff_median_ms"] >= 0
 
+    brv = scenarios["bundle_redact_and_verify"]
+    assert brv["line_count"] == 500
+    assert brv["event_count"] == 100
+    assert set(brv["contexts"].keys()) == {"few_needles", "many_needles"}
+    for ctx_name in ("few_needles", "many_needles"):
+        ctx = brv["contexts"][ctx_name]
+        for med_key in (
+            "redact_manifest_median_ms",
+            "redact_events_median_ms",
+            "redact_text_median_ms",
+            "check_manifest_median_ms",
+            "check_text_median_ms",
+        ):
+            assert ctx[med_key] >= 0
+        for digest_key in (
+            "redact_manifest_digest",
+            "redact_events_digest",
+            "redact_text_digest",
+            "check_manifest_digest",
+            "check_text_digest",
+        ):
+            digest = ctx[digest_key]
+            assert isinstance(digest, str) and len(digest) == 64
+        assert ctx["check_manifest_safe"] is True
+        assert ctx["check_text_safe"] is True
+
     share_safety = _load_share_safety()
     ok_json, reasons_json = share_safety.check_share_safe_text(json_text)
     assert ok_json and not reasons_json, reasons_json
@@ -544,6 +571,37 @@ def test_scaling_benchmark_quick_smoke_and_share_safety(tmp_path: Path) -> None:
 
     assert str(workdir) not in json_text
     assert str(workdir) not in proc.stdout
+
+
+def test_scaling_benchmark_only_bundle_redact_and_verify(tmp_path: Path) -> None:
+    """`--only bundle_redact_and_verify` runs only that scenario and emits valid JSON."""
+    if not _SCALING_BENCH.is_file():
+        pytest.skip("checkout-only benchmarks/scaling_bench.py not present")
+
+    json_out = tmp_path / "scaling_only.json"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(_SCALING_BENCH),
+            "--quick",
+            "--only",
+            "bundle_redact_and_verify",
+            "--json-out",
+            str(json_out),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert json_out.is_file(), "scaling_bench.py did not create --json-out file"
+
+    data = json.loads(json_out.read_text(encoding="utf-8"))
+    assert set(data["scenarios"].keys()) == {"bundle_redact_and_verify"}
+    assert "bundle_redact_and_verify" in proc.stdout
+    assert "file_io (" not in proc.stdout
 
 
 def test_ci_workflow_compatibility_matrix_structural() -> None:

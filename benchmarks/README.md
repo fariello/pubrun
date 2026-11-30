@@ -33,8 +33,10 @@ wheel.
   only, excluded from the wheel). Times high-volume `file_io` (`pubrun.open` and
   `pubrun.register_input` over 1,000 files), run-directory scanning and lookup (`scan_runs`
   and `find_run` over 1,000 runs), inactive hot-path overhead (`10,000` inactive `annotate`
-  and `print` calls), and large-manifest and array diffs (`compare_manifests` and
-  `_format_array_diff`).
+  and `print` calls), large-manifest and array diffs (`compare_manifests` and
+  `_format_array_diff`), and bundle redaction and share-safety scanning
+  (`bundle_redact_and_verify` on a synthetic manifest, `events.jsonl` stream, and console log
+  under few-needle and many-needle identity contexts).
 - **`scenarios.py`** - declarative scenario list (import mode, config overrides,
   workload) grouped into `startup`, `feature`, `hotpath`, and `io_baseline` (packaged in
   `src/pubrun/_bench/scenarios.py`; checkout shim at `benchmarks/scenarios.py`).
@@ -238,6 +240,7 @@ local and non-publishing: it never invokes `gh`, `git push`, or batch schedulers
 ```bash
 python benchmarks/scaling_bench.py
 python benchmarks/scaling_bench.py --quick
+python benchmarks/scaling_bench.py --only bundle_redact_and_verify
 python benchmarks/scaling_bench.py --quick --workdir /path/to/scratch --json-out /tmp/scaling.json
 ```
 
@@ -245,8 +248,12 @@ CLI flags:
 
 - `--quick`: run scaled-down counts for a fast smoke check (`200` files, `100` synthetic run
   directories, `1,000` inactive `annotate`/`print` calls, `100` packages/environment entries,
-  and `200`-element arrays). Full mode runs `1,000` files, `1,000` runs, `10,000` inactive
-  calls, `500` packages/environment entries, and `1,000`-element arrays.
+  `200`-element arrays, `500` log lines, and `100` events). Full mode runs `1,000` files,
+  `1,000` runs, `10,000` inactive calls, `500` packages/environment entries, `1,000`-element
+  arrays, `5,000` log lines, and `1,000` events.
+- `--only NAME`: run only the named scenario. Repeat the flag to select multiple scenarios.
+  Valid choices are `file_io`, `run_scan_lookup`, `inactive_hot_path`, `large_manifest_diff`,
+  and `bundle_redact_and_verify`. Omit `--only` to run all five scenarios.
 - `--workdir`: optional parent directory for ephemeral benchmark files. The script creates and
   deletes only a dedicated temporary subdirectory inside `--workdir`, leaving `--workdir` and
   pre-existing sibling files intact.
@@ -266,6 +273,12 @@ What it measures and reports:
   microseconds per call.
 - **`large_manifest_diff`**: times `pubrun.analysis.diff.compare_manifests` at `"standard"`
   and `"deep"` depth plus `pubrun.analysis.render._format_array_diff` on rearranged lists.
+- **`bundle_redact_and_verify`**: times `redact_manifest_for_bundle`,
+  `redact_events_jsonl_for_bundle`, `redact_text_for_bundle`, `check_manifest_share_safe`,
+  and `check_text_share_safe` on a synthetic manifest (about 200 environment variables and
+  100 packages), an `events.jsonl` stream, and a console log under `few_needles` and
+  `many_needles` identity contexts, reporting median latency, SHA-256 output digests, and
+  `safe` booleans.
 - **Redaction and share-safety**: scrubs hostname, username, home directory, `--workdir`, and
   repository root paths from both Markdown stdout and JSON output, and validates emitted output
   with `benchmarks/share_safety.py::check_share_safe_text` before printing or writing (exiting

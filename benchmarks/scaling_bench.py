@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local, non-publishing scaling benchmark for pubrun (standard library only).
 
-Measures four high-volume scaling scenarios locally on Python 3.8+:
+Measures five high-volume scaling scenarios locally on Python 3.8+:
 
 1. ``file_io``: ``pubrun.core.open`` and ``pubrun.core.register_input`` across
    1,000 distinct files (200 with ``--quick``) inside an ephemeral active run
@@ -17,6 +17,12 @@ Measures four high-volume scaling scenarios locally on Python 3.8+:
    ``pubrun.analysis.render._format_array_diff`` on 500 packages, 500
    environment variables, and 1,000-element rearranged arrays (100 and 200 with
    ``--quick``).
+5. ``bundle_redact_and_verify``: ``redact_manifest_for_bundle``,
+   ``redact_events_jsonl_for_bundle``, ``redact_text_for_bundle``,
+   ``check_manifest_share_safe``, and ``check_text_share_safe`` on a synthetic
+   manifest (~200 env vars, ~100 packages), 1,000 events (100 with ``--quick``),
+   and 5,000 log lines (500 with ``--quick``) under ``few_needles`` and
+   ``many_needles`` identity contexts, with SHA-256 output digests.
 
 Strictly local and non-publishing: never invokes ``gh``, ``git push``, or batch
 schedulers. Scrubs hostname, username, home directory, ``--workdir``, and
@@ -27,6 +33,7 @@ before printing or writing.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -39,7 +46,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 _HERE = Path(__file__).resolve().parent
 _REPO_ROOT = _HERE.parent
@@ -57,6 +64,13 @@ import share_safety as _share_safety  # noqa: E402
 import startup_breakdown as _sb  # noqa: E402
 
 SCHEMA_VERSION = "pubrun-scaling-bench/1"
+SCENARIO_NAMES: Tuple[str, ...] = (
+    "file_io",
+    "run_scan_lookup",
+    "inactive_hot_path",
+    "large_manifest_diff",
+    "bundle_redact_and_verify",
+)
 _REDACTED = "<redacted>"
 _PROTECTED_RE = re.compile(
     "(" + re.escape(_REDACTED) + "|" + re.escape(SCHEMA_VERSION) + ")"
@@ -480,6 +494,326 @@ def _bench_large_manifest_diff(
     }
 
 
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _bench_bundle_redact_and_verify(
+    line_count: int, event_count: int, rounds: int
+) -> Dict[str, Any]:
+    """Measure bundle redaction and share-safety scanning under few and many identity needles."""
+    from pubrun.bundle.redact import (
+        redact_events_jsonl_for_bundle,
+        redact_manifest_for_bundle,
+        redact_text_for_bundle,
+    )
+    from pubrun.bundle.share_safety import (
+        IdentityContext,
+        check_manifest_share_safe,
+        check_text_share_safe,
+    )
+
+    def _synth_home(user: str) -> str:
+        return "/" + "home" + "/" + user
+
+    def _synth_tok(prefix: str, fill: str, count: int = 24) -> str:
+        return prefix + (fill * count)
+
+    base_user = "benchuser00"
+    base_hosts = (
+        "hpcnode00.cluster.invalid",
+        "hpcnode00",
+        "login01.cluster.invalid",
+    )
+    base_homes = (
+        _synth_home(base_user),
+        "/" + "Users" + "/" + base_user,
+        "C:\\" + "Users\\" + base_user,
+    )
+    extra_lit = "proj-secret-literal-9942"
+
+    extra_users = tuple(f"benchuser{i:02d}" for i in range(1, 21))
+    extra_hosts = tuple(
+        f"hpcnode{i:02d}.cluster.invalid" if i % 2 == 0 else f"hpcnode{i:02d}"
+        for i in range(1, 41)
+    )
+    extra_homes = tuple(_synth_home(f"benchuser{i:02d}") for i in range(1, 21))
+
+    few_ctx = IdentityContext(
+        home_dirs=base_homes,
+        usernames=(base_user,),
+        hostnames=base_hosts,
+        extra_literals=(extra_lit,),
+    )
+    many_ctx = IdentityContext(
+        home_dirs=base_homes + extra_homes,
+        usernames=(base_user,) + extra_users,
+        hostnames=base_hosts + extra_hosts,
+        extra_literals=(extra_lit,),
+    )
+
+    tok_ghp = _synth_tok("ghp_", "a", 24)
+    tok_sk = _synth_tok("sk-", "b", 24)
+    base_home = base_homes[0]
+    base_host = base_hosts[0]
+
+    env_vars: List[Dict[str, Any]] = [
+        {"name": "HOME", "value": {"representation": "plain", "value": base_home}},
+        {"name": "USER", "value": {"representation": "plain", "value": base_user}},
+        {"name": "HOSTNAME", "value": {"representation": "plain", "value": base_host}},
+        {"name": "API_TOKEN", "value": {"representation": "plain", "value": tok_sk}},
+    ]
+    for i in range(196):
+        val = f"val-{i:04d}-alpha"
+        if i == 17:
+            val = f"data at {base_home}/datasets/d{i}"
+        elif i == 53:
+            val = f"tag-{extra_lit}-ok"
+        env_vars.append(
+            {
+                "name": f"BENCH_ENV_{i:03d}",
+                "value": {"representation": "plain", "value": val},
+            }
+        )
+
+    pkg_records = [
+        {
+            "name": f"synth-pkg-{i:03d}",
+            "version": f"1.{i % 20}.{i % 5}",
+            "location": f"{base_home}/venv/lib/python3.12/site-packages",
+        }
+        for i in range(100)
+    ]
+
+    manifest: Dict[str, Any] = {
+        "schema_version": "1.0",
+        "manifest_type": "pubrun-manifest",
+        "run": {
+            "run_id": "20261128_120000_abcd1234",
+            "run_label": f"training run by {base_user} on {base_host}",
+            "group_id": "perf-study-01",
+            "library_version": "1.4.0",
+            "capture_state": {"status": "complete"},
+        },
+        "timing": {
+            "started_at_utc": 1732795200.0,
+            "ended_at_utc": 1732795242.0,
+            "elapsed_seconds": 42.0,
+            "duration_clock": "monotonic",
+            "elapsed_basis": "workload",
+            "interval_scope": "tracked_interval",
+            "capture_state": {"status": "complete"},
+        },
+        "host": {
+            "os_name": "Linux",
+            "hostname": base_host,
+            "capture_state": {"status": "complete"},
+        },
+        "process": {
+            "pid": 12345,
+            "ppid": 1000,
+            "user": {
+                "username": {"representation": "plain", "value": base_user},
+                "uid": 1000,
+                "gid": 1000,
+            },
+            "capture_state": {"status": "complete"},
+        },
+        "invocation": {
+            "argv": [
+                f"{base_home}/proj/train.py",
+                "--epochs",
+                "10",
+                "--host",
+                base_host,
+            ],
+            "command_line": (
+                f"python {base_home}/proj/train.py --epochs 10 --host {base_host}"
+            ),
+            "entrypoint_type": "script",
+            "script": {
+                "path": f"{base_home}/proj/train.py",
+                "real_path": f"{base_home}/proj/train.py",
+                "basename": "train.py",
+            },
+            "working_directory": {
+                "path": f"{base_home}/proj",
+                "real_path": f"{base_home}/proj",
+            },
+            "capture_state": {"status": "complete"},
+        },
+        "capture": {
+            "output_base_dir": f"{base_home}/runs",
+            "run_dir": f"{base_home}/runs/run-01",
+            "console_capture_mode": "standard",
+            "capture_state": {"status": "complete"},
+        },
+        "status": {
+            "outcome": "completed",
+            "exit_code": 0,
+            "capture_state": {"status": "complete"},
+        },
+        "environment": {"variables": env_vars},
+        "packages": {"records": pkg_records},
+    }
+
+    event_lines: List[str] = []
+    for i in range(event_count):
+        if i % 100 == 0:
+            msg = f"checkpoint saved to {base_home}/ckpt/step_{i:04d}.pt by {base_user}"
+        elif i % 100 == 50:
+            msg = f"worker {base_host} synced token {tok_ghp} literal {extra_lit}"
+        else:
+            msg = f"step={i:04d} loss={0.5 / (1 + i):.6f} lr=0.0010 batch=64"
+        event_lines.append(
+            json.dumps(
+                {
+                    "event": "annotate",
+                    "seq": i,
+                    "ts": 1732795200.0 + float(i) * 0.01,
+                    "data": {"step": i, "message": msg},
+                },
+                sort_keys=True,
+            )
+        )
+    events_jsonl = "\n".join(event_lines) + "\n"
+
+    log_lines: List[str] = []
+    for i in range(line_count):
+        mod = i % 100
+        if mod == 0:
+            rem = (i // 100) % 4
+            if rem == 0:
+                line = f"2026-11-28T12:00:{i % 60:02d}Z INFO owner={base_user} step={i:05d}"
+            elif rem == 1:
+                line = f"2026-11-28T12:00:{i % 60:02d}Z INFO host={base_host} step={i:05d}"
+            elif rem == 2:
+                line = f"2026-11-28T12:00:{i % 60:02d}Z INFO checkpoint={base_home}/ckpt/s{i:05d}.pt"
+            else:
+                line = f"2026-11-28T12:00:{i % 60:02d}Z INFO auth={tok_ghp} step={i:05d}"
+        else:
+            line = (
+                f"2026-11-28T12:00:{i % 60:02d}Z INFO step={i:05d} "
+                f"loss={0.5 / (1 + i):.6f} lr=0.0010 batch=64 throughput=128.4 samples/s"
+            )
+        log_lines.append(line)
+    log_text = "\n".join(log_lines) + "\n"
+
+    def _run_context(ctx: IdentityContext) -> Dict[str, Any]:
+        # Warm-up pass
+        warm_man, _ = redact_manifest_for_bundle(manifest, identity=ctx)
+        redact_events_jsonl_for_bundle(events_jsonl, identity=ctx)
+        warm_log = redact_text_for_bundle(log_text, identity=ctx)
+        check_manifest_share_safe(warm_man, identity=ctx)
+        check_text_share_safe(warm_log, identity=ctx)
+
+        rm_samples: List[float] = []
+        re_samples: List[float] = []
+        rt_samples: List[float] = []
+        cm_samples: List[float] = []
+        ct_samples: List[float] = []
+
+        red_man: Dict[str, Any] = {}
+        man_counts: Dict[str, int] = {}
+        red_events = ""
+        red_log = ""
+        man_rep = None
+        txt_rep = None
+
+        for _ in range(rounds):
+            t0 = time.perf_counter()
+            red_man, man_counts = redact_manifest_for_bundle(manifest, identity=ctx)
+            rm_samples.append((time.perf_counter() - t0) * 1000.0)
+
+            t1 = time.perf_counter()
+            red_events = redact_events_jsonl_for_bundle(events_jsonl, identity=ctx)
+            re_samples.append((time.perf_counter() - t1) * 1000.0)
+
+            t2 = time.perf_counter()
+            red_log = redact_text_for_bundle(log_text, identity=ctx)
+            rt_samples.append((time.perf_counter() - t2) * 1000.0)
+
+            t3 = time.perf_counter()
+            man_rep = check_manifest_share_safe(red_man, identity=ctx)
+            cm_samples.append((time.perf_counter() - t3) * 1000.0)
+
+            t4 = time.perf_counter()
+            txt_rep = check_text_share_safe(red_log, identity=ctx)
+            ct_samples.append((time.perf_counter() - t4) * 1000.0)
+
+        assert man_rep is not None and txt_rep is not None
+        if not man_rep.safe:
+            raise RuntimeError(
+                f"check_manifest_share_safe failed in benchmark: {man_rep.findings[:3]}"
+            )
+        if not txt_rep.safe:
+            raise RuntimeError(
+                f"check_text_share_safe failed in benchmark: {txt_rep.findings[:3]}"
+            )
+
+        man_digest = _sha256_text(
+            json.dumps({"manifest": red_man, "counts": man_counts}, sort_keys=True)
+        )
+        events_digest = _sha256_text(red_events)
+        text_digest = _sha256_text(red_log)
+        cm_digest = _sha256_text(
+            json.dumps(
+                {
+                    "safe": man_rep.safe,
+                    "findings": [
+                        [f.location, f.rule_id, f.message] for f in man_rep.findings
+                    ],
+                },
+                sort_keys=True,
+            )
+        )
+        ct_digest = _sha256_text(
+            json.dumps(
+                {
+                    "safe": txt_rep.safe,
+                    "findings": [
+                        [f.location, f.rule_id, f.message] for f in txt_rep.findings
+                    ],
+                },
+                sort_keys=True,
+            )
+        )
+
+        return {
+            "username_count": len(ctx.usernames),
+            "hostname_count": len(ctx.hostnames),
+            "home_dir_count": len(ctx.home_dirs),
+            "extra_literal_count": len(ctx.extra_literals),
+            "redact_manifest_median_ms": _median_ms(rm_samples),
+            "redact_manifest_elapsed_ms": _total_ms(rm_samples),
+            "redact_manifest_digest": man_digest,
+            "redact_events_median_ms": _median_ms(re_samples),
+            "redact_events_elapsed_ms": _total_ms(re_samples),
+            "redact_events_digest": events_digest,
+            "redact_text_median_ms": _median_ms(rt_samples),
+            "redact_text_elapsed_ms": _total_ms(rt_samples),
+            "redact_text_digest": text_digest,
+            "check_manifest_median_ms": _median_ms(cm_samples),
+            "check_manifest_elapsed_ms": _total_ms(cm_samples),
+            "check_manifest_safe": bool(man_rep.safe),
+            "check_manifest_digest": cm_digest,
+            "check_text_median_ms": _median_ms(ct_samples),
+            "check_text_elapsed_ms": _total_ms(ct_samples),
+            "check_text_safe": bool(txt_rep.safe),
+            "check_text_digest": ct_digest,
+        }
+
+    return {
+        "line_count": line_count,
+        "event_count": event_count,
+        "rounds": rounds,
+        "contexts": {
+            "few_needles": _run_context(few_ctx),
+            "many_needles": _run_context(many_ctx),
+        },
+    }
+
+
 def _scrub_string(text: str, needles: Sequence[str]) -> str:
     parts = _PROTECTED_RE.split(text)
     return "".join(
@@ -568,8 +902,26 @@ def _validate_share_safety(
     return (len(issues) == 0, issues)
 
 
-def run_benchmark(quick: bool = False, workdir: Optional[str] = None) -> Dict[str, Any]:
-    """Run all four scaling scenarios and return the structured result dict."""
+def run_benchmark(
+    quick: bool = False,
+    workdir: Optional[str] = None,
+    only: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Run all five (or the selected `--only`) scaling scenarios and return the structured result dict."""
+    if only is None:
+        selected = list(SCENARIO_NAMES)
+    else:
+        seen: Set[str] = set()
+        selected = []
+        for name in only:
+            if name not in SCENARIO_NAMES:
+                raise ValueError(
+                    f"unknown scenario {name!r}; expected one of {', '.join(SCENARIO_NAMES)}"
+                )
+            if name not in seen:
+                seen.add(name)
+                selected.append(name)
+
     if quick:
         file_count = 200
         run_count = 100
@@ -577,6 +929,8 @@ def run_benchmark(quick: bool = False, workdir: Optional[str] = None) -> Dict[st
         pkg_count = 100
         env_count = 100
         array_len = 200
+        line_count = 500
+        event_count = 100
         rounds = 3
     else:
         file_count = 1000
@@ -585,6 +939,8 @@ def run_benchmark(quick: bool = False, workdir: Optional[str] = None) -> Dict[st
         pkg_count = 500
         env_count = 500
         array_len = 1000
+        line_count = 5000
+        event_count = 1000
         rounds = 3
 
     if workdir:
@@ -599,21 +955,33 @@ def run_benchmark(quick: bool = False, workdir: Optional[str] = None) -> Dict[st
     started = datetime.now(timezone.utc)
     try:
         fs_summary = _sb._capture_filesystem_summary(ephemeral)
-        scenarios = {
-            "file_io": _bench_file_io(ephemeral, file_count=file_count, rounds=rounds),
-            "run_scan_lookup": _bench_run_scan_lookup(
-                ephemeral, run_count=run_count, rounds=rounds
-            ),
-            "inactive_hot_path": _bench_inactive_hot_path(
-                call_count=call_count, rounds=rounds
-            ),
-            "large_manifest_diff": _bench_large_manifest_diff(
-                pkg_count=pkg_count,
-                env_count=env_count,
-                array_len=array_len,
-                rounds=rounds,
-            ),
-        }
+        scenarios: Dict[str, Any] = {}
+        for name in selected:
+            if name == "file_io":
+                scenarios[name] = _bench_file_io(
+                    ephemeral, file_count=file_count, rounds=rounds
+                )
+            elif name == "run_scan_lookup":
+                scenarios[name] = _bench_run_scan_lookup(
+                    ephemeral, run_count=run_count, rounds=rounds
+                )
+            elif name == "inactive_hot_path":
+                scenarios[name] = _bench_inactive_hot_path(
+                    call_count=call_count, rounds=rounds
+                )
+            elif name == "large_manifest_diff":
+                scenarios[name] = _bench_large_manifest_diff(
+                    pkg_count=pkg_count,
+                    env_count=env_count,
+                    array_len=array_len,
+                    rounds=rounds,
+                )
+            elif name == "bundle_redact_and_verify":
+                scenarios[name] = _bench_bundle_redact_and_verify(
+                    line_count=line_count,
+                    event_count=event_count,
+                    rounds=rounds,
+                )
     finally:
         shutil.rmtree(str(ephemeral), ignore_errors=True)
 
@@ -643,10 +1011,6 @@ def run_benchmark(quick: bool = False, workdir: Optional[str] = None) -> Dict[st
 def format_markdown(result: Dict[str, Any]) -> str:
     env = result["environment"]
     sc = result["scenarios"]
-    fio = sc["file_io"]
-    rsl = sc["run_scan_lookup"]
-    ihp = sc["inactive_hot_path"]
-    lmd = sc["large_manifest_diff"]
     lines = [
         f"# pubrun scaling benchmark ({result['mode']}, local, single machine)",
         "",
@@ -661,54 +1025,94 @@ def format_markdown(result: Dict[str, Any]) -> str:
         "",
         "| scenario | scale | median (ms) | throughput / detail |",
         "|---|---|---|---|",
-        (
+    ]
+    if "file_io" in sc:
+        fio = sc["file_io"]
+        lines.append(
             f"| file_io (open) | {fio['file_count']} files (stat) | "
             f"{fio['open_median_ms']:.3f} | {fio['open_ms_per_1000']:.3f} ms / 1,000 files |"
-        ),
-        (
+        )
+        lines.append(
             f"| file_io (register_input) | {fio['file_count']} files (stat) | "
             f"{fio['register_input_median_ms']:.3f} | "
             f"{fio['register_input_ms_per_1000']:.3f} ms / 1,000 files |"
-        ),
-        (
+        )
+    if "run_scan_lookup" in sc:
+        rsl = sc["run_scan_lookup"]
+        lines.append(
             f"| run_scan_lookup (scan_runs) | {rsl['run_count']} runs | "
             f"{rsl['scan_median_ms']:.3f} | "
             f"{rsl['scan_ms_per_1000']:.3f} ms / 1,000 runs "
             f"(parses: {rsl['scan_manifest_parses']}) |"
-        ),
-        (
+        )
+        lines.append(
             f"| run_scan_lookup (find_run) | {rsl['run_count']} runs | "
             f"{rsl['find_exact_id_with_runs_median_ms']:.3f} | "
             f"recency={rsl['find_recency_with_runs_median_ms']:.3f} ms, "
             f"direct={rsl['find_exact_id_direct_median_ms']:.3f} ms "
             f"(parses: cached={rsl['find_with_runs_manifest_parses']}, "
             f"direct={rsl['find_direct_manifest_parses']}) |"
-        ),
-        (
+        )
+    if "inactive_hot_path" in sc:
+        ihp = sc["inactive_hot_path"]
+        lines.append(
             f"| inactive_hot_path (annotate) | {ihp['call_count']} calls | "
             f"{ihp['annotate_median_ms']:.3f} | {ihp['annotate_us_per_call']:.3f} us / call |"
-        ),
-        (
+        )
+        lines.append(
             f"| inactive_hot_path (print) | {ihp['call_count']} calls | "
             f"{ihp['print_median_ms']:.3f} | {ihp['print_us_per_call']:.3f} us / call |"
-        ),
-        (
+        )
+    if "large_manifest_diff" in sc:
+        lmd = sc["large_manifest_diff"]
+        lines.append(
             f"| large_manifest_diff (standard) | {lmd['package_count']} pkgs, "
             f"{lmd['env_count']} env, {lmd['array_length']} array | "
             f"{lmd['standard_diff_median_ms']:.3f} | "
             f"changes={lmd['standard_diff_changes']} |"
-        ),
-        (
+        )
+        lines.append(
             f"| large_manifest_diff (deep) | {lmd['package_count']} pkgs, "
             f"{lmd['env_count']} env, {lmd['array_length']} array | "
             f"{lmd['deep_diff_median_ms']:.3f} | changes={lmd['deep_diff_changes']} |"
-        ),
-        (
+        )
+        lines.append(
             f"| large_manifest_diff (_format_array_diff) | {lmd['array_length']} elems | "
             f"{lmd['array_diff_median_ms']:.3f} | "
             f"{lmd['array_diff_us_per_element']:.3f} us / elem |"
-        ),
-    ]
+        )
+    if "bundle_redact_and_verify" in sc:
+        brv = sc["bundle_redact_and_verify"]
+        line_ct = brv["line_count"]
+        evt_ct = brv["event_count"]
+        for ctx_name, ctx_data in brv["contexts"].items():
+            lines.append(
+                f"| bundle_redact_and_verify ({ctx_name}, redact_manifest) | "
+                f"1 manifest | {ctx_data['redact_manifest_median_ms']:.3f} | "
+                f"digest={ctx_data['redact_manifest_digest'][:12]} |"
+            )
+            lines.append(
+                f"| bundle_redact_and_verify ({ctx_name}, redact_events) | "
+                f"{evt_ct} events | {ctx_data['redact_events_median_ms']:.3f} | "
+                f"digest={ctx_data['redact_events_digest'][:12]} |"
+            )
+            lines.append(
+                f"| bundle_redact_and_verify ({ctx_name}, redact_text) | "
+                f"{line_ct} lines | {ctx_data['redact_text_median_ms']:.3f} | "
+                f"digest={ctx_data['redact_text_digest'][:12]} |"
+            )
+            lines.append(
+                f"| bundle_redact_and_verify ({ctx_name}, check_manifest) | "
+                f"1 manifest | {ctx_data['check_manifest_median_ms']:.3f} | "
+                f"safe={ctx_data['check_manifest_safe']}, "
+                f"digest={ctx_data['check_manifest_digest'][:12]} |"
+            )
+            lines.append(
+                f"| bundle_redact_and_verify ({ctx_name}, check_text) | "
+                f"{line_ct} lines | {ctx_data['check_text_median_ms']:.3f} | "
+                f"safe={ctx_data['check_text_safe']}, "
+                f"digest={ctx_data['check_text_digest'][:12]} |"
+            )
     return "\n".join(lines)
 
 
@@ -716,7 +1120,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description=(
             "Local, non-publishing scaling benchmark for pubrun "
-            "(file_io, run scanning/lookup, inactive hot paths, large manifest diffs)."
+            "(file_io, run scanning/lookup, inactive hot paths, large manifest diffs, "
+            "bundle redaction and share-safety scanning)."
         )
     )
     ap.add_argument(
@@ -739,13 +1144,30 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=None,
         help="Optional local path for the redacted JSON result (schema pubrun-scaling-bench/1).",
     )
+    ap.add_argument(
+        "--only",
+        action="append",
+        choices=list(SCENARIO_NAMES),
+        default=None,
+        metavar="NAME",
+        help=(
+            "Run only the named scenario (may be repeated). Choices: "
+            + ", ".join(SCENARIO_NAMES)
+            + "."
+        ),
+    )
     return ap.parse_args(argv)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv)
     try:
-        result = run_benchmark(quick=args.quick, workdir=args.workdir)
+        if args.only is not None:
+            result = run_benchmark(
+                quick=args.quick, workdir=args.workdir, only=args.only
+            )
+        else:
+            result = run_benchmark(quick=args.quick, workdir=args.workdir)
     except Exception as exc:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

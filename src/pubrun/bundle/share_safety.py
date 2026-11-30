@@ -15,6 +15,7 @@ import platform
 import re
 import socket
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import PurePosixPath
 from typing import (
     Any,
@@ -864,6 +865,54 @@ class IdentityContext:
     extra_literals: Tuple[str, ...] = ()
     extra_patterns: Tuple[Pattern[str], ...] = ()
 
+    @cached_property
+    def _username_union_re(self) -> Optional[Pattern[str]]:
+        if not self.usernames:
+            return None
+        return re.compile(
+            r"(?<![A-Za-z0-9_])(?:"
+            + "|".join(re.escape(u) for u in self.usernames)
+            + r")(?![A-Za-z0-9_])"
+        )
+
+    @cached_property
+    def _hostname_union_re(self) -> Optional[Pattern[str]]:
+        if not self.hostnames:
+            return None
+        return re.compile(
+            r"(?<![A-Za-z0-9_])(?:"
+            + "|".join(re.escape(h) for h in self.hostnames)
+            + r")(?![A-Za-z0-9_])"
+        )
+
+    @cached_property
+    def _bare_redaction_regexes(self) -> Tuple[Tuple[str, Pattern[str]], ...]:
+        bare_needles = sorted(
+            (s for s in (set(self.usernames) | set(self.hostnames)) if s),
+            key=lambda s: (-len(s), s),
+        )
+        return tuple(
+            (
+                needle,
+                re.compile(
+                    r"(?<![A-Za-z0-9_])" + re.escape(needle) + r"(?![A-Za-z0-9_])"
+                ),
+            )
+            for needle in bare_needles
+        )
+
+    @cached_property
+    def _literal_redaction_pairs(self) -> Tuple[Tuple[str, str], ...]:
+        pairs: List[Tuple[str, str]] = []
+        for home in self.home_dirs:
+            if home:
+                pairs.append((home, "home_paths"))
+        for lit in self.extra_literals:
+            if lit:
+                pairs.append((lit, "extra_literals"))
+        pairs.sort(key=lambda item: (-len(item[0]), item[0]))
+        return tuple(pairs)
+
     @classmethod
     def from_manifest_and_runtime(
         cls,
@@ -1137,18 +1186,12 @@ def _matches_identity_needles(
         if pat.search(segment) is not None:
             return "extra_pattern_leak"
     if not skip_bare_identity:
-        for user in identity.usernames:
-            if re.search(
-                r"(?<![A-Za-z0-9_])" + re.escape(user) + r"(?![A-Za-z0-9_])",
-                segment,
-            ):
-                return "identity_username"
-        for host in identity.hostnames:
-            if re.search(
-                r"(?<![A-Za-z0-9_])" + re.escape(host) + r"(?![A-Za-z0-9_])",
-                segment,
-            ):
-                return "identity_hostname"
+        user_re = identity._username_union_re
+        if user_re is not None and user_re.search(segment) is not None:
+            return "identity_username"
+        host_re = identity._hostname_union_re
+        if host_re is not None and host_re.search(segment) is not None:
+            return "identity_hostname"
     return None
 
 

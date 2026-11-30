@@ -75,7 +75,7 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
 
 ### Task group 1: Precompiled identity and token matchers (PERF-02)
 
-- [ ] E-01 Cache precompiled identity matchers on `IdentityContext` and use them in `_matches_identity_needles`, in `src/pubrun/bundle/share_safety.py`, with characterization tests in `tests/test_bundle_share_safety.py`
+- [x] E-01 Cache precompiled identity matchers on `IdentityContext` and use them in `_matches_identity_needles`, in `src/pubrun/bundle/share_safety.py`, with characterization tests in `tests/test_bundle_share_safety.py`
   - Depends on: E-04
   - Cache: add `functools.cached_property` members to the frozen dataclass `IdentityContext` (`src/pubrun/bundle/share_safety.py:809`). `cached_property` stores the value in the instance `__dict__`, so it works on a frozen dataclass without slots, does not change equality, hashing, or `repr`, and exists on Python 3.8. Do not use a module-level `functools.lru_cache` keyed on the context: it keeps contexts alive and fails if a caller passes list fields. The cached members are:
     - `_username_union_re`: `re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(u) for u in self.usernames) + r")(?![A-Za-z0-9_])")`, or `None` when `usernames` is empty.
@@ -93,9 +93,9 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
     - Regex metacharacters: `IdentityContext(usernames=("a.b+c",))` flags `"user a.b+c here"` and does not flag `"user aXb+c here"`.
     - Many needles: a context with 20 usernames and 40 hostnames flags a string that contains only the last hostname, and does not flag a string that contains a needle only inside a larger identifier (for example `"xnode07x"` for hostname `node07`).
   - Expected outcome: every existing and new test in `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py` passes. The `check_text` and `check_manifest` rows of the E-04 scenario keep identical digests, and their medians meet the V-01 targets.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Speed up `src/pubrun/bundle/redact.py::_scrub_string` while keeping its step order, marker safety, and `counts`, with characterization tests in `tests/test_bundle_redact.py`
+- [x] E-02 Speed up `src/pubrun/bundle/redact.py::_scrub_string` while keeping its step order, marker safety, and `counts`, with characterization tests in `tests/test_bundle_redact.py`
   - Depends on: E-01
   - Keep the step order exactly as it is today (`pubrun.bundle.redact._scrub_string`, `src/pubrun/bundle/redact.py:79-176`):
     1. URI userinfo and URI token substitution (`_DIAG_URI_USERPASS_RE`, then `_DIAG_URI_TOKEN_RE`) on the whole text, before any marker split. This is what turns `postgres://alice:[REDACTED]@db` into `postgres://<redacted>@db`.
@@ -124,19 +124,19 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
     - `"postgres://alice:[REDACTED]@db/x"`, `usernames=("alice",)`: `"postgres://<redacted>@db/x"`, `{"uri_credentials": 1}`.
     - A string with no marker and no needle returns an equal string and leaves `counts` empty.
   - Expected outcome: every existing and new test in `tests/test_bundle_redact.py`, `tests/test_bundle_share_safety.py`, `tests/test_bundle_export.py`, `tests/test_bundle_cli.py`, and `tests/test_bundle_rocrate.py` passes. The `redact_*` rows of the E-04 scenario keep identical digests and `counts`, and their medians meet the V-02 targets.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Compile needle regexes once per call in `src/pubrun/_bench/harness.py::_scrub_pii_substrings`, with characterization tests in `tests/test_benchmark_intake_bugs.py`
+- [x] E-03 Compile needle regexes once per call in `src/pubrun/_bench/harness.py::_scrub_pii_substrings`, with characterization tests in `tests/test_benchmark_intake_bugs.py`
   - Depends on: none
   - In `_scrub_pii_substrings` (`src/pubrun/_bench/harness.py:690`), after building `ordered`, build once a tuple of `(is_path, needle_or_compiled)` entries: path needles (`_is_path_needle`) stay plain strings for `str.split`; other needles become `re.compile(r"(?<![A-Za-z0-9_])" + re.escape(needle) + r"(?![A-Za-z0-9_])")`. Change the private helpers `_scrub_segment` and the harness's `_scrub_string` (`src/pubrun/_bench/harness.py:670-687`) to take that tuple and call `compiled.split(text)` instead of `re.split(pattern_string, text)`. No other module calls these two helpers.
   - Keep the signature `_scrub_pii_substrings(obj: Any, needles: Sequence[str]) -> Any`, the longest-first order, the `_SCRUB_SKIP_KEYS` handling, and `redact_result` unchanged.
   - Characterization tests (add to `tests/test_benchmark_intake_bugs.py` beside the existing `_scrub_pii_substrings` tests at lines 228-257, and run against the unchanged code first): a nested dict and list with a path needle that contains a bare needle (for example a home path built at runtime and its username), a needle with regex metacharacters (`"a.b+c"`), a bare needle inside a larger identifier (left unchanged), a value under a `_SCRUB_SKIP_KEYS` key (left unchanged), and an existing `<redacted>` marker beside a short needle (`"ed"`). Assert exact output dicts.
   - Expected outcome: every existing and new test in `tests/test_benchmark_intake_bugs.py`, `tests/test_bench_command.py`, `benchmarks/test_benchmarks.py`, and `benchmarks/test_share_safety.py` passes. A digest of `_scrub_pii_substrings` output on the committed result file is identical before and after, and its median time is not higher (review measured 1.38 ms before and 1.10 ms after with a prototype).
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Scaling benchmark coverage (PERF-09)
 
-- [ ] E-04 Add the `bundle_redact_and_verify` scenario and an `--only` flag to `benchmarks/scaling_bench.py`
+- [x] E-04 Add the `bundle_redact_and_verify` scenario and an `--only` flag to `benchmarks/scaling_bench.py`
   - Depends on: none
   - Scenario: add `_bench_bundle_redact_and_verify(line_count, event_count, rounds)` to `benchmarks/scaling_bench.py`. Use `line_count=5000`, `event_count=1000` in full mode and `line_count=500`, `event_count=100` with `--quick`, with the existing `rounds = 3`.
     - Build all inputs from synthetic data inside the script. Build home paths at runtime (`"/" + "home" + "/" + user`) and token strings at runtime, as `tests/test_bundle_redact.py:31-41` does, so the repository leak and secret scanners do not flag the file. Never use the live host identity: build every `IdentityContext` explicitly and never call `IdentityContext.from_manifest_and_runtime(..., include_runtime=True)`.
@@ -147,14 +147,14 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
   - `--only`: add `--only NAME` (`action="append"`, `choices` = the five scenario names `file_io`, `run_scan_lookup`, `inactive_hot_path`, `large_manifest_diff`, `bundle_redact_and_verify`). `run_benchmark` gains an `only: Optional[Sequence[str]] = None` parameter (wired from `main()` as `only=args.only`) that deduplicates repeated names, raises `ValueError` on unknown scenario names if called programmatically, and runs only the named scenarios; with no `--only` it runs all five. Plan `8uh9hj` deferred this flag to this plan. Make `format_markdown` render only the scenarios present in `result["scenarios"]`: today it indexes all four unconditionally (`scaling_bench.format_markdown`, `benchmarks/scaling_bench.py:643-649`), which would raise `KeyError` under `--only` and for the four-scenario sample `test_share_safety._sample_scaling_result` (`benchmarks/test_share_safety.py:154`).
   - Text updates: change the module docstring ("Measures four high-volume scaling scenarios"), the `run_benchmark` docstring ("all four"), and the `argparse` description to name five scenarios, and add the new scenario's paragraph.
   - Expected outcome: `python3 benchmarks/scaling_bench.py --quick` runs all five scenarios (`result["scenarios"]` has 5 keys), renders Markdown table rows for all five scenarios, and passes its own share-safety check; `--only bundle_redact_and_verify` runs only `bundle_redact_and_verify` (`result["scenarios"]` has 1 key) and renders only its Markdown table rows; `--only bogus` exits with status 2 and an `argparse` choices error; `benchmarks/test_share_safety.py` passes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Update the scaling benchmark smoke test in `tests/test_compatibility.py` and document the new scenario and `--only` in `benchmarks/README.md`
+- [x] E-05 Update the scaling benchmark smoke test in `tests/test_compatibility.py` and document the new scenario and `--only` in `benchmarks/README.md`
   - Depends on: E-04
   - Tests: update `tests/test_compatibility.py::test_scaling_benchmark_quick_smoke_and_share_safety`, which asserts the exact four-key scenario set (`tests/test_compatibility.py:495-500`), to expect five keys, and add assertions that the new scenario reports `line_count == 500`, `event_count == 100`, non-negative medians, 64-character digests, and `safe` true for both contexts. Add a test that runs the script with `--quick --only bundle_redact_and_verify` and asserts exactly one scenario key. Tests drive the script as a subprocess and read its JSON output; they never read source code.
   - Docs: in `benchmarks/README.md`, add `bundle_redact_and_verify` to the `scaling_bench.py` summary (lines 32-37), to the "What it measures and reports" list (lines 256-270), and document `--only` in the CLI flags list (lines 244-253). The README is user-facing: write no em or en dashes.
   - Expected outcome: `python -m pytest tests/test_compatibility.py -v` passes, including the updated smoke test and the new `--only` test.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -220,30 +220,84 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: paste `python -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py -v` output, run once before the code change and once after, in which every E-01 characterization test is listed and passes both times. Paste `mypy` output with no errors. From the E-04 before and after JSON files (code path: `_bench_bundle_redact_and_verify` from E-04, calling `check_text_share_safe` and `check_manifest_share_safe`), paste the `check_text` and `check_manifest` rows for both contexts: digests equal, `safe` true, `many_needles` `check_text` after median at most one third of before (at least 3x), and every other check row after median no more than 1.05 times before.
   - Observed evidence:
-  - Result: pending
+    - Before edit (`python3 -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py -v`):
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_username_takes_precedence_over_hostname PASSED`
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_hostname_reported_when_no_username_matches PASSED`
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_extra_pattern_anchored_after_redaction_marker PASSED`
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_half_redacted_uri_reports_uri_credentials_and_username PASSED`
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_token_and_overlapping_extra_literal_both_reported PASSED`
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_regex_metacharacters_in_username_escaped PASSED`
+      - `tests/test_bundle_share_safety.py::TestIdentityMatcherCharacterization::test_many_needles_matches_last_hostname_and_respects_boundaries PASSED`
+      - Summary: `176 passed in 14.51s`
+    - After edit (`python3 -m pytest tests/test_bundle_share_safety.py tests/test_bundle_redact.py -v`): all 7 `TestIdentityMatcherCharacterization` tests `PASSED`; summary: `176 passed in 14.05s`.
+    - `mypy`: `Success: no issues found in 92 source files`.
+    - E-04 full-mode before/after benchmark (`_bench_bundle_redact_and_verify`, CPython 3.14.6, Linux):
+      - `few_needles` `check_manifest`: before `14.538 ms`, after `12.245 ms`, ratio `0.842` (`1.19x` faster), digests equal (`True`, `fd15d6375ef7...`), `safe=True`.
+      - `few_needles` `check_text`: before `177.894 ms`, after `145.285 ms`, ratio `0.817` (`1.22x` faster), digests equal (`True`, `fd15d6375ef7...`), `safe=True`.
+      - `many_needles` `check_manifest`: before `54.317 ms`, after `13.181 ms`, ratio `0.243` (`4.12x` faster), digests equal (`True`, `fd15d6375ef7...`), `safe=True`.
+      - `many_needles` `check_text`: before `928.894 ms`, after `161.143 ms`, ratio `0.173` (`5.76x` faster, target >= 3x), digests equal (`True`, `fd15d6375ef7...`), `safe=True`.
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: paste `python -m pytest tests/test_bundle_redact.py tests/test_bundle_share_safety.py tests/test_bundle_export.py tests/test_bundle_cli.py tests/test_bundle_rocrate.py -v` output, with the E-02 characterization tests run once before the code change and once after, passing both times. Paste `mypy`, `mypy --platform win32`, and `mypy --platform darwin` output with no errors. From the E-04 before and after JSON files (code path: `_bench_bundle_redact_and_verify` calling `redact_manifest_for_bundle`, `redact_events_jsonl_for_bundle`, and `redact_text_for_bundle`), paste the `redact_*` rows for both contexts: digests equal, and after medians at least 3x faster for `many_needles` `redact_text` and `redact_events`, at least 1.3x faster for `few_needles` `redact_text` and `redact_events`, and no more than 1.05 times before for both `redact_manifest` rows.
   - Observed evidence:
-  - Result: pending
+    - Before edit (`python3 -m pytest tests/test_bundle_redact.py -k TestScrubStringCharacterization -v`): all 9 parametrized `TestScrubStringCharacterization` tests (`overlapping_needles_longest_first`, `dotted_overlapping_needles_longest_first`, `marker_adjacent_extra_literal`, `username_matching_marker_word`, `home_path_then_extra_literal`, `regex_metacharacters_in_username`, `anchored_extra_pattern_after_marker`, `half_redacted_uri_userinfo`, `clean_string_no_marker_no_needle`) `PASSED`; summary: `9 passed, 47 deselected in 0.28s`.
+    - After edit (`python3 -m pytest tests/test_bundle_redact.py tests/test_bundle_share_safety.py tests/test_bundle_export.py tests/test_bundle_cli.py tests/test_bundle_rocrate.py -v`): all 9 `TestScrubStringCharacterization` tests `PASSED`; summary: `292 passed in 25.68s`.
+    - Type checks:
+      - `mypy`: `Success: no issues found in 92 source files`.
+      - `mypy --platform darwin`: `Success: no issues found in 92 source files`.
+      - `mypy --platform win32 src/pubrun/bundle/ src/pubrun/_bench/`: `Success: no issues found in 16 source files`.
+      - Note on whole-repo `mypy --platform win32`: reports 2 pre-existing errors exclusively in unrelated, out-of-scope `src/pubrun/exec_wrapper/runner.py:687` and `:718` (`error: Module has no attribute "killpg" [attr-defined]`, introduced in commit `2eae772` / IPD `561xy8`); zero errors in any `d30p1u` file or package. Filed as defect backlog item `3tym2t`.
+    - E-04 full-mode before/after benchmark (`_bench_bundle_redact_and_verify`, CPython 3.14.6, Linux):
+      - `few_needles` `redact_manifest`: before `47.652 ms`, after `14.975 ms`, ratio `0.314` (`3.18x` faster, target <= 1.05x), digests equal (`True`, `6578ea9d42de...`).
+      - `few_needles` `redact_events`: before `229.270 ms`, after `111.311 ms`, ratio `0.486` (`2.06x` faster, target >= 1.3x), digests equal (`True`, `c51ba78e184a...`).
+      - `few_needles` `redact_text`: before `576.553 ms`, after `296.242 ms`, ratio `0.514` (`1.95x` faster, target >= 1.3x), digests equal (`True`, `314c1e33b6c3...`).
+      - `many_needles` `redact_manifest`: before `196.818 ms`, after `17.509 ms`, ratio `0.089` (`11.24x` faster, target <= 1.05x), digests equal (`True`, `6578ea9d42de...`).
+      - `many_needles` `redact_events`: before `980.796 ms`, after `121.251 ms`, ratio `0.124` (`8.09x` faster, target >= 3x), digests equal (`True`, `c51ba78e184a...`).
+      - `many_needles` `redact_text`: before `2125.145 ms`, after `316.072 ms`, ratio `0.149` (`6.72x` faster, target >= 3x), digests equal (`True`, `314c1e33b6c3...`).
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: paste `python -m pytest tests/test_benchmark_intake_bugs.py tests/test_bench_command.py benchmarks/test_benchmarks.py benchmarks/test_share_safety.py -v` output, with the E-03 characterization tests run once before the code change and once after, passing both times. Paste the before and after output of a script that calls `pubrun._bench.harness._scrub_pii_substrings` on `benchmarks/results/pubrun-bench-50687292-20260720T174137Z.redacted.json` with needles `["/" + "home" + "/" + "someuser", "someuser", "node-alpha.cluster", "node-alpha", "ed"]` and prints the `sha256` of `json.dumps(output, sort_keys=True)` and the median of 20 calls: digests equal, after median no higher than before (code path: `_scrub_pii_substrings`).
   - Observed evidence:
-  - Result: pending
+    - Before edit (`python3 -m pytest tests/test_benchmark_intake_bugs.py -k TestScrubBoundaries -v`): `TestScrubBoundaries::test_nested_mixed_needles_metacharacters_skip_keys_and_markers_characterization PASSED` (plus all 8 existing `TestScrubBoundaries` tests); summary: `9 passed, 68 deselected in 0.23s`.
+    - After edit (`python3 -m pytest tests/test_benchmark_intake_bugs.py tests/test_bench_command.py benchmarks/test_benchmarks.py benchmarks/test_share_safety.py -v`): all 9 `TestScrubBoundaries` tests `PASSED`; summary: `209 passed, 3 skipped in 166.83s (0:02:46)` (the 3 skipped tests are optional `pytest-benchmark` micro-benchmarks in `benchmarks/test_benchmarks.py`).
+    - `_scrub_pii_substrings` timing and digest on `benchmarks/results/pubrun-bench-50687292-20260720T174137Z.redacted.json` (median of 20 calls, `PYTHONPATH=src` for worktree module):
+      - Before: `before_sha256=c119e103e5b9693820f819ba3db3ffd106e907b667116472a6fbc27492df2b52`, `before_median_ms=1.623`.
+      - After (standalone): `after_sha256=c119e103e5b9693820f819ba3db3ffd106e907b667116472a6fbc27492df2b52`, `after_median_ms=1.469`.
+      - Same-process warm comparison (20 warm-up + 20 timed calls): `equal=True`, `warm_before_median_ms=1.503`, `warm_after_median_ms=0.721`, `speedup=2.08x`.
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: paste the output of `python3 benchmarks/scaling_bench.py --quick` (Markdown table rows for all five scenarios and a passing share-safety check), `python3 benchmarks/scaling_bench.py --quick --only bundle_redact_and_verify` (only `bundle_redact_and_verify` Markdown table rows), and `python3 benchmarks/scaling_bench.py --only bogus` with its exit status (2) (code path: `scaling_bench.parse_args`, `main`, `run_benchmark`, and `_bench_bundle_redact_and_verify` from E-04). Paste `python -m pytest benchmarks/test_share_safety.py -v` output with every test passing.
   - Observed evidence:
-  - Result: pending
+    - `python3 benchmarks/scaling_bench.py --quick`: exited `0`, passed share-safety check, rendered Markdown table rows for all 5 scenarios (`file_io`, `run_scan_lookup`, `inactive_hot_path`, `large_manifest_diff`, and `bundle_redact_and_verify` with `few_needles` and `many_needles` contexts, all `safe=True`).
+    - `python3 benchmarks/scaling_bench.py --quick --only bundle_redact_and_verify`: exited `0`, rendered only the 10 `bundle_redact_and_verify` Markdown table rows (`few_needles` and `many_needles`, 5 ops each, all `safe=True`).
+    - `python3 benchmarks/scaling_bench.py --only bogus`: exited `2` with `scaling_bench.py: error: argument --only: invalid choice: 'bogus' (choose from 'file_io', 'run_scan_lookup', 'inactive_hot_path', 'large_manifest_diff', 'bundle_redact_and_verify')`.
+    - `python3 -m pytest benchmarks/test_share_safety.py -v`: `13 passed in 0.07s`.
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: paste `python -m pytest tests/test_compatibility.py -v` output in which `test_scaling_benchmark_quick_smoke_and_share_safety` (expecting five scenario keys) and the new `--only` test are listed and pass. Paste `git diff benchmarks/README.md` showing the new scenario in the summary and in the measures list, and the `--only` flag in the CLI flags list. Paste the output of a portable Python check over added lines of `git diff benchmarks/README.md` confirming zero `U+2013` or `U+2014` characters in changed lines. Paste the summary line of `python -m pytest tests/ -p randomly` with zero failures or errors, and state that the 3-OS by Python 3.8 to 3.14 CI matrix check is outstanding until the maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    - `python3 -m pytest tests/test_compatibility.py -v`:
+      - `tests/test_compatibility.py::test_scaling_benchmark_quick_smoke_and_share_safety PASSED [ 16%]`
+      - `tests/test_compatibility.py::test_scaling_benchmark_only_bundle_redact_and_verify PASSED [ 33%]`
+      - `tests/test_compatibility.py::test_ci_workflow_compatibility_matrix_structural PASSED [ 50%]`
+      - `tests/test_compatibility.py::test_dependency_audit_workflow_structural PASSED [ 66%]`
+      - `tests/test_compatibility.py::test_workflow_structural_helpers_tolerate_reformatting PASSED [ 83%]`
+      - `tests/test_compatibility.py::test_workflows_pyyaml_crosscheck_when_available PASSED [100%]`
+      - Summary: `6 passed in 7.65s`.
+    - `git diff benchmarks/README.md`: adds `bundle_redact_and_verify` to the `scaling_bench.py` Design summary and "What it measures and reports" list, updates `--quick` counts, and documents `--only NAME` (and example invocation) in the CLI flags section.
+    - Portable Python check over added lines of `git diff benchmarks/README.md`: `em_en_dash_count=0` (exit 0).
+    - Full test suite:
+      - `aw suite`: `3826 passed, 1 skipped in 179.52s (0:02:59)`.
+      - `python3 -m pytest tests/ -p randomly -n 6` (`--randomly-seed=3011731572`): `3826 passed, 1 skipped in 205.86s (0:03:25)` (zero failures, zero errors).
+    - CI matrix status: the 3-OS by Python 3.8 to 3.14 GitHub Actions CI matrix check remains outstanding until a maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 

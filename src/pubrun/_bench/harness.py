@@ -41,7 +41,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Pattern, Sequence, Tuple, Union
 
 from pubrun._bench import (
     _package_checkout_root,
@@ -670,23 +670,35 @@ def _is_path_needle(needle: str) -> bool:
     return "/" in needle or "\\" in needle
 
 
-def _scrub_segment(text: str, needles: Sequence[str]) -> str:
+def _scrub_segment(
+    text: str,
+    needles: Sequence[Tuple[bool, Union[str, Pattern[str]]]],
+    idx: int = 0,
+) -> str:
     """Scrub one segment that contains no `<redacted>` marker. Each needle's matches become
     `<redacted>`; the text between matches is scrubbed with the remaining needles only, so a
     marker produced here is never rescanned (a username like `ed` cannot corrupt it)."""
-    if not needles or not text:
+    if not text or idx >= len(needles):
         return text
-    needle, rest = needles[0], needles[1:]
-    if _is_path_needle(needle):
-        pieces = text.split(needle)
-    else:
-        pieces = re.split(r"(?<![A-Za-z0-9_])" + re.escape(needle) + r"(?![A-Za-z0-9_])", text)
-    return _REDACTED.join(_scrub_segment(p, rest) for p in pieces)
+    for i in range(idx, len(needles)):
+        _is_path, matcher = needles[i]
+        if isinstance(matcher, str):
+            pieces = text.split(matcher)
+        else:
+            pieces = matcher.split(text)
+        if len(pieces) > 1:
+            nxt = i + 1
+            return _REDACTED.join(_scrub_segment(p, needles, nxt) for p in pieces)
+    return text
 
 
-def _scrub_string(s: str, needles: Sequence[str]) -> str:
-    if s == _REDACTED:
+def _scrub_string(
+    s: str, needles: Sequence[Tuple[bool, Union[str, Pattern[str]]]]
+) -> str:
+    if s == _REDACTED or not needles:
         return s
+    if _REDACTED not in s:
+        return _scrub_segment(s, needles)
     return _REDACTED.join(_scrub_segment(seg, needles) for seg in s.split(_REDACTED))
 
 
@@ -699,17 +711,29 @@ def _scrub_pii_substrings(obj: Any, needles: Sequence[str]) -> Any:
     word. Existing `<redacted>` markers and fixed metadata keys (`_SCRUB_SKIP_KEYS`) are left
     untouched."""
     ordered = sorted({n for n in needles if n}, key=len, reverse=True)
+    compiled_needles: Tuple[Tuple[bool, Union[str, Pattern[str]]], ...] = tuple(
+        (True, needle)
+        if _is_path_needle(needle)
+        else (
+            False,
+            re.compile(r"(?<![A-Za-z0-9_])" + re.escape(needle) + r"(?![A-Za-z0-9_])"),
+        )
+        for needle in ordered
+    )
 
     def _walk(o: Any) -> Any:
+        if isinstance(o, str):
+            return _scrub_string(o, compiled_needles)
+        if isinstance(o, list):
+            return [
+                x if (x is None or isinstance(x, (int, float))) else _walk(x)
+                for x in o
+            ]
         if isinstance(o, dict):
             return {
                 k: (v if k in _SCRUB_SKIP_KEYS and isinstance(v, str) else _walk(v))
                 for k, v in o.items()
             }
-        if isinstance(o, list):
-            return [_walk(x) for x in o]
-        if isinstance(o, str):
-            return _scrub_string(o, ordered)
         return o
 
     return _walk(obj)

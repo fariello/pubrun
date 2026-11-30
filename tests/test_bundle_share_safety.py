@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict
 
 import pytest
@@ -1139,3 +1140,68 @@ class TestTupleTraversalAndStrictJsonlSplitting:
         assert "github_token" in rules
         assert all(f.location.startswith("line:1:") for f in rep_leaky.findings)
         _assert_no_raw_echo(rep_leaky, home_val, tok_val, "u2028user")
+
+
+class TestIdentityMatcherCharacterization:
+    """Characterization tests pinning share-safety identity matching (IPD d30p1u E-01)."""
+
+    def test_username_takes_precedence_over_hostname(self) -> None:
+        ctx = IdentityContext(usernames=("jdoe",), hostnames=("node-alpha",))
+        rep = check_text_share_safe("host node-alpha by jdoe", identity=ctx)
+        assert rep.safe is False
+        assert [f.rule_id for f in rep.findings] == ["identity_username"]
+
+    def test_hostname_reported_when_no_username_matches(self) -> None:
+        ctx = IdentityContext(usernames=("jdoe",), hostnames=("node-alpha",))
+        rep = check_text_share_safe("host node-alpha", identity=ctx)
+        assert rep.safe is False
+        assert [f.rule_id for f in rep.findings] == ["identity_hostname"]
+
+    def test_extra_pattern_anchored_after_redaction_marker(self) -> None:
+        ctx = IdentityContext(extra_patterns=(re.compile(r"^foo"),))
+        rep = check_text_share_safe("<redacted>foo", identity=ctx)
+        assert rep.safe is False
+        assert [f.rule_id for f in rep.findings] == ["extra_pattern_leak"]
+
+    def test_half_redacted_uri_reports_uri_credentials_and_username(self) -> None:
+        ctx = IdentityContext(usernames=("alice",))
+        rep = check_text_share_safe("postgres://alice:[REDACTED]@db/x", identity=ctx)
+        assert rep.safe is False
+        assert [f.rule_id for f in rep.findings] == [
+            "uri_credentials",
+            "identity_username",
+        ]
+
+    def test_token_and_overlapping_extra_literal_both_reported(self) -> None:
+        ctx = IdentityContext(extra_literals=(24 * "q",))
+        rep = check_text_share_safe(
+            "key " + _fake_tok("ghp_", "q") + " end", identity=ctx
+        )
+        assert rep.safe is False
+        assert [f.rule_id for f in rep.findings] == [
+            "github_token",
+            "extra_literal_leak",
+        ]
+
+    def test_regex_metacharacters_in_username_escaped(self) -> None:
+        ctx = IdentityContext(usernames=("a.b+c",))
+        rep_hit = check_text_share_safe("user a.b+c here", identity=ctx)
+        assert rep_hit.safe is False
+        assert [f.rule_id for f in rep_hit.findings] == ["identity_username"]
+
+        rep_miss = check_text_share_safe("user aXb+c here", identity=ctx)
+        assert rep_miss.safe is True
+        assert rep_miss.findings == ()
+
+    def test_many_needles_matches_last_hostname_and_respects_boundaries(self) -> None:
+        usernames = tuple(f"user{i:02d}" for i in range(20))
+        hostnames = tuple(f"node{i:02d}" for i in range(40))
+        ctx = IdentityContext(usernames=usernames, hostnames=hostnames)
+
+        rep_hit = check_text_share_safe(f"ran on {hostnames[-1]} ok", identity=ctx)
+        assert rep_hit.safe is False
+        assert [f.rule_id for f in rep_hit.findings] == ["identity_hostname"]
+
+        rep_miss = check_text_share_safe("ran on xnode07x ok", identity=ctx)
+        assert rep_miss.safe is True
+        assert rep_miss.findings == ()

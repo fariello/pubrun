@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict
 
@@ -1171,3 +1172,93 @@ class TestTupleRedactionAndStrictJsonlSplitting:
             identity=identity,
         )
         assert rep_leaky.safe is True, rep_leaky.findings
+
+
+class TestScrubStringCharacterization:
+    """Characterization tests pinning _scrub_string output and counts (IPD d30p1u E-02)."""
+
+    @pytest.mark.parametrize(
+        ("text", "identity_kwargs", "expected_text", "expected_counts"),
+        [
+            (
+                "x a-b-c-d y",
+                {"usernames": ("a-b",), "hostnames": ("b-c-d",)},
+                "x a-<redacted> y",
+                {"identity": 1},
+            ),
+            (
+                "x.ab.cd.ef",
+                {"usernames": ("x.ab",), "hostnames": ("ab.cd.ef",)},
+                "x.<redacted>",
+                {"identity": 1},
+            ),
+            (
+                "<redacted> act [REDACTED]act",
+                {"extra_literals": ("act",)},
+                "<redacted> <redacted> [REDACTED]<redacted>",
+                {"extra_literals": 2},
+            ),
+            (
+                "[REDACTED] redacted REDACTED",
+                {"usernames": ("redacted", "REDACTED")},
+                "[REDACTED] <redacted> <redacted>",
+                {"identity": 2},
+            ),
+            (
+                _linux_home("jdoe") + "/red",
+                {"home_dirs": (_linux_home("jdoe"),), "extra_literals": ("red",)},
+                "<redacted>/<redacted>",
+                {"home_paths": 1, "extra_literals": 1},
+            ),
+            (
+                "user a.b+c on a.b+c.x",
+                {"usernames": ("a.b+c",)},
+                "user <redacted> on <redacted>.x",
+                {"identity": 2},
+            ),
+            (
+                "<redacted>foo bar",
+                {"extra_patterns": (re.compile(r"^foo"),)},
+                "<redacted><redacted> bar",
+                {"extra_patterns": 1},
+            ),
+            (
+                "postgres://alice:[REDACTED]@db/x",
+                {"usernames": ("alice",)},
+                "postgres://<redacted>@db/x",
+                {"uri_credentials": 1},
+            ),
+            (
+                "step=42 loss=0.1234 throughput=128.4 samples/s",
+                {"usernames": ("alice",), "hostnames": ("node-01",)},
+                "step=42 loss=0.1234 throughput=128.4 samples/s",
+                {},
+            ),
+        ],
+        ids=[
+            "overlapping_needles_longest_first",
+            "dotted_overlapping_needles_longest_first",
+            "marker_adjacent_extra_literal",
+            "username_matching_marker_word",
+            "home_path_then_extra_literal",
+            "regex_metacharacters_in_username",
+            "anchored_extra_pattern_after_marker",
+            "half_redacted_uri_userinfo",
+            "clean_string_no_marker_no_needle",
+        ],
+    )
+    def test_scrub_string_and_redact_text_characterization(
+        self,
+        text: str,
+        identity_kwargs: Dict[str, Any],
+        expected_text: str,
+        expected_counts: Dict[str, int],
+    ) -> None:
+        from pubrun.bundle import redact as redact_mod
+
+        ctx = IdentityContext(**identity_kwargs)
+        counts: Dict[str, int] = {}
+        scrubbed = redact_mod._scrub_string(text, identity=ctx, counts=counts)
+        assert scrubbed == expected_text
+        assert counts == expected_counts
+        assert redact_text_for_bundle(text, identity=ctx) == expected_text

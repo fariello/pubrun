@@ -80,6 +80,15 @@ def _apply_marker_safe(text: str, transform: Callable[[str], str]) -> str:
     return "".join(parts) if changed else text
 
 
+def _apply_marker_safe_fast(text: str, transform: Callable[[str], str]) -> str:
+    """Apply `transform` marker-safely without splitting when `text` has no markers."""
+    if not text or text in _REDACTION_MARKERS:
+        return text
+    if "<redacted>" not in text and "[REDACTED]" not in text:
+        return transform(text)
+    return _apply_marker_safe(text, transform)
+
+
 def _scrub_string(
     text: str,
     *,
@@ -96,54 +105,55 @@ def _scrub_string(
     # 1. URI credentials BEFORE splitting around redaction markers so half-redacted
     # forms such as `postgres://alice:[REDACTED]@db` are fully scrubbed to
     # `postgres://<redacted>@db` while preserving already-clean marker userinfo.
-    def _replace_userpass(match: re.Match) -> str:
-        user, password = match.group(2), match.group(3)
-        if user in _REDACTION_MARKERS and password in _REDACTION_MARKERS:
-            return match.group(0)
-        _bump(counts, "uri_credentials")
-        return f"{match.group(1)}://{REDACTED}@{match.group(4)}"
+    if "://" in result and "@" in result:
+        def _replace_userpass(match: re.Match) -> str:
+            user, password = match.group(2), match.group(3)
+            if user in _REDACTION_MARKERS and password in _REDACTION_MARKERS:
+                return match.group(0)
+            _bump(counts, "uri_credentials")
+            return f"{match.group(1)}://{REDACTED}@{match.group(4)}"
 
-    def _replace_uri_token(match: re.Match) -> str:
-        userinfo = match.group(2)
-        if userinfo in _REDACTION_MARKERS:
-            return match.group(0)
-        _bump(counts, "uri_credentials")
-        return f"{match.group(1)}://{REDACTED}@{match.group(3)}"
+        def _replace_uri_token(match: re.Match) -> str:
+            userinfo = match.group(2)
+            if userinfo in _REDACTION_MARKERS:
+                return match.group(0)
+            _bump(counts, "uri_credentials")
+            return f"{match.group(1)}://{REDACTED}@{match.group(3)}"
 
-    result = _DIAG_URI_USERPASS_RE.sub(_replace_userpass, result)
-    result = _DIAG_URI_TOKEN_RE.sub(_replace_uri_token, result)
+        result = _DIAG_URI_USERPASS_RE.sub(_replace_userpass, result)
+        result = _DIAG_URI_TOKEN_RE.sub(_replace_uri_token, result)
 
     # 2. High-confidence bearer/auth and secret token patterns (marker-safe).
-    def _sub_bearer(seg: str) -> str:
-        updated, n = _BEARER_TOKEN_RE.subn(rf"\1 {REDACTED}", seg)
-        _bump(counts, "tokens", n)
-        return updated
+    if _BEARER_TOKEN_RE.search(result) is not None:
+        def _sub_bearer(seg: str) -> str:
+            updated, n = _BEARER_TOKEN_RE.subn(rf"\1 {REDACTED}", seg)
+            _bump(counts, "tokens", n)
+            return updated
 
-    result = _apply_marker_safe(result, _sub_bearer)
+        result = _apply_marker_safe_fast(result, _sub_bearer)
 
-    result, pem_count = _PEM_PRIVATE_KEY_BLOCK_RE.subn(REDACTED, result)
-    _bump(counts, "tokens", pem_count)
+    if "-----BEGIN " in result:
+        result, pem_count = _PEM_PRIVATE_KEY_BLOCK_RE.subn(REDACTED, result)
+        _bump(counts, "tokens", pem_count)
 
     for _rule_id, pat in _HIGH_CONFIDENCE_TOKEN_REGEXES:
+        if pat.search(result) is None:
+            continue
+
         def _sub_token(seg: str, _pat: Any = pat) -> str:
             updated, n = _pat.subn(REDACTED, seg)
             _bump(counts, "tokens", n)
             return updated
 
-        result = _apply_marker_safe(result, _sub_token)
+        result = _apply_marker_safe_fast(result, _sub_token)
 
     # 3. Literal home_dirs and extra_literals merged longest-first so longer literals
     # win over shorter prefixes.
     if identity is not None:
-        literal_pairs: List[Tuple[str, str]] = []
-        for home in identity.home_dirs:
-            if home:
-                literal_pairs.append((home, "home_paths"))
-        for lit in identity.extra_literals:
-            if lit:
-                literal_pairs.append((lit, "extra_literals"))
-        literal_pairs.sort(key=lambda item: (-len(item[0]), item[0]))
-        for needle, category in literal_pairs:
+        for needle, category in identity._literal_redaction_pairs:
+            if needle not in result:
+                continue
+
             def _sub_literal(seg: str, _needle: str = needle, _cat: str = category) -> str:
                 if _needle not in seg:
                     return seg
@@ -151,17 +161,19 @@ def _scrub_string(
                 _bump(counts, _cat, n)
                 return seg.replace(_needle, REDACTED)
 
-            result = _apply_marker_safe(result, _sub_literal)
+            result = _apply_marker_safe_fast(result, _sub_literal)
 
     # 4. Generic POSIX and Windows home/user-profile paths.
-    def _sub_home(seg: str) -> str:
-        updated, n = _HOME_PATH_RE.subn(REDACTED, seg)
-        _bump(counts, "home_paths", n)
-        return updated
+    if _HOME_PATH_RE.search(result) is not None:
+        def _sub_home(seg: str) -> str:
+            updated, n = _HOME_PATH_RE.subn(REDACTED, seg)
+            _bump(counts, "home_paths", n)
+            return updated
 
-    result = _apply_marker_safe(result, _sub_home)
+        result = _apply_marker_safe_fast(result, _sub_home)
 
-    # 5. Caller-supplied regex patterns.
+    # 5. Caller-supplied regex patterns (no whole-text skip guard: caller patterns
+    # may use anchors or lookarounds that only match at a segment boundary).
     if identity is not None:
         for pat in identity.extra_patterns:
             def _sub_extra_pat(seg: str, _pat: Any = pat) -> str:
@@ -169,27 +181,20 @@ def _scrub_string(
                 _bump(counts, "extra_patterns", n)
                 return updated
 
-            result = _apply_marker_safe(result, _sub_extra_pat)
+            result = _apply_marker_safe_fast(result, _sub_extra_pat)
 
     # 6. Bare usernames and hostnames at identifier boundaries (unless skipped).
     if identity is not None and not skip_bare_identity:
-        bare_needles = sorted(
-            set(identity.usernames) | set(identity.hostnames),
-            key=lambda s: (-len(s), s),
-        )
-        for needle in bare_needles:
-            if not needle:
+        for needle, boundary_re in identity._bare_redaction_regexes:
+            if needle not in result:
                 continue
-            boundary_re = re.compile(
-                r"(?<![A-Za-z0-9_])" + re.escape(needle) + r"(?![A-Za-z0-9_])"
-            )
 
             def _sub_bare(seg: str, _re: Any = boundary_re) -> str:
                 updated, n = _re.subn(REDACTED, seg)
                 _bump(counts, "identity", n)
                 return updated
 
-            result = _apply_marker_safe(result, _sub_bare)
+            result = _apply_marker_safe_fast(result, _sub_bare)
 
     return result
 
