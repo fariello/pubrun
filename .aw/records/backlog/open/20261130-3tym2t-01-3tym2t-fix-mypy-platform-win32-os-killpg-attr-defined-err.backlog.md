@@ -1,0 +1,28 @@
+- Id: 3tym2t
+- Status: open
+- Set: 3tym2t
+- Work-Kind: bug
+- Priority: high
+- Summary: Fix mypy --platform win32 os.killpg attr-defined errors in src/pubrun/exec_wrapper/runner.py lines 687 and 718
+- Short-Description: Fix mypy --platform win32 os.killpg attr-defined errors in src/pubrun/exec_wrapper/runner.py lines 687 and 718
+- Blocks-Release: next
+
+> Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+## Workflow history
+- 2026-11-30 created (aw backlog): Fix mypy --platform win32 os.killpg attr-defined errors in src/pubrun/exec_wrapper/runner.py lines 687 and 718
+
+## Context
+
+Running `mypy --platform win32` fails with two `attr-defined` errors in `src/pubrun/exec_wrapper/runner.py` at lines 687 and 718 (introduced in commit `2eae772`, IPD `561xy8`):
+
+- `src/pubrun/exec_wrapper/runner.py:687: error: Module has no attribute "killpg"  [attr-defined]`
+- `src/pubrun/exec_wrapper/runner.py:718: error: Module has no attribute "killpg"  [attr-defined]`
+
+The helper computes `use_pg = sys.platform != "win32" and ... and hasattr(os, "killpg") and ...` into a local boolean variable before calling `os.killpg(...)`. Because `mypy` does not narrow `os.killpg` through a stored boolean, static type checking under `--platform win32` rejects both call sites.
+
+## Acceptance criteria
+
+- Guard the `os.killpg` calls in `src/pubrun/exec_wrapper/runner.py` so `mypy --platform win32` narrows them statically (for example with an inline `sys.platform != "win32"` check or a `getattr(os, "killpg", None)` lookup) without changing runtime behavior on POSIX or Windows.
+- `mypy`, `mypy --platform win32`, and `mypy --platform darwin` all pass with zero errors.
+- Existing tests in `tests/test_exec_runner.py` continue to pass.
