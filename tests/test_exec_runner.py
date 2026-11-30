@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 import pytest
 
 from pubrun.config import load_default_config
+from pubrun.exec_wrapper import runner as exec_runner
 from pubrun.exec_wrapper import signals as exec_signals
 from pubrun.exec_wrapper.runner import run_exec
 from pubrun.exec_wrapper.signals import ExecSignalForwarder
@@ -361,35 +362,131 @@ class TestTtySafeSignalForwarding:
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX TTY signal forwarding semantics")
     def test_interactive_tty_sigint_and_sigterm_never_call_killpg(self, monkeypatch):
-        sent_direct: List[int] = []
+        killed: List[Any] = []
 
         class _AliveProc:
             pid = 42424
+            returncode = None
 
-            def poll(self):
-                return None
-
-            def send_signal(self, sig):
-                sent_direct.append(int(sig))
+        def _record_kill(pid, sig):
+            killed.append((pid, int(sig)))
 
         def _forbid_killpg(*args, **kwargs):
             raise AssertionError("os.killpg must never be called in interactive TTY mode")
 
+        monkeypatch.setattr(os, "kill", _record_kill)
         monkeypatch.setattr(os, "killpg", _forbid_killpg)
         fwd = ExecSignalForwarder(interactive_tty=True)
         fwd.attach_process(_AliveProc())
 
         # First SIGINT records only (native foreground Ctrl+C reaches child).
         fwd._on_signal(int(signal.SIGINT), None)
-        assert sent_direct == []
+        assert killed == []
 
-        # Second SIGINT while child is still alive forwards directly to child.
+        # Second SIGINT while child is still alive forwards directly to child via os.kill.
         fwd._on_signal(int(signal.SIGINT), None)
-        assert sent_direct == [int(signal.SIGINT)]
+        assert killed == [(42424, int(signal.SIGINT))]
 
-        # SIGTERM forwards directly to child.send_signal without os.killpg.
+        # SIGTERM forwards directly via os.kill without os.killpg.
         fwd._on_signal(int(signal.SIGTERM), None)
-        assert sent_direct == [int(signal.SIGINT), int(signal.SIGTERM)]
+        assert killed == [(42424, int(signal.SIGINT)), (42424, int(signal.SIGTERM))]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX non-reaping os.kill forwarding")
+    def test_forward_signal_to_child_never_polls_or_calls_send_signal(self, monkeypatch):
+        kill_calls: List[Any] = []
+        killpg_calls: List[Any] = []
+
+        class _StrictFakeProc:
+            pid = 4242
+            returncode: Any = None
+
+            def poll(self):
+                raise AssertionError("poll() must never be called during signal forwarding")
+
+            def send_signal(self, sig):
+                raise AssertionError("send_signal() must never be called on POSIX")
+
+        def _record_kill(pid, sig):
+            kill_calls.append((pid, int(sig)))
+
+        def _failing_killpg(pgid, sig):
+            killpg_calls.append((pgid, int(sig)))
+            raise ProcessLookupError("no such process group")
+
+        monkeypatch.setattr(os, "kill", _record_kill)
+        monkeypatch.setattr(os, "killpg", _failing_killpg)
+
+        proc = _StrictFakeProc()
+
+        # TTY mode: SIGTERM calls os.kill(4242, SIGTERM) and never os.killpg.
+        fwd_tty = ExecSignalForwarder(interactive_tty=True)
+        fwd_tty._forward_signal_to_child(proc, int(signal.SIGTERM))
+        assert kill_calls == [(4242, int(signal.SIGTERM))]
+        assert killpg_calls == []
+
+        # New-session mode with os.killpg raising ProcessLookupError falls back to os.kill.
+        kill_calls.clear()
+        killpg_calls.clear()
+        fwd_batch = ExecSignalForwarder(interactive_tty=False)
+        fwd_batch._forward_signal_to_child(proc, int(signal.SIGTERM))
+        assert killpg_calls == [(4242, int(signal.SIGTERM))]
+        assert kill_calls == [(4242, int(signal.SIGTERM))]
+
+        # Already-exited child (returncode=0): neither os.kill nor os.killpg is called.
+        kill_calls.clear()
+        killpg_calls.clear()
+        proc.returncode = 0
+        fwd_tty._forward_signal_to_child(proc, int(signal.SIGTERM))
+        fwd_batch._forward_signal_to_child(proc, int(signal.SIGTERM))
+        assert kill_calls == []
+        assert killpg_calls == []
+
+    @pytest.mark.skipif(
+        sys.platform == "win32" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"),
+        reason="POSIX waitid(WNOWAIT) and wait4 rusage test",
+    )
+    def test_forward_signal_after_child_exit_preserves_wait4_rusage(self):
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        proc = fwd.spawn([sys.executable, "-c", "x = bytearray(30 * 1024 * 1024)"])
+        try:
+            os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+            fwd._forward_signal_to_child(proc, int(signal.SIGTERM))
+            res = fwd.wait_child(proc)
+        finally:
+            if proc.returncode is None:
+                proc.wait()
+
+        assert res.exit_code == 0
+        assert res.max_rss_bytes is not None
+        assert res.cpu_time_seconds is not None
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX interactive TTY buffered SIGINT test")
+    def test_buffered_tty_sigint_forwarded_once_on_attach(self, monkeypatch):
+        killed: List[Any] = []
+
+        class _FakeProc:
+            pid = 4243
+            returncode = None
+
+        monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, int(sig))))
+
+        # Buffered SIGINT arriving before attach_process is forwarded once on attach.
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        fwd._on_signal(int(signal.SIGINT), None)
+        assert killed == []
+        fwd.attach_process(_FakeProc())
+        assert killed == [(4243, int(signal.SIGINT))]
+
+        # A subsequent live SIGINT is also forwarded (_sigint_count is now 2).
+        fwd._on_signal(int(signal.SIGINT), None)
+        assert killed == [(4243, int(signal.SIGINT)), (4243, int(signal.SIGINT))]
+
+        # Separate case: first live SIGINT after attach_process is still not forwarded.
+        killed.clear()
+        fwd_live = ExecSignalForwarder(interactive_tty=True)
+        fwd_live.attach_process(_FakeProc())
+        fwd_live._on_signal(int(signal.SIGINT), None)
+        assert killed == []
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal forwarding integration test")
     def test_non_tty_sigusr1_and_sigterm_forward_to_process_group_and_restore_handlers(
@@ -624,6 +721,102 @@ class TestConsoleTeeGhostModeAndErrorCodes:
         assert manifest["run"]["parent_run_id"] == "parent42"
         assert manifest["resources"]["capture_state"]["status"] == "suppressed"
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX lingering grandchild pipe test")
+    def test_lingering_grandchild_pipe_returns_promptly_with_partial_console(
+        self, tmp_path, monkeypatch
+    ):
+        jsonschema = pytest.importorskip("jsonschema")
+        monkeypatch.setattr(exec_runner, "_TEE_JOIN_TIMEOUT_SECONDS", 0.5)
+
+        runs_dir = tmp_path / "runs"
+        pid_file = tmp_path / "grandchild.pid"
+        child_code = (
+            "import pathlib, subprocess, sys\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)'])\n"
+            f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid), encoding='utf-8')\n"
+            "print('ok', flush=True)\n"
+        )
+
+        start = time.monotonic()
+        try:
+            rc = run_exec(
+                [sys.executable, "-c", child_code],
+                output_dir=str(runs_dir),
+                console_mode="basic",
+                probe_version=False,
+            )
+            elapsed = time.monotonic() - start
+        finally:
+            if pid_file.exists():
+                try:
+                    grandchild_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                    os.kill(grandchild_pid, signal.SIGKILL)
+                except (OSError, ValueError):
+                    pass
+
+        assert rc == 0
+        assert elapsed < 3.0, f"run_exec blocked for {elapsed:.2f}s waiting on lingering grandchild pipe"
+
+        run_dir = _single_run_dir(runs_dir)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest, _load_schema())
+        assert manifest["console"]["capture_state"] == {
+            "status": "partial",
+            "detail": "console capture stopped before a background process closed stdout or stderr",
+        }
+        assert "ok" in (run_dir / "stdout.log").read_text(encoding="utf-8")
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX broken shebang and ENOEXEC spawn tests")
+    def test_posix_spawn_broken_shebang_and_enoexec_clean_up_orphan_run_dir(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+
+        # Broken shebang -> Popen raises FileNotFoundError -> exit 127, no orphan pubrun-* dir.
+        bad_shebang = _make_script(tmp_path / "bad_shebang", "#!/nonexistent/interp\n")
+        rc_shebang = run_exec(
+            [str(bad_shebang)],
+            output_dir=str(runs_dir),
+            console_mode="basic",
+            probe_version=False,
+        )
+        assert rc_shebang == 127
+        orphan_dirs = [
+            p for p in runs_dir.iterdir() if p.is_dir() and p.name.startswith("pubrun-")
+        ] if runs_dir.exists() else []
+        assert orphan_dirs == []
+
+        # Empty executable file -> Popen raises OSError(ENOEXEC) -> exit 126, no orphan pubrun-* dir.
+        empty_exec = _make_script(tmp_path / "empty_exec", "")
+        rc_enoexec = run_exec(
+            [str(empty_exec)],
+            output_dir=str(runs_dir),
+            console_mode="basic",
+            probe_version=False,
+        )
+        assert rc_enoexec == 126
+        orphan_dirs = [
+            p for p in runs_dir.iterdir() if p.is_dir() and p.name.startswith("pubrun-")
+        ] if runs_dir.exists() else []
+        assert orphan_dirs == []
+
+    def test_spawn_permission_error_cleans_up_orphan_run_dir(self, tmp_path, monkeypatch):
+        runs_dir = tmp_path / "runs"
+
+        def _raise_permission_error(*args, **kwargs):
+            raise PermissionError("simulated permission denied")
+
+        monkeypatch.setattr(subprocess, "Popen", _raise_permission_error)
+        rc = run_exec(
+            [sys.executable, "-c", "pass"],
+            output_dir=str(runs_dir),
+            console_mode="basic",
+            probe_version=False,
+        )
+        assert rc == 126
+        orphan_dirs = [
+            p for p in runs_dir.iterdir() if p.is_dir() and p.name.startswith("pubrun-")
+        ] if runs_dir.exists() else []
+        assert orphan_dirs == []
+
 
 class TestSignalForwarderEdgeCases:
     """Verify TTY detection, buffered spawn signals, EINTR/ECHILD wait4, and status translation."""
@@ -651,6 +844,7 @@ class TestSignalForwarderEdgeCases:
 
     def test_buffered_signals_during_spawn_and_status_translation(self, monkeypatch):
         forwarded: List[int] = []
+        killed: List[Any] = []
 
         class _FakeProc:
             pid = 99999
@@ -669,12 +863,20 @@ class TestSignalForwarderEdgeCases:
                 self.returncode = 0
                 return 0
 
+        monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, int(sig))))
+
         fwd = ExecSignalForwarder(interactive_tty=True)
         # Signal arrives before attach_process -> buffered until attach.
         fwd._on_signal(int(signal.SIGTERM), None)
-        assert forwarded == []
+        if sys.platform == "win32":
+            assert forwarded == []
+        else:
+            assert killed == []
         fwd.attach_process(_FakeProc())
-        assert forwarded == [int(signal.SIGTERM)]
+        if sys.platform == "win32":
+            assert forwarded == [int(signal.SIGTERM)]
+        else:
+            assert killed == [(99999, int(signal.SIGTERM))]
 
         # Status translation cases.
         assert fwd._translate_status(0) == (0, "completed", None)
@@ -688,6 +890,15 @@ class TestSignalForwarderEdgeCases:
             assert term_sig == sigkill
             sig_sec = fwd.to_signals_section(exit_code=code)
             assert any(rec["signal"] == sigkill for rec in sig_sec["signals_received"])
+
+    @pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="SIGHUP not defined on this platform")
+    def test_translate_status_classifies_sighup_129_as_interrupted(self):
+        fwd_with_hup = ExecSignalForwarder(interactive_tty=True)
+        fwd_with_hup._record_signal(int(signal.SIGHUP))
+        assert fwd_with_hup._translate_status(129) == (129, "interrupted", None)
+
+        fwd_fresh = ExecSignalForwarder(interactive_tty=True)
+        assert fwd_fresh._translate_status(129) == (129, "failed", None)
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX wait4 EINTR/ECHILD test")
     def test_wait_child_retries_eintr_and_falls_back_on_echild(self, monkeypatch):

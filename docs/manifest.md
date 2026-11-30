@@ -165,8 +165,12 @@ In the startup manifest (written before the run finishes) the `console` section 
 self-describing: it carries the resolved `capture_mode` plus `capture_state.status = "pending"`. When
 the run finishes, `capture_state.status` is updated to `"complete"`, `"partial"` (with detail
 `"console log write failed during execution"`), or `"failed"` (when the interceptor could not start).
-It is never emitted as an empty object, so a consumer reading a run before it finishes can tell "not
-finalized yet" (`pending`) from a genuine `"off"` result.
+For `pubrun exec`, if a background process still holds the stdout or stderr pipe after the tee join
+timeout, `pubrun exec` writes `capture_state.status = "partial"` with detail
+`"console capture stopped before a background process closed stdout or stderr"`, and the logs end
+where capture stopped. If both a log write failure and a lingering pipe occur, the two detail
+messages are joined with `"; "`. It is never emitted as an empty object, so a consumer reading a run
+before it finishes can tell "not finalized yet" (`pending`) from a genuine `"off"` result.
 
 ---
 

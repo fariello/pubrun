@@ -126,9 +126,11 @@ class ExecSignalForwarder:
         else:
             self._signals_truncated += 1
 
-    def _forward_signal_to_child(self, proc: Any, signum: int) -> None:
+    def _forward_signal_to_child(
+        self, proc: Any, signum: int, *, from_buffer: bool = False
+    ) -> None:
         """Deliver ``signum`` to ``proc`` using TTY-safe or process-group semantics."""
-        if proc.poll() is not None:
+        if proc.returncode is not None:
             return
 
         if sys.platform == "win32":
@@ -148,7 +150,7 @@ class ExecSignalForwarder:
             except (ProcessLookupError, PermissionError, OSError):
                 pass
             try:
-                proc.send_signal(signum)
+                os.kill(proc.pid, signum)
             except (ProcessLookupError, PermissionError, OSError):
                 pass
             return
@@ -157,20 +159,27 @@ class ExecSignalForwarder:
         # caller process group with os.killpg.
         sigint = getattr(signal, "SIGINT", 2)
         if signum == int(sigint):
-            # First SIGINT lets native foreground-group Ctrl+C reach the child
-            # without sending an immediate duplicate. Subsequent SIGINTs forward
-            # directly while the child is still alive.
-            if self._sigint_count <= 1:
+            # First live SIGINT lets native foreground-group Ctrl+C reach the
+            # child without sending an immediate duplicate. A buffered SIGINT
+            # was received while _proc was None: if it arrived before the child
+            # called exec, the child never received it and forwarding is the
+            # only delivery; if it arrived after exec but before Popen returned,
+            # the terminal already delivered it through the shared foreground
+            # process group and forwarding sends a second SIGINT. Both windows
+            # are short, and losing Ctrl+C silently ignores the user, which is
+            # worse than a rare duplicate. New-session mode is unaffected
+            # because the child is not in the foreground process group.
+            if self._sigint_count <= 1 and not from_buffer:
                 return
-            if proc.poll() is None:
+            if proc.returncode is None:
                 try:
-                    proc.send_signal(int(sigint))
+                    os.kill(proc.pid, int(sigint))
                 except (ProcessLookupError, PermissionError, OSError):
                     pass
             return
 
         try:
-            proc.send_signal(signum)
+            os.kill(proc.pid, signum)
         except (ProcessLookupError, PermissionError, OSError):
             pass
 
@@ -228,7 +237,7 @@ class ExecSignalForwarder:
             buffered = list(self._pending_signals)
             self._pending_signals.clear()
             for sig_num in buffered:
-                self._forward_signal_to_child(proc, sig_num)
+                self._forward_signal_to_child(proc, sig_num, from_buffer=True)
 
     def spawn(
         self,
@@ -343,16 +352,15 @@ class ExecSignalForwarder:
     def _translate_status(self, returncode: int) -> Tuple[int, str, Optional[int]]:
         """Translate raw ``Popen.returncode`` to ``(exit_code, outcome, terminating_signal)``."""
         received_sigs = {rec["signal"] for rec in self._signals_received}
-        sigint_num = int(getattr(signal, "SIGINT", 2))
-        sigterm_num = int(getattr(signal, "SIGTERM", 15))
         interrupt_sigs = set(_interrupt_signal_numbers())
 
         if returncode == 0:
             return (0, "completed", None)
 
         if returncode > 0:
-            if (returncode == 130 and sigint_num in received_sigs) or (
-                returncode == 143 and sigterm_num in received_sigs
+            if any(
+                returncode == 128 + s and s in received_sigs
+                for s in interrupt_sigs
             ):
                 return (returncode, "interrupted", None)
             return (returncode, "failed", None)

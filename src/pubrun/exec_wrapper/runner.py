@@ -928,6 +928,9 @@ def run_exec(
     watcher: Optional[ResourceWatcher] = None
     proc: Optional[Any] = None
     wait_res: Optional[Any] = None
+    spawn_failed: bool = False
+    stdout_lingering: bool = False
+    stderr_lingering: bool = False
 
     forwarder.install()
     try:
@@ -943,12 +946,15 @@ def run_exec(
                 stderr=subprocess.PIPE if capture_console else None,
             )
         except PermissionError as exc:
+            spawn_failed = True
             cli_output.error(f"permission denied executing {cmd_list[0]}: {exc}")
             return 126
         except FileNotFoundError as exc:
+            spawn_failed = True
             cli_output.error(f"executable not found: {cmd_list[0]} ({exc})")
             return 127
         except OSError as exc:
+            spawn_failed = True
             cli_output.error(f"failed to execute {cmd_list[0]}: {exc}")
             return 126
 
@@ -1045,20 +1051,60 @@ def run_exec(
                 except Exception:
                     pass
 
-        if proc is not None:
-            for pipe in (proc.stdout, proc.stderr):
+        stdout_lingering = (
+            stdout_tee_thread is not None and stdout_tee_thread.is_alive()
+        )
+        stderr_lingering = (
+            stderr_tee_thread is not None and stderr_tee_thread.is_alive()
+        )
+
+        # Do not close a pipe whose tee thread is still blocked in read1():
+        # io.BufferedReader.close() waits for the reader lock until the
+        # background process closes the inherited pipe. For a lingering stream,
+        # let the tee thread (or process exit) close the pipe, and detach+close
+        # or flush the log handle so buffered output is preserved.
+        for pipe, tee_thread, fh, lingering in (
+            (
+                proc.stdout if proc is not None else None,
+                stdout_tee_thread,
+                stdout_log_fh,
+                stdout_lingering,
+            ),
+            (
+                proc.stderr if proc is not None else None,
+                stderr_tee_thread,
+                stderr_log_fh,
+                stderr_lingering,
+            ),
+        ):
+            if lingering:
+                if fh is not None:
+                    detach = getattr(tee_thread, "detach_log_file", None)
+                    if callable(detach):
+                        try:
+                            detach()
+                        except Exception:
+                            pass
+                        try:
+                            fh.close()
+                        except Exception:
+                            pass
+                    else:
+                        try:
+                            fh.flush()
+                        except Exception:
+                            pass
+            else:
                 if pipe is not None:
                     try:
                         pipe.close()
                     except Exception:
                         pass
-
-        for fh in (stdout_log_fh, stderr_log_fh):
-            if fh is not None:
-                try:
-                    fh.close()
-                except Exception:
-                    pass
+                if fh is not None:
+                    try:
+                        fh.close()
+                    except Exception:
+                        pass
 
         if wait_res is None:
             if run_rec.event_stream is not None:
@@ -1067,6 +1113,30 @@ def run_exec(
                 except Exception:
                     pass
             run_rec._remove_lock_file()
+
+        if spawn_failed:
+            for filename in (
+                "stdout.log",
+                "stderr.log",
+                "events.jsonl",
+                _ExecRunRecord.LOCK_FILENAME,
+            ):
+                try:
+                    (run_dir / filename).unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.debug(
+                        "Failed to remove %s during spawn failure cleanup: %s",
+                        run_dir / filename,
+                        exc,
+                    )
+            try:
+                run_dir.rmdir()
+            except OSError as exc:
+                logger.debug(
+                    "Failed to remove orphan run directory %s after spawn failure: %s",
+                    run_dir,
+                    exc,
+                )
 
     if watcher is not None:
         try:
@@ -1083,12 +1153,19 @@ def run_exec(
         err_lines = stderr_tee_thread.lines_captured if stderr_tee_thread is not None else 0
         out_failed = bool(stdout_tee_thread.log_failed) if stdout_tee_thread is not None else False
         err_failed = bool(stderr_tee_thread.log_failed) if stderr_tee_thread is not None else False
+        partial_reasons: List[str] = []
+        if out_failed or err_failed:
+            partial_reasons.append("console log write failed during execution")
+        if stdout_lingering or stderr_lingering:
+            partial_reasons.append(
+                "console capture stopped before a background process closed stdout or stderr"
+            )
         console_cs: Dict[str, Any] = (
             {
                 "status": "partial",
-                "detail": "console log write failed during execution",
+                "detail": "; ".join(partial_reasons),
             }
-            if (out_failed or err_failed)
+            if partial_reasons
             else {"status": "complete"}
         )
         run_rec.console_data = {
