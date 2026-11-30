@@ -17,8 +17,9 @@ Design principles:
 import os
 import signal
 import sys
-import time
 import threading
+import time
+import weakref
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 
@@ -234,10 +235,13 @@ class SignalExitCapture:
         self._install_error: Optional[str] = None
         self._previous_handlers: Dict[int, Any] = {}
         self._installed_handlers: Dict[int, Callable] = {}
+        self._prev_signal_owner_refs: Dict[int, Any] = {}
         self._previous_excepthook: Optional[Callable] = None
         self._installed_excepthook: Optional[Callable] = None
+        self._prev_excepthook_owner_ref: Optional[Any] = None
         self._previous_sys_exit: Optional[Callable] = None
         self._installed_sys_exit: Optional[Callable] = None
+        self._prev_sys_exit_owner_ref: Optional[Any] = None
 
     # ------------------------------------------------------------------
     # Public interface
@@ -284,9 +288,15 @@ class SignalExitCapture:
             return
         self._active = False
         self._installed = False
+        self._config = None
         if not in_signal_finalization():
             try:
                 self._restore_signal_handlers()
+            except Exception:
+                pass
+        else:
+            try:
+                self._detach_signal_slots()
             except Exception:
                 pass
         try:
@@ -421,6 +431,23 @@ class SignalExitCapture:
                         sig_name,
                     )
                     continue
+                if (
+                    callable(previous)
+                    and getattr(previous, "_pubrun_shim_kind", None) == "signal"
+                    and getattr(previous, "_pubrun_signum", None) == signum
+                    and isinstance(getattr(previous, "_pubrun_owner_slot", None), list)
+                ):
+                    # Verify signal.signal() is permitted on this thread before rebinding.
+                    signal.signal(signum, previous)
+                    owner_slot = getattr(previous, "_pubrun_owner_slot")
+                    prev_owner_ref = owner_slot[0]
+                    owner_slot[0] = weakref.ref(self)
+                    self._previous_handlers[signum] = getattr(
+                        previous, "_pubrun_prev", signal.SIG_DFL
+                    )
+                    self._installed_handlers[signum] = previous
+                    self._prev_signal_owner_refs[signum] = prev_owner_ref
+                    continue
                 shim = self._make_handler(signum, previous)
                 signal.signal(signum, shim)
                 # Only record the previous handler and shim if signal.signal() succeeded.
@@ -441,87 +468,56 @@ class SignalExitCapture:
                 "Signal and exit-code data will not be recorded for this run."
             )
 
+    def _detach_signal_slots(self) -> None:
+        """Detach this capture's weakref from any signal shim slots it currently owns."""
+        for signum, installed_shim in list(self._installed_handlers.items()):
+            owner_slot = getattr(installed_shim, "_pubrun_owner_slot", None)
+            if not isinstance(owner_slot, list) or not owner_slot:
+                continue
+            cur_ref = owner_slot[0]
+            if cur_ref is not None and cur_ref() is self:
+                prev_owner_ref = self._prev_signal_owner_refs.get(signum)
+                prev_owner = prev_owner_ref() if prev_owner_ref is not None else None
+                if prev_owner is not None and prev_owner._active:
+                    owner_slot[0] = prev_owner_ref
+                else:
+                    owner_slot[0] = None
+
     def _restore_signal_handlers(self) -> None:
-        """Put back original handlers we displaced, only when still ours."""
+        """Clear weakref slots and restore original handlers we displaced when still ours."""
         for signum, previous in list(self._previous_handlers.items()):
             try:
                 installed_shim = self._installed_handlers.get(signum)
-                if installed_shim is not None and signal.getsignal(signum) is installed_shim:
-                    signal.signal(signum, previous)
+                prev_owner_ref = self._prev_signal_owner_refs.get(signum)
+                keep_installed = False
+                if installed_shim is not None:
+                    owner_slot = getattr(installed_shim, "_pubrun_owner_slot", None)
+                    if isinstance(owner_slot, list) and owner_slot:
+                        cur_ref = owner_slot[0]
+                        cur_owner = cur_ref() if cur_ref is not None else None
+                        if cur_owner is self:
+                            prev_owner = (
+                                prev_owner_ref() if prev_owner_ref is not None else None
+                            )
+                            if prev_owner is not None and prev_owner._active:
+                                owner_slot[0] = prev_owner_ref
+                                keep_installed = True
+                            else:
+                                owner_slot[0] = None
+                        elif cur_owner is not None and cur_owner._active:
+                            keep_installed = True
+                    if not keep_installed and signal.getsignal(signum) is installed_shim:
+                        signal.signal(signum, previous)
             except Exception:
                 pass
         self._previous_handlers.clear()
         self._installed_handlers.clear()
+        self._prev_signal_owner_refs.clear()
 
     def _make_handler(self, signum: int, previous_handler: Any) -> Callable:
-        """Create a shim handler that records the signal, then chains."""
-
-        def _handler(sig: int, frame: Any) -> Any:
-            if not self._active:
-                # Passive passthrough after uninstall: no recording, no
-                # _finalize_active_run(), and never reinstall _handler on SIG_DFL.
-                if previous_handler is signal.SIG_DFL:
-                    if sig in _LETHAL_SIGNALS and in_signal_finalization():
-                        return
-                    signal.signal(sig, signal.SIG_DFL)
-                    signal.raise_signal(sig)
-                elif previous_handler is signal.SIG_IGN:
-                    pass
-                elif callable(previous_handler):
-                    previous_handler(sig, frame)
-                return
-
-            # Record the signal (capped at MAX_SIGNALS_RECORDED per run).
-            # Lock-free: list.append is atomic under the GIL, and taking
-            # self._lock here could deadlock if the interrupted main-thread code
-            # already holds it.
-            sig_name = _signal_name(sig)
-            if len(self._signals_received) < MAX_SIGNALS_RECORDED:
-                self._signals_received.append({
-                    "signal": sig,
-                    "signal_name": sig_name,
-                    "timestamp_utc": time.time(),
-                })
-            else:
-                self._signals_truncated += 1
-
-            # Chain to the previous handler.
-            # The previous handler can be:
-            #   - signal.SIG_DFL (0) -- default behavior
-            #   - signal.SIG_IGN (1) -- ignore
-            #   - A callable (user handler or Python's default KeyboardInterrupt raiser)
-            if previous_handler is signal.SIG_DFL:
-                # For lethal signals, finalize the run before re-delivering,
-                # because SIG_DFL will kill the process without running atexit
-                # handlers. A second lethal signal arriving during finalization
-                # returns immediately so the outer handler finishes writing
-                # manifest.json and re-delivers its own signal.
-                if sig in _LETHAL_SIGNALS:
-                    if in_signal_finalization():
-                        return
-                    if self._terminating_signal is None:
-                        self._terminating_signal = sig_name
-                    if sig_name != "SIGPIPE" and self._fatal_signal is None:
-                        self._fatal_signal = sig_name
-                    _finalize_active_run()
-
-                # Re-raise with default behavior: temporarily reset to SIG_DFL,
-                # re-send the signal to ourselves.
-                signal.signal(sig, signal.SIG_DFL)
-                signal.raise_signal(sig)
-                # If we survive (e.g., SIGINT raised KeyboardInterrupt which was
-                # caught by user code), re-install our shim only while active.
-                if self._active:
-                    signal.signal(sig, _handler)
-            elif previous_handler is signal.SIG_IGN:
-                # The previous disposition was to ignore.  Respect that.
-                pass
-            elif callable(previous_handler):
-                # A real callable (user's handler or Python's default).
-                previous_handler(sig, frame)
-            # If previous_handler is None (shouldn't happen), do nothing extra.
-
-        return _handler
+        """Create a weakref-backed shim handler that records the signal, then chains."""
+        owner_slot: List[Optional[Any]] = [weakref.ref(self)]
+        return _build_signal_shim(signum, previous_handler, owner_slot)
 
     # ------------------------------------------------------------------
     # sys.excepthook wrapper (captures SystemExit exit codes + unhandled exceptions)
@@ -530,45 +526,28 @@ class SignalExitCapture:
     def _install_excepthook(self) -> None:
         """Wrap sys.excepthook to capture SystemExit and unhandled exceptions."""
         prev_hook = sys.excepthook
+        if (
+            getattr(prev_hook, "_pubrun_shim_kind", None) == "excepthook"
+            and isinstance(getattr(prev_hook, "_pubrun_owner_slot", None), list)
+        ):
+            owner_slot = getattr(prev_hook, "_pubrun_owner_slot")
+            prev_owner_ref = owner_slot[0]
+            owner_slot[0] = weakref.ref(self)
+            self._previous_excepthook = getattr(prev_hook, "_pubrun_prev", None)
+            self._installed_excepthook = prev_hook
+            self._prev_excepthook_owner_ref = prev_owner_ref
+            return
+
         self._previous_excepthook = prev_hook
-        _self = self  # closure reference
-        self._installed_excepthook = None  # set after we build the wrapper
-
-        def _excepthook(exc_type: type, exc_value: BaseException, exc_tb: Any) -> None:
-            if not _self._active:
-                if prev_hook is not None:
-                    prev_hook(exc_type, exc_value, exc_tb)
-                return
-
-            from pubrun.capture.redaction import format_safe_error_detail
-
-            # Record exit information. An unhandled exception is the definitive
-            # end of the process, so it overwrites any earlier recorded value.
-            if exc_type is SystemExit and isinstance(exc_value, SystemExit):
-                code, exit_exc_str = _exit_details(exc_value, _self._config)
-                _self._set_exit(code, exit_exc_str, "SystemExit")
-            else:
-                # Unhandled exception -- process will exit with code 1
-                exit_exc_str = format_safe_error_detail(exc_value, _self._config)
-                type_name = getattr(exc_type, "__name__", None) or type(exc_value).__name__
-                _self._set_exit(1, exit_exc_str, type_name)
-
-            # Chain to previous excepthook (which prints the traceback, etc.)
-            if prev_hook is not None:
-                prev_hook(exc_type, exc_value, exc_tb)
-
-            # Flush stdout and stderr to ensure log files receive the traceback
-            try:
-                sys.stdout.flush()
-                sys.stderr.flush()
-            except Exception:
-                pass
-
-        sys.excepthook = _excepthook
-        self._installed_excepthook = _excepthook
+        self._installed_excepthook = None
+        self._prev_excepthook_owner_ref = None
+        owner_slot = [weakref.ref(self)]
+        excepthook_shim = _build_excepthook_shim(prev_hook, owner_slot)
+        sys.excepthook = excepthook_shim
+        self._installed_excepthook = excepthook_shim
 
     def _restore_excepthook(self) -> None:
-        """Restore the original sys.excepthook, but only if it is still ours.
+        """Clear weakref slot and restore the original sys.excepthook if still ours.
 
         If a third party replaced sys.excepthook after we installed our wrapper,
         blindly restoring the previous hook would silently discard theirs. Only
@@ -577,10 +556,30 @@ class SignalExitCapture:
         (IPD 20260705 EC-15.)
         """
         installed = getattr(self, "_installed_excepthook", None)
-        if self._previous_excepthook is not None and sys.excepthook is installed:
-            sys.excepthook = self._previous_excepthook
+        previous = getattr(self, "_previous_excepthook", None)
+        prev_owner_ref = getattr(self, "_prev_excepthook_owner_ref", None)
+        keep_installed = False
+        if installed is not None:
+            owner_slot = getattr(installed, "_pubrun_owner_slot", None)
+            if isinstance(owner_slot, list) and owner_slot:
+                cur_ref = owner_slot[0]
+                cur_owner = cur_ref() if cur_ref is not None else None
+                if cur_owner is self:
+                    prev_owner = (
+                        prev_owner_ref() if prev_owner_ref is not None else None
+                    )
+                    if prev_owner is not None and prev_owner._active:
+                        owner_slot[0] = prev_owner_ref
+                        keep_installed = True
+                    else:
+                        owner_slot[0] = None
+                elif cur_owner is not None and cur_owner._active:
+                    keep_installed = True
+            if not keep_installed and previous is not None and sys.excepthook is installed:
+                sys.excepthook = previous
         self._previous_excepthook = None
         self._installed_excepthook = None
+        self._prev_excepthook_owner_ref = None
 
     # ------------------------------------------------------------------
     # sys.exit wrapper (captures explicit exit codes)
@@ -597,32 +596,225 @@ class SignalExitCapture:
         overwrites an earlier one.
         """
         prev_exit = sys.exit
+        if (
+            getattr(prev_exit, "_pubrun_shim_kind", None) == "sys_exit"
+            and isinstance(getattr(prev_exit, "_pubrun_owner_slot", None), list)
+        ):
+            owner_slot = getattr(prev_exit, "_pubrun_owner_slot")
+            prev_owner_ref = owner_slot[0]
+            owner_slot[0] = weakref.ref(self)
+            self._previous_sys_exit = getattr(prev_exit, "_pubrun_prev", None)
+            self._installed_sys_exit = prev_exit
+            self._prev_sys_exit_owner_ref = prev_owner_ref
+            return
+
         self._previous_sys_exit = prev_exit
-        _self = self
-
-        def _sys_exit(*args: Any) -> Any:
-            if len(args) > 1:
-                return prev_exit(*args)
-            if _self._active and threading.current_thread() is threading.main_thread():
-                try:
-                    status = args[0] if args else None
-                    code, exit_exc_str = _exit_details(SystemExit(status), _self._config)
-                    _self._set_exit(code, exit_exc_str, "SystemExit", from_sys_exit=True)
-                except Exception:
-                    pass  # Recording must never change how the process exits.
-            return prev_exit(*args)
-
-        sys.exit = _sys_exit
-        self._installed_sys_exit = _sys_exit
+        self._installed_sys_exit = None
+        self._prev_sys_exit_owner_ref = None
+        owner_slot = [weakref.ref(self)]
+        sys_exit_shim = _build_sys_exit_shim(prev_exit, owner_slot)
+        sys.exit = sys_exit_shim
+        self._installed_sys_exit = sys_exit_shim
 
     def _restore_sys_exit(self) -> None:
-        """Restore the previous ``sys.exit``, but only if ours is still installed."""
+        """Clear weakref slot and restore the previous ``sys.exit`` if still ours."""
         installed = getattr(self, "_installed_sys_exit", None)
         previous = getattr(self, "_previous_sys_exit", None)
-        if previous is not None and installed is not None and sys.exit is installed:
-            sys.exit = previous
+        prev_owner_ref = getattr(self, "_prev_sys_exit_owner_ref", None)
+        keep_installed = False
+        if installed is not None:
+            owner_slot = getattr(installed, "_pubrun_owner_slot", None)
+            if isinstance(owner_slot, list) and owner_slot:
+                cur_ref = owner_slot[0]
+                cur_owner = cur_ref() if cur_ref is not None else None
+                if cur_owner is self:
+                    prev_owner = (
+                        prev_owner_ref() if prev_owner_ref is not None else None
+                    )
+                    if prev_owner is not None and prev_owner._active:
+                        owner_slot[0] = prev_owner_ref
+                        keep_installed = True
+                    else:
+                        owner_slot[0] = None
+                elif cur_owner is not None and cur_owner._active:
+                    keep_installed = True
+            if (
+                not keep_installed
+                and previous is not None
+                and sys.exit is installed
+            ):
+                sys.exit = previous
         self._previous_sys_exit = None
         self._installed_sys_exit = None
+        self._prev_sys_exit_owner_ref = None
+
+
+# --------------------------------------------------------------------------
+# Weakref-backed shim builders (never close over SignalExitCapture or config)
+# --------------------------------------------------------------------------
+
+def _build_signal_shim(
+    signum: int,
+    previous_handler: Any,
+    owner_slot: List[Optional[Any]],
+) -> Callable:
+    """Build a lock-free signal shim that holds only a weakref slot to its owner."""
+
+    def _handler(sig: int, frame: Any) -> Any:
+        owner_ref = owner_slot[0]
+        owner = owner_ref() if owner_ref is not None else None
+        if owner is None or not owner._active:
+            # Passive passthrough after uninstall: no recording, no
+            # _finalize_active_run(), and never reinstall _handler on SIG_DFL.
+            if previous_handler is signal.SIG_DFL:
+                if sig in _LETHAL_SIGNALS and in_signal_finalization():
+                    return
+                signal.signal(sig, signal.SIG_DFL)
+                signal.raise_signal(sig)
+            elif previous_handler is signal.SIG_IGN:
+                pass
+            elif callable(previous_handler):
+                previous_handler(sig, frame)
+            return
+
+        # Record the signal (capped at MAX_SIGNALS_RECORDED per run).
+        # Lock-free: list.append is atomic under the GIL, and taking
+        # owner._lock here could deadlock if the interrupted main-thread code
+        # already holds it.
+        sig_name = _signal_name(sig)
+        if len(owner._signals_received) < MAX_SIGNALS_RECORDED:
+            owner._signals_received.append({
+                "signal": sig,
+                "signal_name": sig_name,
+                "timestamp_utc": time.time(),
+            })
+        else:
+            owner._signals_truncated += 1
+
+        # Chain to the previous handler.
+        # The previous handler can be:
+        #   - signal.SIG_DFL (0) -- default behavior
+        #   - signal.SIG_IGN (1) -- ignore
+        #   - A callable (user handler or Python's default KeyboardInterrupt raiser)
+        if previous_handler is signal.SIG_DFL:
+            # For lethal signals, finalize the run before re-delivering,
+            # because SIG_DFL will kill the process without running atexit
+            # handlers. A second lethal signal arriving during finalization
+            # returns immediately so the outer handler finishes writing
+            # manifest.json and re-delivers its own signal.
+            if sig in _LETHAL_SIGNALS:
+                if in_signal_finalization():
+                    return
+                if owner._terminating_signal is None:
+                    owner._terminating_signal = sig_name
+                if sig_name != "SIGPIPE" and owner._fatal_signal is None:
+                    owner._fatal_signal = sig_name
+                _finalize_active_run()
+
+            # Re-raise with default behavior: temporarily reset to SIG_DFL,
+            # re-send the signal to ourselves. Drop local strong ref first so
+            # any raised KeyboardInterrupt traceback cannot pin the capture.
+            owner = None
+            signal.signal(sig, signal.SIG_DFL)
+            signal.raise_signal(sig)
+            # If we survive (e.g., SIGINT raised KeyboardInterrupt which was
+            # caught by user code), re-install our shim only while active.
+            cur_ref = owner_slot[0]
+            cur_owner = cur_ref() if cur_ref is not None else None
+            if cur_owner is not None and cur_owner._active:
+                signal.signal(sig, _handler)
+        elif previous_handler is signal.SIG_IGN:
+            # The previous disposition was to ignore.  Respect that.
+            pass
+        elif callable(previous_handler):
+            # A real callable (user's handler or Python's default).
+            owner = None
+            previous_handler(sig, frame)
+        # If previous_handler is None (shouldn't happen), do nothing extra.
+
+    setattr(_handler, "_pubrun_shim_kind", "signal")
+    setattr(_handler, "_pubrun_signum", signum)
+    setattr(_handler, "_pubrun_owner_slot", owner_slot)
+    setattr(_handler, "_pubrun_prev", previous_handler)
+    return _handler
+
+
+def _build_excepthook_shim(
+    prev_hook: Optional[Callable],
+    owner_slot: List[Optional[Any]],
+) -> Callable:
+    """Build a sys.excepthook shim that holds only a weakref slot to its owner."""
+
+    def _excepthook(exc_type: type, exc_value: BaseException, exc_tb: Any) -> None:
+        owner_ref = owner_slot[0]
+        owner = owner_ref() if owner_ref is not None else None
+        if owner is None or not owner._active:
+            if prev_hook is not None:
+                prev_hook(exc_type, exc_value, exc_tb)
+            return
+
+        from pubrun.capture.redaction import format_safe_error_detail
+
+        # Record exit information. An unhandled exception is the definitive
+        # end of the process, so it overwrites any earlier recorded value.
+        if exc_type is SystemExit and isinstance(exc_value, SystemExit):
+            code, exit_exc_str = _exit_details(exc_value, owner._config)
+            owner._set_exit(code, exit_exc_str, "SystemExit")
+        else:
+            # Unhandled exception -- process will exit with code 1
+            exit_exc_str = format_safe_error_detail(exc_value, owner._config)
+            type_name = getattr(exc_type, "__name__", None) or type(exc_value).__name__
+            owner._set_exit(1, exit_exc_str, type_name)
+
+        # Drop local strong ref before chaining so tracebacks cannot pin owner.
+        owner = None
+
+        # Chain to previous excepthook (which prints the traceback, etc.)
+        if prev_hook is not None:
+            prev_hook(exc_type, exc_value, exc_tb)
+
+        # Flush stdout and stderr to ensure log files receive the traceback
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+
+    setattr(_excepthook, "_pubrun_shim_kind", "excepthook")
+    setattr(_excepthook, "_pubrun_owner_slot", owner_slot)
+    setattr(_excepthook, "_pubrun_prev", prev_hook)
+    return _excepthook
+
+
+def _build_sys_exit_shim(
+    prev_exit: Callable,
+    owner_slot: List[Optional[Any]],
+) -> Callable:
+    """Build a sys.exit shim that holds only a weakref slot to its owner."""
+
+    def _sys_exit(*args: Any) -> Any:
+        if len(args) > 1:
+            return prev_exit(*args)
+        owner_ref = owner_slot[0]
+        owner = owner_ref() if owner_ref is not None else None
+        if (
+            owner is not None
+            and owner._active
+            and threading.current_thread() is threading.main_thread()
+        ):
+            try:
+                status = args[0] if args else None
+                code, exit_exc_str = _exit_details(SystemExit(status), owner._config)
+                owner._set_exit(code, exit_exc_str, "SystemExit", from_sys_exit=True)
+            except Exception:
+                pass  # Recording must never change how the process exits.
+        owner = None
+        return prev_exit(*args)
+
+    setattr(_sys_exit, "_pubrun_shim_kind", "sys_exit")
+    setattr(_sys_exit, "_pubrun_owner_slot", owner_slot)
+    setattr(_sys_exit, "_pubrun_prev", prev_exit)
+    return _sys_exit
 
 
 # --------------------------------------------------------------------------

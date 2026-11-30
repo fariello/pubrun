@@ -1524,3 +1524,265 @@ class TestWindowsWmicCommandQuoting:
 
         monkeypatch.setattr(liveness.subprocess, "run", lambda cmd, **kw: _Res())
         assert liveness._check_command_windows(4321, expected_script) is expected_result
+
+
+# ---------------------------------------------------------------------------
+# IPD 7et7z8 (MEM-04): SubprocessSpy TOCTOU cap, drain/uninstall race, bounds, config leak
+# ---------------------------------------------------------------------------
+
+
+class TestSubprocessSpyConcurrencyAndBounds:
+    """Behavioral regression tests for SubprocessSpy concurrency and retention fixes."""
+
+    def teardown_method(self):
+        SubprocessSpy.uninstall()
+
+    def test_concurrent_popen_success_and_failure_never_exceed_max_records(self):
+        orig_init = subprocess.Popen.__init__
+        n_threads = 12
+        max_records = 3
+        barrier = threading.Barrier(n_threads)
+        created_procs = []
+        created_lock = threading.Lock()
+        errors = []
+
+        def slow_init(self, args, *a, **kw):
+            # Force all threads past the pre-lock check before any appends.
+            barrier.wait(timeout=5.0)
+            if args == ["fail-cmd"]:
+                raise OSError("spawn failed")
+            self.returncode = 0
+
+        subprocess.Popen.__init__ = slow_init
+        try:
+            SubprocessSpy.install(max_records=max_records)
+
+            def worker(idx: int):
+                try:
+                    cmd = ["fail-cmd"] if idx % 3 == 0 else ["ok-cmd", str(idx)]
+                    try:
+                        proc = subprocess.Popen(cmd)
+                    except OSError:
+                        return
+                    with created_lock:
+                        created_procs.append(proc)
+                except Exception as exc:
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10.0)
+                assert not t.is_alive()
+
+            assert errors == []
+            records = SubprocessSpy.get_records()
+            assert len(records) == max_records
+            assert SubprocessSpy._truncated is True
+
+            # Unrecorded Popen instances must remain unattached to spy state.
+            attached = [p for p in created_procs if hasattr(p, "_pubrun_state")]
+            unattached = [p for p in created_procs if not hasattr(p, "_pubrun_state")]
+            assert len(attached) <= max_records
+            assert len(unattached) >= 1
+            for proc in unattached:
+                assert not hasattr(proc, "_pubrun_rec")
+                assert not hasattr(proc, "_pubrun_idx")
+        finally:
+            SubprocessSpy.uninstall()
+            subprocess.Popen.__init__ = orig_init
+
+    def test_concurrent_os_system_never_exceeds_max_records(self):
+        orig_system = os.system
+        n_threads = 10
+        max_records = 3
+        barrier = threading.Barrier(n_threads)
+        results = []
+        results_lock = threading.Lock()
+        errors = []
+
+        def fake_system(cmd):
+            if cmd == "fail":
+                raise OSError("shell failed")
+            return 0
+
+        from pubrun.capture import redaction as redaction_mod
+
+        orig_redact = redaction_mod.redact_argv
+
+        def barrier_redact(argv, cfg=None):
+            # Synchronize threads between the initial cap check and the locked append.
+            barrier.wait(timeout=5.0)
+            return orig_redact(argv, cfg)
+
+        os.system = fake_system
+        redaction_mod.redact_argv = barrier_redact
+        try:
+            SubprocessSpy.install(max_records=max_records)
+
+            def worker(idx: int):
+                try:
+                    cmd = "fail" if idx % 4 == 0 else f"echo {idx}"
+                    try:
+                        rc = os.system(cmd)
+                        with results_lock:
+                            results.append(rc)
+                    except OSError:
+                        with results_lock:
+                            results.append("raised")
+                except Exception as exc:
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10.0)
+                assert not t.is_alive()
+
+            assert errors == []
+            assert len(results) == n_threads
+            records = SubprocessSpy.get_records()
+            assert len(records) == max_records
+            assert SubprocessSpy._truncated is True
+        finally:
+            redaction_mod.redact_argv = orig_redact
+            SubprocessSpy.uninstall()
+            os.system = orig_system
+
+    @pytest.mark.parametrize("bad_max", [True, False, -1, -50, "bad", 1.5])
+    def test_invalid_max_records_falls_back_to_default_and_bounds_deques(
+        self, bad_max, caplog
+    ):
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            assert SubprocessSpy.install(max_records=bad_max) is True
+        try:
+            assert SubprocessSpy._max_records == 5000
+            assert SubprocessSpy._pending_exits.maxlen == 10000
+            assert SubprocessSpy._pending_running.maxlen == 10000
+            assert any("invalid subprocess max_records" in r.getMessage() for r in caplog.records)
+        finally:
+            SubprocessSpy.uninstall()
+
+    def test_pending_deques_enforce_floor_and_ceiling_bounds(self):
+        SubprocessSpy.install(max_records=2)
+        try:
+            assert SubprocessSpy._pending_exits.maxlen == 1024
+            assert SubprocessSpy._pending_running.maxlen == 1024
+            for i in range(1500):
+                SubprocessSpy._pending_running.append(i)
+            assert len(SubprocessSpy._pending_running) == 1024
+        finally:
+            SubprocessSpy.uninstall()
+
+        SubprocessSpy.install(max_records=10**7)
+        try:
+            assert SubprocessSpy._pending_exits.maxlen == 65536
+            assert SubprocessSpy._pending_running.maxlen == 65536
+        finally:
+            SubprocessSpy.uninstall()
+
+    def test_drain_racing_with_uninstall_leaves_pending_running_empty(self):
+        orig_poll = subprocess.Popen.poll
+        poll_entered = threading.Event()
+        uninstall_done = threading.Event()
+
+        def blocking_poll(self):
+            poll_entered.set()
+            assert uninstall_done.wait(timeout=5.0)
+            return None
+
+        subprocess.Popen.poll = blocking_poll
+        try:
+            SubprocessSpy.install(max_records=10)
+            state = SubprocessSpy._active_state
+            assert state is not None
+
+            class _FakeProc:
+                returncode = None
+
+            state["pending_running"].append(_FakeProc())
+            drain_fn = state["drain"]
+
+            t = threading.Thread(target=drain_fn)
+            t.start()
+            assert poll_entered.wait(timeout=5.0)
+            SubprocessSpy.uninstall()
+            uninstall_done.set()
+            t.join(timeout=5.0)
+            assert not t.is_alive()
+
+            assert len(state["pending_running"]) == 0
+            assert len(SubprocessSpy._pending_running) == 0
+        finally:
+            SubprocessSpy.uninstall()
+            subprocess.Popen.poll = orig_poll
+
+    def test_drain_skips_reextend_on_finalization_lock_timeout(self):
+        import pubrun.capture.signals as signals_mod
+
+        orig_poll = subprocess.Popen.poll
+        subprocess.Popen.poll = lambda self: None
+        orig_active = signals_mod._finalizing_active_run
+        orig_tid = signals_mod._finalizing_thread_ident
+        orig_pid = signals_mod._finalizing_pid
+        lock_held = threading.Event()
+        release_lock = threading.Event()
+
+        def hold_lock():
+            with SubprocessSpy._lock:
+                lock_held.set()
+                release_lock.wait(timeout=5.0)
+
+        try:
+            SubprocessSpy.install(max_records=10)
+            state = SubprocessSpy._active_state
+            assert state is not None
+
+            class _FakeProc:
+                returncode = None
+
+            state["pending_running"].append(_FakeProc())
+            drain_fn = state["drain"]
+
+            holder = threading.Thread(target=hold_lock, daemon=True)
+            holder.start()
+            assert lock_held.wait(timeout=5.0)
+
+            signals_mod._finalizing_active_run = True
+            signals_mod._finalizing_thread_ident = threading.get_ident()
+            signals_mod._finalizing_pid = os.getpid()
+            signals_mod._timed_out_locks.clear()
+
+            drain_fn()
+            assert len(state["pending_running"]) == 0
+        finally:
+            release_lock.set()
+            signals_mod._finalizing_active_run = orig_active
+            signals_mod._finalizing_thread_ident = orig_tid
+            signals_mod._finalizing_pid = orig_pid
+            signals_mod._timed_out_locks.clear()
+            SubprocessSpy.uninstall()
+            subprocess.Popen.poll = orig_poll
+
+    def test_config_cleared_on_uninstall_and_install_rollback(self, monkeypatch):
+        cfg = {"redaction": {"extra_secret": "value"}}
+        SubprocessSpy.install(config=cfg)
+        assert SubprocessSpy._config is cfg
+        SubprocessSpy.uninstall()
+        assert SubprocessSpy._config is None
+
+        real_setattr = setattr
+
+        def fail_os_system(obj, name, val):
+            if obj is os and name == "system":
+                raise RuntimeError("boom")
+            return real_setattr(obj, name, val)
+
+        monkeypatch.setattr("builtins.setattr", fail_os_system)
+        with pytest.raises(RuntimeError, match="boom"):
+            SubprocessSpy.install(config=cfg)
+        monkeypatch.undo()
+        assert SubprocessSpy._installed is False
+        assert SubprocessSpy._config is None

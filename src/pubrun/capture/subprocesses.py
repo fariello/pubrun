@@ -60,8 +60,8 @@ _DEFAULT_MAX_RECORDS = 5000
 
 
 def _coerce_max_records(raw: Any, default: int = _DEFAULT_MAX_RECORDS) -> int:
-    """Coerce max_records to an int, falling back to default with one warning."""
-    if isinstance(raw, bool):
+    """Coerce max_records to a non-negative int, falling back to default with one warning."""
+    if isinstance(raw, (bool, float)):
         logger.warning(
             "pubrun: invalid subprocess max_records (%s); using default %d",
             type(raw).__name__,
@@ -69,7 +69,7 @@ def _coerce_max_records(raw: Any, default: int = _DEFAULT_MAX_RECORDS) -> int:
         )
         return default
     try:
-        return int(raw)
+        value = int(raw)
     except (TypeError, ValueError, OverflowError) as exc:
         logger.warning(
             "pubrun: invalid subprocess max_records (%s); using default %d",
@@ -77,6 +77,14 @@ def _coerce_max_records(raw: Any, default: int = _DEFAULT_MAX_RECORDS) -> int:
             default,
         )
         return default
+    if value < 0:
+        logger.warning(
+            "pubrun: invalid subprocess max_records (%d < 0); using default %d",
+            value,
+            default,
+        )
+        return default
+    return value
 
 _original_popen_init = subprocess.Popen.__init__
 _original_popen_wait = subprocess.Popen.wait
@@ -229,10 +237,13 @@ class SubprocessSpy:
             _now_wall = time.time
             _now_mono = time.perf_counter
 
+            normalized_max_records = _coerce_max_records(max_records)
+            pending_maxlen = min(max(1024, normalized_max_records * 2), 65536)
+
             pending_exits: Deque[
                 Tuple[Dict[str, Any], Any, float, float]
-            ] = collections.deque()
-            pending_running: Deque[Any] = collections.deque()
+            ] = collections.deque(maxlen=pending_maxlen)
+            pending_running: Deque[Any] = collections.deque(maxlen=pending_maxlen)
 
             state: Dict[str, Any] = {
                 "active": True,
@@ -318,8 +329,10 @@ class SubprocessSpy:
                                 )
                         else:
                             still_running.append(proc)
-                if still_running and state["active"]:
-                    pending_running.extend(still_running)
+                if still_running:
+                    with finalization_lock(cls._lock, 0.25) as acquired:
+                        if acquired and state["active"]:
+                            pending_running.extend(still_running)
 
             def _safe_drain() -> None:
                 try:
@@ -389,15 +402,18 @@ class SubprocessSpy:
                     detail = format_safe_error_detail(e, state["config"])
                     with cls._lock:
                         if state["active"]:
-                            cls._records.append({
-                                "argv": argv_list,
-                                "started_at_utc": start_time,
-                                "ended_at_utc": end_ts,
-                                "elapsed_seconds": max(0.0, end_mono - start_mono),
-                                "duration_clock": "monotonic",
-                                "cwd": cwd_str,
-                                "capture_state": {"status": "failed", "detail": detail},
-                            })
+                            if len(cls._records) >= cls._max_records:
+                                cls._truncated = True
+                            else:
+                                cls._records.append({
+                                    "argv": argv_list,
+                                    "started_at_utc": start_time,
+                                    "ended_at_utc": end_ts,
+                                    "elapsed_seconds": max(0.0, end_mono - start_mono),
+                                    "duration_clock": "monotonic",
+                                    "cwd": cwd_str,
+                                    "capture_state": {"status": "failed", "detail": detail},
+                                })
                     raise
                 finally:
                     _safe_drain()
@@ -415,13 +431,16 @@ class SubprocessSpy:
                     popen_ref = None
                 with cls._lock:
                     if state["active"]:
-                        self._pubrun_state = state
-                        self._pubrun_rec = rec
-                        self._pubrun_idx = len(cls._records)
-                        cls._records.append(rec)
-                        cls._start_monos[id(rec)] = (rec, start_mono)
-                        if popen_ref is not None:
-                            cls._popen_refs[id(rec)] = (rec, popen_ref)
+                        if len(cls._records) >= cls._max_records:
+                            cls._truncated = True
+                        else:
+                            self._pubrun_state = state
+                            self._pubrun_rec = rec
+                            self._pubrun_idx = len(cls._records)
+                            cls._records.append(rec)
+                            cls._start_monos[id(rec)] = (rec, start_mono)
+                            if popen_ref is not None:
+                                cls._popen_refs[id(rec)] = (rec, popen_ref)
 
             def _complete_popen_record(self: Any, exit_code: Any) -> None:
                 """Record a reaped child's exit once (idempotent across wait/poll)."""
@@ -502,19 +521,48 @@ class SubprocessSpy:
                     "exit_code": None,
                     "capture_state": {"status": "partial"},
                 }
+                recorded = False
                 with cls._lock:
                     if state["active"]:
-                        cls._records.append(rec)
-                        cls._start_monos[id(rec)] = (rec, start_mono)
+                        if len(cls._records) >= cls._max_records:
+                            cls._truncated = True
+                        else:
+                            cls._records.append(rec)
+                            cls._start_monos[id(rec)] = (rec, start_mono)
+                            recorded = True
 
                 try:
                     exit_code = prev_os_system(command)
                 except Exception as e:
+                    if recorded:
+                        end_ts = time.time()
+                        end_mono = time.perf_counter()
+                        detail = format_safe_error_detail(e, state["config"])
+                        with cls._lock:
+                            if state["active"]:
+                                rec["ended_at_utc"] = end_ts
+                                entry = cls._start_monos.pop(id(rec), None)
+                                if entry is not None and entry[0] is rec:
+                                    rec["elapsed_seconds"] = max(0.0, end_mono - entry[1])
+                                    rec["duration_clock"] = "monotonic"
+                                elif "elapsed_seconds" not in rec:
+                                    rec["elapsed_seconds"] = max(0.0, end_mono - start_mono)
+                                    rec["duration_clock"] = "monotonic"
+                                rec["capture_state"] = {
+                                    "status": "failed",
+                                    "detail": detail,
+                                }
+                    raise
+
+                if recorded:
                     end_ts = time.time()
                     end_mono = time.perf_counter()
-                    detail = format_safe_error_detail(e, state["config"])
+                    # The host receives the raw wait status unchanged; only the
+                    # recorded value is decoded to a real exit code.
+                    recorded_code = _decode_wait_status(exit_code)
                     with cls._lock:
                         if state["active"]:
+                            rec["exit_code"] = recorded_code
                             rec["ended_at_utc"] = end_ts
                             entry = cls._start_monos.pop(id(rec), None)
                             if entry is not None and entry[0] is rec:
@@ -523,35 +571,13 @@ class SubprocessSpy:
                             elif "elapsed_seconds" not in rec:
                                 rec["elapsed_seconds"] = max(0.0, end_mono - start_mono)
                                 rec["duration_clock"] = "monotonic"
-                            rec["capture_state"] = {
-                                "status": "failed",
-                                "detail": detail,
-                            }
-                    raise
-
-                end_ts = time.time()
-                end_mono = time.perf_counter()
-                # The host receives the raw wait status unchanged; only the
-                # recorded value is decoded to a real exit code.
-                recorded_code = _decode_wait_status(exit_code)
-                with cls._lock:
-                    if state["active"]:
-                        rec["exit_code"] = recorded_code
-                        rec["ended_at_utc"] = end_ts
-                        entry = cls._start_monos.pop(id(rec), None)
-                        if entry is not None and entry[0] is rec:
-                            rec["elapsed_seconds"] = max(0.0, end_mono - entry[1])
-                            rec["duration_clock"] = "monotonic"
-                        elif "elapsed_seconds" not in rec:
-                            rec["elapsed_seconds"] = max(0.0, end_mono - start_mono)
-                            rec["duration_clock"] = "monotonic"
-                        rec["capture_state"]["status"] = (
-                            "complete" if recorded_code == 0 else "failed"
-                        )
+                            rec["capture_state"]["status"] = (
+                                "complete" if recorded_code == 0 else "failed"
+                            )
 
                 return exit_code
 
-            cls._max_records = _coerce_max_records(max_records)
+            cls._max_records = normalized_max_records
             cls._records = []
             cls._start_monos = {}
             cls._popen_refs = {}
@@ -574,6 +600,7 @@ class SubprocessSpy:
                     patched.append((target_obj, attr_name, wrapper, previous))
             except Exception:
                 state["active"] = False
+                state["config"] = None
                 for target_obj, attr_name, wrapper, previous in reversed(patched):
                     try:
                         if getattr(target_obj, attr_name, None) is wrapper:
@@ -591,6 +618,7 @@ class SubprocessSpy:
                 cls._popen_refs = {}
                 cls._pending_exits = collections.deque()
                 cls._pending_running = collections.deque()
+                cls._config = None
                 raise
 
             cls._active_state = state
@@ -615,6 +643,7 @@ class SubprocessSpy:
             state = cls._active_state
             if state is not None:
                 state["active"] = False
+                state["config"] = None
                 state["pending_exits"].clear()
                 state["pending_running"].clear()
                 restores = [
@@ -675,6 +704,7 @@ class SubprocessSpy:
             cls._pending_exits = collections.deque()
             cls._pending_running = collections.deque()
             cls._truncated = False
+            cls._config = None
 
     @classmethod
     def _disarm_in_child(cls) -> None:

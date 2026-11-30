@@ -1062,3 +1062,351 @@ sys.exit(5)
         m3 = json.loads((Path(res3.stdout.strip()) / "manifest.json").read_text(encoding="utf-8"))
         assert m3["status"]["outcome"] == "failed"
         assert m3["signals"]["exit_code"] == 5
+
+
+class TestSignalWeakrefShimsAndCycles:
+    """IPD 7et7z8 (MEM-07): weakref shims, cycle freedom, GC, O(1) persistent TP depth, and _config cleanup."""
+
+    def test_uninstall_clears_config_while_preserving_get_records(self):
+        orig_hook = sys.excepthook
+        sys.excepthook = lambda *a: None
+        cfg = {"redaction": {"key": "secret"}}
+        cap = SignalExitCapture(config=cfg)
+        try:
+            cap.install()
+            try:
+                raise RuntimeError("boom")
+            except RuntimeError as exc:
+                sys.excepthook(type(exc), exc, exc.__traceback__)
+            cap.uninstall()
+
+            assert cap._config is None
+            recs = cap.get_records()
+            assert recs["exit_code"] == 1
+            assert "RuntimeError: boom" in recs["exit_exception"]
+        finally:
+            cap.uninstall()
+            sys.excepthook = orig_hook
+
+    def test_persistent_third_party_wrapper_has_bounded_depth_no_recursion_and_gc(self):
+        import gc
+        import weakref
+
+        orig_hook = sys.excepthook
+        orig_exit = sys.exit
+        has_sigusr1 = hasattr(signal, "SIGUSR1")
+        orig_sigusr1 = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+        def _frame_depth() -> int:
+            depth = 0
+            f = sys._getframe()
+            while f is not None:
+                depth += 1
+                f = f.f_back
+            return depth
+
+        hook_depths = []
+        exit_depths = []
+        sig_depths = []
+
+        def base_hook(exc_type, exc_value, exc_tb):
+            hook_depths.append(_frame_depth())
+
+        def base_exit(code=0):
+            exit_depths.append(_frame_depth())
+            raise SystemExit(code)
+
+        def base_sig(sig, frame):
+            sig_depths.append(_frame_depth())
+
+        sys.excepthook = base_hook
+        sys.exit = base_exit
+        if has_sigusr1:
+            signal.signal(signal.SIGUSR1, base_sig)
+
+        try:
+            # Cycle 1: install pubrun, then a persistent third-party wrapper TP wraps all three hooks.
+            cap1 = SignalExitCapture(config={"run": 1})
+            cap1_ref = weakref.ref(cap1)
+            cap1.install()
+
+            pubrun_hook_1 = sys.excepthook
+            pubrun_exit_1 = sys.exit
+            pubrun_sig_1 = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+            tp_counts = {"hook": 0, "exit": 0, "sig": 0}
+
+            def tp_hook(exc_type, exc_value, exc_tb):
+                tp_counts["hook"] += 1
+                return pubrun_hook_1(exc_type, exc_value, exc_tb)
+
+            def tp_exit(*args):
+                tp_counts["exit"] += 1
+                return pubrun_exit_1(*args)
+
+            def tp_sig(sig, frame):
+                tp_counts["sig"] += 1
+                assert callable(pubrun_sig_1)
+                return pubrun_sig_1(sig, frame)
+
+            sys.excepthook = tp_hook
+            sys.exit = tp_exit
+            if has_sigusr1:
+                signal.signal(signal.SIGUSR1, tp_sig)
+
+            cap1.uninstall()
+            assert cap1._config is None
+            assert sys.excepthook is tp_hook
+            assert sys.exit is tp_exit
+            if has_sigusr1:
+                assert signal.getsignal(signal.SIGUSR1) is tp_sig
+
+            del cap1
+            gc.collect()
+            assert cap1_ref() is None, "uninstalled SignalExitCapture was retained by shim"
+
+            # Cycles 2..15: persistent TP stays on top between runs.
+            # Must never raise RecursionError, must keep call-stack depth O(1),
+            # and must GC every prior SignalExitCapture after uninstall.
+            prev_refs = []
+            for cycle in range(2, 16):
+                cap = SignalExitCapture(config={"run": cycle})
+                prev_refs.append(weakref.ref(cap))
+                cap.install()
+
+                try:
+                    raise ValueError(f"err-{cycle}")
+                except ValueError as exc:
+                    sys.excepthook(type(exc), exc, exc.__traceback__)
+                assert cap.get_records()["exit_code"] == 1
+                assert f"err-{cycle}" in cap.get_records()["exit_exception"]
+
+                with pytest.raises(SystemExit) as exc_info:
+                    sys.exit(cycle)
+                assert exc_info.value.code == cycle
+                assert cap.get_records()["exit_code"] == cycle
+
+                if has_sigusr1:
+                    cur_sig = signal.getsignal(signal.SIGUSR1)
+                    assert callable(cur_sig)
+                    cur_sig(signal.SIGUSR1, None)
+                    assert len(cap.get_records()["signals_received"]) == 1
+
+                cap.uninstall()
+                assert sys.excepthook is tp_hook
+                assert sys.exit is tp_exit
+                if has_sigusr1:
+                    assert signal.getsignal(signal.SIGUSR1) is tp_sig
+                del cap
+
+            gc.collect()
+            assert all(ref() is None for ref in prev_refs), (
+                "prior uninstalled SignalExitCapture instances leaked"
+            )
+            assert tp_counts["hook"] == 14
+            assert tp_counts["exit"] == 14
+            assert len(set(hook_depths)) == 1, f"excepthook call depth grew: {hook_depths}"
+            assert len(set(exit_depths)) == 1, f"sys.exit call depth grew: {exit_depths}"
+            if has_sigusr1:
+                assert tp_counts["sig"] == 14
+                assert len(set(sig_depths)) == 1, f"signal call depth grew: {sig_depths}"
+        finally:
+            sys.excepthook = orig_hook
+            sys.exit = orig_exit
+            if has_sigusr1 and orig_sigusr1 is not None:
+                signal.signal(signal.SIGUSR1, orig_sigusr1)
+
+    def test_per_cycle_third_party_wrappers_never_recurse_and_allow_gc(self):
+        import gc
+        import weakref
+
+        orig_hook = sys.excepthook
+        orig_exit = sys.exit
+        has_sigusr1 = hasattr(signal, "SIGUSR1")
+        orig_sigusr1 = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+        sys.excepthook = lambda *a: None
+        sys.exit = lambda code=0: (_ for _ in ()).throw(SystemExit(code))
+        if has_sigusr1:
+            signal.signal(signal.SIGUSR1, lambda s, f: None)
+
+        try:
+            refs = []
+            for cycle in range(6):
+                cap = SignalExitCapture(config={"cycle": cycle})
+                refs.append(weakref.ref(cap))
+                cap.install()
+
+                inner_hook = sys.excepthook
+                inner_exit = sys.exit
+                inner_sig = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+                def make_tp_hook(prev):
+                    return lambda t, v, tb: prev(t, v, tb)
+
+                def make_tp_exit(prev):
+                    return lambda *a: prev(*a)
+
+                def make_tp_sig(prev):
+                    return lambda s, f: prev(s, f)
+
+                sys.excepthook = make_tp_hook(inner_hook)
+                sys.exit = make_tp_exit(inner_exit)
+                if has_sigusr1:
+                    signal.signal(signal.SIGUSR1, make_tp_sig(inner_sig))
+
+                try:
+                    raise RuntimeError(f"cycle-{cycle}")
+                except RuntimeError as exc:
+                    sys.excepthook(type(exc), exc, exc.__traceback__)
+                assert cap.get_records()["exit_code"] == 1
+
+                with pytest.raises(SystemExit):
+                    sys.exit(cycle + 1)
+                assert cap.get_records()["exit_code"] == cycle + 1
+
+                if has_sigusr1:
+                    cur = signal.getsignal(signal.SIGUSR1)
+                    assert callable(cur)
+                    cur(signal.SIGUSR1, None)
+                    assert len(cap.get_records()["signals_received"]) == 1
+
+                cap.uninstall()
+                del cap
+
+            gc.collect()
+            assert all(ref() is None for ref in refs)
+        finally:
+            sys.excepthook = orig_hook
+            sys.exit = orig_exit
+            if has_sigusr1 and orig_sigusr1 is not None:
+                signal.signal(signal.SIGUSR1, orig_sigusr1)
+
+    def test_third_party_replacement_still_captured_on_next_run(self):
+        orig_hook = sys.excepthook
+        orig_exit = sys.exit
+        has_sigusr1 = hasattr(signal, "SIGUSR1")
+        orig_sigusr1 = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+        replaced_calls = {"hook": 0, "exit": 0, "sig": 0}
+
+        def tp_replace_hook(t, v, tb):
+            replaced_calls["hook"] += 1
+
+        def tp_replace_exit(code=0):
+            replaced_calls["exit"] += 1
+            raise SystemExit(code)
+
+        def tp_replace_sig(s, f):
+            replaced_calls["sig"] += 1
+
+        sys.excepthook = lambda *a: None
+        sys.exit = lambda code=0: (_ for _ in ()).throw(SystemExit(code))
+        if has_sigusr1:
+            signal.signal(signal.SIGUSR1, lambda s, f: None)
+
+        cap1 = SignalExitCapture()
+        cap2 = SignalExitCapture()
+        try:
+            cap1.install()
+            # Third party replaces rather than wraps Run 1's shims.
+            sys.excepthook = tp_replace_hook
+            sys.exit = tp_replace_exit
+            if has_sigusr1:
+                signal.signal(signal.SIGUSR1, tp_replace_sig)
+            cap1.uninstall()
+
+            # Run 2 installs over the replacement hooks and must still capture.
+            cap2.install()
+            try:
+                raise RuntimeError("after replace")
+            except RuntimeError as exc:
+                sys.excepthook(type(exc), exc, exc.__traceback__)
+            assert cap2.get_records()["exit_code"] == 1
+            assert replaced_calls["hook"] == 1
+
+            with pytest.raises(SystemExit) as exc_info:
+                sys.exit(9)
+            assert exc_info.value.code == 9
+            assert cap2.get_records()["exit_code"] == 9
+            assert replaced_calls["exit"] == 1
+
+            if has_sigusr1:
+                cur = signal.getsignal(signal.SIGUSR1)
+                assert callable(cur)
+                cur(signal.SIGUSR1, None)
+                assert len(cap2.get_records()["signals_received"]) == 1
+                assert replaced_calls["sig"] == 1
+
+            cap2.uninstall()
+            assert sys.excepthook is tp_replace_hook
+            assert sys.exit is tp_replace_exit
+            if has_sigusr1:
+                assert signal.getsignal(signal.SIGUSR1) is tp_replace_sig
+        finally:
+            cap2.uninstall()
+            cap1.uninstall()
+            sys.excepthook = orig_hook
+            sys.exit = orig_exit
+            if has_sigusr1 and orig_sigusr1 is not None:
+                signal.signal(signal.SIGUSR1, orig_sigusr1)
+
+    def test_in_place_top_of_stack_shim_reuse_adds_no_new_closure(self):
+        orig_hook = sys.excepthook
+        orig_exit = sys.exit
+        has_sigusr1 = hasattr(signal, "SIGUSR1")
+        orig_sigusr1 = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+        base_hook = lambda *a: None
+        base_exit = lambda code=0: (_ for _ in ()).throw(SystemExit(code))
+        base_sig = lambda s, f: None
+
+        sys.excepthook = base_hook
+        sys.exit = base_exit
+        if has_sigusr1:
+            signal.signal(signal.SIGUSR1, base_sig)
+
+        cap1 = SignalExitCapture()
+        cap2 = SignalExitCapture()
+        try:
+            cap1.install()
+            shim_hook = sys.excepthook
+            shim_exit = sys.exit
+            shim_sig = signal.getsignal(signal.SIGUSR1) if has_sigusr1 else None
+
+            # Installing cap2 while pubrun shims sit at top rebinds slots in place.
+            cap2.install()
+            assert sys.excepthook is shim_hook
+            assert sys.exit is shim_exit
+            if has_sigusr1:
+                assert signal.getsignal(signal.SIGUSR1) is shim_sig
+
+            with pytest.raises(SystemExit):
+                sys.exit(7)
+            assert cap2.get_records()["exit_code"] == 7
+            assert cap1.get_records()["exit_code"] is None
+
+            # Uninstalling cap2 hands ownership back to active cap1 without popping shim.
+            cap2.uninstall()
+            assert sys.excepthook is shim_hook
+            assert sys.exit is shim_exit
+            if has_sigusr1:
+                assert signal.getsignal(signal.SIGUSR1) is shim_sig
+
+            with pytest.raises(SystemExit):
+                sys.exit(3)
+            assert cap1.get_records()["exit_code"] == 3
+
+            # Uninstalling cap1 restores the original hooks cleanly.
+            cap1.uninstall()
+            assert sys.excepthook is base_hook
+            assert sys.exit is base_exit
+            if has_sigusr1:
+                assert signal.getsignal(signal.SIGUSR1) is base_sig
+        finally:
+            cap2.uninstall()
+            cap1.uninstall()
+            sys.excepthook = orig_hook
+            sys.exit = orig_exit
+            if has_sigusr1 and orig_sigusr1 is not None:
+                signal.signal(signal.SIGUSR1, orig_sigusr1)

@@ -7,6 +7,7 @@ import platform
 import re
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -66,6 +67,7 @@ def _parse_vram_bytes(text: str) -> Optional[int]:
     return int(round(val * mult))
 
 
+_WIN_HW_LOCK = threading.Lock()
 _WIN_MEMORYSTATUSEX: Any = None
 _WIN_KERNEL32: Any = None
 _WIN_DISPLAY_DEVICEW: Any = None
@@ -75,7 +77,13 @@ _WIN_USER32: Any = None
 def _get_win_memorystatusex_cls() -> Any:
     """Lazily construct and cache the Windows MEMORYSTATUSEX ctypes Structure."""
     global _WIN_MEMORYSTATUSEX
-    if _WIN_MEMORYSTATUSEX is None:
+    cached = _WIN_MEMORYSTATUSEX
+    if cached is not None:
+        return cached
+    with _WIN_HW_LOCK:
+        cached = _WIN_MEMORYSTATUSEX
+        if cached is not None:
+            return cached
         import ctypes
         import ctypes.wintypes
 
@@ -93,13 +101,19 @@ def _get_win_memorystatusex_cls() -> Any:
             ]
 
         _WIN_MEMORYSTATUSEX = _MEMORYSTATUSEX
-    return _WIN_MEMORYSTATUSEX
+        return _WIN_MEMORYSTATUSEX
 
 
 def _get_win_display_devicew_cls() -> Any:
     """Lazily construct and cache the Windows DISPLAY_DEVICEW ctypes Structure."""
     global _WIN_DISPLAY_DEVICEW
-    if _WIN_DISPLAY_DEVICEW is None:
+    cached = _WIN_DISPLAY_DEVICEW
+    if cached is not None:
+        return cached
+    with _WIN_HW_LOCK:
+        cached = _WIN_DISPLAY_DEVICEW
+        if cached is not None:
+            return cached
         import ctypes
         import ctypes.wintypes
 
@@ -114,7 +128,7 @@ def _get_win_display_devicew_cls() -> Any:
             ]
 
         _WIN_DISPLAY_DEVICEW = _DISPLAY_DEVICEW
-    return _WIN_DISPLAY_DEVICEW
+        return _WIN_DISPLAY_DEVICEW
 
 
 def _get_windows_memory_bytes_native() -> Optional[int]:
@@ -133,12 +147,17 @@ def _get_windows_memory_bytes_native() -> Optional[int]:
             return None
         win_dll_cls = getattr(ctypes, "WinDLL", None)
         if win_dll_cls is not None and isinstance(kernel32, win_dll_cls):
-            if _WIN_KERNEL32 is None:
-                k32 = win_dll_cls("kernel32", use_last_error=True)
-                k32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(mem_cls)]
-                k32.GlobalMemoryStatusEx.restype = ctypes.wintypes.BOOL
-                _WIN_KERNEL32 = k32
-            kernel32 = _WIN_KERNEL32
+            cached_k32 = _WIN_KERNEL32
+            if cached_k32 is None:
+                with _WIN_HW_LOCK:
+                    cached_k32 = _WIN_KERNEL32
+                    if cached_k32 is None:
+                        k32 = win_dll_cls("kernel32", use_last_error=True)
+                        k32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(mem_cls)]
+                        k32.GlobalMemoryStatusEx.restype = ctypes.wintypes.BOOL
+                        _WIN_KERNEL32 = k32
+                        cached_k32 = k32
+            kernel32 = cached_k32
         status = mem_cls()
         status.dwLength = ctypes.sizeof(status)
         if kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
@@ -265,17 +284,22 @@ def _get_windows_gpus_native() -> List[Dict[str, Any]]:
             return []
         win_dll_cls = getattr(ctypes, "WinDLL", None)
         if win_dll_cls is not None and isinstance(user32, win_dll_cls):
-            if _WIN_USER32 is None:
-                u32 = win_dll_cls("user32", use_last_error=True)
-                u32.EnumDisplayDevicesW.argtypes = [
-                    ctypes.c_wchar_p,
-                    ctypes.wintypes.DWORD,
-                    ctypes.POINTER(dd_cls),
-                    ctypes.wintypes.DWORD,
-                ]
-                u32.EnumDisplayDevicesW.restype = ctypes.wintypes.BOOL
-                _WIN_USER32 = u32
-            user32 = _WIN_USER32
+            cached_u32 = _WIN_USER32
+            if cached_u32 is None:
+                with _WIN_HW_LOCK:
+                    cached_u32 = _WIN_USER32
+                    if cached_u32 is None:
+                        u32 = win_dll_cls("user32", use_last_error=True)
+                        u32.EnumDisplayDevicesW.argtypes = [
+                            ctypes.c_wchar_p,
+                            ctypes.wintypes.DWORD,
+                            ctypes.POINTER(dd_cls),
+                            ctypes.wintypes.DWORD,
+                        ]
+                        u32.EnumDisplayDevicesW.restype = ctypes.wintypes.BOOL
+                        _WIN_USER32 = u32
+                        cached_u32 = u32
+            user32 = cached_u32
 
         seen: set = set()
         for dev_idx in range(256):

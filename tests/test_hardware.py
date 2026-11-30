@@ -715,3 +715,131 @@ def test_get_hardware_tolerates_non_table_config_sections(monkeypatch, cfg):
     assert result["cpu"]["model"] == "Test CPU"
     assert result["memory_total_bytes"] == 1024
     assert result["gpus"] == []
+
+
+def test_windows_ctypes_singletons_initialized_once_across_concurrent_threads(monkeypatch):
+    import ctypes
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    n_threads = 8
+    mem_barrier = threading.Barrier(n_threads)
+    gpu_barrier = threading.Barrier(n_threads)
+    created_dlls = []
+    created_lock = threading.Lock()
+
+    class FakeFunc:
+        def __init__(self, fn):
+            self._fn = fn
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            # Must never be invoked before argtypes and restype are published.
+            assert self.argtypes is not None
+            assert self.restype is not None
+            return self._fn(*args)
+
+    class FakeWinDLL:
+        def __init__(self, name, use_last_error=False):
+            # Widen the race window if locking were missing.
+            time.sleep(0.01)
+            with created_lock:
+                created_dlls.append((name, use_last_error))
+            if name == "kernel32":
+                def _global_mem(status_ptr):
+                    status_ptr._obj.ullTotalPhys = 64 * 1024 ** 3
+                    return 1
+
+                self.GlobalMemoryStatusEx = FakeFunc(_global_mem)
+            elif name == "user32":
+                def _enum_disp(dev_name, dev_num, dd_ptr, flags):
+                    if dev_num > 0:
+                        return 0
+                    dd_ptr._obj.DeviceString = "Concurrent Mock GPU"
+                    dd_ptr._obj.StateFlags = 0x00000001
+                    dd_ptr._obj.DeviceID = "PCI\\MOCK_0"
+                    return 1
+
+                self.EnumDisplayDevicesW = FakeFunc(_enum_disp)
+
+    sentinel_k32 = FakeWinDLL("kernel32")
+    sentinel_u32 = FakeWinDLL("user32")
+    created_dlls.clear()
+
+    bad_winreg = SimpleNamespace(
+        HKEY_LOCAL_MACHINE=object(),
+        OpenKey=lambda *a, **k: (_ for _ in ()).throw(OSError("force ctypes fallback")),
+    )
+
+    monkeypatch.setattr(hw_mod.sys, "platform", "win32")
+    monkeypatch.setattr(hw_mod, "_WIN_MEMORYSTATUSEX", None)
+    monkeypatch.setattr(hw_mod, "_WIN_DISPLAY_DEVICEW", None)
+    monkeypatch.setattr(hw_mod, "_WIN_KERNEL32", None)
+    monkeypatch.setattr(hw_mod, "_WIN_USER32", None)
+    monkeypatch.setattr(ctypes, "WinDLL", FakeWinDLL, raising=False)
+    monkeypatch.setattr(
+        ctypes,
+        "windll",
+        SimpleNamespace(kernel32=sentinel_k32, user32=sentinel_u32),
+        raising=False,
+    )
+    monkeypatch.setitem(sys.modules, "winreg", bad_winreg)
+
+    mem_results = []
+    mem_classes = []
+    mem_dlls = []
+    gpu_results = []
+    gpu_classes = []
+    gpu_dlls = []
+    errors = []
+
+    def mem_worker():
+        try:
+            mem_barrier.wait(timeout=5.0)
+            mem_bytes = hw_mod._get_windows_memory_bytes_native()
+            mem_results.append(mem_bytes)
+            mem_classes.append(hw_mod._get_win_memorystatusex_cls())
+            mem_dlls.append(hw_mod._WIN_KERNEL32)
+        except Exception as exc:
+            errors.append(exc)
+
+    def gpu_worker():
+        try:
+            gpu_barrier.wait(timeout=5.0)
+            gpus = hw_mod._get_windows_gpus_native()
+            gpu_results.append(gpus)
+            gpu_classes.append(hw_mod._get_win_display_devicew_cls())
+            gpu_dlls.append(hw_mod._WIN_USER32)
+        except Exception as exc:
+            errors.append(exc)
+
+    mem_threads = [threading.Thread(target=mem_worker) for _ in range(n_threads)]
+    gpu_threads = [threading.Thread(target=gpu_worker) for _ in range(n_threads)]
+    for t in mem_threads + gpu_threads:
+        t.start()
+    for t in mem_threads + gpu_threads:
+        t.join(timeout=10.0)
+        assert not t.is_alive(), "concurrent Win32 ctypes initialization deadlocked"
+
+    assert errors == []
+    assert mem_results == [64 * 1024 ** 3] * n_threads
+    assert len({id(c) for c in mem_classes}) == 1
+    assert len({id(d) for d in mem_dlls}) == 1
+    assert mem_dlls[0] is not None
+
+    expected_gpu = [
+        {
+            "vendor": "Generic",
+            "model": "Concurrent Mock GPU",
+            "memory_total_bytes": None,
+            "driver_version": None,
+        }
+    ]
+    assert gpu_results == [expected_gpu] * n_threads
+    assert len({id(c) for c in gpu_classes}) == 1
+    assert len({id(d) for d in gpu_dlls}) == 1
+    assert gpu_dlls[0] is not None
+
+    assert sorted(created_dlls) == [("kernel32", True), ("user32", True)]
