@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import jsonschema
 import pytest
 
 import pubrun.reconcile as reconcile_pkg
@@ -667,6 +666,7 @@ class TestLocalReconcileEndToEnd:
     def test_local_dead_lock_and_running_manifest_reconcile_immutably_and_idempotently(
         self, tmp_path: Path
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         runs_dir = tmp_path / "runs"
         lock_only_dir = _make_lock_run(
             runs_dir,
@@ -764,6 +764,7 @@ class TestSlurmReconcileEndToEnd:
     def test_slurm_job_filter_oom_reconcile_and_grouped_rollup(
         self, tmp_path: Path
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         runs_dir = tmp_path / "runs"
         now = time.time()
 

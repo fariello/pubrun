@@ -12,7 +12,6 @@ import tarfile
 from typing import Any, Dict, Optional, Tuple
 import zipfile
 
-import jsonschema
 import pytest
 
 import pubrun.bundle.export as export_mod
@@ -307,6 +306,7 @@ def _tamper_zip(
 def test_single_run_export_and_verify_roundtrip(
     tmp_path: Path, fmt: str, ro_crate: bool
 ) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
     run_dir = tmp_path / "run_1"
     manifest = _make_schema_valid_manifest("20261128_180000_ab12cd34")
     _populate_run_dir(
@@ -425,6 +425,7 @@ def test_multi_run_colliding_run_id_and_no_events_option(tmp_path: Path) -> None
 def test_parent_meta_ref_hydration_strips_is_hydrated_and_scrubs_both_hosts(
     tmp_path: Path,
 ) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
     run_dir = tmp_path / "child_run"
     run_dir.mkdir()
 
@@ -1283,6 +1284,7 @@ def test_verify_rejects_tampered_hashed_custom_env_var_without_integrity_error(
 def test_export_with_remote_url_sensitive_keys_regex_succeeds_and_validates_schema(
     tmp_path: Path,
 ) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
     run_id = "20261128_180000_url00001"
     run_dir = tmp_path / "run_remote_url_regex"
     _populate_run_dir(

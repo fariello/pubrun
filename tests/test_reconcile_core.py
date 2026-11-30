@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-import jsonschema
 import pytest
 
 import pubrun.reconcile as reconcile_pkg
@@ -98,6 +97,7 @@ class TestReconciliationSchemaAndBuilder:
     def test_schema_is_valid_draft_2020_12_and_accepts_local_and_slurm_records(
         self, tmp_path: Path
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         schema = _load_schema()
         jsonschema.Draft202012Validator.check_schema(schema)
         validator = jsonschema.Draft202012Validator(schema)
@@ -187,6 +187,7 @@ class TestReconciliationSchemaAndBuilder:
     def test_schema_rejects_invalid_records(
         self, tmp_path: Path, mutator: Callable[[Dict[str, Any]], None]
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         validator = jsonschema.Draft202012Validator(_load_schema())
         cand = ReconciliationCandidate(run_dir=tmp_path / "run1", run_id="r1")
         obs = ReconciliationObservation(
@@ -282,6 +283,7 @@ class TestReconciliationSchemaAndBuilder:
     def test_builder_strips_ansi_control_redacts_secrets_and_caps_detail_after_redaction(
         self, tmp_path: Path
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         cand = ReconciliationCandidate(run_dir=tmp_path / "run1", run_id="r1")
         # Construct a detail string that expands past 500 chars when short tokens are
         # replaced with "[REDACTED]", plus ANSI escapes and ASCII control chars.

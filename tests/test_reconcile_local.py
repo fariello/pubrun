@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import jsonschema
 import pytest
 
 from pubrun.reconcile import (
@@ -909,6 +908,7 @@ class TestEndToEndPersistenceAndIsolation:
     def test_reconcile_runs_persists_schema_valid_sidecars_and_preserves_manifest(
         self, tmp_path: Path
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         schema = _load_schema()
         jsonschema.Draft202012Validator.check_schema(schema)
         validator = jsonschema.Draft202012Validator(schema)

@@ -9,7 +9,6 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-import jsonschema
 import pytest
 
 PYTHON = sys.executable
@@ -142,6 +141,7 @@ class TestExecCliEndToEnd:
     """End-to-end execution, schema validation, and downstream CLI interoperability."""
 
     def test_exec_full_workflow_and_downstream_commands(self, tmp_path: Path) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         runs_dir = tmp_path / "runs"
         in_file = tmp_path / "input.csv"
         out_file = tmp_path / "output.txt"

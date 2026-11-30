@@ -7,7 +7,6 @@ import re
 from pathlib import Path
 from typing import Any, Dict
 
-import jsonschema
 import pytest
 
 from pubrun.bundle import (
@@ -391,6 +390,7 @@ class TestManifestRedaction:
     def test_rich_manifest_redaction_is_non_mutating_share_safe_schema_valid_and_preserves_provenance(
         self,
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _rich_unredacted_manifest()
         snapshot = copy.deepcopy(raw)
         identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
@@ -465,6 +465,7 @@ class TestManifestRedaction:
     def test_capture_time_redacted_git_remote_userinfo_is_replaced_with_redacted_object(
         self,
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _rich_unredacted_manifest(
             git_remote="https://[REDACTED]@github.com/org/private-repo.git"
         )
@@ -478,6 +479,7 @@ class TestManifestRedaction:
     def test_enum_colliding_usernames_produce_schema_valid_share_safe_manifest(
         self, username: str
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _rich_unredacted_manifest(username=username)
         identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
         redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
@@ -708,6 +710,7 @@ class TestPemBlockKeyCollisionAndSchemaSafeSecretRegex:
     def test_custom_sensitive_keys_regex_keeps_manifest_schema_valid_and_share_safe(
         self, pattern: str
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _rich_unredacted_manifest()
         identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
         cfg = {"redaction": {"sensitive_keys_regex": pattern}}
@@ -723,6 +726,7 @@ class TestPemBlockKeyCollisionAndSchemaSafeSecretRegex:
     def test_default_config_keeps_public_git_remote_and_redacts_freeform_secret_keys(
         self,
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _rich_unredacted_manifest()
         identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
         result, _counts = redact_manifest_for_bundle(raw, identity=identity)
@@ -852,6 +856,7 @@ class TestExecutableAndDirectoryFingerprintRedaction:
     def test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety(
         self, identity_kind: str, collision: str
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = (
             _exec_and_dir_fp_unredacted_manifest(username=collision)
             if identity_kind == "username"
@@ -891,6 +896,7 @@ class TestExecutableAndDirectoryFingerprintRedaction:
     def test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted(
         self, abs_token: str
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _exec_and_dir_fp_unredacted_manifest(
             invoked=abs_token,
             container_image=abs_token,
@@ -928,6 +934,7 @@ class TestExecutableAndDirectoryFingerprintRedaction:
     def test_bare_relative_and_registry_executable_tokens_are_preserved(
         self, kept_invoked: str, kept_image: str
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw = _exec_and_dir_fp_unredacted_manifest(
             invoked=kept_invoked,
             container_image=kept_image,
@@ -954,6 +961,7 @@ class TestExecutableAndDirectoryFingerprintRedaction:
     def test_shebang_preserved_for_standard_interpreter_and_scrubbed_for_home_path(
         self,
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         raw_std = _exec_and_dir_fp_unredacted_manifest(shebang="#!/usr/bin/env python3")
         jsonschema.validate(instance=raw_std, schema=_MANIFEST_SCHEMA)
         id_std = IdentityContext.from_manifest_and_runtime(raw_std, include_runtime=False)
@@ -978,6 +986,7 @@ class TestExecutableAndDirectoryFingerprintRedaction:
         jsonschema.validate(instance=red_home, schema=_MANIFEST_SCHEMA)
 
     def test_win_home_in_executable_invoked_is_redacted_and_extracted(self) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         win_tool = _win_home("winalice") + "\\bin\\tool.exe"
         raw = _exec_and_dir_fp_unredacted_manifest(
             invoked=win_tool,

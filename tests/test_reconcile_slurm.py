@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
-import jsonschema
 import pytest
 
 from pubrun.reconcile import (
@@ -1214,6 +1213,7 @@ class TestSlurmEndToEndPersistence:
     def test_reconcile_runs_writes_schema_valid_sidecar_without_mutating_manifest(
         self, tmp_path: Path
     ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
         schema = _load_schema()
         validator = jsonschema.Draft202012Validator(schema)
 

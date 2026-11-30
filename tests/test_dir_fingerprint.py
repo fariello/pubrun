@@ -20,7 +20,6 @@ import types
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-import jsonschema
 import pytest
 
 import pubrun.noauto as pubrun
@@ -41,6 +40,7 @@ _ONE_DAY_NS = 86_400 * 1_000_000_000
 
 
 def _validate_manifest(manifest: Dict[str, Any]) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
     jsonschema.validate(manifest, _MANIFEST_SCHEMA)
 
 
