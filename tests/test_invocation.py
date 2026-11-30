@@ -339,6 +339,63 @@ class TestModuleNotebookAndInputHardening:
         res_unredacted = get_invocation({"redaction": {"argv_enabled": False}})
         assert res_unredacted["inline_code"] == "api_key = 'super-secret-123'"
 
+    def test_dash_c_inline_code_value_heuristics_redaction(self, argv, monkeypatch):
+        argv(["-c"])
+        sk_key = "sk-" + "a" * 24
+
+        # URI user:pass credentials redacted
+        monkeypatch.setattr(
+            sys,
+            "orig_argv",
+            ["python3", "-c", "import requests; requests.get('https://u:pw@h/x')"],
+            raising=False,
+        )
+        assert (
+            get_invocation()["inline_code"]
+            == "import requests; requests.get('https://u:[REDACTED]@h/x')"
+        )
+
+        # Prefixed API key value redacted
+        monkeypatch.setattr(
+            sys,
+            "orig_argv",
+            ["python3", "-c", "x='" + sk_key + "'"],
+            raising=False,
+        )
+        assert get_invocation()["inline_code"] == "x='[REDACTED]'"
+
+        # Respects argv_enabled=False for value-heuristic secrets too
+        assert (
+            get_invocation({"redaction": {"argv_enabled": False}})["inline_code"]
+            == "x='" + sk_key + "'"
+        )
+
+        # Empty-password URI credentials redacted
+        monkeypatch.setattr(
+            sys,
+            "orig_argv",
+            ["python3", "-c", "clone('https://deploy99:@git.example.com/x')"],
+            raising=False,
+        )
+        assert (
+            get_invocation()["inline_code"]
+            == "clone('https://[REDACTED]@git.example.com/x')"
+        )
+
+        # Bounded to 200 characters after redaction
+        long_snippet = "x = '" + ("a" * 180) + "' ; y='" + sk_key + "'"
+        monkeypatch.setattr(
+            sys,
+            "orig_argv",
+            ["python3", "-c", long_snippet],
+            raising=False,
+        )
+        bounded = get_invocation()["inline_code"]
+        assert len(bounded) <= 200
+        assert len(bounded) == 200
+        assert bounded.endswith("...")
+        assert sk_key not in bounded
+
     def test_jupyter_zmq_kernel_detected_and_omits_kernel_files(
         self, tmp_path, argv, monkeypatch
     ):

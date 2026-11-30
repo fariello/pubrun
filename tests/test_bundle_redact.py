@@ -606,3 +606,131 @@ class TestConfigJsonEventsAndTextRedaction:
         assert "redacted word" not in out
         assert "<redacted> and [REDACTED]" in out
         assert check_text_share_safe(out, identity=ctx).safe is True
+
+
+class TestPemBlockKeyCollisionAndSchemaSafeSecretRegex:
+    def test_redact_text_strips_full_pem_and_pgp_private_key_blocks(self) -> None:
+        body_a = "A" * 64
+        body_b = "B" * 64
+        body_c = "C" * 64
+        body_d = "D" * 64
+        body_e = "E" * 64
+
+        pkcs8 = (
+            "before\n"
+            + "-----BEGIN " + "PRIVATE KEY-----\n"
+            + body_a + "\n"
+            + body_b + "\n"
+            + "-----END " + "PRIVATE KEY-----\n"
+            + "after\n"
+        )
+        out_pkcs8 = redact_text_for_bundle(pkcs8)
+        assert out_pkcs8 == "before\n<redacted>\nafter\n"
+        assert body_a not in out_pkcs8
+        assert body_b not in out_pkcs8
+        assert "END " not in out_pkcs8
+
+        truncated_rsa = (
+            "before\n"
+            + "-----BEGIN " + "RSA PRIVATE KEY-----\n"
+            + "Proc-Type: 4,ENCRYPTED\n"
+            + "DEK-Info: AES-128-CBC,0123456789ABCDEF\n\n"
+            + body_c
+        )
+        out_rsa = redact_text_for_bundle(truncated_rsa)
+        assert out_rsa == "before\n<redacted>"
+        assert body_c not in out_rsa
+        assert "Proc-Type" not in out_rsa
+        assert "DEK-Info" not in out_rsa
+
+        crlf_block = (
+            "before\r\n"
+            + "-----BEGIN " + "EC PRIVATE KEY-----\r\n"
+            + body_d + "\r\n"
+            + "-----END " + "EC PRIVATE KEY-----\r\n"
+            + "after\r\n"
+        )
+        out_crlf = redact_text_for_bundle(crlf_block)
+        assert out_crlf == "before\r\n<redacted>\r\nafter\r\n"
+        assert body_d not in out_crlf
+        assert "END " not in out_crlf
+
+        pgp_block = (
+            "before\n"
+            + "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----\n"
+            + "Version: GnuPG\n\n"
+            + body_e + "\n"
+            + "-----END " + "PGP PRIVATE KEY BLOCK-----\n"
+            + "after\n"
+        )
+        out_pgp = redact_text_for_bundle(pgp_block)
+        assert out_pgp == "before\n<redacted>\nafter\n"
+        assert body_e not in out_pgp
+        assert "END " not in out_pgp
+
+    def test_redact_json_document_strips_pem_block_in_string(self) -> None:
+        body = "M" * 64
+        pem = (
+            "-----BEGIN " + "PRIVATE KEY-----\n"
+            + body + "\n"
+            + "-----END " + "PRIVATE KEY-----"
+        )
+        assert redact_json_document_for_bundle({"log": pem}) == {"log": "<redacted>"}
+        assert redact_json_document_for_bundle({"log": "pre\n" + pem + "\npost"}) == {
+            "log": "pre\n<redacted>\npost"
+        }
+
+    def test_dict_key_collision_preserves_both_values_in_both_orders_and_nested(
+        self,
+    ) -> None:
+        home_key = _linux_home("alice") + "/data"
+
+        res_scrub_first = redact_json_document_for_bundle(
+            {home_key: 1, "<redacted>/data": 2}
+        )
+        assert res_scrub_first == {"<redacted>/data_2": 1, "<redacted>/data": 2}
+
+        res_clean_first = redact_json_document_for_bundle(
+            {"<redacted>/data": 2, home_key: 1}
+        )
+        assert res_clean_first == {"<redacted>/data": 2, "<redacted>/data_2": 1}
+
+        res_nested = redact_json_document_for_bundle(
+            {"outer": {home_key: 1, "<redacted>/data": 2}}
+        )
+        assert res_nested == {"outer": {"<redacted>/data_2": 1, "<redacted>/data": 2}}
+
+    @pytest.mark.parametrize(
+        "pattern",
+        ["remote_url", "(?i)^value$", "username", "(?i)url"],
+    )
+    def test_custom_sensitive_keys_regex_keeps_manifest_schema_valid_and_share_safe(
+        self, pattern: str
+    ) -> None:
+        raw = _rich_unredacted_manifest()
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        cfg = {"redaction": {"sensitive_keys_regex": pattern}}
+        result, _counts = redact_manifest_for_bundle(raw, identity=identity, config=cfg)
+
+        jsonschema.validate(instance=result, schema=_MANIFEST_SCHEMA)
+        rep = check_manifest_share_safe(result, identity=identity, config=cfg)
+        assert rep.safe is True, rep.findings
+
+        if pattern in ("remote_url", "(?i)url"):
+            assert result["git"]["remote_url"] == {"representation": "redacted"}
+
+    def test_default_config_keeps_public_git_remote_and_redacts_freeform_secret_keys(
+        self,
+    ) -> None:
+        raw = _rich_unredacted_manifest()
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        result, _counts = redact_manifest_for_bundle(raw, identity=identity)
+
+        jsonschema.validate(instance=result, schema=_MANIFEST_SCHEMA)
+        assert check_manifest_share_safe(result, identity=identity).safe is True
+        assert result["git"]["remote_url"] == {
+            "representation": "plain",
+            "value": "https://github.com/org/science-repo.git",
+        }
+        assert result["data_files"]["inputs"][0]["metadata"]["api_key"] == "[REDACTED]"
+        assert result["extensions"]["my_plugin"]["api_token"] == "[REDACTED]"

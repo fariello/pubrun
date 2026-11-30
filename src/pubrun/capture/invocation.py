@@ -125,9 +125,13 @@ def _extract_inline_code(config: Optional[Dict[str, Any]] = None) -> Optional[st
     argv_redact_enabled = red_cfg.get("argv_enabled", True) if isinstance(red_cfg, dict) else True
     if argv_redact_enabled:
         try:
-            from pubrun.capture.redaction import is_secret_key
+            from pubrun.capture.redaction import (
+                _redact_value_string_heuristics,
+                is_secret_key,
+            )
             if is_secret_key(snippet, config):
                 return "[REDACTED]"
+            snippet = _redact_value_string_heuristics(snippet, config)
         except Exception:
             return "[REDACTED]"
 

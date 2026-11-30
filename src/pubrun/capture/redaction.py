@@ -2,6 +2,7 @@ import functools
 import hashlib
 import json
 import logging
+import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -185,7 +186,7 @@ def _redact_any(val: Any, config: Optional[Dict[str, Any]] = None) -> Any:
 
 # Covers hyphenated prefixed keys such as sk-proj-...
 _PREFIXED_KEY_VALUE_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
-_OPENAI_KEY_RE = re.compile(r"sk-[a-zA-Z0-9]{20,}")
+_OPENAI_KEY_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{20,}[A-Za-z0-9_-]*")
 _BEARER_TOKEN_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_-])(bearer|token|auth)\s+(?!-)([a-zA-Z0-9._~+/-]+=*)"
 )
@@ -319,20 +320,27 @@ def redact_env_vars(env: Dict[str, str], config: Optional[Dict[str, Any]] = None
     return result
 
 
+def _argv_entry_to_str(arg: Any) -> str:
+    """Convert an argv element to str, using os.fsdecode for bytes/bytearray."""
+    if isinstance(arg, (bytes, bytearray)):
+        return os.fsdecode(bytes(arg))
+    return str(arg)
+
+
 def redact_argv(argv: list, config: Optional[Dict[str, Any]] = None) -> list:
     """
     Returns a copy of argv with sensitive argument values redacted.
     """
     enabled = _redaction_section(config).get("argv_enabled", True)
     if not enabled:
-        return [str(arg) for arg in argv]
+        return [_argv_entry_to_str(arg) for arg in argv]
 
     pattern = _get_secret_pattern(config)
     result = []
     redact_next = False
 
     for arg in argv:
-        arg_str = str(arg)
+        arg_str = _argv_entry_to_str(arg)
 
         if redact_next:
             redact_next = False
@@ -398,7 +406,7 @@ _DIAG_URI_USERPASS_RE = re.compile(
     r"([a-zA-Z0-9+.-]+)://([^\s/:@]*):([^\s/@]+)@([^\s/]+)"
 )
 _DIAG_URI_TOKEN_RE = re.compile(
-    r"([a-zA-Z0-9+.-]+)://([^\s/:@]+)@([^\s/]+)"
+    r"([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)"
 )
 _DIAG_PREFIXED_KEY_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}")
 _DIAG_VAL_SUBPATTERN = r"\[REDACTED\]|\"[^\"]*\"|'[^']*'|[^\s,)\];]+"

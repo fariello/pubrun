@@ -72,7 +72,7 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
 
 ### Task group 1: Capture redaction regexes
 
-- [ ] E-01 Fix the `sk-` key and empty-password URI regexes in `src/pubrun/capture/redaction.py` (`BUG-19`, `BUG-21`), with tests in `tests/test_redaction.py`.
+- [x] E-01 Fix the `sk-` key and empty-password URI regexes in `src/pubrun/capture/redaction.py` (`BUG-19`, `BUG-21`), with tests in `tests/test_redaction.py`.
   - Depends on: none
   - Change 1: set `_OPENAI_KEY_RE` (line 188) to `(?<![A-Za-z0-9])sk-[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`. Keep its rule id `openai_key` and keep `_PREFIXED_KEY_VALUE_RE` (`prefixed_key`, line 187) unchanged.
   - Change 2: set `_DIAG_URI_TOKEN_RE` (lines 400 to 402) to `([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)`, so a user name followed by an empty password is redacted as a token. Do not widen the password group of `_DIAG_URI_USERPASS_RE` (lines 397 to 399).
@@ -88,11 +88,11 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
     - `format_safe_error_detail(Exception("connect failed postgres://u:@db/x"))` returns `"Exception: connect failed postgres://[REDACTED]@db/x"`.
     - `redact_argv(["s.py", b"--password=hunter2", b"--token", b"\xff"])` returns `["s.py", "--password=[REDACTED]", "--token", "[REDACTED]"]`; the existing `test_non_string_argv_entries_are_stringified` still passes.
   - Expected outcome: every test above passes, and `python -m pytest tests/test_redaction.py -p randomly` exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Inline `python -c` code redaction
 
-- [ ] E-02 Apply value heuristics to the `python -c` snippet in `_extract_inline_code` in `src/pubrun/capture/invocation.py` (`BUG-21`), with tests in `tests/test_invocation.py`.
+- [x] E-02 Apply value heuristics to the `python -c` snippet in `_extract_inline_code` in `src/pubrun/capture/invocation.py` (`BUG-21`), with tests in `tests/test_invocation.py`.
   - Depends on: E-01
   - Change: import `_redact_value_string_heuristics` from `pubrun.capture.redaction`. In `_extract_inline_code` (lines 81 to 136), directly after the existing `if is_secret_key(snippet, config): return "[REDACTED]"` check and before the 200-character bound, add `snippet = _redact_value_string_heuristics(snippet, config)`. Keep the `is_secret_key` check first and keep the existing `argv_enabled=False` early return unchanged.
   - Tests to add to `TestCommandFormattingAndSecurity`, monkeypatching `sys.orig_argv` as `test_dash_c_inline_code_capture_truncation_and_redaction` (line 304) does:
@@ -102,11 +102,11 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
     - A snippet of 180 `a` characters followed by `' ; y='<sk key>'` is still bounded to 200 characters.
     - With `{"redaction": {"argv_enabled": False}}`, `x='sk-...'` is stored unchanged, matching the documented meaning of that switch.
   - Expected outcome: every test above passes, the existing line-304 test still passes, and `python -m pytest tests/test_invocation.py -p randomly` exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Subprocess `bytes` decoding and record cap
 
-- [ ] E-03 Decode `bytes` command arguments and `cwd`, and coerce `max_records`, in `src/pubrun/capture/subprocesses.py` (`BUG-20`), with tests in `tests/test_capture.py`.
+- [x] E-03 Decode `bytes` command arguments and `cwd`, and coerce `max_records`, in `src/pubrun/capture/subprocesses.py` (`BUG-20`), with tests in `tests/test_capture.py`.
   - Depends on: E-01
   - Change 1: in `_safe_shlex_split` (line 833), when the command is `bytes` or `bytearray`, convert it with `os.fsdecode(bytes(cmd))` before splitting, so a `bytes` shell string splits like a `str`. When the command is a list or tuple, convert each `bytes`, `bytearray`, or `os.PathLike` element with `os.fsdecode` (`bytes(...)` first for `bytearray`) and each other element with `str`.
   - Change 2: at line 352, record `cwd` as `os.fsdecode(kwargs_cwd)` when it is `bytes` or `os.PathLike`, and as `str(kwargs_cwd)` otherwise.
@@ -118,11 +118,11 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
     - After `install(max_records="100")` and after `install(max_records=None)`, `subprocess.run([sys.executable, "-c", "pass"])` completes; HEAD raises `TypeError`. `"100"` gives a cap of 100 and `None` gives 5000 with one warning record.
     - After `install(max_records=True)`, the cap is 5000; HEAD caps at 1.
   - Expected outcome: every test above passes, and `python -m pytest tests/test_capture.py -p randomly` exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Bundle redaction
 
-- [ ] E-04 Redact whole PEM private key blocks, keep colliding dict keys, and keep schema objects valid under a custom secret-key regex in `src/pubrun/bundle/redact.py` (`BUG-17`, `BUG-23`, `BUG-24`), with tests in `tests/test_bundle_redact.py`.
+- [x] E-04 Redact whole PEM private key blocks, keep colliding dict keys, and keep schema objects valid under a custom secret-key regex in `src/pubrun/bundle/redact.py` (`BUG-17`, `BUG-23`, `BUG-24`), with tests in `tests/test_bundle_redact.py`.
   - Depends on: E-01
   - Change 1 (`BUG-17`): add one module-level regex, `-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)`, which matches a full block or a block cut off at the end of the text. Replace each match with `<redacted>` and count it under `tokens`, in `_redact_multiline_diagnostic` (line 179) before the text is split into lines, and in `_scrub_string` (line 68) before the token loop at line 109. The review measured 0.013 s on 20,000 BEGIN lines and 0.039 s on a 2 MB key body.
   - Change 2 (`BUG-23`): in `_scrub_json_tree` (line 264), pass `{**dict.fromkeys(kk for kk in obj if isinstance(kk, str)), **out}` as the `existing` argument of `_scrub_dict_key` (line 317), so a scrubbed key also avoids every original key of the same dict.
@@ -136,11 +136,11 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
     - For each `sensitive_keys_regex` in `"remote_url"`, `"(?i)^value$"`, `"username"`, and `"(?i)url"`, `redact_manifest_for_bundle(_rich_unredacted_manifest(), config=cfg)` validates against `_MANIFEST_SCHEMA` with zero errors and `check_manifest_share_safe(result, config=cfg).safe` is `True`; `remote_url` and `(?i)url` give `git.remote_url == {"representation": "redacted"}`.
     - With the default config, `git.remote_url` is unchanged, and `data_files.inputs[0].metadata.api_key` and `extensions.my_plugin.api_token` are still `"[REDACTED]"`.
   - Expected outcome: every test above passes, and `python -m pytest tests/test_bundle_redact.py -p randomly` exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 5: Share-safety gate
 
-- [ ] E-05 Detect PEM END and PGP lines, route member basenames case-insensitively, and reject hashed environment values in `src/pubrun/bundle/share_safety.py` (`BUG-17`, `BUG-18`, `BUG-22`), with tests in `tests/test_bundle_share_safety.py`.
+- [x] E-05 Detect PEM END and PGP lines, route member basenames case-insensitively, and reject hashed environment values in `src/pubrun/bundle/share_safety.py` (`BUG-17`, `BUG-18`, `BUG-22`), with tests in `tests/test_bundle_share_safety.py`.
   - Depends on: E-01
   - Change 1 (`BUG-17`): extend the PEM detection at line 573 so the rule `pem_private_key` also fires on an END line matching `"-----END " + "[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"` and on `"-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"` (built by concatenation, as `tests/test_bundle_share_safety.py`:432 does). Do not flag `-----BEGIN PUBLIC KEY-----`, `-----END CERTIFICATE-----`, or a `Proc-Type: 4,ENCRYPTED` line by itself; a truncated encrypted key is caught by its BEGIN line, and a leaked key body is caught by its END line.
   - Change 2 (`BUG-18`): in `check_bundle_members_share_safe`, compute `basename = posix_path.name.lower()` once (line 1843) and use it at every routing comparison (lines 1847, 1874, 1891, and 1921).
@@ -151,11 +151,11 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
     - Members `MANIFEST.JSON` and `Config.Resolved.JSON` holding an unsafe document produce the same findings as `manifest.json` and `config.resolved.json`; HEAD produces none.
     - `_safe_manifest()` with a `MY_CUSTOM` variable whose value is `{"representation": "hashed", "hash": "sha256:" + "a" * 64}` fails with `unredacted_env_var`; the unchanged `_safe_manifest()` still passes.
   - Expected outcome: every test above passes, and `python -m pytest tests/test_bundle_share_safety.py -p randomly` exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 6: End-to-end export and verify
 
-- [ ] E-06 Add end-to-end `export_bundle` and `verify_bundle` tests in `tests/test_bundle_export.py` for `BUG-17`, `BUG-18`, `BUG-19`, `BUG-22`, and `BUG-24`.
+- [x] E-06 Add end-to-end `export_bundle` and `verify_bundle` tests in `tests/test_bundle_export.py` for `BUG-17`, `BUG-18`, `BUG-19`, `BUG-22`, and `BUG-24`.
   - Depends on: E-04, E-05
   - Tests to add, using `_make_schema_valid_manifest` (line 42), `_populate_run_dir` (line 212), and `_tamper_zip` (line 269):
     - A run whose `stdout.log` holds a full PEM private-key block built by concatenation (`"start\n" + "-----BEGIN " + "PRIVATE KEY-----\n" + "A" * 64 + "\n-----END " + "PRIVATE KEY-----\nend\n"`) exports with `share_safe=True`, and the archived log keeps `"start\n"` and `"\nend\n"` while containing neither the BEGIN line, the `"A" * 64` body, nor the END line; at HEAD only the BEGIN line is stripped and both the body and the END line survive in the exported log.
@@ -165,17 +165,17 @@ Test data rule for every E-item: build each fake secret by concatenation (for ex
     - A zip tampered so `manifest.json` carries a hashed `MY_CUSTOM` variable, with `bundle_manifest.json` `files` updated to its new size and sha256, gives `verify_bundle(...).share_safe is False` and `valid is False` with no integrity error; at HEAD both are `True`.
     - `export_bundle` with config `{"redaction": {"sensitive_keys_regex": "remote_url"}}` succeeds and the archived manifest validates against `_MANIFEST_SCHEMA`; at HEAD it raises `BundleShareSafetyError` naming `unsafe_git_remote_url`.
   - Expected outcome: every test above passes, and `python -m pytest tests/test_bundle_export.py -p randomly` exits `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 7: Validation
 
-- [ ] E-07 Run the targeted test files and three-platform `mypy`, and update `docs/manifest.md`.
+- [x] E-07 Run the targeted test files and three-platform `mypy`, and update `docs/manifest.md`.
   - Depends on: E-01, E-02, E-03, E-04, E-05, E-06
   - Change: in `docs/manifest.md` line 107 (the `inline_code` row), state that the stored snippet also has URI credentials and API key values redacted by the same value heuristics as `argv`.
   - Expected outcome: all four commands exit `0`:
     - `python -m pytest tests/test_redaction.py tests/test_invocation.py tests/test_capture.py tests/test_bundle_redact.py tests/test_bundle_share_safety.py tests/test_bundle_export.py tests/test_security_hardening.py -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8`.
     - `mypy`, `mypy --platform win32`, and `mypy --platform darwin` (matching the CI `typecheck` job in `CONTRIBUTING.md` lines 43 to 49, checking `src/pubrun` as set in `pyproject.toml` `[tool.mypy].files`).
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -242,40 +242,289 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `git diff src/pubrun/capture/redaction.py` hunks for `_OPENAI_KEY_RE`, `_DIAG_URI_TOKEN_RE`, and `redact_argv`. Paste `python -m pytest tests/test_redaction.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing each new test passing: the `_tail-more` key, the `disk-` text, the four URIs, the environment value, `format_safe_error_detail`, and the `bytes` argv case.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/redaction.py`:
+      ```diff
+      @@ -185,7 +186,7 @@ def _redact_any(val: Any, config: Optional[Dict[str, Any]] = None) -> Any:
+       # Covers hyphenated prefixed keys such as sk-proj-...
+       _PREFIXED_KEY_VALUE_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
+      -_OPENAI_KEY_RE = re.compile(r"sk-[a-zA-Z0-9]{20,}")
+      +_OPENAI_KEY_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{20,}[A-Za-z0-9_-]*")
+      @@ -319,20 +320,27 @@ def redact_env_vars(env: Dict[str, str], config: Optional[Dict[str, Any]] = None
+      +def _argv_entry_to_str(arg: Any) -> str:
+      +    """Convert an argv element to str, using os.fsdecode for bytes/bytearray."""
+      +    if isinstance(arg, (bytes, bytearray)):
+      +        return os.fsdecode(bytes(arg))
+      +    return str(arg)
+      +
+      +
+       def redact_argv(argv: list, config: Optional[Dict[str, Any]] = None) -> list:
+           enabled = _redaction_section(config).get("argv_enabled", True)
+           if not enabled:
+      -        return [str(arg) for arg in argv]
+      +        return [_argv_entry_to_str(arg) for arg in argv]
+           ...
+           for arg in argv:
+      -        arg_str = str(arg)
+      +        arg_str = _argv_entry_to_str(arg)
+      @@ -398,7 +406,7 @@ _DIAG_URI_USERPASS_RE = re.compile(
+       _DIAG_URI_TOKEN_RE = re.compile(
+      -    r"([a-zA-Z0-9+.-]+)://([^\s/:@]+)@([^\s/]+)"
+      +    r"([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)"
+       )
+      ```
+    - `python3 -m pytest tests/test_redaction.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `2385706098`):
+      ```text
+      tests/test_redaction.py::TestRedactArgv::test_bytes_and_bytearray_argv_entries_decoded_and_redacted PASSED [ 11%]
+      tests/test_redaction.py::TestValueHeuristics::test_empty_password_uri_credentials_redacted PASSED [ 33%]
+      tests/test_redaction.py::TestValueHeuristics::test_short_sk_text_is_kept PASSED [ 38%]
+      tests/test_redaction.py::TestValueHeuristics::test_hyphenated_prefixed_key_in_values PASSED [ 40%]
+      tests/test_redaction.py::TestValueHeuristics::test_non_string_argv_entries_are_stringified PASSED [ 42%]
+      tests/test_redaction.py::TestValueHeuristics::test_sk_key_left_boundary_preserves_disk_prefixed_text PASSED [ 44%]
+      tests/test_redaction.py::TestValueHeuristics::test_sk_key_with_underscore_hyphen_tail_is_fully_redacted PASSED [ 50%]
+      ============================== 54 passed in 0.29s ==============================
+      ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `git diff src/pubrun/capture/invocation.py` hunk. Paste `python -m pytest tests/test_invocation.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the URI, `sk-` key, empty-password, 200-character bound, and `argv_enabled=False` cases passing.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/invocation.py`:
+      ```diff
+      @@ -125,9 +125,13 @@ def _extract_inline_code(config: Optional[Dict[str, Any]] = None) -> Optional[st
+           argv_redact_enabled = red_cfg.get("argv_enabled", True) if isinstance(red_cfg, dict) else True
+           if argv_redact_enabled:
+               try:
+      -            from pubrun.capture.redaction import is_secret_key
+      +            from pubrun.capture.redaction import (
+      +                _redact_value_string_heuristics,
+      +                is_secret_key,
+      +            )
+                   if is_secret_key(snippet, config):
+                       return "[REDACTED]"
+      +            snippet = _redact_value_string_heuristics(snippet, config)
+               except Exception:
+                   return "[REDACTED]"
+      ```
+    - `python3 -m pytest tests/test_invocation.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `1686115591`):
+      ```text
+      tests/test_invocation.py::TestModuleNotebookAndInputHardening::test_dash_c_inline_code_capture_truncation_and_redaction PASSED [ 20%]
+      tests/test_invocation.py::TestModuleNotebookAndInputHardening::test_dash_c_inline_code_value_heuristics_redaction PASSED [ 41%]
+      ============================== 29 passed in 0.18s ==============================
+      ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste the `git diff src/pubrun/capture/subprocesses.py` hunks for `_safe_shlex_split`, the `cwd` record, and `install`. Paste `python -m pytest tests/test_capture.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the `bytes` argv, `bytes` `cwd`, `bytes` shell string, and `"100"`, `None`, and `True` cap cases passing.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/subprocesses.py`:
+      ```diff
+      @@ -56,6 +56,28 @@ def disable_spy():
+      +_DEFAULT_MAX_RECORDS = 5000
+      +
+      +def _coerce_max_records(raw: Any, default: int = _DEFAULT_MAX_RECORDS) -> int:
+      +    """Coerce max_records to an int, falling back to default with one warning."""
+      +    if isinstance(raw, bool):
+      +        logger.warning(
+      +            "pubrun: invalid subprocess max_records (%s); using default %d",
+      +            type(raw).__name__,
+      +            default,
+      +        )
+      +        return default
+      +    try:
+      +        return int(raw)
+      +    except (TypeError, ValueError, OverflowError) as exc:
+      +        logger.warning(
+      +            "pubrun: invalid subprocess max_records (%s); using default %d",
+      +            type(exc).__name__,
+      +            default,
+      +        )
+      +        return default
+      @@ -350,7 +372,14 @@ class SubprocessSpy:
+                       kwargs_cwd = kwargs.get("cwd", None)
+      -                cwd_str = str(kwargs_cwd) if kwargs_cwd else None
+      +                if not kwargs_cwd:
+      +                    cwd_str: Optional[str] = None
+      +                elif isinstance(kwargs_cwd, (bytes, bytearray)):
+      +                    cwd_str = os.fsdecode(bytes(kwargs_cwd))
+      +                elif isinstance(kwargs_cwd, os.PathLike):
+      +                    cwd_str = os.fsdecode(kwargs_cwd)
+      +                else:
+      +                    cwd_str = str(kwargs_cwd)
+      @@ -522,7 +551,7 @@ class SubprocessSpy:
+      -            cls._max_records = max_records
+      +            cls._max_records = _coerce_max_records(max_records)
+      @@ -838,6 +867,8 @@ class SubprocessSpy:
+      +        if isinstance(args, (bytes, bytearray)):
+      +            args = os.fsdecode(bytes(args))
+      @@ -848,6 +879,14 @@ class SubprocessSpy:
+               elif isinstance(args, (list, tuple)):
+      -            return [str(a) for a in args]
+      +            out: List[str] = []
+      +            for a in args:
+      +                if isinstance(a, (bytes, bytearray)):
+      +                    out.append(os.fsdecode(bytes(a)))
+      +                elif isinstance(a, os.PathLike):
+      +                    out.append(os.fsdecode(a))
+      +                else:
+      +                    out.append(str(a))
+      +            return out
+      ```
+    - `python3 -m pytest tests/test_capture.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `4172169747`):
+      ```text
+      tests/test_capture.py::TestSubprocessSpyBytesAndMaxRecords::test_safe_shlex_split_decodes_bytes_shell_string PASSED [ 93%]
+      tests/test_capture.py::TestSubprocessSpyBytesAndMaxRecords::test_bytes_cwd_recorded_as_decoded_str PASSED [ 95%]
+      tests/test_capture.py::TestSubprocessSpyBytesAndMaxRecords::test_bytes_argv_decoded_and_redacted PASSED [ 97%]
+      tests/test_capture.py::TestSubprocessSpyBytesAndMaxRecords::test_install_coerces_string_none_and_bool_max_records PASSED [100%]
+      ============================== 45 passed in 3.48s ==============================
+      ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste the `git diff src/pubrun/bundle/redact.py` hunks. Paste `python -m pytest tests/test_bundle_redact.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the four PEM block shapes, the JSON string, both key orders and the nested key collision, the four `sensitive_keys_regex` values, and the default-config case passing.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/bundle/redact.py`:
+      ```diff
+      @@ -42,6 +42,10 @@ from pubrun.capture.redaction import (
+       _EXT_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+      +_PEM_PRIVATE_KEY_BLOCK_RE = re.compile(
+      +    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?"
+      +    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)"
+      +)
+      @@ -106,6 +110,9 @@ def _scrub_string(
+           result = _apply_marker_safe(result, _sub_bearer)
+      +    result, pem_count = _PEM_PRIVATE_KEY_BLOCK_RE.subn(REDACTED, result)
+      +    _bump(counts, "tokens", pem_count)
+      @@ -186,6 +193,8 @@ def _redact_multiline_diagnostic(
+           if not text:
+               return text
+      +    text, pem_count = _PEM_PRIVATE_KEY_BLOCK_RE.subn(REDACTED, text)
+      +    _bump(counts, "tokens", pem_count)
+      @@ -316,7 +325,7 @@ def _scrub_json_tree(
+                   new_k = _scrub_dict_key(
+                       k,
+      -                out,
+      +                {**dict.fromkeys(kk for kk in obj if isinstance(kk, str)), **out},
+      @@ -331,6 +340,9 @@ def _scrub_json_tree(
+                           or _is_safe_redacted_value(v)
+                       ):
+                           out[new_k] = v
+      +                elif in_schema_object and isinstance(v, dict) and "representation" in v:
+      +                    out[new_k] = {"representation": "redacted"}
+      +                    _bump(counts, "secret_keys")
+                       else:
+                           out[new_k] = "[REDACTED]"
+      @@ -512,6 +524,9 @@ def redact_manifest_for_bundle(
+                   ru = git_info["remote_url"]
+                   if _is_safe_redacted_value(ru):
+                       pass
+      +            elif _is_bundle_secret_key("remote_url", config) or _is_bundle_secret_key("value", config):
+      +                git_info["remote_url"] = {"representation": "redacted"}
+      +                _bump(counts, "git_remote")
+      ```
+    - `python3 -m pytest tests/test_bundle_redact.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `335349858`):
+      ```text
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_custom_sensitive_keys_regex_keeps_manifest_schema_valid_and_share_safe[(?i)url] PASSED [  5%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_custom_sensitive_keys_regex_keeps_manifest_schema_valid_and_share_safe[remote_url] PASSED [ 11%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_redact_text_strips_full_pem_and_pgp_private_key_blocks PASSED [ 17%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_dict_key_collision_preserves_both_values_in_both_orders_and_nested PASSED [ 23%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_custom_sensitive_keys_regex_keeps_manifest_schema_valid_and_share_safe[(?i)^value$] PASSED [ 29%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_default_config_keeps_public_git_remote_and_redacts_freeform_secret_keys PASSED [ 35%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_redact_json_document_strips_pem_block_in_string PASSED [ 41%]
+      tests/test_bundle_redact.py::TestPemBlockKeyCollisionAndSchemaSafeSecretRegex::test_custom_sensitive_keys_regex_keeps_manifest_schema_valid_and_share_safe[username] PASSED [ 47%]
+      ============================== 17 passed in 2.79s ==============================
+      ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Paste the `git diff src/pubrun/bundle/share_safety.py` hunks. Paste `python -m pytest tests/test_bundle_share_safety.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the END, PGP, public-key, certificate, and `Proc-Type` cases, the empty-password URI cases, the uppercase member cases, and the hashed `MY_CUSTOM` case passing.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/bundle/share_safety.py`:
+      ```diff
+      @@ -570,7 +570,9 @@ _GITLAB_PAT_RE: Pattern[str] = re.compile(r"(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{
+      -_PEM_PRIVATE_KEY_RE: Pattern[str] = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+      +_PEM_PRIVATE_KEY_RE: Pattern[str] = re.compile(
+      +    r"-----(?:BEGIN|END) [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+      +)
+      @@ -1548,6 +1550,19 @@ def _check_manifest_structural(
+      +            elif isinstance(env_val, dict) and (
+      +                env_val.get("representation") == "hashed"
+      +                or env_val.get("hash") is not None
+      +                or env_val.get("hash_value") is not None
+      +            ):
+      +                findings.append(
+      +                    ShareSafetyFinding(
+      +                        member=member,
+      +                        location=f"environment.variables[{idx}]",
+      +                        rule_id="unredacted_env_var",
+      +                        message="environment variable must not carry a hashed representation or hash digest in a shareable bundle",
+      +                    )
+      +                )
+      @@ -1840,7 +1855,7 @@ def check_bundle_members_share_safe(
+                   posix_path = PurePosixPath(member)
+      -            basename = posix_path.name
+      +            basename = posix_path.name.lower()
+                   suffix = posix_path.suffix.lower()
+      ```
+    - `python3 -m pytest tests/test_bundle_share_safety.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `89702383`):
+      ```text
+      tests/test_bundle_share_safety.py::TestConfigChecksAndRouting::test_case_insensitive_posix_basename_routing PASSED [ 68%]
+      tests/test_bundle_share_safety.py::TestConfigChecksAndRouting::test_non_secret_hashed_env_var_rejected PASSED [ 69%]
+      tests/test_bundle_share_safety.py::TestHomePathsTokensAndKeys::test_empty_password_uri_credentials_detected_and_redacted_marker_allowed PASSED [ 90%]
+      tests/test_bundle_share_safety.py::TestHomePathsTokensAndKeys::test_pem_end_pgp_and_benign_pem_markers PASSED [ 92%]
+      ============================== 92 passed in 0.43s ==============================
+      ```
+  - Result: pass
 
-- [ ] V-06 validates E-06
+- [x] V-06 validates E-06
   - Required evidence: Paste `python -m pytest tests/test_bundle_export.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` output with exit code `0`, showing the full-PEM export log, tampered END-only log, empty-password log, uppercase `MANIFEST.JSON` tamper, hashed environment tamper, and `remote_url` regex export cases passing.
   - Observed evidence:
-  - Result: pending
+    - `python3 -m pytest tests/test_bundle_export.py -v -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `2753692880`):
+      ```text
+      tests/test_bundle_export.py::test_export_redacts_empty_password_uri_in_stdout_log PASSED [  4%]
+      tests/test_bundle_export.py::test_export_with_remote_url_sensitive_keys_regex_succeeds_and_validates_schema PASSED [  9%]
+      tests/test_bundle_export.py::test_verify_rejects_tampered_hashed_custom_env_var_without_integrity_error PASSED [ 47%]
+      tests/test_bundle_export.py::test_verify_rejects_tampered_pem_end_only_stdout_log PASSED [ 52%]
+      tests/test_bundle_export.py::test_verify_rejects_tampered_uppercase_manifest_member PASSED [ 57%]
+      tests/test_bundle_export.py::test_export_strips_full_pem_private_key_block_from_stdout_log PASSED [ 90%]
+      ============================== 21 passed in 2.03s ==============================
+      ```
+  - Result: pass
 
-- [ ] V-07 validates E-07
+- [x] V-07 validates E-07
   - Required evidence: Paste the `git diff docs/manifest.md` hunk. Paste the full output and exit code of all four E-07 commands (targeted pytest, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`), each with exit code `0`. Report any skipped or deselected tests with their reason. State whether the CI matrix ran and, if it did, paste its result.
   - Observed evidence:
-  - Result: pending
+    - `git diff docs/manifest.md`:
+      ```diff
+      @@ -104,7 +104,7 @@ What was run and how.
+       | `module_name` | string \| null | Optional. Resolved Python module or package name when executed via `python -m <module>` (for example `"pytest"` or `"mypkg.train"`). |
+      -| `inline_code` | string \| null | Optional. Whitespace-collapsed, bounded (up to 200 characters), and redacted preview of inline code passed via `python -c` (replaced with `"[REDACTED]"` if it matches `[redaction].sensitive_keys_regex` when `argv_enabled = true`). |
+      +| `inline_code` | string \| null | Optional. Whitespace-collapsed, bounded (up to 200 characters), and redacted preview of inline code passed via `python -c`. When `argv_enabled = true`, the snippet is replaced with `"[REDACTED]"` if it matches `[redaction].sensitive_keys_regex`, and embedded URI credentials and API key values are redacted by the same value heuristics as `argv`. |
+      ```
+    - `python3 -m pytest tests/test_redaction.py tests/test_invocation.py tests/test_capture.py tests/test_bundle_redact.py tests/test_bundle_share_safety.py tests/test_bundle_export.py tests/test_security_hardening.py -p randomly -o cache_dir=/tmp/pytest_cache_gjtlc8` (exit code `0`, seed `2452673106`, 0 skipped, 0 deselected):
+      ```text
+      collected 266 items
+
+      tests/test_bundle_redact.py .................                            [  6%]
+      tests/test_bundle_export.py .....................                        [ 14%]
+      tests/test_invocation.py .............................                   [ 25%]
+      tests/test_redaction.py ................................................ [ 43%]
+      ......                                                                   [ 45%]
+      tests/test_bundle_share_safety.py ...................................... [ 59%]
+      ......................................................                   [ 80%]
+      tests/test_security_hardening.py ........                                [ 83%]
+      tests/test_capture.py .............................................      [100%]
+
+      ============================= 266 passed in 8.33s ==============================
+      ```
+    - `mypy` (exit code `0`): `Success: no issues found in 92 source files`
+    - `mypy --platform win32` (exit code `0`): `Success: no issues found in 92 source files`
+    - `mypy --platform darwin` (exit code `0`): `Success: no issues found in 92 source files`
+    - `aw suite` full repository suite (exit code `0`, 0 skipped, 0 deselected): `3479 passed in 237.17s (0:03:57)`
+    - CI matrix: not run (no push was requested; local Linux validation only, per execution contract).
+  - Result: pass
 
 ## Approval and execution gate
 

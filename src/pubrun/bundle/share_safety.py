@@ -570,7 +570,9 @@ _GITLAB_PAT_RE: Pattern[str] = re.compile(r"(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{
 _AWS_KEY_RE: Pattern[str] = re.compile(r"(?<![A-Za-z0-9])A(?:KIA|SIA)[0-9A-Z]{16}(?![A-Za-z0-9])")
 _HF_TOKEN_RE: Pattern[str] = re.compile(r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}")
 _SLACK_TOKEN_RE: Pattern[str] = re.compile(r"(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,}")
-_PEM_PRIVATE_KEY_RE: Pattern[str] = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+_PEM_PRIVATE_KEY_RE: Pattern[str] = re.compile(
+    r"-----(?:BEGIN|END) [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+)
 _JWT_RE: Pattern[str] = re.compile(
     r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
 )
@@ -1548,6 +1550,19 @@ def _check_manifest_structural(
                             message="sensitive or identifying environment variable is not safely redacted",
                         )
                     )
+            elif isinstance(env_val, dict) and (
+                env_val.get("representation") == "hashed"
+                or env_val.get("hash") is not None
+                or env_val.get("hash_value") is not None
+            ):
+                findings.append(
+                    ShareSafetyFinding(
+                        member=member,
+                        location=f"environment.variables[{idx}]",
+                        rule_id="unredacted_env_var",
+                        message="environment variable must not carry a hashed representation or hash digest in a shareable bundle",
+                    )
+                )
 
     # Rule group 3: Git remote URI safety.
     git_remote = _get_dotted(manifest, "git.remote_url")
@@ -1840,7 +1855,7 @@ def check_bundle_members_share_safe(
                 continue
 
             posix_path = PurePosixPath(member)
-            basename = posix_path.name
+            basename = posix_path.name.lower()
             suffix = posix_path.suffix.lower()
 
             if (

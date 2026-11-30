@@ -274,6 +274,95 @@ class TestSubprocessSpyOverflow:
             SubprocessSpy._truncated = False
 
 
+class TestSubprocessSpyBytesAndMaxRecords:
+    """Tests for bytes command/cwd decoding and max_records coercion."""
+
+    def test_bytes_argv_decoded_and_redacted(self):
+        SubprocessSpy.install(max_records=100)
+        try:
+            subprocess.run(
+                [os.fsencode(sys.executable), b"-c", b"pass", b"--password=hunter2"],
+                check=True,
+            )
+            records = SubprocessSpy.get_records()
+            assert len(records) == 1
+            assert records[0]["argv"] == [
+                sys.executable,
+                "-c",
+                "pass",
+                "--password=[REDACTED]",
+            ]
+        finally:
+            SubprocessSpy.uninstall()
+            SubprocessSpy._records = []
+            SubprocessSpy._truncated = False
+
+    def test_bytes_cwd_recorded_as_decoded_str(self, tmp_path):
+        SubprocessSpy.install(max_records=100)
+        try:
+            subprocess.run(
+                [sys.executable, "-c", "pass"],
+                cwd=os.fsencode(tmp_path),
+                check=True,
+            )
+            records = SubprocessSpy.get_records()
+            assert len(records) == 1
+            assert records[0]["cwd"] == str(tmp_path)
+        finally:
+            SubprocessSpy.uninstall()
+            SubprocessSpy._records = []
+            SubprocessSpy._truncated = False
+
+    def test_safe_shlex_split_decodes_bytes_shell_string(self):
+        assert SubprocessSpy._safe_shlex_split(b"echo --password=hunter2") == [
+            "echo",
+            "--password=hunter2",
+        ]
+
+    def test_install_coerces_string_none_and_bool_max_records(self, caplog):
+        # String integer coerces cleanly to 100 without warning
+        SubprocessSpy.install(max_records="100")  # type: ignore[arg-type]
+        try:
+            assert SubprocessSpy._max_records == 100
+            subprocess.run([sys.executable, "-c", "pass"], check=True)
+            assert len(SubprocessSpy.get_records()) == 1
+        finally:
+            SubprocessSpy.uninstall()
+            SubprocessSpy._records = []
+            SubprocessSpy._truncated = False
+
+        # None falls back to 5000 with one warning
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="pubrun"):
+            SubprocessSpy.install(max_records=None)  # type: ignore[arg-type]
+        try:
+            assert SubprocessSpy._max_records == 5000
+            warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+            assert len(warnings) == 1
+            subprocess.run([sys.executable, "-c", "pass"], check=True)
+            assert len(SubprocessSpy.get_records()) == 1
+        finally:
+            SubprocessSpy.uninstall()
+            SubprocessSpy._records = []
+            SubprocessSpy._truncated = False
+
+        # Bool falls back to 5000 (not capped at 1)
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="pubrun"):
+            SubprocessSpy.install(max_records=True)
+        try:
+            assert SubprocessSpy._max_records == 5000
+            warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+            assert len(warnings) == 1
+            subprocess.run([sys.executable, "-c", "pass"], check=True)
+            subprocess.run([sys.executable, "-c", "pass"], check=True)
+            assert len(SubprocessSpy.get_records()) == 2
+        finally:
+            SubprocessSpy.uninstall()
+            SubprocessSpy._records = []
+            SubprocessSpy._truncated = False
+
+
 class TestDisableSpyNesting:
     """Tests for nested disable_spy() context managers."""
 

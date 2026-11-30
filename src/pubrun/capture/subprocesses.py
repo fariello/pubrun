@@ -56,6 +56,28 @@ def disable_spy():
 
 logger = logging.getLogger("pubrun")
 
+_DEFAULT_MAX_RECORDS = 5000
+
+
+def _coerce_max_records(raw: Any, default: int = _DEFAULT_MAX_RECORDS) -> int:
+    """Coerce max_records to an int, falling back to default with one warning."""
+    if isinstance(raw, bool):
+        logger.warning(
+            "pubrun: invalid subprocess max_records (%s); using default %d",
+            type(raw).__name__,
+            default,
+        )
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        logger.warning(
+            "pubrun: invalid subprocess max_records (%s); using default %d",
+            type(exc).__name__,
+            default,
+        )
+        return default
+
 _original_popen_init = subprocess.Popen.__init__
 _original_popen_wait = subprocess.Popen.wait
 _original_popen_poll = subprocess.Popen.poll
@@ -350,7 +372,14 @@ class SubprocessSpy:
                     argv_list = []
 
                 kwargs_cwd = kwargs.get("cwd", None)
-                cwd_str = str(kwargs_cwd) if kwargs_cwd else None
+                if not kwargs_cwd:
+                    cwd_str: Optional[str] = None
+                elif isinstance(kwargs_cwd, (bytes, bytearray)):
+                    cwd_str = os.fsdecode(bytes(kwargs_cwd))
+                elif isinstance(kwargs_cwd, os.PathLike):
+                    cwd_str = os.fsdecode(kwargs_cwd)
+                else:
+                    cwd_str = str(kwargs_cwd)
 
                 try:
                     prev_popen_init(self, args, *sys_args, **kwargs)
@@ -522,7 +551,7 @@ class SubprocessSpy:
 
                 return exit_code
 
-            cls._max_records = max_records
+            cls._max_records = _coerce_max_records(max_records)
             cls._records = []
             cls._start_monos = {}
             cls._popen_refs = {}
@@ -838,6 +867,8 @@ class SubprocessSpy:
         verbatim and groups mid-token double-quoted and post-``=`` single-quoted
         spans into single tokens.
         """
+        if isinstance(args, (bytes, bytearray)):
+            args = os.fsdecode(bytes(args))
         if isinstance(args, str):
             use_posix = (sys.platform != "win32") if posix is None else bool(posix)
             if not use_posix:
@@ -848,6 +879,14 @@ class SubprocessSpy:
                 # Unterminated quotes or other parse errors — store raw string
                 return [args]
         elif isinstance(args, (list, tuple)):
-            return [str(a) for a in args]
+            out: List[str] = []
+            for a in args:
+                if isinstance(a, (bytes, bytearray)):
+                    out.append(os.fsdecode(bytes(a)))
+                elif isinstance(a, os.PathLike):
+                    out.append(os.fsdecode(a))
+                else:
+                    out.append(str(a))
+            return out
         else:
             return [str(args)]

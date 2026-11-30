@@ -5,8 +5,13 @@ from pathlib import Path
 
 import pytest
 from pubrun.capture.redaction import (
-    is_secret_key, redact_value, redact_env_vars, redact_argv,
-    DEFAULT_SECRET_REGEX
+    is_secret_key,
+    redact_value,
+    redact_env_vars,
+    redact_argv,
+    format_safe_error_detail,
+    _redact_value_string_heuristics,
+    DEFAULT_SECRET_REGEX,
 )
 
 
@@ -126,6 +131,18 @@ class TestRedactArgv:
         result = redact_argv(argv)
         assert result is not argv
 
+    def test_bytes_and_bytearray_argv_entries_decoded_and_redacted(self):
+        result = redact_argv(["s.py", b"--password=hunter2", b"--token", b"\xff"])
+        assert result == ["s.py", "--password=[REDACTED]", "--token", "[REDACTED]"]
+
+        ba_result = redact_argv(["s.py", bytearray(b"--password=hunter2")])
+        assert ba_result == ["s.py", "--password=[REDACTED]"]
+
+        disabled = redact_argv(
+            ["s.py", b"--password=hunter2"], {"redaction": {"argv_enabled": False}}
+        )
+        assert disabled == ["s.py", "--password=hunter2"]
+
 
 def _env_by_name(env, config=None):
     return {entry["name"]: entry["value"] for entry in redact_env_vars(env, config)}
@@ -208,6 +225,49 @@ class TestValueHeuristics:
         vals = _env_by_name({"NOTE": text})
         assert vals["NOTE"]["value"] == text
         assert redact_argv(["s.py", text]) == ["s.py", text]
+
+    def test_sk_key_with_underscore_hyphen_tail_is_fully_redacted(self):
+        k = "sk-" + "a" * 24
+        assert redact_argv(["s.py", "--note=" + k + "_tail-more"]) == [
+            "s.py",
+            "--note=[REDACTED]",
+        ]
+        assert _redact_value_string_heuristics("key " + k + "_tail-more end") == (
+            "key [REDACTED] end"
+        )
+
+    def test_sk_key_left_boundary_preserves_disk_prefixed_text(self):
+        benign = "disk-" + "a" * 24
+        assert redact_argv(["s.py", benign]) == ["s.py", benign]
+        assert _redact_value_string_heuristics(benign) == benign
+
+    def test_empty_password_uri_credentials_redacted(self):
+        assert redact_argv(
+            [
+                "s.py",
+                "--db=postgres://u:@db/x",
+                "https://deploy99:@git.example.com/o/r",
+                "http://example.com:8080/a@b",
+                "https://user:pw@host/x",
+            ]
+        ) == [
+            "s.py",
+            "--db=postgres://[REDACTED]@db/x",
+            "https://[REDACTED]@git.example.com/o/r",
+            "http://example.com:8080/a@b",
+            "https://user:[REDACTED]@host/x",
+        ]
+
+        vals = _env_by_name({"NOTE": "see https://plainsecret99:@git.example.com/x"})
+        assert vals["NOTE"] == {
+            "representation": "plain",
+            "value": "see https://[REDACTED]@git.example.com/x",
+        }
+
+        assert (
+            format_safe_error_detail(Exception("connect failed postgres://u:@db/x"))
+            == "Exception: connect failed postgres://[REDACTED]@db/x"
+        )
 
     @pytest.mark.parametrize("bad_redaction", [True, False, "invalid", 123, ["a"]])
     def test_non_dict_redaction_section_still_redacts_safely(self, bad_redaction):

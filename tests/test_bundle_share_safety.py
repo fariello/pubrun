@@ -367,6 +367,54 @@ class TestConfigChecksAndRouting:
         assert any(f.member == "runs/r1/config.resolved.json" and f.location == "core.output_dir" for f in rep.findings)
         _assert_no_raw_echo(rep, "leaked-host-42", "/srv/leaked_out")
 
+    def test_case_insensitive_posix_basename_routing(self) -> None:
+        bad_manifest = _safe_manifest()
+        bad_manifest["host"]["hostname"] = "leaked-host-upper"
+        bad_cfg = {"core": {"output_dir": "/srv/leaked_upper_out"}}
+
+        lower_rep = check_bundle_members_share_safe(
+            {
+                "runs/r1/manifest.json": json.dumps(bad_manifest).encode("utf-8"),
+                "runs/r1/config.resolved.json": json.dumps(bad_cfg).encode("utf-8"),
+            }
+        )
+        upper_rep = check_bundle_members_share_safe(
+            {
+                "runs/r1/MANIFEST.JSON": json.dumps(bad_manifest).encode("utf-8"),
+                "runs/r1/Config.Resolved.JSON": json.dumps(bad_cfg).encode("utf-8"),
+            }
+        )
+        assert upper_rep.safe is False
+        lower_sig = sorted((f.location, f.rule_id) for f in lower_rep.findings)
+        upper_sig = sorted((f.location, f.rule_id) for f in upper_rep.findings)
+        assert upper_sig == lower_sig
+        assert any(
+            f.member == "runs/r1/MANIFEST.JSON" and f.location == "host.hostname"
+            for f in upper_rep.findings
+        )
+        assert any(
+            f.member == "runs/r1/Config.Resolved.JSON" and f.location == "core.output_dir"
+            for f in upper_rep.findings
+        )
+        _assert_no_raw_echo(upper_rep, "leaked-host-upper", "/srv/leaked_upper_out")
+
+    def test_non_secret_hashed_env_var_rejected(self) -> None:
+        assert check_manifest_share_safe(_safe_manifest()).safe is True
+
+        m = _safe_manifest()
+        digest = "sha256:" + "a" * 64
+        m["environment"]["variables"].append(
+            {
+                "name": "MY_CUSTOM",
+                "value": {"representation": "hashed", "hash": digest},
+                "source": "process",
+            }
+        )
+        rep = check_manifest_share_safe(m)
+        assert rep.safe is False
+        assert any(f.rule_id == "unredacted_env_var" for f in rep.findings)
+        _assert_no_raw_echo(rep, digest, "MY_CUSTOM")
+
 
 class TestConfigHardening:
     def test_narrower_config_never_disables_default_secrets(self) -> None:
@@ -454,6 +502,40 @@ class TestHomePathsTokensAndKeys:
             {"url1": "postgres://<redacted>@db/app", "url2": "https://[REDACTED]@host/api"}
         )
         assert rep_json.safe is True, rep_json.findings
+
+    def test_pem_end_pgp_and_benign_pem_markers(self) -> None:
+        end_priv = ("A" * 64) + "\n-----END " + "PRIVATE KEY-----"
+        end_rsa = "-----END " + "RSA PRIVATE KEY-----"
+        begin_pgp = "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"
+
+        for payload in (end_priv, end_rsa, begin_pgp):
+            rep = check_text_share_safe(payload)
+            assert rep.safe is False, payload
+            assert any(f.rule_id == "pem_private_key" for f in rep.findings)
+            _assert_no_raw_echo(rep, payload)
+
+        for benign in (
+            "-----BEGIN " + "PUBLIC KEY-----",
+            "-----END " + "CERTIFICATE-----",
+            "Proc-Type: 4,ENCRYPTED",
+        ):
+            rep_safe = check_text_share_safe(benign)
+            assert rep_safe.safe is True, (benign, rep_safe.findings)
+
+    def test_empty_password_uri_credentials_detected_and_redacted_marker_allowed(
+        self,
+    ) -> None:
+        for raw_uri in (
+            "see https://plainsecret99:@git.example.com/x",
+            "see https://token:@github.com/x",
+        ):
+            rep = check_text_share_safe(raw_uri)
+            assert rep.safe is False, raw_uri
+            assert any(f.rule_id == "uri_credentials" for f in rep.findings)
+            _assert_no_raw_echo(rep, raw_uri, "plainsecret99", "token:@")
+
+        rep_allowed = check_text_share_safe("see https://[REDACTED]:@h/x\n")
+        assert rep_allowed.safe is True, rep_allowed.findings
 
     def test_secret_keys_and_unsafe_dict_keys_use_redacted_key_location(self) -> None:
         raw_secret = _fake_tok("ghp_")

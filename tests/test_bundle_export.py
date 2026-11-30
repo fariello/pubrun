@@ -1038,3 +1038,276 @@ def test_degenerate_mismatch_hostnames_do_not_poison_identity_context(tmp_path: 
         methods_text = zf.read("runs/20261128_180000_dgn00001/methods.md").decode("utf-8")
     assert "unknown" in methods_text
     assert "localhost" in methods_text
+
+
+def _update_bundle_manifest_files(
+    zip_path: Path,
+    *,
+    modify_files: Optional[Dict[str, bytes]] = None,
+    add_files: Optional[Dict[str, bytes]] = None,
+) -> bytes:
+    """Return updated bundle_manifest.json bytes with refreshed sizes and SHA-256 digests."""
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        bm = json.loads(zf.read("bundle_manifest.json").decode("utf-8"))
+    if modify_files:
+        for entry in bm["files"]:
+            if entry["path"] in modify_files:
+                payload = modify_files[entry["path"]]
+                entry["size_bytes"] = len(payload)
+                entry["sha256"] = hashlib.sha256(payload).hexdigest()
+    if add_files:
+        for path, payload in add_files.items():
+            bm["files"].append(
+                {
+                    "path": path,
+                    "size_bytes": len(payload),
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                    "role": "manifest",
+                }
+            )
+    return (json.dumps(bm, indent=2) + "\n").encode("utf-8")
+
+
+def test_export_strips_full_pem_private_key_block_from_stdout_log(tmp_path: Path) -> None:
+    run_id = "20261128_180000_pem00001"
+    run_dir = tmp_path / "run_pem"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=True,
+        include_disallowed=False,
+    )
+    key_body = "A" * 64
+    begin_line = "-----BEGIN " + "PRIVATE KEY-----"
+    end_line = "-----END " + "PRIVATE KEY-----"
+    (run_dir / "stdout.log").write_text(
+        f"start\n{begin_line}\n{key_body}\n{end_line}\nend\n",
+        encoding="utf-8",
+    )
+
+    out_path = tmp_path / "pem.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            include_logs=True,
+            ro_crate=False,
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+    vres = verify_bundle(out_path)
+    assert vres.valid is True, vres.errors
+    assert vres.share_safe is True
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        archived_log = zf.read(f"runs/{run_id}/stdout.log").decode("utf-8")
+    assert archived_log.startswith("start\n")
+    assert archived_log.endswith("\nend\n")
+    assert begin_line not in archived_log
+    assert key_body not in archived_log
+    assert end_line not in archived_log
+
+
+def test_verify_rejects_tampered_pem_end_only_stdout_log(tmp_path: Path) -> None:
+    run_id = "20261128_180000_pem00002"
+    run_dir = tmp_path / "run_pem_end"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=True,
+        include_disallowed=False,
+    )
+    base_zip = tmp_path / "base_pem_end.zip"
+    export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=base_zip,
+            include_logs=True,
+            ro_crate=False,
+            created_at_utc=1732800000.0,
+        ),
+    )
+
+    member_path = f"runs/{run_id}/stdout.log"
+    tampered_log = (
+        "start\n" + ("A" * 64) + "\n-----END " + "PRIVATE KEY-----\nend\n"
+    ).encode("utf-8")
+    updated_bm = _update_bundle_manifest_files(
+        base_zip, modify_files={member_path: tampered_log}
+    )
+    tampered_zip = _tamper_zip(
+        base_zip,
+        tmp_path / "tampered_pem_end.zip",
+        modify={
+            member_path: tampered_log,
+            "bundle_manifest.json": updated_bm,
+        },
+    )
+    vres = verify_bundle(tampered_zip)
+    assert vres.errors == ()
+    assert vres.share_safe is False
+    assert vres.valid is False
+    assert any(f.rule_id == "pem_private_key" for f in vres.share_safety_findings)
+
+
+def test_export_redacts_empty_password_uri_in_stdout_log(tmp_path: Path) -> None:
+    run_id = "20261128_180000_uri00001"
+    run_dir = tmp_path / "run_empty_pw_uri"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=True,
+        include_disallowed=False,
+    )
+    (run_dir / "stdout.log").write_text(
+        "clone https://deploy99:@git.example.com/org/repo\n",
+        encoding="utf-8",
+    )
+
+    out_path = tmp_path / "empty_pw_uri.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            include_logs=True,
+            ro_crate=False,
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+    vres = verify_bundle(out_path)
+    assert vres.valid is True, vres.errors
+    assert vres.share_safe is True
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        archived_log = zf.read(f"runs/{run_id}/stdout.log").decode("utf-8")
+    assert "deploy99" not in archived_log
+    assert "https://[REDACTED]@git.example.com" in archived_log
+
+
+def test_verify_rejects_tampered_uppercase_manifest_member(tmp_path: Path) -> None:
+    run_id = "20261128_180000_upr00001"
+    run_dir = tmp_path / "run_upper"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=False,
+        include_disallowed=False,
+    )
+    base_zip = tmp_path / "base_upper.zip"
+    export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=base_zip,
+            ro_crate=False,
+            created_at_utc=1732800000.0,
+        ),
+    )
+
+    with zipfile.ZipFile(base_zip, "r") as zf:
+        safe_mf = json.loads(zf.read(f"runs/{run_id}/manifest.json").decode("utf-8"))
+    unsafe_mf = copy.deepcopy(safe_mf)
+    unsafe_mf["host"]["hostname"] = "leaked-upper-host-99"
+    upper_member = f"runs/{run_id}/MANIFEST.JSON"
+    upper_bytes = (json.dumps(unsafe_mf, indent=2) + "\n").encode("utf-8")
+    updated_bm = _update_bundle_manifest_files(
+        base_zip, add_files={upper_member: upper_bytes}
+    )
+    tampered_zip = _tamper_zip(
+        base_zip,
+        tmp_path / "tampered_upper.zip",
+        modify={"bundle_manifest.json": updated_bm},
+        add={upper_member: upper_bytes},
+    )
+    vres = verify_bundle(tampered_zip)
+    assert vres.errors == ()
+    assert vres.share_safe is False
+    assert vres.valid is False
+    assert any(
+        f.member == upper_member and f.location == "host.hostname"
+        for f in vres.share_safety_findings
+    )
+
+
+def test_verify_rejects_tampered_hashed_custom_env_var_without_integrity_error(
+    tmp_path: Path,
+) -> None:
+    run_id = "20261128_180000_hsh00001"
+    run_dir = tmp_path / "run_hashed_env"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=False,
+        include_disallowed=False,
+    )
+    base_zip = tmp_path / "base_hashed_env.zip"
+    export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=base_zip,
+            ro_crate=False,
+            created_at_utc=1732800000.0,
+        ),
+    )
+
+    mf_member = f"runs/{run_id}/manifest.json"
+    with zipfile.ZipFile(base_zip, "r") as zf:
+        mf_doc = json.loads(zf.read(mf_member).decode("utf-8"))
+    mf_doc["environment"]["variables"].append(
+        {
+            "name": "MY_CUSTOM",
+            "value": {"representation": "hashed", "hash": "sha256:" + "a" * 64},
+            "source": "process",
+        }
+    )
+    tampered_mf = (json.dumps(mf_doc, indent=2) + "\n").encode("utf-8")
+    updated_bm = _update_bundle_manifest_files(
+        base_zip, modify_files={mf_member: tampered_mf}
+    )
+    tampered_zip = _tamper_zip(
+        base_zip,
+        tmp_path / "tampered_hashed_env.zip",
+        modify={
+            mf_member: tampered_mf,
+            "bundle_manifest.json": updated_bm,
+        },
+    )
+    vres = verify_bundle(tampered_zip)
+    assert vres.errors == ()
+    assert vres.share_safe is False
+    assert vres.valid is False
+    assert any(f.rule_id == "unredacted_env_var" for f in vres.share_safety_findings)
+
+
+def test_export_with_remote_url_sensitive_keys_regex_succeeds_and_validates_schema(
+    tmp_path: Path,
+) -> None:
+    run_id = "20261128_180000_url00001"
+    run_dir = tmp_path / "run_remote_url_regex"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=False,
+        include_disallowed=False,
+    )
+    out_path = tmp_path / "remote_url_regex.zip"
+    cfg = {"redaction": {"sensitive_keys_regex": "remote_url"}}
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            ro_crate=False,
+            created_at_utc=1732800000.0,
+        ),
+        config=cfg,
+    )
+    assert res.share_safe is True
+    vres = verify_bundle(out_path, config=cfg)
+    assert vres.valid is True, vres.errors
+    assert vres.share_safe is True
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        archived_mf = json.loads(zf.read(f"runs/{run_id}/manifest.json").decode("utf-8"))
+    jsonschema.validate(instance=archived_mf, schema=_MANIFEST_SCHEMA)
+    assert archived_mf["git"]["remote_url"] == {"representation": "redacted"}

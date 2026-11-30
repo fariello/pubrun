@@ -42,6 +42,10 @@ from pubrun.capture.redaction import (
 )
 
 _EXT_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+_PEM_PRIVATE_KEY_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?"
+    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)"
+)
 
 
 def _bump(counts: Dict[str, int], category: str, delta: int = 1) -> None:
@@ -105,6 +109,9 @@ def _scrub_string(
         return updated
 
     result = _apply_marker_safe(result, _sub_bearer)
+
+    result, pem_count = _PEM_PRIVATE_KEY_BLOCK_RE.subn(REDACTED, result)
+    _bump(counts, "tokens", pem_count)
 
     for _rule_id, pat in _HIGH_CONFIDENCE_TOKEN_REGEXES:
         def _sub_token(seg: str, _pat: Any = pat) -> str:
@@ -186,6 +193,8 @@ def _redact_multiline_diagnostic(
     """Apply diagnostic secret redaction + bundle scrubbing line-by-line, preserving line endings."""
     if not text:
         return text
+    text, pem_count = _PEM_PRIVATE_KEY_BLOCK_RE.subn(REDACTED, text)
+    _bump(counts, "tokens", pem_count)
     out_parts: List[str] = []
     for raw_line in text.splitlines(keepends=True):
         if raw_line.endswith("\r\n"):
@@ -316,7 +325,7 @@ def _scrub_json_tree(
 
             new_k = _scrub_dict_key(
                 k,
-                out,
+                {**dict.fromkeys(kk for kk in obj if isinstance(kk, str)), **out},
                 identity=identity,
                 counts=counts,
                 in_schema_object=in_schema_object,
@@ -331,6 +340,9 @@ def _scrub_json_tree(
                     or _is_safe_redacted_value(v)
                 ):
                     out[new_k] = v
+                elif in_schema_object and isinstance(v, dict) and "representation" in v:
+                    out[new_k] = {"representation": "redacted"}
+                    _bump(counts, "secret_keys")
                 else:
                     out[new_k] = "[REDACTED]"
                     _bump(counts, "secret_keys")
@@ -512,6 +524,9 @@ def redact_manifest_for_bundle(
             ru = git_info["remote_url"]
             if _is_safe_redacted_value(ru):
                 pass
+            elif _is_bundle_secret_key("remote_url", config) or _is_bundle_secret_key("value", config):
+                git_info["remote_url"] = {"representation": "redacted"}
+                _bump(counts, "git_remote")
             elif (
                 isinstance(ru, dict)
                 and ru.get("representation") == "plain"
