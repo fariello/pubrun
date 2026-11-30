@@ -2,8 +2,8 @@
 
 - Subject-Id: vyqd2t
 - Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewed-At: 2026-11-30
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -117,3 +117,71 @@ AW-REVIEW: DONE
 | ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
 |---|---|---|---|---|---|---|---|---|
 | PR-001 | MEDIUM | IN-SCOPE | R2 `IPD-S408` | `ll3flk` OQ-01 resolved 2026-11-29 (Option 1); `aw ipd coverage vyqd2t` passed | Round 1 blocker cleared: `ll3flk` OQ-01 is resolved, `aw ipd coverage vyqd2t` passes, and stale prose in `vyqd2t` referencing OQ-01 as open was updated. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated `vyqd2t` prose, refreshed coverage, and cleared `PR-001` (recommendation strength: `very strong`). |
+
+
+## Round 3
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-usecase-00-vyqd2t-close-use-case-gaps-across-hpc-exec-labels-tui-and-examples.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and Section 11.1 code-citation rules. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, `findings: 0`) and `aw ipd coverage vyqd2t` reported ready before edits. Expanded acronyms on first use (HPC, TUI, IPDs, PBS, LSF, SGE, API, ML, CI, RSS, CPU, RNG), normalized code and heading citations in Deferred items (UC-09, UC-10, UC-12), tightened Completion criteria for `pubrun ui` / TUI prune and `tracked_run(label=...)`, and strengthened the Honesty rule with explicit `MUST`. Requirement 12: the existing Mermaid `flowchart LR` in Goal matches the four children, the `executed:ll3flk` dependency edge, and retirement into `vyqd2t`.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `- Scope-Paths:` & `## Child IPDs` rows 02, 03 | Omitted `docs/configuration.md`, `tests/conftest.py` (from `1vjfcg`) and `tests/test_tui_widgets.py`, `__main__.py::_serialize_run_info`, `-F` (from `ogpfbh`) | Added all three missing paths to `- Scope-Paths:` (29-path exact union) and updated rows 02 and 03 | PR-301; R2 / R7 accuracy |
+| `## Goal`, `## Completion criteria`, `## Deferred` | Unexpanded acronyms (HPC, IPDs, PBS, LSF, SGE, API, ML, CI, RSS, CPU, RNG); `pubrun ui` grouped with crash-diagnosis root cause; comma-separated quote citation in UC-09, module-only allowlist in UC-10, quote form for heading in UC-12 | Expanded acronyms on first use; distinguished `inspect`/`show` crash diagnosis from `ui` reconciliation verdict and TUI prune/delete; applied Section 11.1 citation forms (`runner.py` quote, `export.py::_read_allowlisted_regular_file`, `TODO.md#Removed from Roadmap`) | PR-303; Requirements 1, 5, 11 and Section 11.1 |
+| `## Cross-IPD validation` & `## Required tests / validation` | Present-tense `"OQ-01 decides"`; `1vjfcg` overlap covered only E-01; `ogpfbh` overlap covered only E-03; omitted three-platform `mypy` and `tests/test_tui_widgets.py` | Past-tense `"decided (Option 1)"`; updated `1vjfcg` (E-01, E-02, E-04) and `ogpfbh` (E-03, E-04) overlap lists with explicit child ownership; aligned validation summary with children's `pytest` and three-platform `mypy` checks | PR-302, PR-303; R7 cross-plan consistency |
+| `## Approval and execution gate` | Honesty rule used declarative "pastes" / "paste" | Strengthened with hard `MUST` wording | PR-303; S7 gate contract |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| None | - | No unresolved proofreading ambiguity remains after Round 3 revisions. | None | None | very strong |
+
+### Step R1
+
+- Checked: every file, symbol, heading, backlog carrier, spec, and sibling plan cited by `vyqd2t`:
+  - All four child IPDs in Set `a1128-usecase` (`ll3flk`, `1vjfcg`, `ogpfbh`, `iuo5kh`, all `- Status: reviewed`, `- Readiness: go-pending-approval`) and their latest review records.
+  - Code and doc citations: `src/pubrun/reconcile/base.py::ADAPTER_ENTRY_POINT_GROUP:24`, `src/pubrun/exec_wrapper/runner.py:922` (`"Propagate PUBRUN_PARENT_RUN_ID to child without mutating wrapper os.environ"`), `src/pubrun/bundle/export.py::_read_allowlisted_regular_file:269`, `README.md:204` (Windows support note), `docs/configuration.md:221` (`[capture.resources]` `scope` row), `docs/architecture.md#20. Non-Goals:316`, `docs/architecture.md#22. Guiding Principles and Design Decisions:375`, `TODO.md#Removed from Roadmap:49`, `docs/functional_spec.md#14.3 Deferred APIs (Future Work):867`, `examples/verify_all.py`, and approved spec `.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`.
+  - Open backlog carriers: `.aw/records/backlog/open/20261129-a1128-usecase-01-fw6yj1-pbs-lsf-sge-reconcile-adapters.backlog.md`, `.aw/records/backlog/open/20261129-a1128-usecase-01-nifmdx-windows-process-tree-sampling.backlog.md`, `.aw/records/backlog/open/20261129-a1128-usecase-01-nwua8b-register-metadata-seed-apis.backlog.md`.
+  - Cross-Set pending plans referenced in `## Cross-IPD validation`: `scycky`, `jgjmr4`, `h3m06z`, `cs3zg3`, `3x0j7d`, `26vvpj`, `yr2aww`, `499yzi`, `dri5dn`, `ycln5u` (all confirmed present under `.aw/records/plans/pending/`).
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-04` <-> `V-01`..`V-04`), typed child-tracking rows (`IPD-S407`: all four `CONFIRM <id6> REACHED executed` rows conform, rows 4 -> 4), exact child filenames in `E-*`, `## Child IPDs`, and `V-*`, `- Scope-Paths:` 29-path exact union against all four children (PR-301), concrete verification commands in `V-01`..`V-04`, deferred obligation carriers (`fw6yj1`, `nifmdx`, `nwua8b`, and two `Carrier-Declined`), and the five-point orchestrator execution contract (PR-303).
+- Coverage check (`IPD-S408`):
+  - Pre-pass: `aw ipd coverage vyqd2t` reported ready for review.
+  - Attempt 1 (after Round 3 edits): `aw ipd coverage --no-commit vyqd2t` exited `0` (`Orchestrator vyqd2t is ready for review.`, fingerprint `e932504cfc38`, `- Coverage: pass`). Rows: 4 -> 4.
+
+### Step R7
+
+- Checked: Set-wide consistency across `vyqd2t` and its four recently re-reviewed children (`ll3flk`, `1vjfcg`, `ogpfbh`, `iuo5kh`), including dependencies (`ogpfbh` depends on `executed:ll3flk`; `ll3flk`, `1vjfcg`, and `iuo5kh` have `none`), Scope-Paths union, child summaries, completion criteria, validation suites, and cross-Set sibling overlap rules.
+- Found and fixed: `vyqd2t` lagged behind Round 2 additions in `1vjfcg` (`docs/configuration.md`, `tests/conftest.py`, E-02/E-04 overlaps with `h3m06z`/`cs3zg3`) and `ogpfbh` (`tests/test_tui_widgets.py`, `__main__.py::_serialize_run_info`, `-F`, E-04 overlaps with `499yzi`/`dri5dn`/`ycln5u`/`h3m06z`), plus `ll3flk` OQ-01 stale present tense and `pubrun ui` completion-criterion precision (PR-301, PR-302, PR-303).
+
+### Step S5
+
+- Checked: `## Open questions` in `vyqd2t` (none) and all four children (`ll3flk` OQ-01 resolved 2026-11-29 by user via `/askme` with Option 1; `1vjfcg`, `ogpfbh`, and `iuo5kh` have none), carriers on all five deferred findings (UC-08..UC-12), and Round 3 findings `PR-301`..`PR-303` (all Low remediation risk and fixed in place; all decisions reversible `yes`). Zero open or blocking questions remain for the human.
+
+### Step S6
+
+- Checked: Round 3 modified `- Scope-Paths:` (adding `docs/configuration.md`, `tests/conftest.py`, and `tests/test_tui_widgets.py`), triggering a second pass per S6 rule 1. Second pass re-read the entire revised `vyqd2t` (lines 1-175), confirmed all 29 `- Scope-Paths:` entries match the exact union of the four children, verified zero stale references remain (`"OQ-01 decides"`, `"root cause in ... pubrun ui"`, `"sibling overlap rule for E-01"`), confirmed `aw ipd coverage --no-commit vyqd2t` passed with fingerprint `e932504cfc38`, and confirmed no new findings or ambiguities were introduced. `aw ipd lint --phase review-finalize --agent` and `aw check plans` will be verified before committing.
+
+AW-REVIEW: DONE
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-301 | MEDIUM | IN-SCOPE | R2 / R7 Scope-Paths union & Child table | `vyqd2t:7,92-93`; `1vjfcg:7` (`docs/configuration.md`, `tests/conftest.py`); `ogpfbh:7` (`src/pubrun/__main__.py`, `tests/test_tui_widgets.py`) | Round 2 reviews of `1vjfcg` and `ogpfbh` added `docs/configuration.md`, `tests/conftest.py`, `src/pubrun/__main__.py`, and `tests/test_tui_widgets.py` to child scopes, leaving `vyqd2t`'s `- Scope-Paths:` union and `## Child IPDs` rows 02 and 03 out of sync with its children. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `docs/configuration.md`, `tests/conftest.py`, and `tests/test_tui_widgets.py` to `vyqd2t` `- Scope-Paths:` (29-path exact union) and updated Child IPDs rows 02 and 03 (including `__main__.py::_serialize_run_info` and `-F`). Recommendation strength: very strong. |
+| PR-302 | MEDIUM | IN-SCOPE | R7 Cross-IPD sibling overlaps | `vyqd2t:110-112`; `1vjfcg:69` (E-01, E-02, E-04 overlaps with `h3m06z`, `3x0j7d`, `26vvpj`, `cs3zg3`); `ogpfbh:47` (E-04 overlaps with `499yzi`, `dri5dn`, `ycln5u`, `h3m06z`); `ll3flk:215` (OQ-01 resolved) | `## Cross-IPD validation` still used present tense `"OQ-01 decides"`, listed only `E-01` for `1vjfcg` (omitting `E-02` `exec` preflight and `E-04` docs overlaps), and listed only `E-03` for `ogpfbh` (omitting its `E-04` TUI `actions.py`/`details.py` overlaps). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated all three overlap bullets under their owning child id6 to match current child overlap rules and past-tense OQ-01 resolution; verified `aw ipd coverage --no-commit vyqd2t` passes. Recommendation strength: strong. |
+| PR-303 | LOW | IN-SCOPE | P / R1 / R2 Writing, citations, completion criteria & validation parity | `vyqd2t:38-42,98-101,116-124,134,172`; `ll3flk:118,177` (`pubrun ui` shows reconciliation verdict, not crash diagnosis); `src/pubrun/bundle/export.py::_read_allowlisted_regular_file:269`; `TODO.md#Removed from Roadmap:49` | Acronyms (HPC, IPDs, PBS, LSF, SGE, API, ML, CI, RSS, CPU, RNG) were unexpanded on first use; Completion criteria grouped `pubrun ui` with crash diagnosis (owned by `ycln5u`) and omitted TUI prune/delete and `tracked_run(label=...)`; Deferred citations deviated from Section 11.1 forms; Required tests omitted children's three-platform `mypy` checks; gate Honesty rule lacked hard `MUST`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Expanded acronyms on first use, aligned Completion criteria and Required tests with the four children, normalized UC-09/UC-10/UC-12 citations to Section 11.1 forms, and added `MUST` to the gate Honesty rule. Recommendation strength: strong. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-301 | Sync `vyqd2t` `- Scope-Paths:` and Child table with Round 2 child additions? | Yes; add `docs/configuration.md`, `tests/conftest.py`, and `tests/test_tui_widgets.py` and update rows 02 and 03 | Leave stale union in orchestrator | `vyqd2t` gate item 2 defines `- Scope-Paths:` as the exact union of child paths; `1vjfcg:7` and `ogpfbh:7` now declare those files | yes |
+| D-302 | Sync `## Cross-IPD validation` overlap list with `1vjfcg` E-02/E-04 and `ogpfbh` E-04 overlaps? | Yes; keep every overlap explicitly owned by its child id6 | Leave only Round 1 overlaps | Keeps Set-level cross-plan reference aligned with child plans (`1vjfcg:69`, `ogpfbh:47`) without introducing uncovered orchestrator work (`aw ipd coverage` passed) | yes |
+| D-303 | Clarify `pubrun ui` completion criterion to distinguish reconciliation verdict from crash diagnosis? | Yes; name `inspect`/`show` for crash diagnosis and `ui` for reconciliation verdict plus TUI prune/delete | Keep umbrella wording | `ll3flk:118,177` explicitly defers TUI crash diagnosis to `ycln5u` E-02 and assigns TUI prune/delete to `ll3flk` E-03 | yes |
