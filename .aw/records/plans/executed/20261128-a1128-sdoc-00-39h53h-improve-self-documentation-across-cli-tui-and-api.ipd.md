@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: none
 - Item-Dependencies: executed:3x0j7d, executed:ykk38s, executed:499yzi, executed:x4ggi3
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,12 +19,12 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: 39h53h
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-sdoc reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 3x0j7d, ykk38s, 499yzi, x4ggi3.
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203
 - 2026-11-30 coverage pass (aw oc run): fingerprint 927a02915fa3, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -42,6 +42,9 @@ Coordinate four focused child Implementation Plan Documents (IPDs) that close ei
 This orchestrator performs no implementation work itself. The runner retires it once all four child IPDs reach `executed`.
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. This orchestrator performs no direct repository edits; all work is delegated to the four child IPDs listed in `## Child IPDs, sequence, and dependencies`. Accepted execution states: blocked, failed, pending, performed; terminal gate demands `performed`.
 
