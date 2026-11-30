@@ -3,7 +3,7 @@
 - Subject-Id: piuxhc
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -161,5 +161,122 @@ AW-REVIEW: AGAIN
 ### Step S6
 
 - Checked: Round 2 changed wording and citations only. No E-item, V-item, Scope-Path, or dependency changed. Ready to finalize.
+
+AW-REVIEW: DONE
+
+## Round 3
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-edge-02-piuxhc-harden-capture-redaction-file-provenance-dir-fingerprint-and.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12, spec Section 11.1 citation conventions, and structural preservation constraints. Working tree was clean at start (`git status --short` empty), so pre-review snapshot commit was skipped unchanged. Preflight `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 2 `IPD-Z603` info advisories). Found bare line-number citations (`docs/configuration.md:202`, `docs/api.md:465-466`, `reproducibility.py:4456`, `default.toml:215`, `schemas/manifest.schema.json:1433-1438`, `tracker.py:2445-2470`, `docs/manifest.md:288`, `.github/workflows/ci.yml:257-262`), unquoted Mermaid labels containing semicolons/commas, ambiguous `"and None gives mode == 'filtered'"` phrasing in E-04 item 6 (`PR-018`), non-pointer test-function-name phrasing in V-03 and V-06, missing no-dash rule in E-08 and missing `grep` exit-1 note in V-08 (`PR-023`), and `- Size assessment: standard` despite two `IPD-Z603` advisories (`PR-024`).
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `## Goal` diagrams | Unquoted Mermaid node labels with commas and semicolons | Quoted Mermaid node labels preserving exact wording | Technical writing req 12; Mermaid syntax safety (`PR-024`) |
+| `E-01`, `V-01`, `## Findings` (`EC-03`, `EC-11`), `## Deferred` | Omitted `import os`, `bytearray` support, safe `match.groupdict().get("q") or ""` in `_replace_kv`, embedded-JSON test; stale `gjtlc8` E-01 refs | Specified `import os`, `os.fsdecode(bytes(arg))`, `match.groupdict().get("q") or ""`, embedded-JSON diagnostic test; updated `gjtlc8` refs to E-01/E-02/E-03 | R1/R4 correctness & R7 cross-plan consistency (`PR-016`, `PR-021`) |
+| `E-02`, `V-02` | `format_safe_error_detail(exc)` without config; omitted `observation_time = "at_close"`, `hash_algorithm = None`, and flush-only error case | Passed `getattr(self._run, "config", None)`, specified schema fields across all levels, added flush-only test case | R1/R4 schema & redaction completeness (`PR-017`) |
+| `E-03`, `V-03` | No `_WalkOutcome` change field distinct from `error_detail`; symlink check only inside `res_status == "sampled"` | Added `_WalkOutcome` change field handled before `error_detail` and pre-dispatch `res.get("is_symlink") is True` check; pointer phrasing in V-03 | R1/R4 completeness & R2 (`PR-019`, `PR-024`) |
+| `E-04`, `V-04` | Ambiguous `"and None gives mode == 'filtered'"`; unstated precedence between invalid `mode` and `depth = "off"` | Explicit `{"capture": {"environment": {"mode": None}}}` vs `get_environment(None)` (`failed`); explicit `mode`-before-`depth` precedence matching Diagram 1 | Technical writing req 5 & R1 (`PR-018`) |
+| `E-06`, `V-06` | `limit + 1` in items 1-2 vs `cap + 1 chunk` in item 3; bare `builtins.open` patch phrasing | Explicit `min(chunk_size, limit + 1 - bytes_read)` and `monkeypatch.setattr(builtins, "open", ...)` (or `raising=False`); pointer phrasing in V-06 | R1/R2 executability (`PR-020`, `PR-024`) |
+| `E-05`, `E-08`, `V-05`, `V-08`, `## Findings` (`EC-19`), `## Deferred`, `## Approval and execution gate` | Omitted `test_security_hardening.py`, `test_hook_ownership_rollback.py`, `--no-cov -p randomly`; omitted `docs/api.md` `verify_digest` bullet and E-08 no-dash rule; stale `ohej4n` E-01 ref; `- Size assessment: standard` | Added missing test suites and `--no-cov -p randomly`, added `verify_digest` bullet and no-dash rule, fixed `ohej4n` E-02 ref, anchored citations, set `- Size assessment: exception` with rationale | R4 CI/doc parity, R7, Section 11.1, R6 (`PR-021`, `PR-022`, `PR-023`, `PR-024`) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-edge`, `- Order: 2`, `- Item-Dependencies: none`), 14 `- Scope-Paths:`, 8 E-items in 3 task groups, orchestrator `q0ncqb`.
+
+1. Yes: changes `environment` section behavior on unrecognized mode, directory `evidence_strength` when no content is sampled, `pubrun.open()` failed-output records, and `pubrun.register_*` NUL-path validation.
+2. No: touches no commit, merge, worktree, leak-sanitizer, or sandbox code (does harden security-critical capture redaction).
+3. Yes: 8 E-items across 3 task groups spanning 6 production modules (`redaction.py`, `invocation.py`, `file_io.py`, `core.py`, `dir_fingerprint.py`, `environment.py`), 3 doc files, and 5 test files.
+4. Yes: `- Scope-Paths:` lists all 14 modified files accurately.
+5. Yes: redaction or environment-mode regressions can leak secrets into shareable manifests or fail silently on corrupted outputs.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: every cited file, symbol, schema, doc, and sibling plan directly in the workspace:
+  - `src/pubrun/capture/redaction.py`: imports (`1-6`, no `import os`), `redact_argv:322-393`, `_DIAG_URI_USERPASS_RE:397-399`, `_DIAG_URI_TOKEN_RE:400-402`, `_DIAG_VAL_SUBPATTERN:404`, `_DIAG_KV_EQ_RE:405-410`, `_DIAG_KV_COLON_RE:411-416`, `_redact_diagnostic_message:456-475` (confirms `_replace_kv` at lines 466-473 is shared by `_DIAG_KV_EQ_RE` and `_DIAG_KV_COLON_RE`, and `_redact_value_string_heuristics` runs at line 463 before `_DIAG_KV_COLON_RE`).
+  - `src/pubrun/capture/invocation.py`: `get_invocation:178-456` (script SHA-256 loop `247-255`, MD5 loop `364-384`, bare `open()` calls).
+  - `src/pubrun/capture/file_io.py`: `hash_file_checked:628-993`, `sample_hash_file_checked:1014-1400`, `_validate_registration_args:1422-1490`, `_inspect_local_target:2083-2450` (hard-coded `"sampled_content"` at line 2296), `ProvenanceFileProxy.close:3433-3458`, `_register_provenance:3472-3602`.
+  - `src/pubrun/core.py`: `_validate_file_registration_args:1400-1436`, `register_file`/`register_input`/`register_output:1438-1640`, `open:1643-1690` (decodes `bytes` at lines 1681-1682).
+  - `src/pubrun/capture/dir_fingerprint.py`: `_WalkOutcome:183-198`, `_walk_directory_bounded:243-350`, `fingerprint_directory:419-800` (lines 571-586, 637-744, 783-791).
+  - `src/pubrun/capture/environment.py`: `_allowlist_patterns:8-12`, `get_environment:15-54` (confirms no `logging` import today, defaults to `"full"`, checks `mode == "off" or cfg.get("depth") == "off"`).
+  - Docs & schema: `docs/configuration.md:143-150,195-203,259-282`, `docs/api.md:445-505` (confirms `verify_digest` bullet at line 452 also hard-codes `"sampled_content"` for `dir_fingerprint_v1`), `docs/manifest.md:282-300,539-560`, `schemas/manifest.schema.json:1421-1451,2858-2905`.
+  - Tests: `tests/test_file_io_provenance.py:225-288` (`_spy_open(*args, **kwargs)`), `tests/test_file_registration.py:605-650` (`_counting_open(file, *args, **kwargs)`), `tests/test_dir_fingerprint.py:150-185,605-650` (`empty_dir` asserts `"sampled_content"`; `max_content_files=0` does not), `tests/test_config_capture_modes.py:347-420`, `tests/test_capture_engines.py:18-71`, `tests/test_security_hardening.py:14,185-230`, `tests/test_hook_ownership_rollback.py:18,29-105`.
+- Found: `PR-016`, `PR-017`, `PR-018`, `PR-019`, `PR-020`, `PR-021`, `PR-023`, `PR-024`.
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-08` mapped 1:1 to `V-01`..`V-08`, `Highest E allocated: 08`), `- Scope-Paths:` completeness (all 14 paths match), `- Item-Dependencies: none`, five-clause execution contract in `## Approval and execution gate`, runtime-demonstration reachability (all V-items demand diffs, pytest outputs, mypy outputs, or grep checks reachable through E-01..E-08), and non-binding test-name pointer convention.
+- Found: `PR-020` (read-cap wording and `builtins.open` patch phrasing), `PR-022` (missing `test_security_hardening.py`, `test_hook_ownership_rollback.py`, `--no-cov -p randomly`), `PR-024` (pointer phrasing in V-03/V-06).
+- Verified finalize lint after revisions: `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, 0 errors, 0 warnings, 2 `IPD-Z603` info advisories).
+
+### Step R3
+
+- Checked: security and privacy across all six code changes. E-01 closes quoted-key, escaped-quote, and `bytes` argv redaction bypasses plus quadratic regex DoS in `_DIAG_URI_*` while preserving `_replace_kv` safety on `key=val` diagnostics (`PR-016`). E-02 passes `self._run.config` into `format_safe_error_detail` so custom secret patterns apply on failed output close (`PR-017`). E-04 fails closed on unrecognized environment modes without reading `os.environ` or echoing raw values into the manifest. E-03 narrows symlink TOCTOU across both `scandir` and all `sample_hash_file_checked` statuses (`PR-019`). E-07 prevents FIFO blocking via `O_NONBLOCK` without breaking `builtins.open` tests. No unaddressed security issues remain.
+
+### Step R4
+
+- Checked: A (correctness/data integrity: `_replace_kv` `IndexError` prevented in `PR-016`, schema fields on failed close in `PR-017`, `_WalkOutcome` change field and pre-dispatch symlink check in `PR-019`, `mode`-before-`depth` in `PR-018`, bounded `min(...)` reads in `PR-020`), C (reuses `os.fsdecode`, `format_safe_error_detail`, `builtins.open` opener, `FileIoBudgetTracker`), D (anti-regression: confirmed `empty_dir` stays `"sampled_content"`, `builtins.open` patches forward `**kwargs`, `test_security_hardening.py` and `test_hook_ownership_rollback.py` added in `PR-022`), E (CI parity with `--no-cov -p randomly`, 3-platform `mypy`, skip reporting, matrix note), F (KISS, Python 3.8 stdlib-only lazy modules), right-sizing (8 focused E-items; `- Size assessment: exception` documented in `PR-024`), and spec/doc sync (`docs/api.md` `verify_digest` bullet and E-08 no-dash rule added in `PR-023`).
+
+### Step R5
+
+- Checked: all eight reviewer personas against the revised plan:
+  - QA / QC: caught `_replace_kv` `IndexError` on `_DIAG_KV_EQ_RE` (`PR-016`), missing schema fields on failed output close (`PR-017`), ambiguous `None` test in E-04 (`PR-018`), and missed symlink outcomes in E-03 (`PR-019`).
+  - Testing & regression: added `test_security_hardening.py`, `test_hook_ownership_rollback.py`, `--no-cov -p randomly` (`PR-022`), embedded-JSON diagnostic test (`PR-016`), and flush-only failure test (`PR-017`).
+  - UI / UX: aligned `docs/api.md` `verify_digest` bullet alongside directory paragraph and added E-08 no-dash rule (`PR-023`).
+  - Architect: clean `_WalkOutcome` change field vs `error_detail`, consistent `bytes`/`bytearray` decoding with `gjtlc8`, and clean `mode`-before-`depth` validation.
+  - Software engineer: explicit `import os` in `redaction.py`, `min(chunk_size, limit + 1 - bytes_read)` bound, and `builtins.open` monkeypatch accuracy (`PR-016`, `PR-020`).
+  - Power user / HPC operator: failed NFS/quota flush or close is reliably recorded as `failed`/`unavailable`, and FIFO swaps cannot hang hashing.
+  - Novice: clear diagrams and plain-language docs; misconfigured `[capture.environment].mode` surfaces cleanly in top-level `capture_state.detail`.
+  - Stakeholder: `CHANGELOG.md` declined per release-notes policy; whole-Set verification stays with `386ej4`.
+
+### Step R6
+
+- Checked: decomposition and splitting (`IPD-Z603` info advisories: 8 E-items vs guidance 5; 14 work Scope-Paths vs guidance 8). Splitting is NOT recommended: `piuxhc` is already Order 02 of Set `a1128-edge` (referenced by orchestrator `q0ncqb` and `386ej4`), 8 of 14 Scope-Paths are test and doc files, and each E-item maps cleanly to one module or one doc/validation pass. Updated `- Size assessment: exception` with `- Cohesion rationale:` (`PR-024`, Decision `D-5`).
+
+### Step R7
+
+- Checked: Set `a1128-edge` orchestrator `q0ncqb` and child `386ej4` (`- Item-Dependencies: ..., executed:piuxhc, ...`), plus cross-Set overlapping plans `gjtlc8` (`a1128-bugs` Order 03), `ohej4n` (`a1128-bugs` Order 02), `15v5mh` (`a1128-memres` Order 03), `skc8er` (`a1128-memres` Order 00), and `hs7ist` (`a1128-compat` Order 03).
+- Found and fixed: updated stale `gjtlc8` references (`E-01` Change 3 for `redact_argv` `bytes`/`bytearray`, `E-01` Change 2 for `_DIAG_URI_TOKEN_RE` `:?` without widening `_DIAG_URI_USERPASS_RE`, `E-02` for `_extract_inline_code`, `E-03` for `subprocesses.py`) and updated stale `ohej4n` `BUG-13` reference from E-01 to E-02 (`PR-021`). Verified `15v5mh` E-03 (`_walk_directory_bounded` bounded top-k) composes cleanly with `piuxhc` E-03's pre-`scandir` `lstat` re-check.
+
+### Step S5
+
+- Checked: `## Open questions` is `None.`. Every Round 3 finding (`PR-016`..`PR-024`) had Low overall Remediation Risk and was fixed in place from repository evidence. All 5 Round 3 decisions are reversible (`Reversible: yes`). Zero blocking or human-only questions remain; required lane outcome JSON carries `"questions": []`.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-016 | HIGH | IN-SCOPE | R1 / R4 / EC-11 | `src/pubrun/capture/redaction.py:1-6`, `:405-416`, `:463`, `:466-473` (`_replace_kv`, `_DIAG_KV_EQ_RE`, `_DIAG_KV_COLON_RE`) | `_replace_kv` is shared by `_DIAG_KV_EQ_RE` (no `q` group) and `_DIAG_KV_COLON_RE` (adds `(?P<q>["']?)`), so `match.group("q")` would raise `IndexError` on every `key=val` diagnostic; `redaction.py` lacks `import os` and `gjtlc8` E-01 also decodes `bytearray`; bare `'{"api_key": "abc123"}'` hits `_redact_value_string_heuristics` instead of `_DIAG_KV_COLON_RE`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01 and V-01 to specify `import os`, `os.fsdecode(bytes(arg))`, `q = match.groupdict().get("q") or ""` in `_replace_kv`, and an embedded-JSON test (`'failed: {"api_key": "abc123"}'`) alongside `key=value` (recommendation strength: `very strong`). |
+| PR-017 | HIGH | IN-SCOPE | R1 / R4 / EC-04 | `src/pubrun/capture/file_io.py:3433-3458` (`ProvenanceFileProxy.close`), `:3514-3570` (`_register_provenance`); `schemas/manifest.schema.json:2858-2905` | E-02 item 2 omitted passing `getattr(self._run, "config", None)` to `format_safe_error_detail`, omitted schema fields `observation_time = "at_close"` and `hash_algorithm = None` across all non-`"none"` levels, and did not cover a `flush()`-only failure when `close()` succeeds. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-02 item 2 and V-02 with config-aware `format_safe_error_detail`, `observation_time = "at_close"`, `hash_algorithm = None` across all levels, and a flush-only failure test case (recommendation strength: `very strong`). |
+| PR-018 | HIGH | IN-SCOPE | R1 / R4 / EC-14 | `src/pubrun/capture/environment.py:15-54` (`get_environment`); plan E-04 items 1, 2, 6 | E-04 item 6 said `"and None gives mode == 'filtered'"`, ambiguous with item 1 (`get_environment(None)` returns `status == "failed"`); E-04 also omitted stating that `mode` validation precedes `depth == "off"` (as shown in Goal Diagram 1). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Clarified E-04 items 5-6 and V-04: `{"capture": {"environment": {"mode": None}}}` gives `mode == "filtered"`, `get_environment(None)` gives `status == "failed"`, and `mode` is validated before `depth == "off"` (recommendation strength: `very strong`). |
+| PR-019 | MEDIUM | IN-SCOPE | R1 / R4 / EC-13 | `src/pubrun/capture/dir_fingerprint.py:183-198` (`_WalkOutcome`), `:571-586`, `:637-744` (`fingerprint_directory`) | `_WalkOutcome` only has `error_detail` (mapped to `"failed"`), lacking a dedicated change field for symlink-swapped subdirectories; checking `is_symlink` only inside `res_status == "sampled"` misses broken, directory, and over-budget symlink swaps. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-03 items 2-3 and V-03 to add a `_WalkOutcome` change field checked before `error_detail` (with `_record_outcome("file_changed")`) and check `res.get("is_symlink") is True` immediately after `sample_hash_file_checked` before status dispatch (recommendation strength: `strong`). |
+| PR-020 | MEDIUM | IN-SCOPE | R1 / R2 / EC-18 | `src/pubrun/capture/invocation.py:249-252`, `:378-381` (`get_invocation`); plan E-06 items 1-3 | E-06 items 1-2 required reading at most `limit + 1` bytes while item 3 asserted `cap + 1 chunk`, and item 3's phrasing could tempt `monkeypatch.setattr(invocation, "open", ...)` without `raising=False` (raises `AttributeError` because `invocation.py` calls bare `open`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-06 items 1-3 and V-06 to read `min(chunk_size, limit + 1 - bytes_read)` and patch via `monkeypatch.setattr(builtins, "open", ...)` or `raising=False` (recommendation strength: `strong`). |
+| PR-021 | MEDIUM | IN-SCOPE | R1 / R7 | `gjtlc8` E-01, E-02, E-03; `ohej4n` E-02; plan E-01, `EC-03`, `EC-11`, `EC-19`, Deferred | Four sibling references drifted after `gjtlc8` and `ohej4n` were revised (`gjtlc8` E-03 for `subprocesses.py`, E-02 for `_extract_inline_code`, E-01 Change 2 for `_DIAG_URI_TOKEN_RE` `:?` only, E-01 Change 3 for `redact_argv`; `ohej4n` E-02 for `BUG-13`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Corrected all four cross-plan references in E-01, `## Findings`, and `## Deferred / out of scope` (recommendation strength: `very strong`). |
+| PR-022 | MEDIUM | UNDER-SCOPE | R4 / R2 | `tests/test_security_hardening.py:14,198-218`; `tests/test_hook_ownership_rollback.py:18,29-93`; `pyproject.toml:106` | E-05 omitted `tests/test_security_hardening.py` and `tests/test_hook_ownership_rollback.py` (which directly test `format_safe_error_detail`), and omitted CI's `--no-cov -p randomly` flags. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added both test files and `--no-cov -p randomly` to E-05 and V-05 (recommendation strength: `strong`). |
+| PR-023 | MEDIUM | UNDER-SCOPE | R4 / Doc sync | `docs/api.md:449-456` (`verify_digest` bullet); plan E-08, V-08 | `docs/api.md:452` also unconditionally states `evidence_strength = "sampled_content"` for `dir_fingerprint_v1`, contradicting E-02 item 3; E-08 omitted the no-em/en-dash requirement checked by V-08, and V-08 did not note `grep` exit code `1`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `docs/api.md`'s `verify_digest` bullet and the no-dash requirement to E-08, and noted `grep` exit code `1` (unstaged or committed diff) in V-08 (recommendation strength: `strong`). |
+| PR-024 | LOW | IN-SCOPE | Step P / R1 / R2 / R6 | `steps/p-proofread.md:19-28`; `steps/r2-executability.md:65`; `aw ipd lint --phase review-finalize` (`IPD-Z603`) | Bare line-number citations across docs/code/CI, unquoted Mermaid semicolon/comma labels, test names in V-03/V-06 not framed as non-binding pointers, and `- Size assessment: standard` despite two `IPD-Z603` advisories. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Anchored citations to headings/symbols, quoted Mermaid labels, framed existing test names as non-binding pointers, and set `- Size assessment: exception` with `- Cohesion rationale:` (recommendation strength: `strong`). |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | How `_replace_kv` in `redaction.py` should handle optional `q` group across `_DIAG_KV_EQ_RE` and `_DIAG_KV_COLON_RE` (`PR-016`) | Use `q = match.groupdict().get("q") or ""` in shared `_replace_kv` | Split into two separate callback functions | One safe lookup preserves shared `_replace_kv` without duplicating logic (`redaction.py:466-473`). | yes |
+| D-2 | Whether failed output flush/close should record `hash_status = "failed"` across all non-`"none"` levels (`PR-017`) | Record `failed`/`unavailable` with `observation_time = "at_close"` and `hash_algorithm = None` across all non-`"none"` levels | Only apply at `sample_hash`/`hash` levels | Default `level` is `"stat"`; recording `disabled`/`metadata_only` on a failed disk flush hides real write failures (`file_io.py:3514-3570`, `schemas/manifest.schema.json:2858-2905`). | yes |
+| D-3 | Precedence when `[capture.environment]` has both `depth = "off"` and an invalid `mode` (`PR-018`) | Validate `mode` before checking `depth == "off"` | Let `depth = "off"` short-circuit before `mode` validation | Matches Goal Diagram 1 and fails closed on misconfiguration while keeping `depth = "off"` with default/valid `mode` suppressed (`environment.py:21-26`). | yes |
+| D-4 | Where to check `res.get("is_symlink") is True` in `fingerprint_directory` (`PR-019`) | Immediately after `sample_hash_file_checked` before `res_status` dispatch | Only inside `if res_status == "sampled":` | Catches symlink swaps to broken targets, directories, and over-budget files as `file_changed` rather than `failed`/`over_budget` (`dir_fingerprint.py:637-744`). | yes |
+| D-5 | Keep `piuxhc` as one child plan in Set `a1128-edge` vs split (`PR-024` / R6) | No split; record `- Size assessment: exception` with cohesion rationale | Split into redaction and file-provenance child plans | Already Order 02 of Set `a1128-edge`; 8 of 14 paths are tests/docs; every E-item targets one module; splitting requires editing `q0ncqb` and `386ej4`. | yes |
+
+### Step S6
+
+- Checked: whether Round 3 edits require another full pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read the complete revised plan (front matter, Workflow history, Goal and both Mermaid diagrams, E-01..E-08, Findings, Proposed changes, Deferred, Scope check, Required tests, Spec / documentation sync, V-01..V-08, and Approval and execution gate) and ran `aw ipd lint --phase review-finalize --agent` (`outcome: clean`, exit `0`). No stale tokens or contradictions remain.
 
 AW-REVIEW: DONE
