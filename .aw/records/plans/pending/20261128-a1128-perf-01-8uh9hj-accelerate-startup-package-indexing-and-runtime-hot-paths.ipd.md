@@ -163,6 +163,7 @@ The assessment measured these at commit `43ca5b7f503e` on the author's machine. 
   - Carrier: skc8er
 - Further `file_io` registration changes by sibling `piuxhc`.
   - Carrier: piuxhc
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-edge-02-piuxhc-harden-capture-redaction-file-provenance-dir-fingerprint-and.ipd.md
 - Refreshing the numbers in `docs/performance.md`.
   - Carrier-Declined: the file is refreshed only when a maintainer runs the full multi-pass harness; the V-items record same-session before and after numbers in this plan instead.
 
