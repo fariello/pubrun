@@ -3,7 +3,7 @@
 - Subject-Id: hs7ist
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon)
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -124,5 +124,98 @@ AW-TIER: complex
 ### Step S6
 
 - Checked: whether the review's edits need another pass. E-06, E-07, and E-08 were added and `- Scope-Paths:` changed, so rule 1 required one. I re-read the full revised plan against R1 through R7 and swept for stale wording: the old "5 targeted production/CI files", "Depends on: E-01, E-02, E-03" on E-04, `file_io` in E-01 and V-01, the original test command, the doc-sync N/A claim, and every `E-0n` in dependencies, the diagram, Proposed changes, and V-items. The sweep found two more defects, corrected in the same pass: the V-02 `grep "is not accepted"` check would also match `docs/cli.md`:91 and :889, so it now matches `does not accept .--all|omitting .--all`; and E-07 (1) placed `registration_count` on the pending entry, while the code stores it in `item.record_ref` (`file_io.py`:2892). E-05 was moved after its dependencies and E-06 into task group 1. `aw ipd lint --phase review-finalize` exits `0` with two `info` advisories (`IPD-Z603`, addressed in D-5).
+
+AW-REVIEW: DONE
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-compat-03-hs7ist-fix-windows-path-key-casing-report-alias-parity-and-py310-my.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and Section 11.1 citation forms. `git status --short` was clean before edits (pre-review snapshot skipped unchanged), and `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 2 non-blocking `IPD-Z603` advisories). Writing findings: five acronyms (`CLI`, `CI`, `URI`, `POSIX`, `PBS`) were unexpanded on first use (PR-202). Requirement 12: the existing Mermaid `flowchart LR` in Goal accurately matches every `E-01`..`E-08` `Depends on:` edge.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Goal, E-06, E-04, Deferred | Unexpanded CLI, CI, URIs, POSIX, PBS | Expanded on first use | Requirement 1 (PR-202) |
+| E-06, Proposed changes, V-06 | Omitted `_find_unchanged_completed_record` candidate path check and `_upgrade_pending_or_append` swap-pop re-index key | Named both sites explicitly with `_path_lookup_key` and required them in V-06 diff evidence | Correctness and completeness (PR-201) |
+| E-07, V-07 | Three simulated/non-Windows tests | Added tests (4) swap-pop upgrade and (5) unchanged completed-hash lookup under simulated Windows | Verification coverage (PR-201) |
+| E-08, V-05 | Combined `report run config <RUN> --all` unmentioned; `-c` exclusion unstated; `ls .aw/records/plans/executed/` missed weekly shards | Added combined `--all` check, excluded inline `-c` mypy invocations in E-08 (3), and switched V-05 to `find .aw/records/plans/executed -type f` | Verification precision (PR-202) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| None | - | No unresolved proofreading ambiguity remains after Round 2 revisions. | None | None | very strong |
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-compat`, `- Order: 3`, `- Item-Dependencies: executed:lmu6rh, executed:mcm1er`), 10 `- Scope-Paths:`, 8 E-items across 3 task groups, and orchestrator `d6gyw9`.
+
+1. Yes: adds `config_extra` and `--all` to `pubrun report`, updates `docs/cli.md` and `docs/functional_spec.md`, and adds a CI `mypy --python-version 3.10` step.
+2. No: does not touch secret redaction, commits, worktree isolation, or sandbox guards.
+3. Yes: spans reconciliation, CLI parsing/refresh, file I/O provenance indexing, package metadata (`__init__.py`), documentation, and CI.
+4. Yes: `- Scope-Paths:` lists all 10 modified files.
+5. Yes: missed case-folding sites in `file_io.py` silently break pending swap-pop indexing and unchanged-file deduplication on Windows (confirmed in PR-201).
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: every cited file and symbol against the current checkout: `src/pubrun/reconcile/engine.py` (`_norm_nonresolving`:91, `_lookup_observation`:356, `reconcile_runs`:367-398, `norm_obs`:524, `outcomes_by_key`:619); `src/pubrun/__main__.py` (`_norm_run_dir_key`:134, `_refresh_reconciled_runs`:139, `_run_show_config`:1290-1370, `report_parser`:5407-5426, `show_parser`:5540-5561, `show`/`report` dispatch:5695-5780); `src/pubrun/capture/file_io.py` (imports:1-45, `_is_remote_uri`:1417, `_record_dedup_key`:1534-1567, `_completed_hash_key`:1660-1667, `_evict_record_from_indexes`:1688-1705, `_get_synced_pending_index`:1779-1801, `append_or_deduplicate_record`:1804-1856, `_find_unchanged_completed_record`:1875-1943 including `existing.get("path") == path`:1918, `_upgrade_pending_or_append`:1946-2005 including raw swap-pop key `(last_item.normalized_path, last_item.role, last_item.label)`:1970-1972, `register_file_provenance`:2797-3012, `finalize_pending_registrations`:3022-3111, `ProvenanceFileProxy`:3524-3571); `src/pubrun/__init__.py` (`_read_pyproject_project_meta`:92-126); `.github/workflows/ci.yml` (`typecheck`:245-266); `pyproject.toml` (`[tool.mypy]`:125-132); `docs/cli.md`:784; `docs/functional_spec.md`:506; `tests/test_reconcile_core.py`; `tests/test_file_io_provenance.py` (`test_pending_upgrade_swap_pop_and_repeat_registration_zero_rehash`:1045); `tests/test_show_config.py`; `tests/test_compatibility.py` (helpers:246-330, `test_ci_workflow_compatibility_matrix_structural`:549); orchestrator `d6gyw9` and siblings `lmu6rh`, `mcm1er`.
+- Discovered two live missed sites in `src/pubrun/capture/file_io.py` (PR-201): line 1918 (`existing.get("path") == path`) and lines 1970-1972 (`pending_index[(last_item.normalized_path, last_item.role, last_item.label)] = idx`). Confirmed no existing test in `tests/` asserts that `pubrun report` rejects `--all` or `config_extra`, and confirmed `_run_show_config` does not vary stdout by `args.command`.
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-08` to `V-01`..`V-08`), `- Scope-Paths:` (all 10 files), `- Item-Dependencies: executed:lmu6rh, executed:mcm1er`, testability on case-sensitive Linux filesystems, and execution contract.
+- Verified that E-07 (4) and (5) can run deterministically on Linux under simulated Windows (`monkeypatch` on `sys.platform` and `os.path.normcase`) because `_upgrade_pending_or_append` and `_find_unchanged_completed_record` operate on in-memory run state without touching the filesystem.
+- Caught two minor verification weaknesses (PR-202): V-05's `ls .aw/records/plans/executed/` would miss weekly-sharded executed plans (fixed to `find .aw/records/plans/executed -type f`), and E-08 (3) did not explicitly exclude inline `-c` mypy checks when validating the project-wide `--python-version 3.10` step.
+
+### Step R3
+
+- Checked: security, privacy, and data integrity. Excluding remote URIs in `_path_lookup_key` prevents merging case-sensitive object-store keys on Windows. Fixing the two missed `file_io.py` sites (PR-201) prevents duplicate provenance records on pending swap-pop and unnecessary re-hashing on case-variant unchanged files. No privilege, secret, or network surface changes.
+
+### Step R4
+
+- Checked: engineering rubric (A, C, D, E, F), anti-regression invariants, multi-platform `mypy` (`mypy`, `--python-version 3.10`, `--platform win32`, `--platform darwin`), and spec/doc sync (`docs/cli.md`, `docs/functional_spec.md`).
+- Confirmed `_path_lookup_key(value: Any) -> Any` with `isinstance(value, str)` narrows cleanly under `mypy` across Python 3.10+, Linux, `win32`, and `darwin`.
+- Confirmed `ProvenanceFileProxy` routes through `append_or_deduplicate_record` -> `_record_dedup_key` and `finalize_pending_registrations` clears `pending_index` and re-indexes via `_evict_record_from_indexes`/`_index_record`, so no other `file_io.py` path-key site remains uncovered.
+
+### Step R5
+
+- Checked: all eight reviewer personas per `.aw/system/workflows/release-review/00-run-protocol.md#Review mindset: the eight reviewer personas`.
+- QA/QC and testing: added E-07 (4)-(5) to pin swap-pop and unchanged-hash lookups on Windows, added combined `report run config <RUN> --all` check in E-08 (2), and hardened E-08 (3) and V-05 (PR-201, PR-202).
+- Software engineer and architect: closing the remaining two `file_io.py` sites guarantees every index write, eviction, swap-pop, and candidate comparison shares one canonical `_path_lookup_key` contract (PR-201).
+- Power user, UI/UX, novice, and stakeholder: `pubrun report` matches `pubrun show` (including combined `run config <RUN> --all`), docs stay accurate, and CI enforces the Python 3.10 mypy floor.
+
+### Step R6
+
+- Checked: decomposition and splitting. No new E-items or Scope-Paths were added in Round 2 (remains 8 E-items, 10 Scope-Paths; two `info` `IPD-Z603` advisories already justified by Round 1 D-5). No split recommended.
+
+### Step R7
+
+- Checked: Set `a1128-compat` orchestrator `d6gyw9` and siblings `lmu6rh` (4 Scope-Paths) and `mcm1er` (6 Scope-Paths). Confirmed all 20 files across the three children remain strictly file-disjoint, `d6gyw9`'s own `- Scope-Paths:` is strictly its orchestrator file, `hs7ist` depends on `executed:lmu6rh, executed:mcm1er`, and `hs7ist`'s whole-Set validation matches `d6gyw9`'s completion criteria. Also checked cross-set sibling `vslh3s` (`a1128-test`), which modifies `--cov-fail-under` in `.github/workflows/ci.yml` and does not conflict with `hs7ist`'s `typecheck` Python 3.10 step.
+
+### Step S5
+
+- Checked: open questions (none in the plan), Round 2 findings, and reversibility. Both Round 2 findings (`PR-201`, `PR-202`) were settled directly from repository evidence and fixed in place with Low Remediation Risk; both decisions are reversible (`Reversible: yes`). No finding remains `OPEN` or `DEFERRED`, and no human question is needed.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | HIGH | IN-SCOPE | R1 / R4 A / R2 `file_io.py` missed Windows path-key sites | `src/pubrun/capture/file_io.py:1918` (`existing.get("path") == path` in `_find_unchanged_completed_record`), `:1970-1972` (`pending_index[(last_item.normalized_path, ...)] = idx` in `_upgrade_pending_or_append`) | E-06 missed two live Windows case-folding sites in `file_io.py`: (1) `_find_unchanged_completed_record` compares `existing.get("path") == path` directly after `c_key` lookup, so case-variant repeat lookups of an unchanged file fail the check and re-hash; (2) `_upgrade_pending_or_append` swap-pops using raw `last_item.normalized_path` instead of `_path_lookup_key`, corrupting `pending_index` on Windows whenever `last_item` has any uppercase character (such as a drive letter) and causing duplicate records on upgrade. E-07 also lacked tests for both paths. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added both sites to E-06, Proposed changes, and V-06 diff checks, and added deterministic simulated-Windows regression tests E-07 (4) and (5) plus V-07 output requirements. Recommendation strength: very strong. |
+| PR-202 | LOW | IN-SCOPE | P / R2 / R4 acronyms, V-05 weekly shards, and E-08 precision | `hs7ist` Goal:34,36; E-06:71; E-04:85; E-08:93; Deferred:135; V-05:180 | Five acronyms (`CLI`, `CI`, `URI`, `POSIX`, `PBS`) were unexpanded on first use; E-08 (3) did not exclude inline `-c` mypy invocations when verifying the project-wide `--python-version 3.10` CI step; E-08 (2) did not exercise `report run config <RUN> --all`; and V-05's `ls .aw/records/plans/executed/` misses weekly-sharded executed plans. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Expanded all five acronyms on first use, added combined `report run config <RUN> --all` check and `-c` exclusion in E-08, and updated V-05 to `find .aw/records/plans/executed -type f`. Recommendation strength: strong. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-201 | How should `E-07` test Windows case-insensitive `_upgrade_pending_or_append` swap-pop and `_find_unchanged_completed_record` on case-sensitive Linux CI? | Drive `_upgrade_pending_or_append` and `_find_unchanged_completed_record` directly on in-memory run fakes under `monkeypatch` (`sys.platform="win32"`, `os.path.normcase=ntpath.normcase`) | Rely on `register_file_provenance(..., level="hash")` hitting disk with two different casings (fails with `FileNotFoundError` on case-sensitive Linux filesystems) | `src/pubrun/capture/file_io.py:1875-2005`, `tests/test_file_io_provenance.py:1015-1070` | yes |
+| D-202 | Should V-05 verify sibling execution with `find` instead of top-level `ls`? | Yes (recursive `find .aw/records/plans/executed -type f` filtered for `lmu6rh` and `mcm1er`) | Keep `ls .aw/records/plans/executed/` (fails if a sibling is archived into a weekly shard before `hs7ist` executes) | `.aw/records/plans/README.md` weekly-sharding convention for `executed/` | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits require another pass. No E-item or V-item was added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read the full revised plan (lines 1-206) across front matter, Goal, Mermaid diagram, E-01..E-08, Proposed changes, Deferred, Required tests, Spec/doc sync, V-01..V-08, and the execution gate. Confirmed every E-06/E-07/E-08/V-05/V-06/V-07 cross-reference and acronym expansion is consistent with zero stale wording. No further findings.
 
 AW-REVIEW: DONE
