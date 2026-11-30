@@ -332,7 +332,10 @@ def _get_cpu_percent_darwin(pid: int) -> float:
         with _disable_spy_if_loaded():
             out = subprocess.check_output(
                 ["ps", "-o", "%cpu=", "-p", str(pid)],
-                text=True, stderr=subprocess.DEVNULL, timeout=_poll_timeout
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=_poll_timeout,
+                env={**os.environ, "LC_ALL": "C"},
             )
         raw = out.strip()
         if not raw:

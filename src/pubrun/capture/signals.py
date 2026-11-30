@@ -49,26 +49,48 @@ for _sig_name in ("SIGTERM", "SIGHUP", "SIGUSR1", "SIGUSR2"):
 # Re-entrancy latch for _finalize_active_run(). Signal handlers run on the main
 # thread between bytecodes, so a second lethal signal can arrive while the first
 # one is still writing artifacts; the nested call must return immediately.
-_finalizing_active_run = False
+_finalizing_active_run: bool = False
+_finalizing_thread_ident: Optional[int] = None
+_finalizing_pid: Optional[int] = None
 # Lock object ids that already timed out during the current signal finalization;
 # subsequent acquires for the same lock only try a non-blocking acquire.
 _timed_out_locks: Set[int] = set()
 
 
+def _reset_finalization_state_in_child() -> None:
+    """Reset inherited signal-finalization latch state in a POSIX forked child."""
+    global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid
+    _timed_out_locks.clear()
+    _finalizing_thread_ident = None
+    _finalizing_pid = None
+    _finalizing_active_run = False
+
+
+_register_at_fork = getattr(os, "register_at_fork", None)
+if _register_at_fork is not None:
+    _register_at_fork(after_in_child=_reset_finalization_state_in_child)
+
+
 def in_signal_finalization() -> bool:
-    """Return True while ``_finalize_active_run`` is finalizing a lethal signal."""
-    return _finalizing_active_run
+    """Return True while the current thread is finalizing a lethal signal."""
+    if not _finalizing_active_run:
+        return False
+    if _finalizing_pid not in (None, os.getpid()):
+        return False
+    if _finalizing_thread_ident is not None:
+        return threading.get_ident() == _finalizing_thread_ident
+    return True
 
 
 class finalization_lock:
     """Acquire ``lock`` normally, or with a bound during lethal-signal finalization.
 
-    Outside signal finalization (``_finalizing_active_run`` is False), this
+    Outside signal finalization (``in_signal_finalization()`` is False), this
     acquires ``lock`` with a normal blocking acquire and returns ``True`` from
-    ``__enter__``. During signal finalization, it waits at most ``timeout``
-    seconds (or uses ``acquire(blocking=False)`` if ``lock`` already timed out
-    in this finalization), returning ``True`` when the lock is held and
-    ``False`` when it gave up so the caller can proceed lock-free.
+    ``__enter__``. During signal finalization on the finalizing thread, it waits
+    at most ``timeout`` seconds (or uses ``acquire(blocking=False)`` if ``lock``
+    already timed out in this finalization), returning ``True`` when the lock is
+    held and ``False`` when it gave up so the caller can proceed lock-free.
     """
 
     __slots__ = ("_lock", "_timeout", "_acquired")
@@ -79,7 +101,7 @@ class finalization_lock:
         self._acquired = False
 
     def __enter__(self) -> bool:
-        if not _finalizing_active_run:
+        if not in_signal_finalization():
             self._lock.acquire()
             self._acquired = True
             return True
@@ -126,16 +148,19 @@ def _finalize_active_run() -> None:
     avoid circular imports. A nested call made while a finalization is already
     in progress returns without writing.
     """
-    global _finalizing_active_run
-    if _finalizing_active_run:
+    global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid
+    pid = os.getpid()
+    if _finalizing_active_run and _finalizing_pid in (None, pid):
         return
     _finalizing_active_run = True
+    _finalizing_thread_ident = threading.get_ident()
+    _finalizing_pid = pid
     try:
         from pubrun.tracker import get_current_run
         run = get_current_run()
         if (
             run
-            and getattr(run, "pid", os.getpid()) == os.getpid()
+            and getattr(run, "pid", pid) == pid
             and hasattr(run, "writer")
             and run.writer
         ):
@@ -144,6 +169,8 @@ def _finalize_active_run() -> None:
         pass  # Best-effort: never crash during signal handling
     finally:
         _timed_out_locks.clear()
+        _finalizing_thread_ident = None
+        _finalizing_pid = None
         _finalizing_active_run = False
 
 
@@ -344,7 +371,7 @@ class SignalExitCapture:
     def _install_signal_handlers(self) -> None:
         """Register shim handlers for all target signals available on this platform."""
         import logging
-        skipped_all = True
+        install_failed = False
         for sig_name in _TARGET_SIGNALS:
             signum = getattr(signal, sig_name, None)
             if signum is None:
@@ -352,20 +379,29 @@ class SignalExitCapture:
 
             try:
                 previous = signal.getsignal(signum)
+                if previous is None:
+                    # Non-Python C-level signal handler (for example CUDA, MPI,
+                    # or OpenMP). Leave it untouched because Python cannot chain
+                    # to or restore None.
+                    logging.getLogger("pubrun").debug(
+                        "pubrun: preserving native C-level handler for %s",
+                        sig_name,
+                    )
+                    continue
                 shim = self._make_handler(signum, previous)
                 signal.signal(signum, shim)
                 # Only record the previous handler and shim if signal.signal() succeeded.
                 self._previous_handlers[signum] = previous
                 self._installed_handlers[signum] = shim
-                skipped_all = False
             except (OSError, ValueError):
                 # Cannot set handler (e.g. not main thread, or signal not
-                # settable).  Skip but track for warning below.
-                pass
+                # settable). Skip and track for the warning below.
+                install_failed = True
 
-        # If ALL signals were skipped (typically because we're not on the main
-        # thread), emit a single warning so users know why signal data is missing.
-        if skipped_all and not self._previous_handlers:
+        # If installation failed for every attempted signal (typically because
+        # we're not on the main thread), emit a single warning so users know why
+        # signal data is missing.
+        if install_failed and not self._previous_handlers:
             self._signals_unavailable = True
             logging.getLogger("pubrun").warning(
                 "pubrun: signal capture unavailable (not running on the main thread). "

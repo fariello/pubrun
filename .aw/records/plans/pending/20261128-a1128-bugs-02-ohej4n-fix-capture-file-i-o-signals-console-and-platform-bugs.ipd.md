@@ -38,58 +38,58 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: File I/O provenance anchoring and digest-verification budget accounting
 
-- [ ] E-01 Fix `os.chdir()`-sensitive relative path handling in `src/pubrun/capture/file_io.py::_inspect_local_target` and `src/pubrun/capture/file_io.py::ProvenanceFileProxy` (`BUG-09`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-01 Fix `os.chdir()`-sensitive relative path handling in `src/pubrun/capture/file_io.py::_inspect_local_target` and `src/pubrun/capture/file_io.py::ProvenanceFileProxy` (`BUG-09`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: none
   - Expected outcome: In `_inspect_local_target`, keep `record["path"] = path_str if effective_level == "name" else normalized_path` (preserving `item.path_str` at `level="name"` even when `verify_digest=True`), and perform every filesystem operation (`os.lstat`, `_readlink_normalized`, `os.stat`, `os.path.realpath`, `fingerprint_directory`, `sample_hash_file_checked`, and `hash_file_checked`) on `normalized_path` so deferred registrations finalized in `finalize_pending_registrations` always inspect the registration-time anchored path. In `ProvenanceFileProxy.__init__`, anchor `self._abs_path` via `os.path.normpath(os.path.abspath(self._raw_path))` (falling back to `self._raw_path` on `OSError`), and use `self._abs_path` for `record["path"]` (unless `level == "name"`), `FileIdentity.from_path`, `os.path.realpath`, `os.lstat`, `_readlink_normalized`, `sample_hash_file_checked`, and `hash_file_checked`. Two-directory `os.chdir()` tests verify both deferred outputs and `pubrun.open()` proxies hash the original directory's file (and preserve `path_str` at `level="name"`).
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Fix `verify_digest=True` budget accounting in `src/pubrun/capture/file_io.py::hash_file_checked` and `src/pubrun/capture/file_io.py::_inspect_local_target` (`BUG-13`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-02 Fix `verify_digest=True` budget accounting in `src/pubrun/capture/file_io.py::hash_file_checked` and `src/pubrun/capture/file_io.py::_inspect_local_target` (`BUG-13`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: E-01
   - Expected outcome: Add `record_budget_outcome: bool = True` to `hash_file_checked` and gate all eleven `budget.record_outcome(...)` call sites through a local `_record_outcome(status)` helper (matching `sample_hash_file_checked`). In `_inspect_local_target`'s regular-file `verify_digest=True` branch, pass `record_budget_outcome=False` to `hash_file_checked(...)` and call `budget.record_outcome("completed")` on digest match, `budget.record_outcome("failed")` on `caller_digest_mismatch`, and `budget.record_outcome(res["hash_status"])` otherwise. Calling `register_input(..., verify_digest=True)` with a mismatched digest records `hashing_summary.files_failed == 1` and `files_hashed == 0` (and a matching digest records `files_hashed == 1` and `files_failed == 0`).
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Signal handler preservation and thread-scoped finalization lock
 
-- [ ] E-03 Skip overwriting non-Python C-level signal handlers (`signal.getsignal(signum) is None`) in `src/pubrun/capture/signals.py::SignalExitCapture._install_signal_handlers` (`BUG-10`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-03 Skip overwriting non-Python C-level signal handlers (`signal.getsignal(signum) is None`) in `src/pubrun/capture/signals.py::SignalExitCapture._install_signal_handlers` (`BUG-10`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: none
   - Expected outcome: In `_install_signal_handlers`, check `if previous is None: continue` (with a debug log) before installing a shim so native C-level handlers are left untouched and `uninstall()` never calls `signal.signal(signum, None)`. Track `OSError`/`ValueError` rejections separately from `previous is None` skips so `_signals_unavailable = True` ("not running on the main thread") is set only when installation actually failed with `OSError`/`ValueError`, never solely because target signals had C-level handlers.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Scope `in_signal_finalization()` and `finalization_lock` to the finalizing thread and PID (with POSIX fork reset and legacy test compatibility) in `src/pubrun/capture/signals.py` (`BUG-11`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-04 Scope `in_signal_finalization()` and `finalization_lock` to the finalizing thread and PID (with POSIX fork reset and legacy test compatibility) in `src/pubrun/capture/signals.py` (`BUG-11`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: none
   - Expected outcome: Keep `_finalizing_active_run: bool = False` alongside `_finalizing_thread_ident: Optional[int] = None` and `_finalizing_pid: Optional[int] = None`. Inside `_finalize_active_run()`, guard re-entry with `if _finalizing_active_run and _finalizing_pid in (None, os.getpid()): return`, set `_finalizing_active_run = True`, `_finalizing_thread_ident = threading.get_ident()`, and `_finalizing_pid = os.getpid()`, and clear `_timed_out_locks`, `_finalizing_thread_ident`, `_finalizing_pid`, and `_finalizing_active_run` in `finally:`. Register a POSIX `os.register_at_fork(after_in_child=...)` helper in `signals.py` that resets all four variables in forked children. Update `in_signal_finalization()` to return `False` when `not _finalizing_active_run` or `_finalizing_pid not in (None, os.getpid())`, return `threading.get_ident() == _finalizing_thread_ident` when `_finalizing_thread_ident is not None`, and return `True` when `_finalizing_thread_ident is None` (preserving existing tests in `tests/test_signals.py` that set `_finalizing_active_run = True` directly). Have `finalization_lock.__enter__()` call `in_signal_finalization()`. Non-finalizing worker threads block normally on `finalization_lock` during `_finalize_active_run()` without bypassing locks or mutating `_timed_out_locks`, while existing `tests/test_signals.py` tests pass unchanged.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Console `None`-stream safety and shutdown trailing-`\r` flush
 
-- [ ] E-05 Guard `self.original_stream is not None` in `src/pubrun/capture/console.py::TqdmSafeTee` (`BUG-12`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-05 Guard `self.original_stream is not None` in `src/pubrun/capture/console.py::TqdmSafeTee` (`BUG-12`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: none
   - Expected outcome: Annotate `TqdmSafeTee.__init__(..., original_stream: Optional[TextIO], ...)` for strict cross-platform `mypy`. In `TqdmSafeTee.write` and `TqdmSafeTee.flush`, guard `if self.original_stream is not None:` (returning `len(data)` from `write` when `original_stream is None`), and define `def isatty(self) -> bool:` returning `bool(self.original_stream.isatty())` when `self.original_stream is not None` else `False`. With `sys.stdout = None` / `sys.stderr = None` (windowless `pythonw.exe`), `ConsoleInterceptor.start()`, `print()`, `sys.stdout.flush()`, `sys.stdout.isatty()`, and `ConsoleInterceptor.stop()` succeed without `AttributeError`, log output to `stdout.log`/`stderr.log`, and restore `sys.stdout`/`sys.stderr` to `None`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-06 Add shutdown-only final `\r` flushing via `flush(self, *, final: bool = False)` in `src/pubrun/capture/console.py::TqdmSafeTee.flush` and `src/pubrun/capture/console.py::ConsoleInterceptor._cleanup_resources` (`BUG-15`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-06 Add shutdown-only final `\r` flushing via `flush(self, *, final: bool = False)` in `src/pubrun/capture/console.py::TqdmSafeTee.flush` and `src/pubrun/capture/console.py::ConsoleInterceptor._cleanup_resources` (`BUG-15`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: E-05
   - Expected outcome: Extend `TqdmSafeTee.flush(self, *, final: bool = False)` so mid-run `flush()` (`final=False`, including `suspend_for_migration()`) preserves existing `_pending_cr` and `_tee_paused()` deferral, whereas shutdown `flush(final=True)` (invoked from `ConsoleInterceptor._cleanup_resources()`) flushes any non-empty `_current_buffer` even when `_pending_cr` is `True` (and even if paused at shutdown), clears `_pending_cr = False` and `_current_buffer = ""`, and emits no blank line when `_current_buffer` is empty. `ConsoleInterceptor.stop()` captures a final `\r`-terminated status line in `stdout.log` while mid-run `flush()` still suppresses intermediate redraws.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: macOS locale-safe CPU polling and cross-platform Windows `wmic` command matching
 
-- [ ] E-07 Pass `env={**os.environ, "LC_ALL": "C"}` to BSD `ps` in `src/pubrun/capture/resources.py::_get_cpu_percent_darwin` (`BUG-14`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-07 Pass `env={**os.environ, "LC_ALL": "C"}` to BSD `ps` in `src/pubrun/capture/resources.py::_get_cpu_percent_darwin` (`BUG-14`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: none
   - Expected outcome: `_get_cpu_percent_darwin` passes `env={**os.environ, "LC_ALL": "C"}` to `subprocess.check_output(["ps", "-o", "%cpu=", "-p", str(pid)], ...)` (matching `src/pubrun/capture/liveness.py::_get_cpu_macos`), so comma-decimal locales never cause `float("12,5")` `ValueError` / `0.0` fallback.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-08 Tokenize quoted Win32 command lines and extract Windows basenames in `src/pubrun/capture/liveness.py::_check_command_windows`, `_script_name_forms`, and `_match_script_in_tokens` (`BUG-16`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
+- [x] E-08 Tokenize quoted Win32 command lines and extract Windows basenames in `src/pubrun/capture/liveness.py::_check_command_windows`, `_script_name_forms`, and `_match_script_in_tokens` (`BUG-16`), with behavioral regression tests in `tests/test_capture_engine_bugs.py`.
   - Depends on: none
   - Expected outcome: Add `_split_windows_cmdline(cmdline: str) -> List[str]` in `src/pubrun/capture/liveness.py` that splits on unquoted whitespace, strips surrounding/embedded `"` while preserving Windows backslashes, and degrades safely on unmatched quotes. Add keyword parameter `windows: bool = False` to `_script_name_forms` and `_match_script_in_tokens` so `windows=True` extracts basenames via `PureWindowsPath(tok).name` (working identically on Linux, macOS, and Windows without changing POSIX `windows=False` handling), and have `_check_command_windows` call `_match_script_in_tokens(expected_script, _split_windows_cmdline(cmdline), windows=True)`. On every OS, `_check_command_windows` matches `"C:\work\my train.py"` (quoted with spaces) and `"C:\work\train.py"` (quoted without spaces) against `"my train.py"`, `"my_train"`, and `"train.py"`, and returns `False` for an unrelated script.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 5: Subsystem validation
 
-- [ ] E-09 Run targeted randomized `pytest` and three-platform `mypy` validation on all modified and directly coupled capture suites.
+- [x] E-09 Run targeted randomized `pytest` and three-platform `mypy` validation on all modified and directly coupled capture suites.
   - Depends on: E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-08
   - Expected outcome: `python -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_signals.py tests/test_resources.py tests/test_liveness.py tests/test_capture.py tests/test_exec_foundation.py tests/test_hook_ownership_rollback.py tests/test_runtime_safety.py --no-cov -p randomly` and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` all pass with exit code `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -155,50 +155,129 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste `git diff src/pubrun/capture/file_io.py` for `_inspect_local_target` and `ProvenanceFileProxy` anchored-path handling and `python -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py tests/test_file_io_provenance.py -v --no-cov -p randomly` output (exit code `0`) showing passing two-directory `os.chdir()` tests for deferred outputs, `level="name"` preservation, and `ProvenanceFileProxy` (including symlinks).
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/file_io.py`: kept `record["path"] = path_str if effective_level == "name" else normalized_path` in `_inspect_local_target`, switched all filesystem calls (`os.lstat`, `_readlink_normalized`, `os.stat`, `os.path.realpath`, `fingerprint_directory`, `sample_hash_file_checked`, `hash_file_checked`) in `_inspect_local_target` to `normalized_path`, anchored `self._abs_path = os.path.normpath(os.path.abspath(self._raw_path))` (with `OSError` fallback) in `ProvenanceFileProxy.__init__`, and used `self._abs_path` for non-`"name"` `record["path"]`, `FileIdentity.from_path`, `os.path.realpath`, `os.lstat`, `_readlink_normalized`, `sample_hash_file_checked`, and `hash_file_checked`.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py tests/test_file_io_provenance.py --no-cov -p randomly` (exit code `0`, 159 passed in 13.74s; verbose targeted verification exit code `0`, seed `640748137`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestFileIoChdirAnchoring::test_provenance_file_proxy_symlink_anchored_across_chdir PASSED [ 62%]
+      tests/test_capture_engine_bugs.py::TestFileIoChdirAnchoring::test_deferred_output_level_name_preserves_relative_path_and_verifies_anchored_file PASSED [ 75%]
+      tests/test_capture_engine_bugs.py::TestFileIoChdirAnchoring::test_provenance_file_proxy_anchors_path_across_chdir PASSED [ 87%]
+      tests/test_capture_engine_bugs.py::TestFileIoChdirAnchoring::test_deferred_output_hashes_registration_dir_after_chdir PASSED [100%]
+      159 passed in 13.74s
+      ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste `git diff src/pubrun/capture/file_io.py` for `hash_file_checked(..., record_budget_outcome=True)` and `_inspect_local_target`'s verify branch, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py -v --no-cov -p randomly` output (exit code `0`) showing passing tests for `verify_digest=True` mismatch (`files_failed == 1, files_hashed == 0`) and match (`files_hashed == 1, files_failed == 0`).
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/file_io.py`: added `record_budget_outcome: bool = True` to `hash_file_checked`, gated all 11 `budget.record_outcome(...)` sites through `_record_outcome(status)`, passed `record_budget_outcome=False` from `_inspect_local_target`'s regular-file `verify_digest=True` branch, and called `budget.record_outcome("completed")` on match, `budget.record_outcome("failed")` on `caller_digest_mismatch`, and `budget.record_outcome(res["hash_status"])` otherwise.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py --no-cov -p randomly` (exit code `0`, 108 passed in 6.19s; verbose targeted verification exit code `0`, seed `640748137`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestVerifyDigestBudgetAccounting::test_verify_digest_mismatch_records_failed_not_hashed PASSED [ 25%]
+      tests/test_capture_engine_bugs.py::TestVerifyDigestBudgetAccounting::test_hash_file_checked_respects_record_budget_outcome_flag PASSED [ 37%]
+      tests/test_capture_engine_bugs.py::TestVerifyDigestBudgetAccounting::test_verify_digest_match_records_hashed_not_failed PASSED [ 50%]
+      108 passed in 6.19s
+      ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste `git diff src/pubrun/capture/signals.py` for `_install_signal_handlers` C-level skip and `_signals_unavailable` guard, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_signals.py tests/test_hook_ownership_rollback.py -v --no-cov -p randomly` output (exit code `0`) showing passing tests for `signal.getsignal() -> None` preservation and main-thread `_signals_unavailable` accuracy.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/signals.py`: checked `if previous is None:` with debug logging and `continue` before installing a shim in `_install_signal_handlers`, tracked `OSError`/`ValueError` failures separately via `install_failed = True`, and gated `self._signals_unavailable = True` on `if install_failed and not self._previous_handlers:`.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_signals.py tests/test_hook_ownership_rollback.py --no-cov -p randomly` (exit code `0`, 164 passed in 15.07s; verbose targeted verification exit code `0`, seed `1609361514`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestNativeCLevelSignalPreservation::test_skips_native_c_handler_on_install_and_uninstall PASSED [ 10%]
+      tests/test_capture_engine_bugs.py::TestNativeCLevelSignalPreservation::test_all_c_level_handlers_do_not_set_signals_unavailable PASSED [ 20%]
+      tests/test_signals.py::TestSignalNonMainThread::test_warns_on_non_main_thread PASSED [100%]
+      164 passed in 15.07s
+      ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste `git diff src/pubrun/capture/signals.py` for thread-/PID-scoped `in_signal_finalization()`, `finalization_lock`, `_finalize_active_run`, and POSIX fork reset, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_signals.py tests/test_runtime_safety.py -v --no-cov -p randomly` output (exit code `0`) showing worker-thread blocking during `_finalize_active_run()`, finalizing-thread bounded timeout, fork-reset behavior, and existing `tests/test_signals.py` suites passing unchanged.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/signals.py`: added `_finalizing_thread_ident: Optional[int] = None` and `_finalizing_pid: Optional[int] = None` alongside `_finalizing_active_run: bool = False`, registered `_reset_finalization_state_in_child` via `os.register_at_fork(after_in_child=...)` on POSIX, scoped `in_signal_finalization()` to finalizing PID and thread (with fallback to `True` when `_finalizing_thread_ident is None` for direct legacy tests), delegated `finalization_lock.__enter__()` to `in_signal_finalization()`, and updated `_finalize_active_run()` re-entry guard and `finally:` cleanup.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_signals.py tests/test_runtime_safety.py --no-cov -p randomly` (exit code `0`, 152 passed in 18.06s; verbose targeted verification exit code `0`, seed `1609361514`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestThreadScopedFinalizationLock::test_worker_thread_blocks_normally_during_signal_finalization PASSED [ 30%]
+      tests/test_capture_engine_bugs.py::TestThreadScopedFinalizationLock::test_pid_mismatch_and_fork_reset_clear_finalization_state PASSED [ 40%]
+      tests/test_signals.py::TestFinalizationLock::test_finalize_active_run_clears_timed_out_locks PASSED [ 60%]
+      tests/test_signals.py::TestFinalizationLock::test_blocks_normally_outside_signal_finalization PASSED [ 70%]
+      tests/test_signals.py::TestFinalizationLock::test_skips_wait_for_lock_that_already_timed_out PASSED [ 80%]
+      tests/test_signals.py::TestFinalizationLock::test_gives_up_within_bound_during_signal_finalization PASSED [ 90%]
+      152 passed in 18.06s
+      ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Paste `git diff src/pubrun/capture/console.py` for `Optional[TextIO]`, `original_stream is not None` guards, and `TqdmSafeTee.isatty`, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_capture.py -v --no-cov -p randomly` output (exit code `0`) showing passing tests for `sys.stdout = None` / `sys.stderr = None` `print()`, `flush()`, `isatty()`, logging, and restoration.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/console.py`: annotated `TqdmSafeTee.__init__(..., original_stream: Optional[TextIO], ...)`, guarded `if self.original_stream is not None:` in `TqdmSafeTee.write` (returning `len(data)` when `None`) and `TqdmSafeTee.flush`, and defined `TqdmSafeTee.isatty(self) -> bool` returning `False` when `self.original_stream is None`.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_capture.py --no-cov -p randomly` (exit code `0`, 124 passed in 4.52s; verbose targeted verification exit code `0`, seed `2065155507`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestConsoleNoneStreams::test_console_interceptor_with_none_streams PASSED [ 15%]
+      tests/test_capture_engine_bugs.py::TestConsoleNoneStreams::test_tee_with_none_original_stream_returns_len PASSED [ 23%]
+      124 passed in 4.52s
+      ```
+  - Result: pass
 
-- [ ] V-06 validates E-06
+- [x] V-06 validates E-06
   - Required evidence: Paste `git diff src/pubrun/capture/console.py` for `TqdmSafeTee.flush(self, *, final: bool = False)` and `ConsoleInterceptor._cleanup_resources`, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_capture.py tests/test_hook_ownership_rollback.py -v --no-cov -p randomly` output (exit code `0`) showing passing tests for final `\r` shutdown flush, mid-run redraw squashing, and no blank line on empty `_current_buffer`.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/console.py`: extended `TqdmSafeTee.flush(self, *, final: bool = False)` so mid-run `flush()` keeps `_tee_paused()` and `_pending_cr` deferral while `final=True` flushes non-empty `_current_buffer`, clears `_pending_cr = False`, and writes no blank line on empty buffer; invoked shutdown final flush from `ConsoleInterceptor._cleanup_resources()` via `_flush_tee_final()` (preserving compatibility with 0-arg `flush` overrides in `tests/test_hook_ownership_rollback.py`).
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_capture.py tests/test_hook_ownership_rollback.py --no-cov -p randomly` (exit code `0`, 163 passed in 5.17s; verbose targeted verification exit code `0`, seeds `1609361514` & `2065155507`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestConsoleShutdownTrailingCrFlush::test_final_flush_clears_pending_cr_and_works_when_paused PASSED [ 84%]
+      tests/test_capture_engine_bugs.py::TestConsoleShutdownTrailingCrFlush::test_shutdown_flushes_final_cr_line_while_mid_run_flush_still_squashes PASSED [ 92%]
+      tests/test_capture_engine_bugs.py::TestConsoleShutdownTrailingCrFlush::test_shutdown_empty_buffer_with_pending_cr_emits_no_blank_line PASSED [100%]
+      tests/test_hook_ownership_rollback.py::TestConsoleInterceptorOwnershipRollback::test_stop_runs_cleanup_independently_and_is_idempotent PASSED [ 50%]
+      163 passed in 5.17s
+      ```
+  - Result: pass
 
-- [ ] V-07 validates E-07
+- [x] V-07 validates E-07
   - Required evidence: Paste `git diff src/pubrun/capture/resources.py` for `_get_cpu_percent_darwin` `LC_ALL=C` env override, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_resources.py tests/test_exec_foundation.py -v --no-cov -p randomly` output (exit code `0`) showing passing tests verifying `env["LC_ALL"] == "C"` and float parsing.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/resources.py`: passed `env={**os.environ, "LC_ALL": "C"}` to `subprocess.check_output` in `_get_cpu_percent_darwin`.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_resources.py tests/test_exec_foundation.py --no-cov -p randomly` (exit code `0`, 121 passed in 7.18s; verbose targeted verification exit code `0`, seed `2065155507`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestDarwinCpuPercentLocale::test_darwin_cpu_percent_passes_lc_all_c_and_parses_float PASSED [  7%]
+      121 passed in 7.18s
+      ```
+  - Result: pass
 
-- [ ] V-08 validates E-08
+- [x] V-08 validates E-08
   - Required evidence: Paste `git diff src/pubrun/capture/liveness.py` for `_split_windows_cmdline`, `_script_name_forms(..., windows=...)`, `_match_script_in_tokens(..., windows=...)`, and `_check_command_windows`, plus `python -m pytest tests/test_capture_engine_bugs.py tests/test_liveness.py -v --no-cov -p randomly` output (exit code `0`) showing passing tests for quoted Windows paths with and without spaces, unmatched quotes, and unrelated-script mismatch.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/capture/liveness.py`: added `_split_windows_cmdline(cmdline: str) -> List[str]` preserving backslashes while stripping quotes on unquoted-whitespace splits and tolerating unmatched quotes; added `windows: bool = False` to `_script_name_forms` and `_match_script_in_tokens` using `PureWindowsPath(tok).name` when `windows=True`; updated `_check_command_windows` to call `_match_script_in_tokens(expected_script, _split_windows_cmdline(cmdline), windows=True)`.
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_liveness.py --no-cov -p randomly` (exit code `0`, 117 passed in 2.31s; verbose targeted verification exit code `0`, seed `2065155507`):
+      ```text
+      tests/test_capture_engine_bugs.py::TestWindowsWmicCommandQuoting::test_check_command_windows_quoted_paths_cross_platform[python.exe "C:\\work\\other.py"-train.py-False] PASSED [ 38%]
+      tests/test_capture_engine_bugs.py::TestWindowsWmicCommandQuoting::test_check_command_windows_quoted_paths_cross_platform[python.exe "C:\\work\\my train.py" --epochs 5-my_train-True] PASSED [ 46%]
+      tests/test_capture_engine_bugs.py::TestWindowsWmicCommandQuoting::test_check_command_windows_quoted_paths_cross_platform["C:\\Program Files\\Python\\python.exe" "C:\\work\\train.py"-train.py-True] PASSED [ 53%]
+      tests/test_capture_engine_bugs.py::TestWindowsWmicCommandQuoting::test_check_command_windows_quoted_paths_cross_platform[python.exe "C:\\work\\my train.py-my train.py-True] PASSED [ 61%]
+      tests/test_capture_engine_bugs.py::TestWindowsWmicCommandQuoting::test_check_command_windows_quoted_paths_cross_platform[python.exe "C:\\work\\my train.py" --epochs 5-my train.py-True] PASSED [ 69%]
+      tests/test_capture_engine_bugs.py::TestWindowsWmicCommandQuoting::test_split_windows_cmdline_preserves_backslashes_and_handles_quotes PASSED [ 76%]
+      117 passed in 2.31s
+      ```
+  - Result: pass
 
-- [ ] V-09 validates E-09
+- [x] V-09 validates E-09
   - Required evidence: Paste full summary output (exit code `0`) of `python -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_signals.py tests/test_resources.py tests/test_liveness.py tests/test_capture.py tests/test_exec_foundation.py tests/test_hook_ownership_rollback.py tests/test_runtime_safety.py --no-cov -p randomly` and full output (exit code `0`, `Success: no issues found`) of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
   - Observed evidence:
-  - Result: pending
+    - `python3 -m pytest tests/test_capture_engine_bugs.py tests/test_file_registration.py tests/test_file_io_provenance.py tests/test_signals.py tests/test_resources.py tests/test_liveness.py tests/test_capture.py tests/test_exec_foundation.py tests/test_hook_ownership_rollback.py tests/test_runtime_safety.py --no-cov -p randomly` (exit code `0`, seed `4011176324`):
+      ```text
+      ============================= 380 passed in 42.44s =============================
+      ```
+    - `mypy && mypy --platform win32 && mypy --platform darwin` (exit code `0`):
+      ```text
+      Success: no issues found in 92 source files
+      Success: no issues found in 92 source files
+      Success: no issues found in 92 source files
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 

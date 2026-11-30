@@ -632,6 +632,7 @@ def hash_file_checked(
     budget: Optional[FileIoBudgetTracker] = None,
     expected_identity: Optional[FileIdentity] = None,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
+    record_budget_outcome: bool = True,
 ) -> Dict[str, Any]:
     """Hash a regular file safely with budget caps and open/close identity checks.
 
@@ -640,6 +641,10 @@ def hash_file_checked(
     before opening so over-budget files perform zero content reads.
     """
     alg = validate_hash_algorithm(algorithm)
+
+    def _record_outcome(status: str) -> None:
+        if budget is not None and record_budget_outcome:
+            budget.record_outcome(status)
 
     def _result(
         *,
@@ -698,8 +703,7 @@ def hash_file_checked(
             is_symlink=False,
         )
     except OSError as exc:
-        if budget is not None:
-            budget.record_outcome("failed")
+        _record_outcome("failed")
         return _result(
             hash_status="failed",
             hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
@@ -717,8 +721,7 @@ def hash_file_checked(
             symlink_target=symlink_target,
         )
     except OSError as exc:
-        if budget is not None:
-            budget.record_outcome("failed")
+        _record_outcome("failed")
         return _result(
             hash_status="failed",
             hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
@@ -754,8 +757,7 @@ def hash_file_checked(
 
     # 2. Check expected_identity before reading if stat already shows a change.
     if expected_identity is not None and not st_identity.matches(expected_identity):
-        if budget is not None:
-            budget.record_outcome("file_changed")
+        _record_outcome("file_changed")
         return _result(
             hash_status="file_changed",
             hash_status_detail="file identity or metadata changed before hashing",
@@ -778,7 +780,7 @@ def hash_file_checked(
     if budget is not None:
         over_reason = budget.check_before_hash(st_identity.size_bytes)
         if over_reason is not None:
-            budget.record_outcome("over_budget")
+            _record_outcome("over_budget")
             return _result(
                 hash_status="over_budget",
                 hash_status_detail=over_reason,
@@ -802,8 +804,7 @@ def hash_file_checked(
         with builtins.open(path, "rb") as fh:
             start_id = FileIdentity.from_fd(fh.fileno())
             if start_id is None:
-                if budget is not None:
-                    budget.record_outcome("failed")
+                _record_outcome("failed")
                 return _result(
                     hash_status="failed",
                     hash_status_detail="fstat failed on open file descriptor",
@@ -826,8 +827,7 @@ def hash_file_checked(
                 )
 
             if expected_identity is not None and not start_id.matches(expected_identity):
-                if budget is not None:
-                    budget.record_outcome("file_changed")
+                _record_outcome("file_changed")
                 return _result(
                     hash_status="file_changed",
                     hash_status_detail="file identity or metadata changed before hashing",
@@ -849,7 +849,7 @@ def hash_file_checked(
             if budget is not None and start_id.size_bytes != st_identity.size_bytes:
                 over_reason = budget.check_before_hash(start_id.size_bytes)
                 if over_reason is not None:
-                    budget.record_outcome("over_budget")
+                    _record_outcome("over_budget")
                     return _result(
                         hash_status="over_budget",
                         hash_status_detail=over_reason,
@@ -890,7 +890,7 @@ def hash_file_checked(
                             f"max_hash_bytes ({budget.max_hash_bytes})"
                         )
                     if over_reason is not None:
-                        budget.record_outcome("over_budget")
+                        _record_outcome("over_budget")
                         return _result(
                             hash_status="over_budget",
                             hash_status_detail=over_reason,
@@ -913,8 +913,7 @@ def hash_file_checked(
                 or not end_id.matches(start_id)
                 or bytes_hashed != end_id.size_bytes
             ):
-                if budget is not None:
-                    budget.record_outcome("file_changed")
+                _record_outcome("file_changed")
                 details: Dict[str, Any] = (
                     start_id.diff_details(end_id)
                     if end_id is not None
@@ -943,8 +942,7 @@ def hash_file_checked(
                 )
 
             digest_hex = hasher.hexdigest()
-            if budget is not None:
-                budget.record_outcome("completed")
+            _record_outcome("completed")
             return _result(
                 hash_status="completed",
                 hash_status_detail=None,
@@ -973,8 +971,7 @@ def hash_file_checked(
             symlink_target=symlink_target,
         )
     except OSError as exc:
-        if budget is not None:
-            budget.record_outcome("failed")
+        _record_outcome("failed")
         return _result(
             hash_status="failed",
             hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
@@ -2131,11 +2128,11 @@ def _inspect_local_target(
     symlink_target: Optional[str] = None
 
     try:
-        lst = os.lstat(path_str)
+        lst = os.lstat(normalized_path)
         is_symlink = stat.S_ISLNK(lst.st_mode)
         if is_symlink:
             try:
-                symlink_target = _readlink_normalized(path_str)
+                symlink_target = _readlink_normalized(normalized_path)
             except OSError:
                 symlink_target = None
     except FileNotFoundError:
@@ -2167,7 +2164,7 @@ def _inspect_local_target(
         return None
 
     try:
-        st = os.stat(path_str)
+        st = os.stat(normalized_path)
     except FileNotFoundError:
         if is_symlink:
             record["is_symlink"] = True
@@ -2219,7 +2216,7 @@ def _inspect_local_target(
 
     if effective_level in ("realpath", "sample_hash", "hash"):
         try:
-            record["realpath"] = os.path.realpath(path_str)
+            record["realpath"] = os.path.realpath(normalized_path)
         except OSError:
             record["realpath"] = None
         record["is_symlink"] = is_symlink
@@ -2268,7 +2265,7 @@ def _inspect_local_target(
                 budget = get_or_create_budget_tracker(run_instance)
                 dir_cfg = DirectoryFingerprintConfig.from_file_io_config(cfg)
                 res = fingerprint_directory(
-                    path_str,
+                    normalized_path,
                     config=dir_cfg,
                     budget=budget,
                     record_budget_outcome=False,
@@ -2375,7 +2372,7 @@ def _inspect_local_target(
             budget = get_or_create_budget_tracker(run_instance)
             dir_cfg = DirectoryFingerprintConfig.from_file_io_config(cfg)
             res = fingerprint_directory(
-                path_str,
+                normalized_path,
                 config=dir_cfg,
                 budget=budget,
                 record_budget_outcome=True,
@@ -2441,7 +2438,7 @@ def _inspect_local_target(
         if alg == SAMPLE_HASH_ALGORITHM:
             budget = get_or_create_budget_tracker(run_instance)
             res = sample_hash_file_checked(
-                path_str,
+                normalized_path,
                 budget=budget,
                 expected_identity=st_identity,
                 record_budget_outcome=False,
@@ -2513,10 +2510,11 @@ def _inspect_local_target(
 
         budget = get_or_create_budget_tracker(run_instance)
         res = hash_file_checked(
-            path_str,
+            normalized_path,
             algorithm=alg,
             budget=budget,
             expected_identity=st_identity,
+            record_budget_outcome=False,
         )
         if res.get("hash_stats") is not None:
             record["hash_stats"] = res["hash_stats"]
@@ -2526,6 +2524,7 @@ def _inspect_local_target(
         if res["hash_status"] == "completed" and isinstance(res.get("digest"), dict):
             computed = res["digest"]["value"]
             if computed.lower() == digest_val.lower():
+                budget.record_outcome("completed")
                 record["hash_status"] = "completed"
                 record["hash_status_detail"] = None
                 record["hash_algorithm"] = alg
@@ -2540,6 +2539,7 @@ def _inspect_local_target(
                 record["evidence_strength"] = "verified_content"
                 record["observation_time"] = obs_time
             else:
+                budget.record_outcome("failed")
                 record["hash_status"] = "failed"
                 record["hash_status_detail"] = "caller_digest_mismatch"
                 record["hash_algorithm"] = alg
@@ -2554,6 +2554,7 @@ def _inspect_local_target(
                 record["evidence_strength"] = "changed_unverified"
                 record["observation_time"] = obs_time
         else:
+            budget.record_outcome(res["hash_status"])
             record["hash_status"] = res["hash_status"]
             record["hash_status_detail"] = res["hash_status_detail"]
             record["hash_algorithm"] = alg
@@ -2587,7 +2588,7 @@ def _inspect_local_target(
                 return deduped
 
         res = sample_hash_file_checked(
-            path_str,
+            normalized_path,
             budget=budget,
             expected_identity=st_identity,
         )
@@ -2650,7 +2651,7 @@ def _inspect_local_target(
                     f"(on_over_budget='sample_hash'): {over_reason}"
                 )
                 res = sample_hash_file_checked(
-                    path_str,
+                    normalized_path,
                     budget=budget,
                     expected_identity=st_identity,
                     downgrade_reason=downgrade_msg,
@@ -2675,7 +2676,7 @@ def _inspect_local_target(
                 return None
 
         res = hash_file_checked(
-            path_str,
+            normalized_path,
             algorithm=target_alg,
             budget=budget,
             expected_identity=st_identity,
@@ -3132,6 +3133,10 @@ class ProvenanceFileProxy:
     ) -> None:
         self._file_obj = file_obj
         self._raw_path: str = str(path)
+        try:
+            self._abs_path: str = os.path.normpath(os.path.abspath(self._raw_path))
+        except OSError:
+            self._abs_path = self._raw_path
         self._path: Path = Path(path)
         self._mode: str = mode or "r"
         self._run = run_instance
@@ -3521,24 +3526,24 @@ class ProvenanceFileProxy:
                 record["evidence_source"] = "observed"
                 record["evidence_strength"] = "path_only"
             else:
-                record["path"] = os.path.abspath(self._raw_path)
+                record["path"] = self._abs_path
                 observed_id = close_identity or self._open_identity
                 if observed_id is None:
-                    observed_id = FileIdentity.from_path(self._raw_path)
+                    observed_id = FileIdentity.from_path(self._abs_path)
                 self._populate_stat_fields(record, observed_id)
 
                 if level in ("realpath", "sample_hash", "hash"):
                     try:
-                        record["realpath"] = os.path.realpath(self._raw_path)
+                        record["realpath"] = os.path.realpath(self._abs_path)
                     except OSError:
                         record["realpath"] = None
                     try:
-                        lst = os.lstat(self._raw_path)
+                        lst = os.lstat(self._abs_path)
                         is_link = stat.S_ISLNK(lst.st_mode)
                         record["is_symlink"] = is_link
                         if is_link:
                             try:
-                                record["symlink_target"] = _readlink_normalized(self._raw_path)
+                                record["symlink_target"] = _readlink_normalized(self._abs_path)
                             except OSError:
                                 record["symlink_target"] = None
                     except OSError:
@@ -3669,7 +3674,7 @@ class ProvenanceFileProxy:
         # 1b. Direct sample_hash level: never run full-file streaming hash.
         if is_sample_level:
             res = sample_hash_file_checked(
-                self._raw_path,
+                self._abs_path,
                 budget=budget,
                 expected_identity=expected_identity,
             )
@@ -3727,7 +3732,7 @@ class ProvenanceFileProxy:
                     f"(on_over_budget='sample_hash'): {over_detail}"
                 )
                 res = sample_hash_file_checked(
-                    self._raw_path,
+                    self._abs_path,
                     budget=budget,
                     expected_identity=expected_identity,
                     downgrade_reason=downgrade_msg,
@@ -3758,7 +3763,7 @@ class ProvenanceFileProxy:
                 if expected_identity.is_regular_file():
                     size_for_check = expected_identity.size_bytes
             else:
-                probe_id = FileIdentity.from_path(self._raw_path)
+                probe_id = FileIdentity.from_path(self._abs_path)
                 if probe_id is not None and probe_id.is_regular_file():
                     size_for_check = probe_id.size_bytes
             over_reason_fb = (
@@ -3772,7 +3777,7 @@ class ProvenanceFileProxy:
                     f"(on_over_budget='sample_hash'): {over_reason_fb}"
                 )
                 res = sample_hash_file_checked(
-                    self._raw_path,
+                    self._abs_path,
                     budget=budget,
                     expected_identity=expected_identity,
                     downgrade_reason=downgrade_msg,
@@ -3781,7 +3786,7 @@ class ProvenanceFileProxy:
                 return
 
         res = hash_file_checked(
-            self._raw_path,
+            self._abs_path,
             algorithm=alg,
             budget=budget,
             expected_identity=expected_identity,

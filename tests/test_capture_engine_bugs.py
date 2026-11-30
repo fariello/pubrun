@@ -873,3 +873,629 @@ class TestFilesystemCrossPlatformFixes:
         assert res["out"]["mount_point"] == "/Volumes/DataDrive"
         assert res["out"]["fstype"] == "nfs"
         assert res["out"]["is_network"] is True
+
+
+# ---------------------------------------------------------------------------
+# IPD ohej4n (BUG-09..BUG-16): file_io, signals, console, resources, liveness
+# ---------------------------------------------------------------------------
+
+
+class TestFileIoChdirAnchoring:
+    """BUG-09: deferred registrations and ProvenanceFileProxy anchor relative paths against os.chdir()."""
+
+    def test_deferred_output_hashes_registration_dir_after_chdir(self, tmp_path, monkeypatch):
+        import hashlib
+        import json
+        import pubrun.tracker
+
+        dir_a = tmp_path / "dir_a"
+        dir_b = tmp_path / "dir_b"
+        out_root = tmp_path / "runs"
+        dir_a.mkdir()
+        dir_b.mkdir()
+        out_root.mkdir()
+
+        payload_a = b"payload from dir A\n"
+        payload_b = b"DIFFERENT payload from dir B\n"
+        (dir_b / "out.txt").write_bytes(payload_b)
+
+        pubrun.tracker._active_run = None
+        monkeypatch.chdir(dir_a)
+        run = pubrun.start(
+            output_dir=str(out_root),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "hash"},
+            },
+        )
+        try:
+            rec = pubrun.register_output("out.txt", defer=True)
+            assert rec is not None
+            assert rec["hash_status"] == "pending"
+
+            (dir_a / "out.txt").write_bytes(payload_a)
+            monkeypatch.chdir(dir_b)
+        finally:
+            run.stop()
+            pubrun.tracker._active_run = None
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        outputs = manifest["data_files"]["outputs"]
+        assert len(outputs) == 1
+        out_rec = outputs[0]
+        assert out_rec["path"] == os.path.normpath(os.path.abspath(str(dir_a / "out.txt")))
+        assert out_rec["hash_status"] == "completed"
+        assert out_rec["sha256"] == hashlib.sha256(payload_a).hexdigest()
+        assert out_rec["realpath"] == os.path.realpath(str(dir_a / "out.txt"))
+
+    def test_deferred_output_level_name_preserves_relative_path_and_verifies_anchored_file(
+        self, tmp_path, monkeypatch
+    ):
+        import hashlib
+        import json
+        import pubrun.tracker
+
+        dir_a = tmp_path / "dir_a"
+        dir_b = tmp_path / "dir_b"
+        out_root = tmp_path / "runs"
+        dir_a.mkdir()
+        dir_b.mkdir()
+        out_root.mkdir()
+
+        payload_a = b"anchored name-level content"
+        payload_b = b"wrong directory content"
+        (dir_b / "out.txt").write_bytes(payload_b)
+        expected_sha = hashlib.sha256(payload_a).hexdigest()
+
+        pubrun.tracker._active_run = None
+        monkeypatch.chdir(dir_a)
+        run = pubrun.start(
+            output_dir=str(out_root),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "name"},
+            },
+        )
+        try:
+            pubrun.register_output(
+                "out.txt",
+                level="name",
+                digest=expected_sha,
+                verify_digest=True,
+                defer=True,
+            )
+            (dir_a / "out.txt").write_bytes(payload_a)
+            monkeypatch.chdir(dir_b)
+        finally:
+            run.stop()
+            pubrun.tracker._active_run = None
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        out_rec = manifest["data_files"]["outputs"][0]
+        assert out_rec["path"] == "out.txt"
+        assert out_rec["hash_status"] == "completed"
+        assert out_rec["caller_digest"]["verified"] is True
+        assert out_rec["sha256"] == expected_sha
+
+    def test_provenance_file_proxy_anchors_path_across_chdir(self, tmp_path, monkeypatch):
+        import hashlib
+        import json
+        import pubrun.tracker
+
+        dir_a = tmp_path / "dir_a"
+        dir_b = tmp_path / "dir_b"
+        out_root = tmp_path / "runs"
+        dir_a.mkdir()
+        dir_b.mkdir()
+        out_root.mkdir()
+
+        payload_a = "written in dir A\n"
+        payload_b = "decoy in dir B\n"
+        (dir_b / "result.txt").write_text(payload_b, encoding="utf-8")
+
+        pubrun.tracker._active_run = None
+        monkeypatch.chdir(dir_a)
+        run = pubrun.start(
+            output_dir=str(out_root),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "hash"},
+            },
+        )
+        try:
+            with pubrun.open("result.txt", "w", encoding="utf-8") as proxy:
+                proxy.write(payload_a)
+                # Change cwd before close() triggers post-close text-mode hashing.
+                monkeypatch.chdir(dir_b)
+        finally:
+            run.stop()
+            pubrun.tracker._active_run = None
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        outputs = manifest["data_files"]["outputs"]
+        hashed_rec = next(r for r in outputs if r["path"].endswith("result.txt"))
+        assert hashed_rec["path"] == os.path.normpath(os.path.abspath(str(dir_a / "result.txt")))
+        assert hashed_rec["hash_status"] == "completed"
+        assert hashed_rec["sha256"] == hashlib.sha256(payload_a.encode("utf-8")).hexdigest()
+        assert hashed_rec["realpath"] == os.path.realpath(str(dir_a / "result.txt"))
+
+        # Verify level="name" preserves raw relative path across os.chdir().
+        monkeypatch.chdir(dir_a)
+        run_name = pubrun.start(
+            output_dir=str(out_root),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "name"},
+            },
+        )
+        try:
+            with pubrun.open("name_only.txt", "w", encoding="utf-8") as name_proxy:
+                name_proxy.write("hello")
+                monkeypatch.chdir(dir_b)
+        finally:
+            run_name.stop()
+            pubrun.tracker._active_run = None
+
+        manifest_name = json.loads(
+            (run_name.run_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+        name_rec = manifest_name["data_files"]["outputs"][0]
+        assert name_rec["path"] == "name_only.txt"
+        assert name_rec["hash_status"] == "disabled"
+
+    def test_provenance_file_proxy_symlink_anchored_across_chdir(self, tmp_path, monkeypatch):
+        import hashlib
+        import json
+        import pubrun.tracker
+
+        dir_a = tmp_path / "dir_a"
+        dir_b = tmp_path / "dir_b"
+        out_root = tmp_path / "runs"
+        dir_a.mkdir()
+        dir_b.mkdir()
+        out_root.mkdir()
+
+        target_a = dir_a / "target_a.txt"
+        target_a.write_text("symlink payload A\n", encoding="utf-8")
+        link_a = dir_a / "input_link.txt"
+        try:
+            os.symlink("target_a.txt", link_a)
+        except OSError:
+            pytest.skip("symlinks unavailable on this platform/environment")
+
+        (dir_b / "input_link.txt").write_text("regular decoy B\n", encoding="utf-8")
+
+        pubrun.tracker._active_run = None
+        monkeypatch.chdir(dir_a)
+        run = pubrun.start(
+            output_dir=str(out_root),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "hash"},
+            },
+        )
+        try:
+            with pubrun.open("input_link.txt", "r", encoding="utf-8") as proxy:
+                assert proxy.read() == "symlink payload A\n"
+                monkeypatch.chdir(dir_b)
+        finally:
+            run.stop()
+            pubrun.tracker._active_run = None
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        in_rec = manifest["data_files"]["inputs"][0]
+        assert in_rec["path"] == os.path.normpath(os.path.abspath(str(link_a)))
+        assert in_rec["is_symlink"] is True
+        assert in_rec["symlink_target"] == "target_a.txt"
+        assert in_rec["realpath"] == os.path.realpath(str(target_a))
+        assert in_rec["hash_status"] == "completed"
+        assert in_rec["sha256"] == hashlib.sha256(b"symlink payload A\n").hexdigest()
+
+
+class TestVerifyDigestBudgetAccounting:
+    """BUG-13: verify_digest=True records budget outcomes accurately on match and mismatch."""
+
+    def test_verify_digest_mismatch_records_failed_not_hashed(self, tmp_path):
+        import json
+        import pubrun.tracker
+
+        f = tmp_path / "input.bin"
+        f.write_bytes(b"actual file contents")
+        wrong_digest = "0" * 64
+
+        pubrun.tracker._active_run = None
+        run = pubrun.start(
+            output_dir=str(tmp_path / "runs"),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "hash"},
+            },
+        )
+        try:
+            rec = pubrun.register_input(f, digest=wrong_digest, verify_digest=True)
+            assert rec is not None
+            assert rec["hash_status"] == "failed"
+            assert rec["hash_status_detail"] == "caller_digest_mismatch"
+            assert rec["caller_digest"]["verified"] is False
+        finally:
+            run.stop()
+            pubrun.tracker._active_run = None
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        summary = manifest["data_files"]["hashing_summary"]
+        assert summary["files_failed"] == 1
+        assert summary["files_hashed"] == 0
+
+    def test_verify_digest_match_records_hashed_not_failed(self, tmp_path):
+        import hashlib
+        import json
+        import pubrun.tracker
+
+        f = tmp_path / "input.bin"
+        data = b"verified file contents"
+        f.write_bytes(data)
+        good_digest = hashlib.sha256(data).hexdigest()
+
+        pubrun.tracker._active_run = None
+        run = pubrun.start(
+            output_dir=str(tmp_path / "runs"),
+            console={"capture_mode": "off"},
+            capture={
+                "hardware": {"depth": "off"},
+                "file_io": {"level": "hash"},
+            },
+        )
+        try:
+            rec = pubrun.register_input(f, digest=good_digest, verify_digest=True)
+            assert rec is not None
+            assert rec["hash_status"] == "completed"
+            assert rec["caller_digest"]["verified"] is True
+        finally:
+            run.stop()
+            pubrun.tracker._active_run = None
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        summary = manifest["data_files"]["hashing_summary"]
+        assert summary["files_hashed"] == 1
+        assert summary["files_failed"] == 0
+
+    def test_hash_file_checked_respects_record_budget_outcome_flag(self, tmp_path):
+        from pubrun.capture.file_io import FileIoBudgetTracker, hash_file_checked
+
+        f = tmp_path / "sample.bin"
+        f.write_bytes(b"hello")
+        budget = FileIoBudgetTracker()
+
+        res = hash_file_checked(f, budget=budget, record_budget_outcome=False)
+        assert res["hash_status"] == "completed"
+        assert budget.files_hashed == 0
+
+        res2 = hash_file_checked(f, budget=budget, record_budget_outcome=True)
+        assert res2["hash_status"] == "completed"
+        assert budget.files_hashed == 1
+
+
+class TestNativeCLevelSignalPreservation:
+    """BUG-10: SignalExitCapture leaves native C-level handlers (getsignal() is None) untouched."""
+
+    def test_skips_native_c_handler_on_install_and_uninstall(self, monkeypatch, caplog):
+        import signal
+        from pubrun.capture.signals import SignalExitCapture
+
+        c_sig = signal.SIGINT
+        signal_calls = []
+        installed_map = {}
+
+        def fake_getsignal(sig):
+            if sig == c_sig:
+                return None
+            return installed_map.get(sig, signal.SIG_DFL)
+
+        def fake_signal(sig, handler):
+            signal_calls.append((sig, handler))
+            if handler is None:
+                raise TypeError("signal handler must be signal.SIG_IGN, signal.SIG_DFL, or a callable object")
+            prev = installed_map.get(sig, signal.SIG_DFL)
+            installed_map[sig] = handler
+            return prev
+
+        monkeypatch.setattr(signal, "getsignal", fake_getsignal)
+        monkeypatch.setattr(signal, "signal", fake_signal)
+
+        cap = SignalExitCapture()
+        with caplog.at_level(logging.DEBUG, logger="pubrun"):
+            cap.install()
+            assert c_sig not in cap._previous_handlers
+            assert c_sig not in cap._installed_handlers
+            assert cap._signals_unavailable is False
+            cap.uninstall()
+
+        assert all(sig != c_sig for sig, _ in signal_calls)
+        assert any("preserving native C-level handler" in r.getMessage() for r in caplog.records)
+
+    def test_all_c_level_handlers_do_not_set_signals_unavailable(self, monkeypatch, caplog):
+        import signal
+        from pubrun.capture.signals import SignalExitCapture
+
+        signal_calls = []
+        monkeypatch.setattr(signal, "getsignal", lambda sig: None)
+        monkeypatch.setattr(signal, "signal", lambda sig, h: signal_calls.append((sig, h)))
+
+        cap = SignalExitCapture()
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            cap.install()
+            assert cap._previous_handlers == {}
+            assert cap._signals_unavailable is False
+            assert cap.get_records()["capture_state"]["status"] == "complete"
+            cap.uninstall()
+
+        assert signal_calls == []
+        assert not any("not running on the main thread" in r.getMessage() for r in caplog.records)
+
+
+class TestThreadScopedFinalizationLock:
+    """BUG-11: in_signal_finalization() and finalization_lock are scoped to finalizing thread and PID."""
+
+    def test_worker_thread_blocks_normally_during_signal_finalization(self, monkeypatch):
+        import pubrun.capture.signals as signals_mod
+        import pubrun.tracker as tracker_mod
+
+        worker_lock = threading.Lock()
+        finalizer_lock = threading.Lock()
+        worker_lock_held = threading.Event()
+        finalizer_lock_held = threading.Event()
+        release_worker_lock = threading.Event()
+        release_finalizer_lock = threading.Event()
+        worker_started = threading.Event()
+        worker_acquired = threading.Event()
+        worker_result = {}
+        finalizer_result = {}
+
+        def hold_worker_lock():
+            with worker_lock:
+                worker_lock_held.set()
+                release_worker_lock.wait(timeout=5)
+
+        def hold_finalizer_lock():
+            with finalizer_lock:
+                finalizer_lock_held.set()
+                release_finalizer_lock.wait(timeout=5)
+
+        def worker_fn():
+            worker_result["in_finalization"] = signals_mod.in_signal_finalization()
+            worker_started.set()
+            with signals_mod.finalization_lock(worker_lock, 0.05) as acquired:
+                worker_result["acquired"] = acquired
+                worker_acquired.set()
+
+        class _DummyWriter:
+            def write_artifacts(self):
+                finalizer_result["in_finalization"] = signals_mod.in_signal_finalization()
+                # Finalizing thread itself still gets bounded timeout on held lock.
+                with signals_mod.finalization_lock(finalizer_lock, 0.05) as acq:
+                    finalizer_result["acquired"] = acq
+                    finalizer_result["finalizer_timed_out"] = (
+                        id(finalizer_lock) in signals_mod._timed_out_locks
+                    )
+
+                wt = threading.Thread(target=worker_fn, daemon=True)
+                wt.start()
+                assert worker_started.wait(timeout=5)
+                # Worker must NOT time out after 0.05s or poison _timed_out_locks.
+                assert worker_acquired.wait(timeout=0.18) is False
+                assert id(worker_lock) not in signals_mod._timed_out_locks
+                release_worker_lock.set()
+                wt.join(timeout=5)
+                assert not wt.is_alive()
+
+        class _DummyRun:
+            writer = _DummyWriter()
+
+        monkeypatch.setattr(tracker_mod, "_active_run", _DummyRun())
+        t_hold_w = threading.Thread(target=hold_worker_lock, daemon=True)
+        t_hold_f = threading.Thread(target=hold_finalizer_lock, daemon=True)
+        try:
+            t_hold_w.start()
+            t_hold_f.start()
+            assert worker_lock_held.wait(timeout=5)
+            assert finalizer_lock_held.wait(timeout=5)
+
+            signals_mod._finalize_active_run()
+        finally:
+            release_worker_lock.set()
+            release_finalizer_lock.set()
+            t_hold_w.join(timeout=5)
+            t_hold_f.join(timeout=5)
+
+        assert finalizer_result["in_finalization"] is True
+        assert finalizer_result["acquired"] is False
+        assert finalizer_result["finalizer_timed_out"] is True
+        assert worker_result["in_finalization"] is False
+        assert worker_result["acquired"] is True
+        assert signals_mod._finalizing_active_run is False
+        assert signals_mod._finalizing_thread_ident is None
+        assert signals_mod._finalizing_pid is None
+        assert signals_mod._timed_out_locks == set()
+
+    def test_pid_mismatch_and_fork_reset_clear_finalization_state(self, monkeypatch):
+        import pubrun.capture.signals as signals_mod
+
+        orig_active = signals_mod._finalizing_active_run
+        orig_tid = signals_mod._finalizing_thread_ident
+        orig_pid = signals_mod._finalizing_pid
+        real_pid = os.getpid()
+        try:
+            signals_mod._finalizing_active_run = True
+            signals_mod._finalizing_thread_ident = threading.get_ident()
+            signals_mod._finalizing_pid = real_pid
+            signals_mod._timed_out_locks.add(999999)
+
+            assert signals_mod.in_signal_finalization() is True
+
+            # Simulated forked child PID must NOT see parent's finalization state.
+            monkeypatch.setattr(signals_mod.os, "getpid", lambda: real_pid + 12345)
+            assert signals_mod.in_signal_finalization() is False
+            monkeypatch.undo()
+
+            # Fork reset helper clears all four variables.
+            signals_mod._reset_finalization_state_in_child()
+            assert signals_mod._finalizing_active_run is False
+            assert signals_mod._finalizing_thread_ident is None
+            assert signals_mod._finalizing_pid is None
+            assert signals_mod._timed_out_locks == set()
+            assert signals_mod.in_signal_finalization() is False
+        finally:
+            signals_mod._timed_out_locks.clear()
+            signals_mod._finalizing_active_run = orig_active
+            signals_mod._finalizing_thread_ident = orig_tid
+            signals_mod._finalizing_pid = orig_pid
+
+
+class TestConsoleNoneStreams:
+    """BUG-12: TqdmSafeTee and ConsoleInterceptor handle sys.stdout/sys.stderr == None."""
+
+    def test_console_interceptor_with_none_streams(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sys, "stdout", None)
+        monkeypatch.setattr(sys, "stderr", None)
+
+        interceptor = ConsoleInterceptor(tmp_path, mode="basic")
+        assert interceptor.start() is True
+        try:
+            assert sys.stdout is not None
+            assert sys.stderr is not None
+            assert sys.stdout.isatty() is False
+            assert sys.stderr.isatty() is False
+            print("hello windowless stdout")
+            sys.stdout.flush()
+            print("hello windowless stderr", file=sys.stderr)
+            sys.stderr.flush()
+        finally:
+            result = interceptor.stop()
+
+        assert sys.stdout is None
+        assert sys.stderr is None
+        assert result["capture_state"]["status"] == "complete"
+        assert "hello windowless stdout\n" == (tmp_path / "stdout.log").read_text(encoding="utf-8")
+        assert "hello windowless stderr\n" == (tmp_path / "stderr.log").read_text(encoding="utf-8")
+
+    def test_tee_with_none_original_stream_returns_len(self):
+        log = io.StringIO()
+        tee = TqdmSafeTee(None, log)
+        assert tee.isatty() is False
+        assert tee.write("abc\n") == 4
+        tee.flush()
+        assert log.getvalue() == "abc\n"
+
+
+class TestConsoleShutdownTrailingCrFlush:
+    """BUG-15: final shutdown flushes trailing \\r-terminated output without breaking mid-run redraw squashing."""
+
+    def test_shutdown_flushes_final_cr_line_while_mid_run_flush_still_squashes(self, tmp_path):
+        interceptor = ConsoleInterceptor(tmp_path, mode="basic")
+        assert interceptor.start() is True
+        try:
+            sys.stdout.write("progress 10%\r")
+            sys.stdout.flush()
+            # Mid-run flush must keep deferred CR redraws out of stdout.log.
+            assert (tmp_path / "stdout.log").read_text(encoding="utf-8") == ""
+
+            sys.stdout.write("progress 50%\r")
+            sys.stdout.flush()
+            assert (tmp_path / "stdout.log").read_text(encoding="utf-8") == ""
+
+            sys.stdout.write("progress 100% done\r")
+        finally:
+            result = interceptor.stop()
+
+        assert (tmp_path / "stdout.log").read_text(encoding="utf-8") == "progress 100% done\n"
+        assert result["stdout"]["lines_captured"] == 1
+
+    def test_shutdown_empty_buffer_with_pending_cr_emits_no_blank_line(self, tmp_path):
+        interceptor = ConsoleInterceptor(tmp_path, mode="basic")
+        assert interceptor.start() is True
+        try:
+            sys.stdout.write("\r")
+            assert interceptor.stdout_tee is not None
+            assert interceptor.stdout_tee._pending_cr is True
+            assert interceptor.stdout_tee._current_buffer == ""
+        finally:
+            result = interceptor.stop()
+
+        assert (tmp_path / "stdout.log").read_text(encoding="utf-8") == ""
+        assert result["stdout"]["lines_captured"] == 0
+
+    def test_final_flush_clears_pending_cr_and_works_when_paused(self):
+        log = io.StringIO()
+        tee = TqdmSafeTee(io.StringIO(), log)
+        tee.write("status ok\r")
+        with pubrun.paused():
+            tee.flush()
+            assert log.getvalue() == ""
+            tee.flush(final=True)
+        assert log.getvalue() == "status ok\n"
+        assert tee._pending_cr is False
+        assert tee._current_buffer == ""
+
+
+class TestDarwinCpuPercentLocale:
+    """BUG-14: _get_cpu_percent_darwin forces LC_ALL=C for BSD ps output."""
+
+    def test_darwin_cpu_percent_passes_lc_all_c_and_parses_float(self, monkeypatch):
+        captured = {}
+
+        def fake_check_output(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["kwargs"] = kwargs
+            return " 12.5\n"
+
+        monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+        monkeypatch.setattr(subprocess, "check_output", fake_check_output)
+
+        val = resources._get_cpu_percent_darwin(12345)
+        assert val == 12.5
+        assert captured["kwargs"]["env"]["LC_ALL"] == "C"
+        assert os.environ["LC_ALL"] == "de_DE.UTF-8"
+
+
+class TestWindowsWmicCommandQuoting:
+    """BUG-16: _check_command_windows tokenizes quoted Win32 paths and extracts Windows basenames."""
+
+    def test_split_windows_cmdline_preserves_backslashes_and_handles_quotes(self):
+        assert liveness._split_windows_cmdline(
+            'python.exe "C:\\work\\my train.py" --epochs 5'
+        ) == ["python.exe", "C:\\work\\my train.py", "--epochs", "5"]
+        assert liveness._split_windows_cmdline(
+            '"C:\\Program Files\\Python\\python.exe" "C:\\work\\train.py"'
+        ) == ["C:\\Program Files\\Python\\python.exe", "C:\\work\\train.py"]
+        assert liveness._split_windows_cmdline(
+            'python.exe "C:\\work\\my train.py'
+        ) == ["python.exe", "C:\\work\\my train.py"]
+        assert liveness._split_windows_cmdline(
+            'python.exe --script="C:\\work\\train.py"'
+        ) == ["python.exe", "--script=C:\\work\\train.py"]
+
+    @pytest.mark.parametrize(
+        "cmdline,expected_script,expected_result",
+        [
+            ('python.exe "C:\\work\\my train.py" --epochs 5', "my train.py", True),
+            ('python.exe "C:\\work\\my train.py" --epochs 5', "my_train", True),
+            ('"C:\\Program Files\\Python\\python.exe" "C:\\work\\train.py"', "train.py", True),
+            ('python.exe "C:\\work\\my train.py', "my train.py", True),
+            ('python.exe "C:\\work\\other.py"', "train.py", False),
+        ],
+    )
+    def test_check_command_windows_quoted_paths_cross_platform(
+        self, monkeypatch, cmdline, expected_script, expected_result
+    ):
+        class _Res:
+            returncode = 0
+            stdout = f"CommandLine\n{cmdline}\n"
+
+        monkeypatch.setattr(liveness.subprocess, "run", lambda cmd, **kw: _Res())
+        assert liveness._check_command_windows(4321, expected_script) is expected_result

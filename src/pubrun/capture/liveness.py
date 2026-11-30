@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 
 _PLATFORM = sys.platform  # 'linux', 'darwin', 'win32'
@@ -106,7 +106,7 @@ def _sanitize_script_name(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_\-\.]", "_", name)
 
 
-def _script_name_forms(tok: str) -> set:
+def _script_name_forms(tok: str, *, windows: bool = False) -> set:
     """Names under which a command-line token may have been recorded.
 
     The lock file records a sanitized stem (``my train.py`` -> ``my_train``) and
@@ -114,8 +114,8 @@ def _script_name_forms(tok: str) -> set:
     count as exact. Only a ``.py``/``.pyw`` suffix is stripped, so
     ``train.py.bak`` never yields ``train.py``.
     """
-    from pathlib import PurePath
-    name = PurePath(tok).name
+    from pathlib import PurePath, PureWindowsPath
+    name = PureWindowsPath(tok).name if windows else PurePath(tok).name
     forms = {name, _sanitize_script_name(name)}
     for suffix in _SCRIPT_SUFFIXES:
         if name.endswith(suffix) and len(name) > len(suffix):
@@ -123,6 +123,29 @@ def _script_name_forms(tok: str) -> set:
             forms.add(stem)
             forms.add(_sanitize_script_name(stem))
     return forms
+
+
+def _split_windows_cmdline(cmdline: str) -> List[str]:
+    """Tokenize a Windows command line on unquoted whitespace, stripping ``"``.
+
+    Preserves Windows backslashes literally and degrades safely on unmatched
+    double quotes.
+    """
+    tokens: List[str] = []
+    current: List[str] = []
+    in_quotes = False
+    for ch in cmdline:
+        if ch == '"':
+            in_quotes = not in_quotes
+        elif ch.isspace() and not in_quotes:
+            if current:
+                tokens.append("".join(current))
+                current = []
+        else:
+            current.append(ch)
+    if current:
+        tokens.append("".join(current))
+    return tokens
 
 
 def _candidate_tokens(tokens):
@@ -135,7 +158,9 @@ def _candidate_tokens(tokens):
             yield " ".join(tokens[i:j])
 
 
-def _match_script_in_tokens(expected_script: str, tokens) -> Optional[bool]:
+def _match_script_in_tokens(
+    expected_script: str, tokens: Any, *, windows: bool = False
+) -> Optional[bool]:
     """Given the command-line tokens of a process, decide whether it is running
     ``expected_script``.
 
@@ -150,7 +175,9 @@ def _match_script_in_tokens(expected_script: str, tokens) -> Optional[bool]:
     exact = False
     substring = False
     for tok in _candidate_tokens(tokens):
-        if tok == expected_script or expected_script in _script_name_forms(tok):
+        if tok == expected_script or expected_script in _script_name_forms(
+            tok, windows=windows
+        ):
             exact = True
             break
         if expected_script in tok or expected_script in _sanitize_script_name(tok):
@@ -211,7 +238,9 @@ def _check_command_windows(pid: int, expected_script: str) -> Optional[bool]:
             lines = [l.strip() for l in result.stdout.strip().splitlines() if l.strip()]
             if len(lines) >= 2:
                 cmdline = lines[1]
-                return _match_script_in_tokens(expected_script, cmdline.split())
+                return _match_script_in_tokens(
+                    expected_script, _split_windows_cmdline(cmdline), windows=True
+                )
         return None
     except Exception:
         return None

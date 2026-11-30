@@ -95,9 +95,9 @@ class TqdmSafeTee:
     """
     _MAX_BUFFER_CHARS = 65536
 
-    def __init__(self, original_stream: TextIO, log_file: Optional[TextIO], timestamped: bool = False) -> None:
+    def __init__(self, original_stream: Optional[TextIO], log_file: Optional[TextIO], timestamped: bool = False) -> None:
         """Initialize the tee with the original stream and an optional log file."""
-        self.original_stream = original_stream
+        self.original_stream: Optional[TextIO] = original_stream
         self.log_file: Optional[TextIO] = log_file
         self.timestamped = timestamped
         self.line_count = 0
@@ -139,17 +139,20 @@ class TqdmSafeTee:
             return len(data)
 
         # 1. Passthrough exactly what was originally sent to the user's console
-        try:
-            ret = self.original_stream.write(data)
-        except BrokenPipeError:
-            # Downstream reader closed (e.g., piped to head). Don't crash —
-            # let the signal handler record SIGPIPE and let the process exit cleanly.
-            ret = len(data)
-        except (OSError, ValueError):
-            # The original stream may be closed or in a bad state (e.g. host code
-            # closed sys.stdout, or "I/O operation on closed file"). The tee must
-            # never surface an error the plain stream would not have here; report
-            # the bytes as consumed and keep logging. (IPD 20260705 EC-16.)
+        if self.original_stream is not None:
+            try:
+                ret = self.original_stream.write(data)
+            except BrokenPipeError:
+                # Downstream reader closed (e.g., piped to head). Don't crash —
+                # let the signal handler record SIGPIPE and let the process exit cleanly.
+                ret = len(data)
+            except (OSError, ValueError):
+                # The original stream may be closed or in a bad state (e.g. host code
+                # closed sys.stdout, or "I/O operation on closed file"). The tee must
+                # never surface an error the plain stream would not have here; report
+                # the bytes as consumed and keep logging. (IPD 20260705 EC-16.)
+                ret = len(data)
+        else:
             ret = len(data)
 
         # If logging is disabled or file is closed, simply return what was written
@@ -296,17 +299,24 @@ class TqdmSafeTee:
         for line in lines:
             self.write(line)
 
-    def flush(self) -> None:
-        """Flush both the original stream and the log file."""
+    def flush(self, *, final: bool = False) -> None:
+        """Flush both the original stream and the log file.
+
+        When ``final=True`` (run shutdown), flushes any buffered partial line
+        even when it ended with a deferred carriage return (``_pending_cr``) or
+        when console recording is paused on the calling thread.
+        """
         if self._in_error_log:
             return
-        try:
-            self.original_stream.flush()
-        except (BrokenPipeError, OSError, ValueError):
-            pass  # Downstream reader closed or original stream closed/broken
+        if self.original_stream is not None:
+            try:
+                self.original_stream.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                pass  # Downstream reader closed or original stream closed/broken
         # While paused on this thread, recording is suspended: do not move the
         # pending buffer into the log (the passthrough flush above still ran).
-        if _tee_paused():
+        # At shutdown (final=True), still flush any already-buffered text.
+        if not final and _tee_paused():
             return
         log_file = self.log_file
         if not log_file or getattr(log_file, "closed", False):
@@ -317,10 +327,12 @@ class TqdmSafeTee:
             log_file = self.log_file
             if log_file and not getattr(log_file, "closed", False):
                 try:
-                    # Dump whatever is left in the buffer on a flush. A buffer that
-                    # ends in a deferred \r is a progress redraw awaiting overwrite
-                    # (or half a CRLF): leave it for the next write to resolve.
-                    if self._current_buffer and not self._pending_cr:
+                    # Dump whatever is left in the buffer on a flush. Mid-run, a
+                    # buffer ending in a deferred \r is a progress redraw awaiting
+                    # overwrite (or half a CRLF): leave it for the next write to
+                    # resolve. At shutdown (final=True), flush non-empty buffered
+                    # output and clear _pending_cr without emitting a blank line.
+                    if self._current_buffer and (final or not self._pending_cr):
                         if self.timestamped:
                             ts = f"[{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3]}Z] "
                             log_file.write(ts + self._current_buffer + '\n')
@@ -328,12 +340,20 @@ class TqdmSafeTee:
                             log_file.write(self._current_buffer + '\n')
                         self.line_count += 1
                         self._current_buffer = ""
+                    if final:
+                        self._pending_cr = False
                     log_file.flush()
                 except Exception as e:
                     self._handle_log_error(e)
 
+    def isatty(self) -> bool:
+        """Return whether the underlying stream is a TTY, or False when None."""
+        if self.original_stream is None:
+            return False
+        return bool(self.original_stream.isatty())
+
     def __getattr__(self, name: str) -> Any:
-        """Delegate attribute access to the original stream (e.g. isatty, encoding)."""
+        """Delegate attribute access to the original stream (e.g. encoding)."""
         return getattr(self.original_stream, name)
 
 
@@ -371,6 +391,20 @@ class ConsoleInterceptor:
         self._faulthandler_was_enabled = False
         self._cached_result: Optional[Dict[str, Any]] = None
 
+    @staticmethod
+    def _flush_tee_final(tee: TqdmSafeTee) -> None:
+        """Flush a tee at shutdown, tolerating 0-arg flush overrides."""
+        if getattr(tee.flush, "__func__", None) is TqdmSafeTee.flush:
+            tee.flush(final=True)
+            return
+        try:
+            tee.flush(final=True)
+        except TypeError as exc:
+            if "final" in str(exc):
+                tee.flush()
+            else:
+                raise
+
     def _cleanup_resources(self) -> tuple:
         """Run every teardown step independently and return (lines_out, lines_err, out_failed, err_failed)."""
         lines_out = 0
@@ -397,7 +431,7 @@ class ConsoleInterceptor:
             with finalization_lock(self.stdout_tee._lock, 0.25) as acquired:
                 try:
                     if acquired:
-                        self.stdout_tee.flush()
+                        self._flush_tee_final(self.stdout_tee)
                 except Exception:
                     out_failed = True
                 finally:
@@ -421,7 +455,7 @@ class ConsoleInterceptor:
             with finalization_lock(self.stderr_tee._lock, 0.25) as acquired:
                 try:
                     if acquired:
-                        self.stderr_tee.flush()
+                        self._flush_tee_final(self.stderr_tee)
                 except Exception:
                     err_failed = True
                 finally:
