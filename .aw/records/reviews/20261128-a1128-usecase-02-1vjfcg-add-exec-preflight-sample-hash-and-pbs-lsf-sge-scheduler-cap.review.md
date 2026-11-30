@@ -3,7 +3,7 @@
 - Subject-Id: 1vjfcg
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon)
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -101,5 +101,81 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. No `E-*` or `V-*` item was added or removed, and `- Item-Dependencies:` did not change. `- Scope-Paths:` changed (added `src/pubrun/status.py`, `docs/manifest.md`, `docs/functional_spec.md`, and the `rnh8y4` spec file), so rule 1 required another pass. I re-read the full revised plan against R1 to R4 and swept for stale terms (`env_vars`, `test_scheduler.py`, `test_reproducibility.py`, "multi-MiB", `size` vs `size_bytes`, `CHANGELOG.md` in scope, every `E-0n` reference in diagrams, dependencies, Proposed changes, and V-items). The sweep found one defect: after declining the changelog edit, `CHANGELOG.md` was still in Scope-Paths and V-04. I removed both in the same pass. No further findings. `aw ipd lint --phase review-finalize` reports `advisory` only (`IPD-Z603`, 9 work Scope-Paths, addressed in D-9).
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-usecase-02-1vjfcg-add-exec-preflight-sample-hash-and-pbs-lsf-sge-scheduler-cap.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and Section 11.1 code-citation rules. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, advisory `IPD-Z603` only) before revision. Writing and citation fixes: expanded SHA-256, MiB, and POSIX on first use (requirement 1); replaced short code/heading references (`FILE_IO_LEVELS`, `compute_sample_windows`, `exec_wrapper.identity.resolve_executable`, `status.py::_VALID_SCHEDULER_KINDS`, `**Preflight (--preflight):**`, `"Monitoring Slurm job arrays"`, `## scheduler (optional)`) with exact repository paths, symbols, and headings (Section 11.1). Requirement 12: both Mermaid flowcharts (preflight branch and scheduler detection order) match the revised prose and use the same entity and step names.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Goal, E-01, E-02 | Unexpanded SHA-256, MiB, and POSIX on first use | Expanded on first use | Requirement 1 |
+| E-01, E-02, E-03, Findings | Shortened symbol paths (`FILE_IO_LEVELS`, `exec_wrapper.identity.resolve_executable`, `status.py::_VALID_SCHEDULER_KINDS`) | Full repo-relative `path::Symbol` citations | Code citations (Section 11.1) |
+| E-04, Spec / documentation sync | Approximate doc headings (`**Preflight (--preflight):**`, `"Monitoring Slurm job arrays"`, `## scheduler (optional)`) and misquoted lock-file row (`"currently Slurm"`) | Exact headings and quoted strings verified against `docs/cli.md`, `docs/hpc.md`, and `docs/manifest.md` | Accuracy and Section 11.1 (PR-204) |
+| Sibling overlap rule, Gate | Named only `h3m06z` for E-01 and E-02 | Also notes `3x0j7d`, `26vvpj`, and `cs3zg3` for E-01 and E-04 | Cross-plan consistency |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| None | - | No unresolved proofreading ambiguity remains after Round 2 revisions. | None | None | very strong |
+
+### Step T
+
+1. Yes. The plan adds a CLI choice (`pubrun exec --file-level sample_hash`), adds a preflight check (`entrypoint_executable`) and finding codes in JSON output, emits new `scheduler.kind` values (`pbs`, `lsf`, `sge`) in `manifest.json` and `.pubrun.lock`, and amends approved spec `rnh8y4`.
+2. No. It does not touch code guarding private data stores, commits, worktree isolation, merges to main, or the sandbox; job-name redaction reuses `src/pubrun/capture/scheduler.py::_redact_job_name`.
+3. No. Four execution items in two task groups touch three closely related production modules (`__main__.py`, `report/reproducibility.py`, `capture/scheduler.py`), plus two wording strings in `status.py`, test-session env isolation in `tests/conftest.py`, one new test file, and doc/spec sync.
+4. Yes. `- Scope-Paths:` lists every modified file (Round 2 added `tests/conftest.py` and `docs/configuration.md`).
+5. Yes, moderately. Un-isolated PBS/LSF/SGE variables would leak into non-scheduler tests on HPC nodes, and schema-invalid scheduler payloads or mishandled PBS/LSF/SGE edge cases would break manifest validation or grouping; all changes are reversible code, test, and doc edits.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: every cited file, symbol, heading, and test path against the current checkout: `src/pubrun/__main__.py` (`exec_parser`, `status_parser`, `_run_inspect`, `_run_rerun`, `_sge_markers`), `src/pubrun/capture/scheduler.py::get_scheduler_info` and `_redact_job_name`, `src/pubrun/report/reproducibility.py::_preflight_source`, `_preflight_runtime`, `_preflight_packages`, `_preflight_invocation`, `compare_with_current_environment`, `should_fail_strict`, `src/pubrun/exec_wrapper/identity.py::resolve_executable` and `build_exec_invocation`, `src/pubrun/exec_wrapper/runner.py::run_exec`, `src/pubrun/capture/file_io.py::FILE_IO_LEVELS` and `compute_sample_windows`, `src/pubrun/core.py::_FILE_IO_LEVELS`, `src/pubrun/status.py::_group_key_for_run`, `filter_runs`, `close_out_crashed_run`, `_VALID_SCHEDULER_KINDS`, and the two `"Slurm array"` tips, `src/pubrun/bundle/redact.py` (scheduler `job_id`/`array_job_id` redaction), `src/pubrun/reconcile/slurm.py` (`kind == "slurm"`), `src/pubrun/resources/default.toml`, `schemas/manifest.schema.json` (`$defs.scheduler_section`, `$defs.executable_identity`), `tests/conftest.py::_isolate_user_config`, `tests/test_slurm_grouping.py`, `tests/test_exec_cli.py`, `tests/test_exec_consumers.py`, all nine regression test files listed in `Required tests / validation`, `.github/workflows/ci.yml` (`mypy` checks), `CHANGELOG.md` (`## [Unreleased]`), `docs/cli.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, spec `rnh8y4`, orchestrator `vyqd2t`, and sibling `h3m06z`. Found inaccurate doc citations and missing doc/spec sync targets (PR-204).
+
+### Step R2
+
+- Checked: E/V bijection (4 E-items to 4 V-items), scope fence (`- Scope-Paths:`), dependencies (`Item-Dependencies: none`), runtime-demonstration reachability for V-01 through V-04 (`pubrun exec` -> `run_exec` -> `file_io`; `pubrun inspect/rerun --preflight` -> `_preflight_source` -> `should_fail_strict`; `get_scheduler_info` -> `schemas/manifest.schema.json` -> `pubrun status` / `--job`), and execution contract. Found underspecified edge cases in E-02 (`OSError` on read, `basename` fallback, `os.name != "nt"`, relative `path`) and E-03 (PBS non-bracketed `array_job_id`, LSF malformed `LSB_JOBINDEX`, SGE case-insensitive `undefined`), plus unverified E-02 branches in V-02 (`preflight_executable_not_executable`, `max_hash_bytes` skip, `unknown` no-hash/same-size path, `shutil.which` hint, and no-execution safety test) (PR-202, PR-203).
+
+### Step R3
+
+- Checked: privacy, safety, and read-only guarantees across E-01 through E-03. `_redact_job_name` covers PBS/LSF/SGE job names; `src/pubrun/bundle/redact.py` already redacts `scheduler.job_id` and `scheduler.array_job_id` for all kinds; `src/pubrun/status.py::_sanitize_terminal_text` strips ANSI/control characters before display; E-02 restricts `shutil.which` hint lookup to `os.path.basename` and forbids executing the binary or running `--version` probes (now verified by a sentinel-executable test in V-02, PR-203); E-03 remains strictly zero-subprocess.
+
+### Step R4
+
+- Checked: engineering rubric (A, C, D, E, F), right-sizing/conceptual density, test-suite isolation, and spec/doc sync. Found that `tests/conftest.py::_isolate_user_config` strips only `SLURM_*`, which would leak live PBS, LSF, or SGE allocation variables into non-scheduler tests once E-03 ships (PR-201). Found missing doc/spec sync targets (`docs/configuration.md`, `docs/cli.md` status options, `docs/functional_spec.md` section 11.11 and `PUBRUN_GROUP_ARRAYS`, `docs/manifest.md` scheduler field table, and `rnh8y4` R-04 tip wording and R-06 test isolation) (PR-204). Evaluated right-sizing despite advisory `IPD-Z603` (12 Scope-Paths: 3 production logic files, 1 two-string wording edit, 1 one-line test-isolation fixture edit, 1 new test file, 6 doc/spec sync files): each E-item is one focused, single-pass concern and splitting would add orchestration overhead without lowering risk (D-201).
+
+### Step S5
+
+- Checked: open questions (none in the plan), questions raised by Round 2 findings, and reversibility. All Round 2 decisions follow existing repository contracts (`rnh8y4`, `reproducibility.py::_preflight_source`, `identity.py::resolve_executable`, `AGENTS.md` doc-sync and spec-amendment rules) and govern unreleased features (`CHANGELOG.md` `## [Unreleased]`), so every decision is reversible (`Reversible: yes`). No finding remains `OPEN` or `DEFERRED`, so no escalation or human question is required.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | MEDIUM | UNDER-SCOPE | R4 D/E test isolation | `tests/conftest.py::_isolate_user_config` (`key.startswith("SLURM_")`); `tests/test_slurm_grouping.py::TestSchedulerCaptureAndCrashCloseout.test_zero_subprocess_slurm_capture_redaction_and_non_slurm_none` (`assert get_scheduler_info() is None`); `rnh8y4` R-06 & AC-02 | Extending `get_scheduler_info` to PBS, LSF, and SGE without updating `tests/conftest.py::_isolate_user_config` causes live PBS, LSF, or SGE allocation variables to leak into non-scheduler tests when `pytest` runs on those clusters. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `tests/conftest.py` to `- Scope-Paths:`, E-03 (strip ambient `PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, `QUEUE` alongside `SLURM_*`), Proposed changes, V-03, and V-04. Recommendation strength: very strong. |
+| PR-202 | MEDIUM | IN-SCOPE | R2 / R4 edge cases | `1vjfcg` E-03 (PBS/LSF/SGE rules); `src/pubrun/capture/scheduler.py::get_scheduler_info` (`SLURM_ARRAY_TASK_COUNT` `ValueError` catch) | E-03 left three scheduler edge cases underspecified: PBS `array_job_id` when `PBS_ARRAY_INDEX`/`PBS_ARRAYID` is set on a non-bracketed `PBS_JOBID` (or empty prefix before `[`), non-integer `LSB_JOBINDEX` raising `ValueError`, and case sensitivity plus marker behavior of `SGE_TASK_ID=undefined`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Specified exact PBS `\[(\d+)\]` / non-bracketed fallback, LSF `ValueError`-safe positive-int parsing, and SGE case-insensitive `undefined` marker/non-array handling in E-03 and V-03. Recommendation strength: strong. |
+| PR-203 | MEDIUM | UNDER-SCOPE | R2 / R4 E-02 contract and V-02 coverage | `1vjfcg` E-02 & V-02; `src/pubrun/report/reproducibility.py::_preflight_source` (`OSError` read path, `check_hashes=False` `unknown` path); `src/pubrun/exec_wrapper/identity.py::resolve_executable` (`os.name != "nt"`) | E-02 did not specify `OSError` handling during `_stream_file_digest`, relative `path` resolution, `os.name != "nt"` gating, or `basename` fallback for `shutil.which`. V-02 omitted tests for `preflight_executable_not_executable`, `max_hash_bytes` skip, no-hash/same-size `unknown`, `shutil.which` hint, and no-execution safety. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Tightened E-02 contract for all four edge cases and extended V-02 to assert POSIX non-executable, `max_hash_bytes`, `unknown`, `shutil.which` hint, and sentinel no-execution safety. Recommendation strength: strong. |
+| PR-204 | MEDIUM | UNDER-SCOPE | R1 / R4 spec and doc sync | `docs/cli.md` (`**Preflight (\`--preflight\`):**`, lines 1071/1084/1085 `"Slurm array"`); `docs/configuration.md` (`group_arrays`, `PUBRUN_GROUP_ARRAYS`); `docs/functional_spec.md` (`PUBRUN_GROUP_ARRAYS`, section 11.11); `docs/manifest.md` (lock-file row `"live and crashed Slurm tasks"`, `## \`scheduler\` (optional)` field table); `rnh8y4` R-04 (`"in a Slurm array"`) and R-06 | E-04 omitted `docs/configuration.md`, `docs/cli.md` status-option wording, `docs/functional_spec.md` status/env wording, `docs/manifest.md` scheduler field-table rows, and `rnh8y4` R-04 tip wording and R-06 test isolation, and misquoted `docs/manifest.md` lock-file row as `"currently Slurm"`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `docs/configuration.md` to `- Scope-Paths:` and updated E-04, Proposed changes, Spec / documentation sync, and V-04 with exact headings, quoted strings, and `rnh8y4` R-04/R-06 amendments. Recommendation strength: strong. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-201 | Should `1vjfcg` be split into smaller child IPDs given advisory `IPD-Z603` (12 Scope-Paths)? | Keep as one child IPD | Split doc sync or scheduler capture into a separate child | Only 3 production logic files (`__main__.py`, `reproducibility.py`, `scheduler.py`) are modified; 6 paths are doc/spec sync, 1 is 2 wording strings, 1 is 1 line in `conftest.py`, and 1 is the new test file; each E-item is one focused pass | yes |
+| D-202 | Should `tests/conftest.py` strip ambient PBS, LSF, and SGE variables alongside `SLURM_*`? | Yes; strip `PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, `QUEUE` and restore on teardown | Strip only `SLURM_*` (breaks tests on PBS/LSF/SGE clusters) | `tests/conftest.py::_isolate_user_config` and `rnh8y4` R-06 / AC-02 | yes |
+| D-203 | How should PBS derive `array_job_id` when `PBS_ARRAY_INDEX`/`PBS_ARRAYID` is set on a non-bracketed `PBS_JOBID`? | Use non-empty trimmed prefix before `[` if `[` is present, else trimmed `PBS_JOBID` | Omit `array_job_id` when `[` is absent (breaks grouping for non-bracketed PBS fixtures/Torque) | `src/pubrun/status.py::_group_key_for_run` groups on `(scheduler_kind, array_job_id)` | yes |
+| D-204 | How should E-02 handle `OSError` while reading a resolved executable for SHA-256? | Mirror `entrypoint_script`: emit `mismatch`, `evidence_status="unavailable"`, `WARN`, `impact="material"`, finding `preflight_executable_missing` | Emit `unknown` (would silently pass `--fail-on mismatch` on an unreadable executable) | `src/pubrun/report/reproducibility.py::_preflight_source` script branch `OSError` path | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits require another pass. `- Scope-Paths:` changed (added `tests/conftest.py` and `docs/configuration.md`), so rule 1 required a second pass. I re-read the entire revised plan from line 1 to line 217 against R1 through R4 and swept all sections (`Goal`, diagrams, sibling overlap rule, `E-01`..`E-04`, `Findings`, `Proposed changes`, `Scope check`, `Spec / documentation sync`, `V-01`..`V-04`, and `Approval and execution gate`). The sweep caught two stale sentences: `Scope check` did not mention `tests/conftest.py`, and gate item 1 still said `"for E-01 and E-02"` instead of `"for E-01, E-02, and E-04"`. Fixed both in place. Verified `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, advisory `IPD-Z603` only). No further findings.
 
 AW-REVIEW: DONE

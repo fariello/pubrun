@@ -4,9 +4,10 @@
 - Kind: child
 - Concern: use-cases
 - Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/capture/scheduler.py, src/pubrun/report/reproducibility.py, src/pubrun/status.py, docs/cli.md, docs/hpc.md, docs/manifest.md, docs/functional_spec.md, .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md, tests/test_exec_and_scheduler_parity.py
+- Scope-Paths: src/pubrun/__main__.py, src/pubrun/capture/scheduler.py, src/pubrun/report/reproducibility.py, src/pubrun/status.py, docs/cli.md, docs/configuration.md, docs/hpc.md, docs/manifest.md, docs/functional_spec.md, .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md, tests/conftest.py, tests/test_exec_and_scheduler_parity.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-015
 - 2026-11-28 draft (Antigravity): created.
@@ -30,7 +32,7 @@
 Close three verified use-case gaps for non-Python runs and for High-Performance Computing (HPC) schedulers other than Slurm:
 
 1. Accept `sample_hash` on `pubrun exec --file-level`.
-2. Verify the recorded `invocation.executable` identity during `pubrun inspect --preflight` and `pubrun rerun --preflight` for runs recorded by `pubrun exec`.
+2. Verify the recorded `invocation.executable` identity (path, execute permission, and Secure Hash Algorithm 256-bit (SHA-256) digest or size) during `pubrun inspect --preflight` and `pubrun rerun --preflight` for runs recorded by `pubrun exec`.
 3. Capture metadata for the Portable Batch System (PBS, including Torque), the Load Sharing Facility (LSF), and Sun Grid Engine (SGE) in `pubrun.capture.scheduler.get_scheduler_info`. Capture reads `os.environ` only and spawns no subprocess.
 
 Preflight branch for the entrypoint (E-02):
@@ -64,13 +66,13 @@ flowchart TD
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: each E-item is one focused step, and its matching V-item requires pasted empirical output. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
-Sibling overlap rule (applies to E-01 and E-02): plan `h3m06z` (Set `a1128-func`, Order 2) proposes the same `--file-level sample_hash` choice and an `exec` preflight branch. Before you edit, check the current code. If the change is already present, do not add a second copy. Verify it against this plan's contract, keep the check and finding names that already shipped (renaming a shipped finding code is a contract change), and add only the missing behavior and tests.
+Sibling overlap rule (applies to E-01, E-02, and E-04): plan `h3m06z` (Set `a1128-func`, Order 2) proposes the same `--file-level sample_hash` choice and an `exec` preflight branch; plans `3x0j7d` (Set `a1128-sdoc`) and `26vvpj` (Set `a1128-uiux`) also propose `--file-level sample_hash`, and `cs3zg3` (Set `a1128-func`) proposes `sample_hash` doc updates. Before you edit, check the current code and docs. If a change is already present, do not add a second copy. Verify it against this plan's contract, keep the check and finding names that already shipped (renaming a shipped finding code is a contract change), and add only the missing behavior, docs, and tests.
 
 ### Task group 1: Complete `pubrun exec` and non-Slurm HPC scheduler parity
 
-- [ ] E-01 Add `"sample_hash"` to the `pubrun exec --file-level` choices in `src/pubrun/__main__.py` (the `exec_parser.add_argument("--file-level", ...)` call), in `FILE_IO_LEVELS` order: `none, name, stat, realpath, sample_hash, hash`. Update the help text. Then add behavior tests to `tests/test_exec_and_scheduler_parity.py` that run `pubrun exec` as a subprocess with `--file-level sample_hash`, using a regular file larger than 3 MiB and a directory as `--input`.
+- [ ] E-01 Add `"sample_hash"` to the `pubrun exec --file-level` choices in `src/pubrun/__main__.py` (the `exec_parser.add_argument("--file-level", ...)` call), in `src/pubrun/capture/file_io.py::FILE_IO_LEVELS` order: `none, name, stat, realpath, sample_hash, hash`. Update the help text. Then add behavior tests to `tests/test_exec_and_scheduler_parity.py` that run `pubrun exec` as a subprocess with `--file-level sample_hash`, using a regular file larger than 3 mebibytes (MiB) and a directory as `--input`.
   - Depends on: none
-  - Notes: `src/pubrun/exec_wrapper/runner.py::run_exec` already passes `file_level` through to file provenance, and `src/pubrun/capture/file_io.py` already implements `sample_hash`. Do not modify either file. Files of 3 MiB or less use one full window (`compute_sample_windows`), so only a larger file proves bounded sampling. Directory fingerprinting needs `[capture.file_io].directory_fingerprint = true` and `dir_max_entries > 0`, which are the defaults in `src/pubrun/resources/default.toml`.
+  - Notes: `src/pubrun/exec_wrapper/runner.py::run_exec` already passes `file_level` through to file provenance, and `src/pubrun/capture/file_io.py` already implements `sample_hash`. Do not modify either file. Files of 3 MiB or less use one full window (`src/pubrun/capture/file_io.py::compute_sample_windows`), so only a larger file proves bounded sampling. Directory fingerprinting needs `[capture.file_io].directory_fingerprint = true` and `dir_max_entries > 0`, which are the defaults in `src/pubrun/resources/default.toml`.
   - Expected outcome: `pubrun exec -i <4-MiB-file> -i <dir> --file-level sample_hash -- <cmd>` exits 0. The file's `data_files` entry has `hash_status = "sampled"`, `hash_algorithm = "sampled_3x1mib_v1"`, and `hash_stats.bytes_hashed = 3145728`. The directory's entry has `hash_algorithm = "dir_fingerprint_v1"`.
   - Execution state: pending
 
@@ -78,34 +80,36 @@ Sibling overlap rule (applies to E-01 and E-02): plan `h3m06z` (Set `a1128-func`
   - Depends on: none
   - Check name: for `exec` runs, emit one `entrypoint_executable` check and no `entrypoint_script` check. Other entrypoint types keep their current `entrypoint_script` behavior.
   - Missing identity: when `invocation.executable` is absent or records neither `path` nor `real_path`, emit `entrypoint_executable` with comparison `not_checked` and impact `informational`.
-  - Path resolution: check the recorded `path` (an absolute path written by `exec_wrapper.identity.resolve_executable`), then `real_path`. If neither is an existing regular file, emit comparison `mismatch` with finding `preflight_executable_missing`, and put `shutil.which(basename)` in the details as a hint only. On POSIX, a resolved file without execute permission (`os.access(path, os.X_OK)` false) is a `mismatch` with finding `preflight_executable_not_executable`.
-  - Content check: when `check_hashes` is true and `sha256` was recorded, compare a streamed SHA-256 (`_stream_file_digest`). A file larger than the preflight `max_hash_bytes` (`DEFAULT_MAX_HASH_BYTES`, 100 MiB) gets `not_checked`, as in the script branch. A difference gives `mismatch` with finding `preflight_executable_hash_mismatch`. When no hash was recorded (for example `sha256_skipped` was set because the binary exceeded `[capture.exec].max_executable_hash_bytes`) and `size_bytes` was recorded, a size difference gives `mismatch` with finding `preflight_executable_size_mismatch`. Otherwise the result is `unknown`, with the reason in the details.
+  - Path resolution: resolve any relative recorded `path` against `Path(cwd) if cwd is not None else Path.cwd()` (matching the script branch), and check the recorded `path` (normally an absolute path written by `src/pubrun/exec_wrapper/identity.py::resolve_executable`), then `real_path`. If neither is an existing regular file, emit comparison `mismatch` with finding `preflight_executable_missing`; derive a bare command name via `os.path.basename` from recorded `basename` (falling back to `Path(raw_path or raw_real).name`) and put `shutil.which(<name>)` in `details` as a hint only (when non-empty). On Portable Operating System Interface (POSIX) systems (`os.name != "nt"`), a resolved regular file without execute permission (`os.access(path, os.X_OK)` false) is a `mismatch` with finding `preflight_executable_not_executable`.
+  - Content check: when `check_hashes` is true and `sha256` was recorded, compare a streamed SHA-256 (`_stream_file_digest`). A file larger than the preflight `max_hash_bytes` (`DEFAULT_MAX_HASH_BYTES`, 100 MiB) gets `not_checked`, as in the script branch. An `OSError` while reading the file mirrors the script branch: emit `mismatch`, `evidence_status = "unavailable"`, `WARN`, `impact = "material"`, and finding `preflight_executable_missing`. A digest difference gives `mismatch` with finding `preflight_executable_hash_mismatch`. When `check_hashes` is false or no hash was recorded (for example `sha256_skipped` was set because the binary exceeded `[capture.exec].max_executable_hash_bytes`), compare `size_bytes` if recorded: a size difference gives `mismatch` with finding `preflight_executable_size_mismatch`; otherwise emit `comparison = "unknown"`, `evidence_status = "not_checked"`, `impact = "informational"`, with the reason in `details`.
   - Safety: the branch only stats and reads files. It never executes the binary and never runs a `--version` probe, so preflight stays read-only and offline.
   - Material findings use `WARN` severity, `impact = "material"`, and `comparison = "mismatch"`, as the script findings do, so `--fail-on mismatch` and `--strict` trigger on them.
-  - Expected outcome: for a recorded `exec` run, `pubrun inspect <run> --preflight --json --fail-on mismatch` exits 0 with `entrypoint_executable` comparison `match` when the executable is unchanged. The same command exits non-zero with `preflight_executable_hash_mismatch` when its bytes change, and with `preflight_executable_missing` when it is deleted. `pubrun rerun <run> --preflight --fail-on mismatch` gives the same exit codes.
+  - Expected outcome: for a recorded `exec` run, `pubrun inspect <run> --preflight --json --fail-on mismatch` exits 0 with `entrypoint_executable` comparison `match` when the executable is unchanged. The same command exits non-zero with `preflight_executable_hash_mismatch` when its bytes change, with `preflight_executable_missing` when it is deleted, and on POSIX with `preflight_executable_not_executable` when execute permission is removed. `pubrun rerun <run> --preflight --fail-on mismatch` gives the same exit codes.
   - Execution state: pending
 
-- [ ] E-03 Extend `src/pubrun/capture/scheduler.py::get_scheduler_info` with PBS, LSF, and SGE detection, then add behavior tests to `tests/test_exec_and_scheduler_parity.py`. Keep the existing Slurm path unchanged. Read only `os.environ` and spawn no subprocess. Return only the keys allowed by `schemas/manifest.schema.json` `$defs.scheduler_section`, which sets `additionalProperties: false`: `kind`, `job_id`, `array_job_id`, `array_task_id`, `array_task_count`, `job_name`, `partition`, and `capture_state`. Do not add any other key, such as raw environment variables. Omit absent keys, and set `capture_state = {"status": "complete"}`.
+- [ ] E-03 Extend `src/pubrun/capture/scheduler.py::get_scheduler_info` with PBS, LSF, and SGE detection, update `tests/conftest.py::_isolate_user_config` to isolate those variables in tests, generalize the Slurm-only wording in `src/pubrun/__main__.py` and `src/pubrun/status.py`, and add behavior tests to `tests/test_exec_and_scheduler_parity.py`. Keep the existing Slurm path unchanged. Read only `os.environ` and spawn no subprocess. Return only the keys allowed by `schemas/manifest.schema.json` `$defs.scheduler_section`, which sets `additionalProperties: false`: `kind`, `job_id`, `array_job_id`, `array_task_id`, `array_task_count`, `job_name`, `partition`, and `capture_state`. Do not add any other key, such as raw environment variables. Omit absent keys, and set `capture_state = {"status": "complete"}`.
   - Depends on: none
   - Detection order: Slurm, then PBS, then LSF, then SGE, matching the `pubrun bench` order in `docs/hpc.md`. SGE needs `JOB_ID` plus at least one SGE marker (`SGE_TASK_ID`, `SGE_ROOT`, or `SGE_O_HOST`), because a bare `JOB_ID` is a generic variable name.
-  - PBS (`PBS_JOBID` non-empty): `job_id` is the raw `PBS_JOBID`. For an array task, `array_task_id` is `PBS_ARRAY_INDEX`, else `PBS_ARRAYID`, else the digits inside the brackets of `PBS_JOBID` (for example `3` in `12345[3].pbs-server`). In that case `array_job_id` is the leading identifier before `[` (`12345`). Without an array index, omit both array fields. `job_name` comes from `PBS_JOBNAME`, and `partition` from `PBS_QUEUE`.
-  - LSF (`LSB_JOBID` non-empty): `job_id` is `LSB_JOBID`. When `LSB_JOBINDEX` is an integer greater than 0, set `array_job_id = LSB_JOBID` and `array_task_id = LSB_JOBINDEX`. `LSB_JOBINDEX=0` means a non-array job. `job_name` comes from `LSB_JOBNAME`, and `partition` from `LSB_QUEUE`.
-  - SGE: `job_id` is `JOB_ID`. When `SGE_TASK_ID` is not empty and not `undefined`, set `array_job_id = JOB_ID` and `array_task_id = SGE_TASK_ID`. `job_name` comes from `JOB_NAME`, and `partition` from `QUEUE`.
-  - All schedulers: pass `job_name` through the existing `_redact_job_name`. Trim whitespace and skip empty values. Omit `array_task_count` for PBS, LSF, and SGE.
-  - Grouping and filtering: `src/pubrun/status.py::_group_key_for_run` groups by `(scheduler_kind, array_job_id)`, and `--job` matches `array_job_id`, `job_id`, or `group_id` exactly. Setting `array_job_id` only for array tasks is therefore what makes `pubrun status` roll up PBS, LSF, and SGE arrays, and `pubrun status --job <array_job_id>` list their tasks. `status.py` already accepts the `pbs`, `lsf`, and `sge` kinds, so its grouping logic needs no change.
-  - Wording: replace "Slurm array" with "scheduler array" in the `--job` and `--group` help strings in `src/pubrun/__main__.py`, and in the two `pass --job ... to inspect individual tasks in a Slurm array` tips in `src/pubrun/status.py`. Do not change other logic in `status.py`.
-  - Expected outcome: with PBS, LSF, or SGE variables set, the recorded `manifest["scheduler"]` has `kind` in `{"pbs", "lsf", "sge"}` and validates against `schemas/manifest.schema.json`. Array tasks group into one rollup row in `pubrun status`, and `pubrun status --job <array_job_id>` lists them. A generic `JOB_ID` without an SGE marker returns `None`.
+  - PBS (`PBS_JOBID` non-empty): `job_id` is the trimmed `PBS_JOBID`. For an array task, `array_task_id` is the first non-empty trimmed value of `PBS_ARRAY_INDEX`, `PBS_ARRAYID`, or the digits matched inside brackets of `PBS_JOBID` via `\[(\d+)\]` (for example `3` in `12345[3].pbs-server`). When `array_task_id` is present, set `array_job_id` to the non-empty trimmed prefix before `[` if `PBS_JOBID` contains `[`, else to the trimmed `PBS_JOBID`. Without an array index, omit both array fields. `job_name` comes from `PBS_JOBNAME`, and `partition` from `PBS_QUEUE`.
+  - LSF (`LSB_JOBID` non-empty): `job_id` is the trimmed `LSB_JOBID`. Parse trimmed `LSB_JOBINDEX` with `int(...)`, catching `ValueError` and ignoring non-integer or non-positive values (`<= 0`, including `LSB_JOBINDEX=0`, which means a non-array job) without failing capture. When the parsed integer is greater than 0, set `array_job_id = LSB_JOBID` and `array_task_id = str(parsed_index)`. `job_name` comes from `LSB_JOBNAME`, and `partition` from `LSB_QUEUE`.
+  - SGE: `job_id` is the trimmed `JOB_ID`. A non-empty `SGE_TASK_ID` (including `"undefined"` in any letter case) satisfies the SGE marker requirement for detecting `kind = "sge"`. When trimmed `SGE_TASK_ID` is non-empty and `SGE_TASK_ID.lower() != "undefined"`, set `array_job_id = JOB_ID` and `array_task_id = SGE_TASK_ID`; otherwise omit both array fields. `job_name` comes from `JOB_NAME`, and `partition` from `QUEUE`.
+  - All schedulers: pass `job_name` through the existing `src/pubrun/capture/scheduler.py::_redact_job_name`. Trim whitespace and skip empty values. Omit `array_task_count` for PBS, LSF, and SGE.
+  - Test-session isolation: update `tests/conftest.py::_isolate_user_config` to strip ambient `PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, and `QUEUE` environment variables alongside `SLURM_*` (restoring them on teardown), so running `pytest` inside a PBS, LSF, or SGE allocation never leaks cluster variables into non-scheduler tests (matching spec `rnh8y4` R-06).
+  - Grouping and filtering: `src/pubrun/status.py::_group_key_for_run` groups by `(scheduler_kind, array_job_id)`, and `--job` matches `array_job_id`, `job_id`, or `group_id` exactly. Setting `array_job_id` only for array tasks is therefore what makes `pubrun status` roll up PBS, LSF, and SGE arrays, and `pubrun status --job <array_job_id>` list their tasks. `src/pubrun/status.py` already accepts the `pbs`, `lsf`, and `sge` kinds, so its grouping logic needs no change.
+  - Wording: replace "Slurm array" with "scheduler array" in the `--job` and `--group` help strings in `src/pubrun/__main__.py`, and in the two `pass --job ... to inspect individual tasks in a Slurm array` tips in `src/pubrun/status.py`. Do not change other logic in `src/pubrun/status.py`.
+  - Expected outcome: with PBS, LSF, or SGE variables set, the recorded `manifest["scheduler"]` has `kind` in `{"pbs", "lsf", "sge"}` and validates against `schemas/manifest.schema.json`. Array tasks group into one rollup row in `pubrun status`, and `pubrun status --job <array_job_id>` lists them. A generic `JOB_ID` without an SGE marker returns `None`. Ambient PBS, LSF, and SGE variables are stripped by `tests/conftest.py::_isolate_user_config`.
   - Execution state: pending
 
 ### Task group 2: Synchronize documentation and specification, then run the full suite
 
 - [ ] E-04 Update the documentation and the specification, then run the full validation.
   - Depends on: E-01, E-02, E-03
-  - `docs/cli.md`: add `sample_hash` to the `pubrun exec --file-level` row, and add executable identity verification for `exec` runs to the `**Preflight (--preflight):**` paragraph.
-  - `docs/functional_spec.md`: add `sample_hash` to the `pubrun exec` synopsis in section 11.22.
-  - `docs/hpc.md`: state that zero-subprocess metadata capture covers Slurm, PBS, LSF, and SGE, while out-of-band `--reconcile` ships only the built-in Slurm adapter plus the `pubrun.reconcile_adapters` plugin interface. Generalize the "Monitoring Slurm job arrays" section to all four schedulers, including how `array_job_id` is derived for each one.
-  - `docs/manifest.md`: in the `scheduler` lock-file row and in the `## scheduler (optional)` section, replace "currently Slurm" with the four schedulers and their detection markers.
-  - Spec `rnh8y4` (`.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): amend the non-goal and the "Slurm-only detection in v1" constraint to record that plan `1vjfcg` adds PBS, LSF, and SGE capture. Then run `aw specs note <spec> --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"`.
+  - `docs/cli.md`: add `sample_hash` to the `pubrun exec --file-level` row, add executable identity verification for `exec` runs to the ``**Preflight (`--preflight`):**`` paragraph, and replace `"Slurm array"` / `"Slurm arrays"` with `"scheduler array"` / `"scheduler arrays"` in the `pubrun status` modes and `--job` / `--group` option descriptions.
+  - `docs/configuration.md`: replace `"Slurm array"` with `"scheduler array"` in the `[display].group_arrays` and `PUBRUN_GROUP_ARRAYS` rows.
+  - `docs/functional_spec.md`: add `sample_hash` to the `pubrun exec` synopsis in section 11.22, and replace `"Slurm array"` with `"scheduler array"` in the `PUBRUN_GROUP_ARRAYS` row and section 11.11 (`status`).
+  - `docs/hpc.md`: state that zero-subprocess metadata capture covers Slurm, PBS, LSF, and SGE, while out-of-band `--reconcile` ships only the built-in Slurm adapter plus the `pubrun.reconcile_adapters` plugin interface. Generalize the ``## Monitoring Slurm job arrays and sweeps (`pubrun status`)`` section to all four schedulers, including how `array_job_id` is derived for each one.
+  - `docs/manifest.md`: in ``## Lock File (`.pubrun.lock`)``, generalize the `scheduler` row (`"live and crashed Slurm tasks"` to `"live and crashed scheduler tasks"`); in ``## `scheduler` (optional)``, replace `"currently Slurm"` with the four schedulers and their detection markers, and update the field-table descriptions (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, `partition`) to cover Slurm, PBS, LSF, and SGE.
+  - Spec `rnh8y4` (`.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): amend the non-goal, the R-04 tip wording (`"in a Slurm array"` to `"in a scheduler array"`), the R-06 test-isolation list (`PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, `QUEUE` alongside `SLURM_*`), and the `"Slurm-only detection in v1"` honest limit to record that plan `1vjfcg` adds PBS, LSF, and SGE capture. Then run `aw specs note .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"`.
   - Run the full validation listed in V-04.
   - Expected outcome: the documents and the spec describe the shipped behavior. The full `pytest` suite and the three `mypy` checks pass locally.
   - Execution state: pending
@@ -125,7 +129,7 @@ Sibling overlap rule (applies to E-01 and E-02): plan `h3m06z` (Set `a1128-func`
 | Finding ID | Severity | Remediation Risk | Persona | Summary |
 |---|---|---|---|---|
 | UC-02 | Medium | Low | Researcher / Data Engineer | The `exec_parser` `--file-level` option in `src/pubrun/__main__.py` accepts only `none, name, stat, realpath, hash`. It omits `sample_hash`, although `[capture.file_io].level` and file provenance already implement bounded sampled hashing and directory fingerprinting. |
-| UC-03 | Medium | Low | HPC Operator (PBS/LSF/SGE) | `src/pubrun/capture/scheduler.py::get_scheduler_info` checks only `SLURM_*` variables and returns `None` under PBS, LSF, and SGE. Meanwhile `docs/hpc.md`, `schemas/manifest.schema.json`, `status.py::_VALID_SCHEDULER_KINDS`, and `pubrun bench` name all four schedulers. |
+| UC-03 | Medium | Low | HPC Operator (PBS/LSF/SGE) | `src/pubrun/capture/scheduler.py::get_scheduler_info` checks only `SLURM_*` variables and returns `None` under PBS, LSF, and SGE. Meanwhile `docs/hpc.md`, `schemas/manifest.schema.json`, `src/pubrun/status.py::_VALID_SCHEDULER_KINDS`, and `pubrun bench` name all four schedulers. |
 | UC-04 | Medium | Low | Integrator / Researcher | `src/pubrun/report/reproducibility.py::_preflight_source` returns `entrypoint_script: not_checked` whenever `entrypoint_type != "script"`. Runs recorded by `pubrun exec` therefore get no executable existence or SHA-256 check under `inspect --preflight` and `rerun --preflight`. |
 
 ## Proposed changes (ordered, validatable)
@@ -133,9 +137,9 @@ Sibling overlap rule (applies to E-01 and E-02): plan `h3m06z` (Set `a1128-func`
 1. **`src/pubrun/__main__.py`**: Add `"sample_hash"` to the `exec_parser` `--file-level` choices, and update the help text (E-01). Replace "Slurm array" with "scheduler array" in the `status` `--job` and `--group` help strings (E-03).
 2. **`src/pubrun/report/reproducibility.py`**: In `_preflight_source`, add an `entrypoint_type == "exec"` branch that checks `invocation.executable` (`path`, `real_path`, `sha256`, `size_bytes`). It emits `entrypoint_executable` checks and the material findings `preflight_executable_missing`, `preflight_executable_not_executable`, `preflight_executable_hash_mismatch`, and `preflight_executable_size_mismatch`, following the E-02 contract.
 3. **`src/pubrun/capture/scheduler.py`**: Extend `get_scheduler_info` with PBS, LSF, and SGE detection that follows the E-03 field mapping and returns only schema-allowed keys.
-4. **`src/pubrun/status.py`**: Change only the wording of the two "Slurm array" tips (E-03).
+4. **`src/pubrun/status.py` and `tests/conftest.py`**: Change only the wording of the two "Slurm array" tips in `src/pubrun/status.py`, and strip ambient PBS, LSF, and SGE environment variables alongside `SLURM_*` in `tests/conftest.py::_isolate_user_config` (E-03).
 5. **`tests/test_exec_and_scheduler_parity.py`**: E-01, E-02, and E-03 each add their own behavior tests to this new file.
-6. **`docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, and spec `rnh8y4`**: Synchronize them with the shipped behavior (E-04).
+6. **`docs/cli.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, and spec `rnh8y4`**: Synchronize them with the shipped behavior (E-04).
 
 ## Deferred / out of scope (with reason)
 
@@ -152,7 +156,7 @@ Sibling overlap rule (applies to E-01 and E-02): plan `h3m06z` (Set `a1128-func`
 
 ## Scope check
 
-- Over-scope: none. The plan covers `exec` command-line and preflight parity plus zero-subprocess PBS, LSF, and SGE capture. The `status.py` change is limited to two wording strings.
+- Over-scope: none. The plan covers `exec` command-line and preflight parity plus zero-subprocess PBS, LSF, and SGE capture. The `status.py` change is limited to two wording strings, and `tests/conftest.py` adds session isolation matching `SLURM_*`.
 - Under-scope: none after review. All three findings (UC-02, UC-03, UC-04) are covered, and each has schema or command-line assertions. Container image preflight is assigned to `h3m06z`, as stated above.
 
 ## Required tests / validation
@@ -165,12 +169,13 @@ Sibling overlap rule (applies to E-01 and E-02): plan `h3m06z` (Set `a1128-func`
 
 ## Spec / documentation sync
 
-- `docs/cli.md`: the `pubrun exec --file-level` choices and executable verification under `pubrun inspect --preflight`.
-- `docs/functional_spec.md`: the `pubrun exec` synopsis in section 11.22, which lists the `--file-level` choices.
-- `docs/hpc.md`: zero-subprocess capture across Slurm, PBS, LSF, and SGE. Out-of-band `--reconcile` ships only the built-in Slurm adapter plus the `pubrun.reconcile_adapters` plugin interface.
-- `docs/manifest.md`: the lock-file `scheduler` row and the `## scheduler (optional)` section, which now say "currently Slurm".
+- `docs/cli.md`: the `pubrun exec --file-level` choices, executable verification under ``**Preflight (`--preflight`):**``, and `"scheduler array"` wording in the `pubrun status` modes and `--job` / `--group` descriptions.
+- `docs/configuration.md`: `"scheduler array"` wording in the `[display].group_arrays` and `PUBRUN_GROUP_ARRAYS` rows.
+- `docs/functional_spec.md`: the `pubrun exec` synopsis in section 11.22 (adding `sample_hash`), plus `"scheduler array"` wording in `PUBRUN_GROUP_ARRAYS` and section 11.11 (`status`).
+- `docs/hpc.md`: zero-subprocess capture across Slurm, PBS, LSF, and SGE, and the generalized ``## Monitoring Slurm job arrays and sweeps (`pubrun status`)`` section. Out-of-band `--reconcile` ships only the built-in Slurm adapter plus the `pubrun.reconcile_adapters` plugin interface.
+- `docs/manifest.md`: the lock-file `scheduler` row (`"live and crashed Slurm tasks"`) and the ``## `scheduler` (optional)`` intro (`"currently Slurm"`) and field-table descriptions.
 - `CHANGELOG.md`: not edited here; see the deferred list.
-- Spec `rnh8y4` (approved): amended in place. Why: its non-goal and its "Slurm-only detection in v1" constraint describe behavior that this plan changes. Leaving them unchanged would make the approved contract contradict the shipped code, and every later plan is reviewed against that contract. The amendment records the new detection and keeps all Slurm requirements unchanged.
+- Spec `rnh8y4` (approved): amended in place. Why: its non-goal, its R-04 tip string (`"in a Slurm array"`), its R-06 test-isolation variable list, and its `"Slurm-only detection in v1"` honest limit describe behavior that this plan changes. Leaving them unchanged would make the approved contract contradict the shipped code, and every later plan is reviewed against that contract. The amendment records the new detection, tip wording, and test isolation while keeping all Slurm requirements unchanged.
 
 ## Open questions
 
@@ -186,17 +191,17 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k preflight` output covering these cases for a recorded `exec` run. (1) Unchanged executable: `pubrun inspect <run> --preflight --json --fail-on mismatch` exits 0, with `entrypoint_executable` comparison `match` and no `entrypoint_script` check. (2) Modified bytes: non-zero exit and `preflight_executable_hash_mismatch`. (3) Deleted file: non-zero exit and `preflight_executable_missing`. (4) No recorded hash but a different size: `preflight_executable_size_mismatch`. (5) Missing `invocation.executable`: `not_checked`. (6) `pubrun rerun <run> --preflight --fail-on mismatch` gives the same exit codes for cases 1 and 2. If plan `h3m06z` shipped the branch first with other finding names, assert on the names that shipped, and say so in the evidence.
+  - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k preflight` output covering these cases for a recorded `exec` run. (1) Unchanged executable: `pubrun inspect <run> --preflight --json --fail-on mismatch` exits 0, with `entrypoint_executable` comparison `match` and no `entrypoint_script` check. (2) Modified bytes: non-zero exit and `preflight_executable_hash_mismatch`. (3) Deleted file: non-zero exit, `preflight_executable_missing`, and a `shutil.which` hint in `details` when a same-named command exists on `PATH`. (4) POSIX non-executable file (`chmod 0o644`, skipped on `win32`): non-zero exit and `preflight_executable_not_executable`. (5) No recorded hash: a different `size_bytes` gives `preflight_executable_size_mismatch`, while matching `size_bytes` (or `check_hashes=False`) gives `unknown`. (6) File exceeding `max_hash_bytes`: `not_checked`. (7) Missing `invocation.executable`: `not_checked`. (8) Safety: preflight never executes the recorded binary (verified with a sentinel executable that writes a marker file if invoked; the marker file must not exist after preflight). (9) `pubrun rerun <run> --preflight --fail-on mismatch` gives the same exit codes for cases 1 and 2. If plan `h3m06z` shipped the branch first with other finding names, assert on the names that shipped, and say so in the evidence.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k scheduler` output. With `subprocess.run` and `subprocess.Popen` patched to raise, the tests must cover: PBS with bracketed `12345[3].pbs-server` and with `PBS_ARRAY_INDEX`; PBS non-array; LSF array and non-array (`LSB_JOBINDEX=0`); SGE array and non-array (`SGE_TASK_ID=undefined`); a bare `JOB_ID` without an SGE marker returning `None`; and Slurm precedence when Slurm and PBS variables are both set. Each produced scheduler section must validate against `schemas/manifest.schema.json`. The tests must also assert that `pubrun status` shows one rollup row per array and that `pubrun status --job <array_job_id>` lists the tasks.
+  - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k scheduler` output. With `subprocess.run` and `subprocess.Popen` patched to raise, the tests must cover: PBS with bracketed `12345[3].pbs-server`, PBS with non-bracketed `PBS_JOBID` plus `PBS_ARRAY_INDEX`, and PBS non-array; LSF array, LSF non-array (`LSB_JOBINDEX=0`), and malformed non-integer `LSB_JOBINDEX` ignored without raising; SGE array, SGE non-array (`SGE_TASK_ID=undefined` and `SGE_TASK_ID=UNDEFINED`), and a bare `JOB_ID` without an SGE marker returning `None`; and Slurm precedence when Slurm and PBS variables are both set. Each produced scheduler section must validate against `schemas/manifest.schema.json`. The tests must also assert that `pubrun status` shows one rollup row per array, that `pubrun status --job <array_job_id>` lists the tasks, and that `tests/conftest.py::_isolate_user_config` strips ambient PBS, LSF, and SGE variables.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: paste `git diff --stat` showing `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, and the `rnh8y4` spec file. Paste `grep -n "sample_hash" docs/cli.md docs/functional_spec.md` output. Paste the actual output of the regression command and the full-suite command from "Required tests / validation" with zero failures, and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`. State that CI matrix confirmation is outstanding until the maintainer pushes.
+  - Required evidence: paste `git diff --stat` showing `docs/cli.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, `tests/conftest.py`, and the `rnh8y4` spec file. Paste `grep -n "sample_hash" docs/cli.md docs/functional_spec.md` output. Paste the actual output of the regression command and the full-suite command from "Required tests / validation" with zero failures, and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`. State that CI matrix confirmation is outstanding until the maintainer pushes.
   - Observed evidence:
   - Result: pending
 
@@ -207,7 +212,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 
 Execution contract (applies once a human approves, `- Status: approved`):
 
-1. **Open questions gate:** all open questions are resolved (there are none). This plan has no prerequisite plans. Apply the sibling overlap rule in the checklist for E-01 and E-02.
+1. **Open questions gate:** all open questions are resolved (there are none). This plan has no prerequisite plans. Apply the sibling overlap rule in the checklist for E-01, E-02, and E-04.
 2. **Scope fence:** the declared scope is the paths in `- Scope-Paths:`. If another path must be edited to complete the task correctly, make the edit and justify it with `--scope-reason` at finalization, and acknowledge any declared but unmodified path with `--scope-ack`. Stop only for a genuinely unsafe condition, such as an unresolvable concurrent-edit conflict.
 3. **Honesty rule:** paste the actual runner output in every `V-*` `Observed evidence:` field. Never claim that tests or type checks passed without running them.
 4. **Path-scoped commits:** commit only this plan's changed files with `aw commit 1vjfcg -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push.
