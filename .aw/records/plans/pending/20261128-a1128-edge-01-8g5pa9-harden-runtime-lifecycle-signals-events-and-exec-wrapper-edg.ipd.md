@@ -199,8 +199,10 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Carrier: q0ncqb
 - **Grandchild pipe-close hang in `run_exec` (`EC-05`):** not fixed here, so two plans do not rewrite the same `finally` block in different ways. Sibling plan `4bmoz0` E-02 skips `pipe.close()` while the tee thread is alive and marks console capture `"partial"`. A review probe confirmed that approach returns in about 10 seconds where the current code blocks indefinitely.
   - Carrier: 4bmoz0
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md
 - **`proc.poll()` inside `ExecSignalForwarder._forward_signal_to_child` (`EC-06` part a):** not fixed here. `4bmoz0` E-01 replaces both `proc.poll()` (with `proc.returncode`) and POSIX `proc.send_signal` (with `os.kill`), while `561xy8` E-02 replaces `proc.poll()` with `proc.returncode` (still keeping `proc.send_signal`, which calls `poll()` internally on Python 3.9+, so `4bmoz0` E-01 is the complete fix).
   - Carrier: 4bmoz0
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md
 - **`CHANGELOG.md` is not edited here.**
   - Carrier-Declined: the release-notes workflow drafts changelog entries from the executed changes at release time, as sibling plan `hs7ist` also records.
 

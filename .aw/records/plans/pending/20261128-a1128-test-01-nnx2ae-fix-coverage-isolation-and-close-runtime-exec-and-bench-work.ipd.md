@@ -258,6 +258,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
   - Carrier: q2nrrq
 - Tests for the run directory left behind after a spawn failure belong to `4bmoz0` E-03 (`BUG-34`), which changes that behavior.
   - Carrier: 4bmoz0
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-05-4bmoz0-fix-pubrun-exec-signal-forwarding-pipe-cleanup-and-spawn-bug.ipd.md
 
 ## Scope check
 
