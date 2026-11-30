@@ -286,8 +286,9 @@ def entrypoint(): ...
 
 ### `pubrun.diff(run_dir_a, run_dir_b, ignores=None, *, depth="standard", show_same=False) → dict`
 
-Compare two run directories programmatically. Returns a dictionary with `added`, `removed`, `modified`, and `same` keys.
+Compare two runs programmatically. Returns a dictionary with `added`, `removed`, `modified`, and `same` keys.
 
+*   `run_dir_a`, `run_dir_b`: Paths (`str` or `os.PathLike`, such as `pathlib.Path`) pointing either to a run directory or directly to its `manifest.json` file.
 *   `ignores`: List of manifest key prefixes or glob patterns to exclude. When `None`, `diff()` reads `[diff].ignore_{depth}` from the resolved configuration (falling back to legacy `[diff].ignore` when `depth="standard"`).
 *   `depth`: Comparison depth level: `"basic"`, `"standard"` (default), or `"deep"`. Any other value raises `ValueError`.
 *   `show_same`: When `True`, populates the `same` key with identical fields (default `False`).

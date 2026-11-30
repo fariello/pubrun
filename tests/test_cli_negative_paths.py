@@ -488,9 +488,10 @@ class TestTopLevelCliInProcess:
             main()
         assert exc_info.value.code == 2
         err = capsys.readouterr().err
-        assert "unknown command 'bogus' (choose from: init, report-bug," in err
+        assert "unknown command 'bogus' (choose from: bench, bundle," in err
         choices_str = err.split("(choose from: ", 1)[1].split(")", 1)[0]
         choices = [c.strip() for c in choices_str.split(",")]
+        assert choices == sorted(choices)
         assert "res" in choices
         assert "tui" not in choices
         assert "gui" not in choices
@@ -736,3 +737,142 @@ class TestPubrunRunSignalSupervision:
             "kill",
             ("wait", None),
         ]
+
+
+class TestCliUxErgonomics26vvpj:
+    """Behavioral tests for CLI typo suggestions, non-TTY guards, filter conflicts, and duration/table parity."""
+
+    def test_unknown_command_suggests_close_match(self, monkeypatch, capsys):
+        from pubrun.__main__ import main
+
+        monkeypatch.setattr(sys, "argv", ["pubrun", "stats"])
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 2
+        err = capsys.readouterr().err
+        assert "unknown command 'stats' (choose from: bench, bundle," in err
+        assert "Did you mean: status?" in err
+
+    def test_clean_non_tty_refuses_with_exit_1(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        run_dir = _write_run(runs_dir, "pubrun-clean-1", manifest=_good_manifest("aaaa1111", 1000.0))
+        res = run_pubrun("clean", "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 1
+        assert "[ERROR]" in res.stderr
+        assert "--yes" in res.stderr
+        assert "--dry-run" in res.stderr
+        assert run_dir.exists()
+
+    def test_create_config_non_tty_refuses_with_guidance(self, tmp_path):
+        res = run_pubrun("--create-config", cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 1
+        assert "[ERROR]" in res.stderr
+        assert "Configuration abandoned." in res.stderr
+        assert "pubrun init" in res.stderr
+        assert "--create-config" in res.stderr
+        assert not (tmp_path / ".pubrun.toml").exists()
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            ["status", "1", "--filter", "train"],
+            ["show", "1", "--filter", "train"],
+            ["show", "env", "1", "--filter", "train"],
+            ["report", "1", "--status", "completed"],
+            ["inspect", "1", "--filter", "train"],
+            ["rerun", "1", "--older-than", "7d"],
+            ["methods", "1", "--exit-code", "0"],
+            ["res", "1", "--not-filter", "foo"],
+            ["resources", "1", "--not-status", "failed"],
+            ["cpu", "1", "--filter", "train"],
+            ["mem", "1", "--filter", "train"],
+        ],
+    )
+    def test_positional_run_with_filter_flags_exits_2(self, tmp_path, cmd):
+        runs_dir = tmp_path / "runs"
+        _write_run(runs_dir, "pubrun-a", manifest=_good_manifest("aaaa1111", 1000.0))
+        res = run_pubrun(*cmd, "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 2
+        assert "[ERROR]" in res.stderr
+        assert "cannot be combined with an explicit RUN selector" in res.stderr
+
+    def test_show_section_with_filter_flags_still_succeeds(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        m = _good_manifest("aaaa1111", 1000.0)
+        m["invocation"] = {"script": {"basename": "train.py"}, "argv": ["train.py"]}
+        m["environment"] = {"variables": [{"name": "DEMO_VAR", "value": "ok"}]}
+        _write_run(runs_dir, "pubrun-a", manifest=m)
+        res = run_pubrun("show", "env", "--filter", "train.py", "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 0, res.stderr
+        assert "DEMO_VAR" in res.stdout
+
+    def test_show_config_deprecated_uses_canonical_warn(self, tmp_path):
+        res = run_pubrun("--show-config", cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 0
+        assert "[WARN ] --show-config is deprecated; use `pubrun show default config`." in res.stderr
+
+    def test_exec_file_level_sample_hash_accepted(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        sample_in = tmp_path / "input.dat"
+        sample_in.write_bytes(b"pubrun-sample-hash-payload")
+        res = run_pubrun(
+            "exec",
+            "--dir",
+            str(runs_dir),
+            "--file-level",
+            "sample_hash",
+            "-i",
+            str(sample_in),
+            "--",
+            sys.executable,
+            "-c",
+            "print('ok')",
+            cwd=str(tmp_path),
+            env=_CLI_ENV,
+        )
+        assert res.returncode == 0, res.stderr
+        manifests = list(runs_dir.glob("pubrun-*/manifest.json"))
+        assert len(manifests) == 1
+        data = json.loads(manifests[0].read_text(encoding="utf-8"))
+        files = data.get("data_files", {}).get("inputs", [])
+        assert len(files) == 1
+        assert files[0].get("hash_algorithm") == "sampled_3x1mib_v1"
+        assert files[0].get("digest")
+
+    def test_parse_duration_whitespace_and_last_help(self):
+        from pubrun.report.diagnostics import parse_duration
+
+        assert parse_duration("10 m") == 600.0
+        assert parse_duration(" 10\tm ") == 600.0
+        assert parse_duration("30") == 30.0
+        assert parse_duration("1 d") == 86400.0
+
+        for subcmd in ("res", "cpu", "mem"):
+            res = run_pubrun(subcmd, "--help", env=_CLI_ENV)
+            assert res.returncode == 0
+            collapsed = " ".join(res.stdout.split())
+            assert "'1d'" in collapsed
+            assert "bare numbers are seconds" in collapsed
+
+    def test_clean_runs_confirmation_table_matches_candidate_alignment(self, tmp_path, monkeypatch, capsys):
+        from pubrun.status import clean_runs
+
+        runs_dir = tmp_path / "runs"
+        m_a = _good_manifest("aaaa1111", 1000.0, extra={"signals": {"exit_code": 0}})
+        m_b = _good_manifest("bbbb2222", 2000.0, extra={"signals": {"exit_code": 7}})
+        _write_run(runs_dir, "pubrun-clean-a", manifest=m_a)
+        _write_run(runs_dir, "pubrun-clean-b", manifest=m_b)
+
+        answers = iter(["1", "n"])
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+
+        deleted = clean_runs(output_dir=str(runs_dir), status_filter="completed")
+        assert deleted == 0
+        out = capsys.readouterr().out
+        header_lines = [line for line in out.splitlines() if "RUN ID" in line and "EXIT" in line and "SIZE" in line]
+        assert len(header_lines) == 2
+        assert header_lines[0] == header_lines[1]
+        exit_col = header_lines[1].index("EXIT")
+        confirm_section = out.split("will be permanently deleted:", 1)[1]
+        data_row = next(line for line in confirm_section.splitlines() if "bbbb2222" in line)
+        assert data_row[exit_col:exit_col + 4].strip() == "7"

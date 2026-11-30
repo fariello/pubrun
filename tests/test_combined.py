@@ -101,7 +101,7 @@ def test_combined_fallback_basic(tmp_path, capsys):
 
     captured = capsys.readouterr()
     # Check warning on stderr
-    assert "Warning: Logs lack timestamps. Falling back to sequential concatenation." in captured.err
+    assert "[WARN ] Logs lack timestamps. Falling back to sequential concatenation." in captured.err
 
     # Output should be sequential: stdout, then stderr
     expected = [
@@ -295,3 +295,81 @@ def test_combined_mid_file_untimestamped_traceback_continuations(tmp_path, capsy
         "[stderr] ValueError: boom",
         "[stdout] [2026-06-19T22:00:02.000Z] step 2",
     ]
+
+
+def test_combined_size_checks_non_tty_exits_1_with_flag_hint(tmp_path, capsys):
+    """Files > 250 MB on non-TTY stdin fail closed with exit 1 and -y/--yes guidance."""
+    runs_dir = tmp_path / "runs"
+    create_mock_run(runs_dir, "runNonTty", 1000.0, ["line"], ["line"])
+
+    original_stat = Path.stat
+
+    def mock_stat_func(self, *args, **kwargs):
+        if self.name in ("stdout.log", "stderr.log"):
+            class FakeStat:
+                st_size = 130 * 1024 * 1024  # 260 MB total
+            return FakeStat()
+        return original_stat(self, *args, **kwargs)
+
+    with patch.object(Path, "stat", mock_stat_func):
+        with pytest.raises(SystemExit) as excinfo:
+            _run_combined(["runNonTty"], dir_path=str(runs_dir), output=None, yes=False, force=False)
+        assert excinfo.value.code == 1
+
+    err = capsys.readouterr().err
+    assert "[WARN ]" in err
+    assert "[ERROR]" in err
+    assert "-y/--yes" in err
+
+
+def test_combined_read_error_uses_canonical_warn(tmp_path, capsys):
+    """Unreadable log files emit canonical [WARN ] messages via _out.warn."""
+    import builtins
+
+    runs_dir = tmp_path / "runs"
+    run_dir = create_mock_run(
+        runs_dir,
+        "runUnreadable",
+        1000.0,
+        ["[2026-06-19T22:00:00.000Z] stamped line"],
+        ["[2026-06-19T22:00:01.000Z] stderr line"],
+    )
+    stderr_log = run_dir / "stderr.log"
+    real_open = builtins.open
+
+    def flaky_open(file, *args, **kwargs):
+        if Path(str(file)) == stderr_log:
+            raise PermissionError("simulated permission denied")
+        return real_open(file, *args, **kwargs)
+
+    with patch("builtins.open", side_effect=flaky_open):
+        _run_combined(["runUnreadable"], dir_path=str(runs_dir), output=None, yes=True, force=False)
+
+    captured = capsys.readouterr()
+    assert "[WARN ] Failed to read log file" in captured.err
+    assert "Warning:" not in captured.err
+    assert "[stdout] [2026-06-19T22:00:00.000Z] stamped line" in captured.out
+
+    # Also cover the untimestamped fallback read-error path.
+    run_dir_plain = create_mock_run(
+        runs_dir,
+        "runUnreadablePlain",
+        2000.0,
+        ["plain stdout line"],
+        ["plain stderr line"],
+    )
+    stderr_log_plain = run_dir_plain / "stderr.log"
+
+    def flaky_open_plain(file, *args, **kwargs):
+        if Path(str(file)) == stderr_log_plain:
+            raise PermissionError("simulated permission denied")
+        return real_open(file, *args, **kwargs)
+
+    with patch("builtins.open", side_effect=flaky_open_plain):
+        _run_combined(["runUnreadablePlain"], dir_path=str(runs_dir), output=None, yes=True, force=False)
+
+    captured_plain = capsys.readouterr()
+    assert "[WARN ] Logs lack timestamps. Falling back to sequential concatenation." in captured_plain.err
+    assert "[WARN ] Failed to read log file" in captured_plain.err
+    assert "Warning:" not in captured_plain.err
+    assert "[stdout] plain stdout line" in captured_plain.out

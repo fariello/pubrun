@@ -1011,6 +1011,68 @@ def test_core_api_ergonomics_callable_module_tracked_run_start_kwargs_and_diff(
         pubrun.diff(str(tmp_path / "missing_run"), str(run_b))
 
 
+def test_diff_accepts_pathlike_and_direct_manifest_paths(tmp_path):
+    """pubrun.diff accepts os.PathLike objects and direct manifest.json paths."""
+    run_a = tmp_path / "run_a"
+    run_b = tmp_path / "run_b"
+    run_a.mkdir()
+    run_b.mkdir()
+    (run_a / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run": {"run_id": "aaaa1111"},
+                "invocation": {"argv": ["train.py", "--lr", "0.01"]},
+                "environment": {"variables": [{"name": "FOO", "value": "1"}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_b / "manifest.json").write_text(
+        json.dumps(
+            {
+                "run": {"run_id": "bbbb2222"},
+                "invocation": {"argv": ["train.py", "--lr", "0.02"]},
+                "environment": {"variables": [{"name": "FOO", "value": "2"}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _CustomPathLike:
+        def __init__(self, target: Path) -> None:
+            self._target = target
+
+        def __fspath__(self) -> str:
+            return str(self._target)
+
+    expected = pubrun.diff(str(run_a), str(run_b), depth="standard", show_same=True)
+    via_paths = pubrun.diff(run_a, run_b, depth="standard", show_same=True)
+    via_manifests = pubrun.diff(
+        run_a / "manifest.json",
+        run_b / "manifest.json",
+        depth="standard",
+        show_same=True,
+    )
+    via_custom = pubrun.diff(
+        _CustomPathLike(run_a),
+        _CustomPathLike(run_b / "manifest.json"),
+        depth="standard",
+        show_same=True,
+    )
+    assert via_paths == expected
+    assert via_manifests == expected
+    assert via_custom == expected
+    assert "invocation.argv" in via_manifests["modified"]
+
+    missing_manifest = tmp_path / "missing_dir" / "manifest.json"
+    with pytest.raises(FileNotFoundError) as exc_info:
+        pubrun.diff(missing_manifest, run_b)
+    msg = str(exc_info.value)
+    assert f"Missing: {missing_manifest}" in msg
+    assert "manifest.json/manifest.json" not in msg
+    assert "manifest.json\\manifest.json" not in msg
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal exit semantics")
 def test_explicit_popen_posix_signal_exit_codes(active_run, monkeypatch):
     """pubrun.popen decodes POSIX signal-terminated exit statuses to -signum and preserves unusual negative ints."""

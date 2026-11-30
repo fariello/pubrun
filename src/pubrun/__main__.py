@@ -65,6 +65,46 @@ def _print_warn(message: str) -> None:
     _out.warn(message)
 
 
+def _is_non_interactive_stdin() -> bool:
+    """Return True when stdin is non-interactive and ``builtins.input`` is unpatched."""
+    import builtins
+    import types
+
+    if not isinstance(builtins.input, types.BuiltinFunctionType):
+        return False
+    stdin = sys.stdin
+    if stdin is None:
+        return True
+    isatty = getattr(stdin, "isatty", None)
+    if not callable(isatty):
+        return True
+    try:
+        return not bool(isatty())
+    except (OSError, ValueError):
+        return True
+
+
+def _reject_filters_with_run(args: argparse.Namespace, run_selector: Optional[str]) -> None:
+    """Fail closed (exit 2) when run-filter flags are combined with an explicit RUN selector."""
+    if not run_selector:
+        return
+    filter_specs = (
+        ("filter", "-f/--filter"),
+        ("not_filter", "-F/--not-filter"),
+        ("status", "-s/--status"),
+        ("not_status", "-S/--not-status"),
+        ("older_than", "--older-than"),
+        ("exit_code", "--exit-code"),
+        ("limit", "-n/--limit"),
+    )
+    flags = [label for attr, label in filter_specs if getattr(args, attr, None) is not None]
+    if flags:
+        _print_error(
+            f"Run filter flag(s) ({', '.join(flags)}) cannot be combined with an explicit RUN selector ('{run_selector}')."
+        )
+        sys.exit(2)
+
+
 def _resolve_output_base_dir(output_dir: Optional[str] = None) -> Path:
     """Resolve the active runs directory from explicit ``output_dir`` or config."""
     if output_dir:
@@ -4259,6 +4299,13 @@ def _run_clean(
     force_remote_locks: bool = False,
 ) -> None:
     """Interactive or automatic cleanup of old run directories."""
+    if not yes and not dry_run and _is_non_interactive_stdin():
+        _print_error(
+            "Refusing to run interactive cleanup on a non-interactive stream. "
+            "Re-run with --yes (or --dry-run to preview)."
+        )
+        sys.exit(1)
+
     from pubrun.status import clean_runs
 
     try:
@@ -4378,6 +4425,12 @@ def _run_combined(
     if total_size > 250 * 1024 * 1024:
         if not yes:
             _print_warn(f"Combined log size ({total_size / (1024*1024):.1f} MB) exceeds 250 MB.")
+            if _is_non_interactive_stdin():
+                _print_error(
+                    "Refusing to prompt for large combined logs on a non-interactive stream. "
+                    "Re-run with -y/--yes."
+                )
+                sys.exit(1)
             try:
                 response = input("Proceed? [y/N] ").strip().lower()
                 if response not in ("y", "yes"):
@@ -4461,10 +4514,9 @@ def _run_combined(
                     sys.exit(1)
 
             if not has_any_timestamps:
-                print(
-                    'Warning: Logs lack timestamps. Falling back to sequential concatenation. '
-                    'True interleaving requires capture_mode = "standard".',
-                    file=sys.stderr,
+                _out.warn(
+                    'Logs lack timestamps. Falling back to sequential concatenation. '
+                    'True interleaving requires capture_mode = "standard".'
                 )
                 for r, stream, p in log_entries:
                     run_label = r.run_id or r.run_dir.name
@@ -4478,7 +4530,7 @@ def _run_combined(
                                 else:
                                     print(out_line)
                     except OSError as e:
-                        print(f"Warning: Failed to read log file {p}: {e}", file=sys.stderr)
+                        _out.warn(f"Failed to read log file {p}: {e}")
             else:
                 streams: List[Iterator[Tuple[str, int, int, int, str]]] = []
                 for file_idx, (r, stream, p) in enumerate(log_entries):
@@ -4487,7 +4539,7 @@ def _run_combined(
                     try:
                         fh = stack.enter_context(open(p, "r", encoding="utf-8", errors="replace"))
                     except OSError as e:
-                        print(f"Warning: Failed to read log file {p}: {e}", file=sys.stderr)
+                        _out.warn(f"Failed to read log file {p}: {e}")
                         continue
                     streams.append(
                         _stream_log_entries(fh, file_idx, prefix, _fallback_iso_ts(r))
@@ -5276,15 +5328,20 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
                 sys.stderr.write(f"{self.prog} {subcommand}: error: {message}\n")
                 sys.exit(2)
 
-            # UX-01: Rewrite "invalid choice" errors to show only primary
-            # commands (not aliases) for a cleaner novice experience.
+            # UX-01 / UX-12: Rewrite "invalid choice" errors to show only primary
+            # commands in alphabetical order and suggest close matches.
             if "invalid choice" in message and _PRIMARY_COMMANDS:
+                import difflib
+
                 bad = re.search(r"'([^']+)'", message)
                 bad_cmd = bad.group(1) if bad else "?"
+                matches = difflib.get_close_matches(bad_cmd, _PRIMARY_COMMANDS, n=3, cutoff=0.6)
                 clean_msg = (
                     f"argument <command>: unknown command '{bad_cmd}' "
                     f"(choose from: {', '.join(_PRIMARY_COMMANDS)})"
                 )
+                if matches:
+                    clean_msg += f". Did you mean: {', '.join(matches)}?"
                 self.print_usage(sys.stderr)
                 sys.stderr.write(f"{self.prog}: error: {clean_msg}\n")
                 sys.exit(2)
@@ -5655,7 +5712,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     cpu_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help=_RUN_HELP)
     cpu_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
     cpu_parser.add_argument("--average", action="store_true", help="Plot average/mean values instead of the default maximum values.")
-    cpu_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X minutes, hours, or seconds of data (e.g. '10m', '2h', '30s').")
+    cpu_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X seconds, minutes, hours, or days of data (e.g. '30s', '10m', '2h', '1d'; bare numbers are seconds).")
     cpu_parser.add_argument("-w", "--width", type=int, default=None, help="Override chart width in columns.")
     cpu_parser.add_argument("--utc", action="store_true", help="Display chart axis timestamps in UTC instead of local time.")
     cpu_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured CPU resource summary and samples as strict JSON to stdout.")
@@ -5744,7 +5801,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     mem_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help=_RUN_HELP)
     mem_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
     mem_parser.add_argument("--average", action="store_true", help="Plot average/mean values instead of the default maximum values.")
-    mem_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X minutes, hours, or seconds of data (e.g. '10m', '2h', '30s').")
+    mem_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X seconds, minutes, hours, or days of data (e.g. '30s', '10m', '2h', '1d'; bare numbers are seconds).")
     mem_parser.add_argument("-w", "--width", type=int, default=None, help="Override chart width in columns.")
     mem_parser.add_argument("--utc", action="store_true", help="Display chart axis timestamps in UTC instead of local time.")
     mem_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured memory resource summary and samples as strict JSON to stdout.")
@@ -5863,7 +5920,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     res_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help=_RUN_HELP)
     res_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
     res_parser.add_argument("--average", action="store_true", help="Plot average/mean values instead of the default maximum values.")
-    res_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X minutes, hours, or seconds of data (e.g. '10m', '2h', '30s').")
+    res_parser.add_argument("-l", "--last", type=str, default=None, help="Only show the last X seconds, minutes, hours, or days of data (e.g. '30s', '10m', '2h', '1d'; bare numbers are seconds).")
     res_parser.add_argument("-w", "--width", type=int, default=None, help="Override chart width in columns.")
     res_parser.add_argument("--utc", action="store_true", help="Display chart axis timestamps in UTC instead of local time.")
     res_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured resource summary and samples as strict JSON to stdout.")
@@ -6079,10 +6136,10 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--info", action="store_true", help="Display import mode, invocation, and hardware/capture diagnostics. (Use `--version` for version and `pubrun show config` for resolved configuration.)")
     parser.add_argument("--run-tests", action="store_true", help="Run the built-in test suite and a mock end-to-end script.")
 
-    # UX-01: Build the primary commands list (excluding aliases) for clean errors.
+    # UX-01 / UX-12: Build the primary commands list (excluding aliases), sorted alphabetically.
     _known_aliases = {"tui", "gui", "report", "resources", "feedback"}
     _PRIMARY_COMMANDS.extend(
-        name for name in subparsers.choices if name not in _known_aliases
+        sorted(name for name in subparsers.choices if name not in _known_aliases)
     )
 
     # Every registered subcommand and alias, derived from the parser so a newly added
@@ -6248,6 +6305,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
                     runs=all_runs,
                 )
         else:
+            _reject_filters_with_run(args, run_dir)
             _run_report(
                 run_dir,
                 args.depth,
@@ -6260,6 +6318,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         executed = True
 
     elif args.command in {"res", "resources", "cpu", "mem"}:
+        _reject_filters_with_run(args, getattr(args, "run_dir", None))
         metric = "all"
         if args.command == "cpu":
             metric = "cpu"
@@ -6305,6 +6364,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         executed = True
 
     elif args.command == "methods":
+        _reject_filters_with_run(args, getattr(args, "run_dir", None))
         _run_methods(
             args.run_dir,
             args.format,
@@ -6323,6 +6383,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         executed = True
 
     elif args.command == "rerun":
+        _reject_filters_with_run(args, getattr(args, "run_dir", None))
         _run_rerun(
             args.run_dir,
             filter_str=getattr(args, "filter", None),
@@ -6381,6 +6442,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         executed = True
 
     elif args.command == "inspect":
+        _reject_filters_with_run(args, getattr(args, "run_dir", None))
         _run_inspect(
             getattr(args, "run_dir", None),
             getattr(args, "show_suggestions", False),
@@ -6434,6 +6496,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         executed = True
 
     elif args.command == "status":
+        _reject_filters_with_run(args, getattr(args, "run_id", None))
         _run_status(
             getattr(args, "run_id", None),
             getattr(args, "dir", None),
@@ -6616,6 +6679,13 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     if getattr(args, "create_config", False):
         dest = args.create_config
         if dest == "PROMPT":
+            if _is_non_interactive_stdin():
+                _print_error(
+                    "Configuration abandoned. Cannot prompt on a non-interactive stream; "
+                    "pass a destination path (for example 'pubrun init .pubrun.toml' or "
+                    "'pubrun --create-config .pubrun.toml')."
+                )
+                sys.exit(1)
             print("\nWhere would you like to install the default configuration?")
             print("  [1] Locally (./.pubrun.toml)")
             global_hint = "Global AppData" if sys.platform == "win32" else "Global (~/.config/pubrun/config.toml)"
@@ -6643,7 +6713,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         # Soft-deprecated: `show default config` is the canonical form. Keep --show-config
         # working (prints the raw defaults, unchanged) but nudge to the new command. The
         # notice goes to stderr so piping stdout to a file stays clean.
-        print("[WARN ] --show-config is deprecated; use `pubrun show default config`.", file=sys.stderr)
+        _out.warn("--show-config is deprecated; use `pubrun show default config`.")
         from pubrun.config import _read_package_resource
         content = _read_package_resource("pubrun.resources", "default.toml")
         print(content)

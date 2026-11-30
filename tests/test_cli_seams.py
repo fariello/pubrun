@@ -148,7 +148,19 @@ class TestMainArgv:
             main(["pubrun", "bogus"])
 
         assert exc_info.value.code == 2
-        assert "unknown command 'bogus' (choose from: init," in capsys.readouterr().err
+        assert "unknown command 'bogus' (choose from: bench," in capsys.readouterr().err
+
+    def test_main_argv_unknown_command_suggests_typo_match(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PUBRUN_AUTO_START", "false")
+
+        with pytest.raises(SystemExit) as exc_info:
+            main(["pubrun", "stats"])
+
+        assert exc_info.value.code == 2
+        err = capsys.readouterr().err
+        assert "unknown command 'stats' (choose from: bench," in err
+        assert "Did you mean: status?" in err
 
     def test_main_argv_subcommand_error_uses_argv(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)

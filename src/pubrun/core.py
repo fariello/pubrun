@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING, Union
 
 if TYPE_CHECKING:
     from pubrun.tracker import Run
@@ -575,8 +575,8 @@ def stop() -> None:
 
 
 def diff(
-    run_dir_a: str,
-    run_dir_b: str,
+    run_dir_a: Union[str, "os.PathLike[str]"],
+    run_dir_b: Union[str, "os.PathLike[str]"],
     ignores: Optional[list] = None,
     *,
     depth: str = "standard",
@@ -585,8 +585,10 @@ def diff(
     """Compare two run manifests and return a structured diff.
 
     Args:
-        run_dir_a: Path to the baseline run directory.
-        run_dir_b: Path to the comparison run directory.
+        run_dir_a: Path (``str`` or ``os.PathLike``) to the baseline run
+            directory or directly to its ``manifest.json`` file.
+        run_dir_b: Path (``str`` or ``os.PathLike``) to the comparison run
+            directory or directly to its ``manifest.json`` file.
         ignores: Manifest key prefixes or globs to exclude from comparison.
             When ``None``, selects ``[diff].ignore_{depth}`` from resolved
             config (falling back to legacy ``[diff].ignore`` for
@@ -613,11 +615,16 @@ def diff(
             f"Invalid diff depth {depth!r}; expected one of 'basic', 'standard', 'deep'."
         )
 
-    def _load(d: str) -> dict:
-        p = Path(d) / "manifest.json"
+    def _load(d: Union[str, "os.PathLike[str]"]) -> dict:
+        raw_path = Path(os.fspath(d))
+        p = (
+            raw_path
+            if (raw_path.name == "manifest.json" and not raw_path.is_dir())
+            else raw_path / "manifest.json"
+        )
         if not p.exists():
             raise FileNotFoundError(
-                f"Missing: {p}. Pass a run directory containing manifest.json "
+                f"Missing: {p}. Pass a run directory or manifest.json file path "
                 "(run 'pubrun status' to list available runs)."
             )
         with builtins.open(p, "r", encoding="utf-8") as f:

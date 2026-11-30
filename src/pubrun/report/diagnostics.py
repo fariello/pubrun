@@ -1595,7 +1595,7 @@ def parse_duration(val: str) -> float:
     multipliers = {"d": 86400.0, "h": 3600.0, "m": 60.0, "s": 1.0}
     unit = raw[-1]
     if unit in multipliers:
-        num_str = raw[:-1]
+        num_str = raw[:-1].strip()
         mult = multipliers[unit]
     else:
         num_str = raw

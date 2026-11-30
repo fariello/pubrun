@@ -3459,46 +3459,50 @@ def clean_runs(
         f"{'AGE':>12}  "
         f"{'SIZE':>10}"
     )
-    hdr_styled = _style(hdr_plain, "\033[1;36m", use_ansi)
-    print(f"\n{hdr_styled}")
-    print(_style("-" * min(len(hdr_plain), term_width), "\033[36m", use_ansi))
-    for i, r in enumerate(candidates, 1):
-        idx_cell = _style(f"{i:>{num_w}}", "\033[36m", use_ansi) + "  "
-        run_id_raw = (r.run_id or "-")[:8]
-        run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
-        # Show script + args if space permits
-        script_name = r.script or "-"
-        if r.args:
-            script_with_args = f"{script_name} {r.args}"
-        else:
-            script_with_args = script_name
-        script_plain = _truncate(script_with_args, script_max - 2)
-        script_pad = " " * max(0, script_max - len(script_plain))
-        if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
-            if script_plain.startswith(script_name):
-                rest = script_plain[len(script_name):]
-                script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
+
+    def _print_clean_table(rows: List[RunInfo]) -> None:
+        hdr_styled = _style(hdr_plain, "\033[1;36m", use_ansi)
+        print(f"\n{hdr_styled}")
+        print(_style("-" * min(len(hdr_plain), term_width), "\033[36m", use_ansi))
+        for i, r in enumerate(rows, 1):
+            idx_cell = _style(f"{i:>{num_w}}", "\033[36m", use_ansi) + "  "
+            run_id_raw = (r.run_id or "-")[:8]
+            run_id_cell = _style(f"{run_id_raw:<8}", "\033[1m", use_ansi) + "  "
+            # Show script + args if space permits
+            script_name = r.script or "-"
+            if r.args:
+                script_with_args = f"{script_name} {r.args}"
             else:
-                script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
-        else:
-            script_cell = f"{script_plain}{script_pad}"
-        status_visible = _status_plain(r.status, icons=show_icons)
-        status_cell = _status_marker(r.status, color=use_ansi, icons=show_icons) + " " * max(1, status_w - len(status_visible))
-        exit_str = str(r.exit_code) if r.exit_code is not None else "-"
-        exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
-        age_seconds = (now - r.started_at_utc) if r.started_at_utc is not None else None
-        age = _format_age(age_seconds)
-        size = _format_bytes(_dir_size(r.run_dir))
-        size_cell = _style(f"{size:>10}", "\033[36m", use_ansi)
-        print(
-            f"{idx_cell}"
-            f"{run_id_cell}"
-            f"{script_cell}"
-            f"{status_cell}"
-            f"{exit_cell}"
-            f"{age:>12}  "
-            f"{size_cell}"
-        )
+                script_with_args = script_name
+            script_plain = _truncate(script_with_args, script_max - 2)
+            script_pad = " " * max(0, script_max - len(script_plain))
+            if use_ansi and script_name.startswith("<") and script_name.endswith(">"):
+                if script_plain.startswith(script_name):
+                    rest = script_plain[len(script_name):]
+                    script_cell = f"\033[33m{script_name}\033[0m{rest}{script_pad}"
+                else:
+                    script_cell = f"\033[33m{script_plain}\033[0m{script_pad}"
+            else:
+                script_cell = f"{script_plain}{script_pad}"
+            status_visible = _status_plain(r.status, icons=show_icons)
+            status_cell = _status_marker(r.status, color=use_ansi, icons=show_icons) + " " * max(1, status_w - len(status_visible))
+            exit_str = str(r.exit_code) if r.exit_code is not None else "-"
+            exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
+            age_seconds = (now - r.started_at_utc) if r.started_at_utc is not None else None
+            age = _format_age(age_seconds)
+            size = _format_bytes(_dir_size(r.run_dir))
+            size_cell = _style(f"{size:>10}", "\033[36m", use_ansi)
+            print(
+                f"{idx_cell}"
+                f"{run_id_cell}"
+                f"{script_cell}"
+                f"{status_cell}"
+                f"{exit_cell}"
+                f"{age:>12}  "
+                f"{size_cell}"
+            )
+
+    _print_clean_table(candidates)
 
     print(f"\n{len(candidates)} run(s) eligible for removal.")
 
@@ -3542,40 +3546,8 @@ def clean_runs(
                 return 0
 
         # Show what will be deleted
-        print(f"\nThe following {len(to_delete)} run(s) will be permanently deleted:\n")
-        confirm_hdr = (
-            f"{'#':<{idx_width}}"
-            f"{'RUN ID':<10}"
-            f"{'SCRIPT':<{script_max}}"
-            f"{'STATUS':<13}"
-            f"{'EXIT':<6}"
-            f"{'AGE':<14}"
-            f"{'SIZE':<10}"
-        )
-        print(confirm_hdr)
-        print("-" * min(term_width, len(confirm_hdr)))
-        for i, r in enumerate(to_delete, 1):
-            run_id = (r.run_id or "-")[:8]
-            script_name = r.script or "-"
-            if r.args:
-                script_with_args = f"{script_name} {r.args}"
-            else:
-                script_with_args = script_name
-            script_d = _truncate(script_with_args, script_max - 2)
-            status_d = r.status
-            exit_d = str(r.exit_code) if r.exit_code is not None else "-"
-            age_s = (now - r.started_at_utc) if r.started_at_utc is not None else None
-            age_d = _format_age(age_s)
-            size_d = _format_bytes(_dir_size(r.run_dir))
-            print(
-                f"{i:<{idx_width}}"
-                f"{run_id:<10}"
-                f"{script_d:<{script_max}}"
-                f"{status_d:<13}"
-                f"{exit_d:<6}"
-                f"{age_d:<14}"
-                f"{size_d:<10}"
-            )
+        print(f"\nThe following {len(to_delete)} run(s) will be permanently deleted:")
+        _print_clean_table(to_delete)
 
         try:
             confirm = input(f"\nConfirm: permanently delete {len(to_delete)} run(s)? [y/N] ").strip().lower()

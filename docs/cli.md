@@ -961,7 +961,7 @@ pubrun res [RUN_DIR] [--dir PATH] [--average] [-l LAST] [-w WIDTH] [--utc] [--js
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). |
 | `--average` | Plot average/mean values instead of the default per-bucket maximum. |
-| `-l`, `--last DURATION` | Only chart or include samples from the last window of the run (e.g. `10m`, `2h`, `30s`). Under `--json`, `summary` still covers the full run while `samples` and `sample_count` reflect the `--last` window. An invalid duration exits `1`. |
+| `-l`, `--last DURATION` | Only chart or include samples from the last window of the run (for example `30s`, `10m`, `2h`, `1d`; bare numbers are seconds). Under `--json`, `summary` still covers the full run while `samples` and `sample_count` reflect the `--last` window. An invalid duration exits `1`. |
 | `-w`, `--width N` | Override the chart width in columns. |
 | `--utc` | Display chart axis timestamps in UTC instead of local time. |
 | `--json` | Emit a versioned strict JSON payload (`schema_version`, `pubrun_version`, `run_id`, `run_dir`, `script`, `status`, `metric`, `scope`, `last`, `events_file_present`, `summary`, `sample_count`, `samples`) to `stdout` (cannot be combined with `--jsonl`; exits `2`). Hydration and missing-sample notices go to `stderr`. |
@@ -1238,7 +1238,7 @@ All seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`
 |---|---|
 | `0` | Success (including valid zero-record `--jsonl` streams that write zero bytes to `stdout`) |
 | `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, etc.), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
-| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
 | child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
 | `126` | For `pubrun run` and `pubrun exec`, the target path is a directory or lacks execute permission (non-executable) |
 | `127` | For `pubrun run` and `pubrun exec`, the target command could not be found (or permission denied in `pubrun run`) |
