@@ -180,6 +180,7 @@ Rules that apply to every item:
   - Carrier: ycln5u
 - `pubrun.report.reproducibility.assess_run` still reports `run_outcome_incomplete` with "Run outcome is 'running'" for a reconciled run. Plan `scycky` E-02 owns that change.
   - Carrier: scycky
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.ipd.md
 
 ## Scope check
 
