@@ -52,6 +52,7 @@ from pubrun.status import (
     _format_bytes,
     _format_duration_detail,
     _format_timestamp,
+    _sanitize_terminal_text,
     classify_timing_semantics,
 )
 
@@ -371,6 +372,27 @@ class RunDetailsView(Vertical):
         lines.append(f"  [bold]Status:[/]        {status_display}")
         lines.append(f"  [bold]Directory:[/]     {_escape_markup(str(r.run_dir))}")
         lines.append("")
+
+        if r.reconciled and isinstance(r.reconciliation, dict):
+            rec = r.reconciliation
+
+            def _clean_rec_field(key: str) -> str:
+                raw = rec.get(key)
+                if not isinstance(raw, str):
+                    return "-"
+                sanitized = _sanitize_terminal_text(raw)
+                return _escape_markup(sanitized) if sanitized else "-"
+
+            lines.append("[bold #cba6f7]=== RECONCILIATION ===[/bold #cba6f7]")
+            lines.append(f"  [bold]Adapter:[/]       {_clean_rec_field('adapter')}")
+            lines.append(f"  [bold]Status:[/]        {_clean_rec_field('status')}")
+            lines.append(f"  [bold]Reason:[/]        {_clean_rec_field('reason')}")
+            lines.append(f"  [bold]Confidence:[/]    {_clean_rec_field('confidence')}")
+            lines.append(
+                f"  [bold]Reconciled at:[/] {_format_timestamp(_as_float(rec.get('reconciled_at_utc')))}"
+            )
+            lines.append(f"  [bold]Detail:[/]        {_clean_rec_field('detail')}")
+            lines.append("")
 
         lines.append("[bold #cba6f7]=== TIMING & METRICS ===[/bold #cba6f7]")
         lines.append(f"  [bold]Started:[/]       {_format_timestamp(r.started_at_utc)}")

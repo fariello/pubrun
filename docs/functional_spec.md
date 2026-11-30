@@ -603,7 +603,7 @@ pubrun clean [--dir PATH] [-y|--yes] [--dry-run] [--force-remote-locks] [FILTERS
 
 - Lists candidates with age and size before prompting for confirmation.
 - Interactive mode: requires explicit selection by number, range (e.g. `1-3,5`), or `all`. Shows a confirmation table of selected runs before final `y/N` prompt. Nothing is deleted without explicit confirmation.
-- Running processes (and runs holding a lock from a different remote hostname unless `--force-remote-locks` is explicitly passed) are never deleted regardless of filters.
+- Running processes are never deleted regardless of filters. Runs holding a lock from a different remote hostname are skipped unless `--force-remote-locks` is explicitly passed or a valid `high`-confidence `reconciliation.json` sidecar has a `run_id` matching `.pubrun.lock` (or `manifest.json` when the lock omits `run_id`); `medium`-confidence and `low`-confidence sidecars, missing or mismatched `run_id` values, and unreconciled remote locks still require `--force-remote-locks`.
 - Supports shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`.
 - `--older-than` accepts days (`7d`), hours (`24h`), minutes (`30m`), seconds (`90s`), or bare numbers (days). Invalid, empty, non-finite, or negative values are rejected with an error and no runs are deleted.
 - `--status` accepts comma-separated values (e.g. `completed,failed`). Default: all non-running.

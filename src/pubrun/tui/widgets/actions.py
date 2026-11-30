@@ -31,6 +31,7 @@ from pubrun.status import (
     _dir_size,
     _format_bytes,
     _inspect_run_lock,
+    _remote_lock_reconciled,
     _resolve_output_dir,
     clean_runs,
     filter_runs,
@@ -415,7 +416,7 @@ class ActionsPanel(Vertical):
             if r.status == STATUS_RUNNING:
                 continue
             lock_state, _ = _inspect_run_lock(r.run_dir)
-            if lock_state == "remote":
+            if lock_state == "remote" and not _remote_lock_reconciled(r.run_dir):
                 continue
             eligible.append(r)
         return eligible

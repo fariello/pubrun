@@ -3106,8 +3106,10 @@ def _remote_lock_reconciled(run_dir: Path) -> bool:
                 return False
             raw_lock_id = disk_lock.get("run_id")
             if isinstance(raw_lock_id, str) and raw_lock_id.strip():
-                expected_run_id = raw_lock_id
-            elif raw_lock_id is not None and raw_lock_id != "":
+                expected_run_id = raw_lock_id.strip()
+            elif raw_lock_id is not None and not (
+                isinstance(raw_lock_id, str) and not raw_lock_id.strip()
+            ):
                 return False
 
         if expected_run_id is None:
@@ -3123,13 +3125,13 @@ def _remote_lock_reconciled(run_dir: Path) -> bool:
                 return False
             raw_manifest_id = run_sec.get("run_id")
             if isinstance(raw_manifest_id, str) and raw_manifest_id.strip():
-                expected_run_id = raw_manifest_id
+                expected_run_id = raw_manifest_id.strip()
             else:
                 return False
     except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
         return False
 
-    return raw_rec_id == expected_run_id
+    return raw_rec_id.strip() == expected_run_id
 
 
 def safe_delete_run_dir(

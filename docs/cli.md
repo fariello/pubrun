@@ -239,7 +239,7 @@ pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [-
 | `--fail-on {warn,mismatch,unknown}` | Set the strict threshold. Passing `--fail-on` turns on strict exit checking by itself (no `--strict` needed) and works with or without `--preflight`. Under `--json` or `--jsonl`, JSON output is emitted before exiting `1`. |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run selectors (which single run to inspect). With `--last-failed`, `-f`, `-F`, `--older-than`, and `--exit-code` narrow the failed-run search. |
 
-**Crash root-cause diagnostics:** when the selected run failed, crashed, was interrupted, exited non-zero, or died as a lock-only run without writing `manifest.json`, `inspect` evaluates bounded console log tails, `events.jsonl`, lock metadata, and manifest signals to rank candidate root causes across six primary rule families plus explicit fallbacks:
+**Crash root-cause diagnostics:** when the selected run failed, crashed, was interrupted, exited non-zero, died as a lock-only run without writing `manifest.json`, or has an unfinalized manifest paired with a valid non-`completed` `reconciliation.json` sidecar, `inspect` evaluates bounded console log tails, `events.jsonl`, lock metadata, manifest signals, and any valid `reconciliation.json` sidecar (recorded as `"reconciliation.json"` in `evidence_sources_checked`) to rank candidate root causes across six primary rule families plus explicit fallbacks:
 
 | Rule ID | What it detects |
 |---|---|
@@ -251,7 +251,7 @@ pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [-
 | `network_iowait` | Network filesystem stalls (`ESTALE`, network `EIO`) or elevated `system_iowait_pct` (explicitly marked as a node-wide counter, indicative only). |
 | `python_exception` / `unknown_crash` | Fallbacks for an unhandled Python exception or an inconclusive crash with explicit missing-evidence notes. |
 
-In text mode, terse output prints the top ranked cause and next step before the reproducibility summary, while `-v`/`--show-suggestions` prints all ranked candidates with itemized evidence and suggestions. Healthy `completed` runs produce unchanged text output and `"applicable": false` in `--json`.
+In text mode, terse output prints the top ranked cause and next step before the reproducibility summary, while `-v`/`--show-suggestions` prints all ranked candidates with itemized evidence and suggestions. Healthy `completed` runs (including unfinalized runs reconciled as `completed`) produce unchanged text output and `"applicable": false` in `--json`.
 
 **Lock-only crashed runs:** if a run died before finalizing `manifest.json` (dead local Process Identifier (PID) or corrupt lock), `inspect` still diagnoses the crash from `.pubrun.lock`, logs, and `events.jsonl`, emits a degraded reproducibility payload carrying a `run_not_finalized` material warning (which triggers `--strict` and `--fail-on mismatch`), and preserves all twelve top-level `--json`/`--jsonl` keys (`schema_version`, `pubrun_version`, the nine remaining reproducibility keys, and `crash_diagnosis`). Live `running` runs without a manifest still exit `1` cleanly without being misdiagnosed as crashed.
 
@@ -559,9 +559,9 @@ pubrun clean [--dir PATH] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older
 | `-f`/`--filter`, `-F`/`--not-filter`, `-S`/`--not-status`, `--exit-code`, `-n`/`--limit` | See [Standard run filters](#standard-run-filters) |
 | `-y`, `--yes` | Skip confirmation prompt (non-interactive mode) |
 | `--dry-run` | Show what would be deleted without actually deleting |
-| `--force-remote-locks` | Allow deleting runs locked by a different host (never bypasses active local PID, unreadable lock, or symlink confinement checks) |
+| `--force-remote-locks` | Allow deleting runs locked by a different host even when no valid `high`-confidence `reconciliation.json` sidecar with a matching `run_id` confirms the job ended (never bypasses active local PID, unreadable lock, or symlink confinement checks) |
 
-Running processes are never deleted, even if explicitly included in `--status`.
+Running processes are never deleted, even if explicitly included in `--status`. Runs holding a remote-host lock are skipped unless `--force-remote-locks` is passed or a valid `high`-confidence `reconciliation.json` sidecar has a `run_id` matching `.pubrun.lock` (or `manifest.json` when the lock omits `run_id`). Runs with `medium`-confidence or `low`-confidence sidecars, missing or mismatched `run_id` values, or unreconciled remote locks still require `--force-remote-locks`.
 
 **Interactive mode** (default): displays a numbered list with exit codes, args, age, and size. The user must explicitly select runs by number, range (e.g. `1-3,5`), or type `all`. The selected runs are then displayed in a confirmation table before a final `y/N` prompt. Nothing is deleted without explicit confirmation.
 
@@ -792,7 +792,7 @@ pubrun show config [--all] [--json | --jsonl] | show run config [<id>] [--dir PA
   section name in the `RUN_DIR` position (for example `pubrun show env`) selects the most recent matching
   run and prints that section. Passing an unknown section or two section keywords exits `2`.
 - **Machine-readable output (`--json` and `--jsonl`):** `--json` and `--jsonl` cannot be combined (exits `2`), and all hydration, config, and missing-log warnings go to `stderr`:
-  - **Single-run report:** `--json` emits `mode: "run"` with `schema_version`, `pubrun_version`, `depth`, `run_id`, `run_dir`, `manifest_path`, `manifest`, `parent_metadata`, `failed_sections`, `warnings`, `events_summary`, `reproducibility` (`null` at `--basic`), and `resolved_config` (populated at `--deep`). `--jsonl` emits one compact record per run.
+  - **Single-run report:** `--json` emits `mode: "run"` with `schema_version`, `pubrun_version`, `depth`, `run_id`, `run_dir`, `manifest_path`, `effective_status`, `reconciliation` (`null` when no valid sidecar applies to an unfinalized manifest, or a 7-key summary matching `pubrun status --json`: `adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, and `sidecar`), `manifest`, `parent_metadata`, `failed_sections`, `warnings`, `events_summary`, `reproducibility` (`null` at `--basic`), and `resolved_config` (populated at `--deep`). `--jsonl` emits one compact record per run.
   - **Multi-run report (filters or `-n` without `RUN_DIR`):** `--json` emits `mode: "runs"` (`schema_version`, `pubrun_version`, `mode`, `depth`, `section`, `matched_runs`, `runs`). `--jsonl` emits one record per matching run (or per section item when combined with `logs`, `env`, or `packages`).
   - **Section extracts (`logs`, `env`, `packages`):** `--json` emits `mode: "section"` for `logs` (including active or crashed lock-only runs without `manifest.json`), `env`, and `packages`. In `show logs --json`, each stream (`stdout` and `stderr`) is capped at 10 mebibytes (MiB, `MAX_JSON_LOG_BYTES = 10485760`), setting `truncated: true` and warning on `stderr` when exceeded. In `show logs --jsonl`, lines stream unbounded in O(1) memory (`stream`, `line_number`, `line`). `show env --jsonl` streams variable records (`name`, `value`), and `show packages --jsonl` streams package and unresolved records (`record_type` of `"package"` or `"unresolved"`).
 - If the manifest references a `meta_ref`, the parent context is hydrated automatically.
