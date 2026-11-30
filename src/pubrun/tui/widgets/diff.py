@@ -4,19 +4,53 @@ Semantic diff widget for comparing two runs.
 
 from __future__ import annotations
 import json
+import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Checkbox, Label, RichLog, Select, Static
-from rich.text import Text
+try:
+    from textual.app import ComposeResult
+    from textual.containers import Horizontal, Vertical
+    from textual.widgets import Button, Checkbox, Label, RichLog, Select, Static
+    from rich.text import Text
+    from pubrun.tui.widgets.config import _is_select_empty
+except ImportError:
+    ComposeResult = Any  # type: ignore[assignment,misc]
+    Horizontal = object  # type: ignore[assignment,misc]
+    Vertical = object  # type: ignore[assignment,misc]
+    Button = object  # type: ignore[assignment,misc]
+    Checkbox = object  # type: ignore[assignment,misc]
+    Label = object  # type: ignore[assignment,misc]
+    RichLog = object  # type: ignore[assignment,misc]
+    Select = object  # type: ignore[assignment,misc]
+    Static = object  # type: ignore[assignment,misc]
+
+    class _FallbackText(str):
+        """Minimal fallback stub when optional ``rich`` is not installed."""
+
+        def __new__(cls, text: str = "", *_args: Any, **_kwargs: Any) -> "_FallbackText":
+            return super().__new__(cls, text)
+
+        def append(self, text: str, *_args: Any, **_kwargs: Any) -> "_FallbackText":
+            return _FallbackText(str(self) + str(text))
+
+    Text = _FallbackText  # type: ignore[assignment,misc]
+
+    def _is_select_empty(val: Any) -> bool:
+        return val is None
 
 from pubrun.status import RunInfo
 from pubrun.report.utils import hydrate_manifest
 from pubrun.analysis.diff import compare_manifests
+from pubrun.analysis.regression import build_regression_deltas
+from pubrun.analysis.render import (
+    _fmt_data_file_brief,
+    _fmt_metric_delta,
+    _fmt_metric_value,
+    _fmt_seconds,
+    _sanitize_untrusted_text,
+)
 from pubrun.config import resolve_config
-from pubrun.tui.widgets.config import _is_select_empty
 
 
 _DIFF_DEPTH_HINTS: Dict[str, str] = {
@@ -24,6 +58,247 @@ _DIFF_DEPTH_HINTS: Dict[str, str] = {
     "standard": "Standard: hides jitter; diffs code, env, packages.",
     "deep": "Deep: full comparison; hides nothing.",
 }
+
+
+def _format_regression_delta_lines(regression_deltas: Any) -> List[Tuple[str, str]]:
+    """Format active regression delta sections into ``(line_text, style)`` rows.
+
+    Pure helper with no ``textual`` dependency. Formats non-empty
+    ``phase_timing``, ``data_files``, and ``contention`` sections produced by
+    ``build_regression_deltas()``, stripping ANSI escapes and control characters
+    via ``_sanitize_untrusted_text`` and tolerating malformed inputs.
+    """
+    if not isinstance(regression_deltas, dict):
+        return []
+
+    rows: List[Tuple[str, str]] = []
+
+    phase_timing = regression_deltas.get("phase_timing")
+    if isinstance(phase_timing, dict) and phase_timing.get("has_changes") is True:
+        phase_rows: List[Tuple[str, str]] = []
+        phases = phase_timing.get("phases")
+        if isinstance(phases, list):
+            for entry in phases:
+                if not isinstance(entry, dict):
+                    continue
+                status = entry.get("status")
+                if status == "unchanged":
+                    continue
+                name = _sanitize_untrusted_text(entry.get("name") or "?")
+                old_s = _fmt_seconds(entry.get("old_seconds"))
+                new_s = _fmt_seconds(entry.get("new_seconds"))
+                delta = entry.get("delta_seconds")
+                pct = entry.get("pct_change")
+
+                markers: List[str] = []
+                old_c = entry.get("old_count", 0)
+                new_c = entry.get("new_count", 0)
+                if status == "changed" and old_c != new_c:
+                    markers.append(f"count {old_c}->{new_c}")
+                old_e = entry.get("old_error_count", 0)
+                new_e = entry.get("new_error_count", 0)
+                if old_e != new_e or (isinstance(new_e, int) and not isinstance(new_e, bool) and new_e > 0):
+                    markers.append(f"errors {old_e}->{new_e}")
+                old_u = entry.get("old_unclosed", 0)
+                new_u = entry.get("new_unclosed", 0)
+                if (isinstance(old_u, int) and not isinstance(old_u, bool) and old_u > 0) or (
+                    isinstance(new_u, int) and not isinstance(new_u, bool) and new_u > 0
+                ):
+                    markers.append(f"unclosed {old_u}->{new_u}")
+                marker_str = f" [{', '.join(markers)}]" if markers else ""
+
+                if status == "added":
+                    phase_rows.append((f"  + [ADDED] {name}: {new_s}{marker_str}", "#a6e3a1"))
+                elif status == "removed":
+                    phase_rows.append((f"  - [REMOVED] {name}: {old_s}{marker_str}", "#f38ba8"))
+                else:
+                    delta_bits: List[str] = []
+                    if isinstance(delta, (int, float)) and not isinstance(delta, bool) and math.isfinite(delta):
+                        delta_bits.append(f"{float(delta):+.3f}s")
+                    if isinstance(pct, (int, float)) and not isinstance(pct, bool) and math.isfinite(pct):
+                        delta_bits.append(f"{float(pct):+.1f}%")
+                    delta_str = f" ({', '.join(delta_bits)})" if delta_bits else ""
+                    phase_rows.append((f"  ~ {name}: {old_s} -> {new_s}{delta_str}{marker_str}", "#f9e2af"))
+
+                note = _sanitize_untrusted_text(entry.get("note"))
+                if note:
+                    phase_rows.append((f"      ! Note: {note}", "#f9e2af"))
+        if phase_rows:
+            rows.append(("PHASE TIMING DELTAS:", "bold #cba6f7"))
+            rows.extend(phase_rows)
+            rows.append(("", ""))
+
+    data_files = regression_deltas.get("data_files")
+    if isinstance(data_files, dict) and data_files.get("has_changes") is True:
+        df_rows: List[Tuple[str, str]] = []
+        raw_added = data_files.get("added")
+        if isinstance(raw_added, list):
+            for item in raw_added:
+                if not isinstance(item, dict):
+                    continue
+                role = _sanitize_untrusted_text(item.get("role") or "file")
+                path = _sanitize_untrusted_text(item.get("path") or "?")
+                brief = _fmt_data_file_brief(
+                    item.get("badge"),
+                    item.get("size_bytes"),
+                    item.get("digest_prefix"),
+                    item.get("label"),
+                )
+                df_rows.append((f"  + [ADDED] [{role}] {path} ({brief})", "#a6e3a1"))
+
+        raw_removed = data_files.get("removed")
+        if isinstance(raw_removed, list):
+            for item in raw_removed:
+                if not isinstance(item, dict):
+                    continue
+                role = _sanitize_untrusted_text(item.get("role") or "file")
+                path = _sanitize_untrusted_text(item.get("path") or "?")
+                brief = _fmt_data_file_brief(
+                    item.get("badge"),
+                    item.get("size_bytes"),
+                    item.get("digest_prefix"),
+                    item.get("label"),
+                )
+                df_rows.append((f"  - [REMOVED] [{role}] {path} ({brief})", "#f38ba8"))
+
+        raw_content = data_files.get("content_changed")
+        if isinstance(raw_content, list):
+            for item in raw_content:
+                if not isinstance(item, dict):
+                    continue
+                role = _sanitize_untrusted_text(item.get("role") or "file")
+                path = _sanitize_untrusted_text(item.get("path") or "?")
+                old_brief = _fmt_data_file_brief(
+                    item.get("old_badge"),
+                    item.get("old_size_bytes"),
+                    item.get("old_digest_prefix"),
+                    None,
+                )
+                new_brief = _fmt_data_file_brief(
+                    item.get("new_badge"),
+                    item.get("new_size_bytes"),
+                    item.get("new_digest_prefix"),
+                    item.get("label"),
+                )
+                df_rows.append((f"  ~ [CONTENT] [{role}] {path}: {old_brief} -> {new_brief}", "#f9e2af"))
+
+        raw_evidence = data_files.get("evidence_changed")
+        if isinstance(raw_evidence, list):
+            for item in raw_evidence:
+                if not isinstance(item, dict):
+                    continue
+                role = _sanitize_untrusted_text(item.get("role") or "file")
+                path = _sanitize_untrusted_text(item.get("path") or "?")
+                old_b = _sanitize_untrusted_text(item.get("old_badge") or "unknown")
+                new_b = _sanitize_untrusted_text(item.get("new_badge") or "unknown")
+                old_alg = _sanitize_untrusted_text(item.get("old_algorithm"))
+                new_alg = _sanitize_untrusted_text(item.get("new_algorithm"))
+                old_dig = _sanitize_untrusted_text(item.get("old_digest_prefix"))
+                new_dig = _sanitize_untrusted_text(item.get("new_digest_prefix"))
+                extra_bits: List[str] = []
+                if old_alg != new_alg:
+                    extra_bits.append(f"alg {old_alg or 'none'} -> {new_alg or 'none'}")
+                if old_dig or new_dig:
+                    extra_bits.append(f"{old_dig or 'none'} -> {new_dig or 'none'}")
+                extra = f" ({'; '.join(extra_bits)})" if extra_bits else ""
+                df_rows.append((f"  ~ [EVIDENCE] [{role}] {path}: {old_b} -> {new_b}{extra}", "#f9e2af"))
+
+        trunc = data_files.get("records_truncated")
+        if isinstance(trunc, dict) and trunc.get("old") != trunc.get("new"):
+            df_rows.append(
+                (f"  ~ [TRUNCATED] records_truncated: {trunc.get('old', 0)} -> {trunc.get('new', 0)}", "#f9e2af")
+            )
+
+        meta_items = data_files.get("metadata_only_changed")
+        if isinstance(meta_items, list) and meta_items:
+            preview_limit = 5
+            shown: List[str] = []
+            for item in meta_items[:preview_limit]:
+                if not isinstance(item, dict):
+                    continue
+                role = _sanitize_untrusted_text(item.get("role") or "file")
+                path = _sanitize_untrusted_text(item.get("path") or "?")
+                fields = item.get("changed_fields")
+                field_list = (
+                    ",".join(_sanitize_untrusted_text(f) for f in fields if isinstance(f, str))
+                    if isinstance(fields, list)
+                    else ""
+                )
+                suffix = f" ({field_list})" if field_list else ""
+                shown.append(f"[{role}] {path}{suffix}")
+            more = len(meta_items) - len(shown)
+            tail = f" (+{more} more)" if more > 0 else ""
+            df_rows.append((f"  ~ [METADATA ONLY] {len(meta_items)} file(s): {'; '.join(shown)}{tail}", "#f9e2af"))
+
+        if df_rows:
+            rows.append(("DATA FILES DELTAS:", "bold #cba6f7"))
+            rows.extend(df_rows)
+            rows.append(("", ""))
+
+    contention = regression_deltas.get("contention")
+    if isinstance(contention, dict) and contention.get("has_changes") is True:
+        cont_rows: List[Tuple[str, str]] = []
+        metrics = contention.get("metrics")
+        if isinstance(metrics, list):
+            for m in metrics:
+                if not isinstance(m, dict):
+                    continue
+                old_v = m.get("old")
+                new_v = m.get("new")
+                delta = m.get("delta")
+                changed = ((old_v is None) != (new_v is None)) or (
+                    isinstance(delta, (int, float))
+                    and not isinstance(delta, bool)
+                    and abs(float(delta)) > 1e-9
+                )
+                if not changed:
+                    continue
+                label = _sanitize_untrusted_text(m.get("label") or m.get("metric") or "metric")
+                unit = str(m.get("unit") or "")
+                old_str = _fmt_metric_value(old_v, unit)
+                new_str = _fmt_metric_value(new_v, unit)
+                delta_parts: List[str] = []
+                d_str = _fmt_metric_delta(delta, unit)
+                if d_str:
+                    delta_parts.append(d_str)
+                pct = m.get("pct_change")
+                if isinstance(pct, (int, float)) and not isinstance(pct, bool) and math.isfinite(pct):
+                    delta_parts.append(f"{float(pct):+.1f}%")
+                delta_str = f" ({', '.join(delta_parts)})" if delta_parts else ""
+                caveat = " (node-wide, indicative only)" if m.get("indicative_only") is True else ""
+                note = _sanitize_untrusted_text(m.get("note"))
+                note_str = ""
+                if note and not (m.get("indicative_only") is True and "indicative" in note.lower()):
+                    note_str = f" [{note}]"
+                cont_rows.append((f"  ~ {label}: {old_str} -> {new_str}{delta_str}{caveat}{note_str}", "#f9e2af"))
+
+        shifts = contention.get("filesystem_shifts")
+        if isinstance(shifts, list):
+            for sh in shifts:
+                if not isinstance(sh, dict):
+                    continue
+                loc = _sanitize_untrusted_text(sh.get("location") or "?")
+                old_fs = _sanitize_untrusted_text(sh.get("old_fstype") or "unknown")
+                new_fs = _sanitize_untrusted_text(sh.get("new_fstype") or "unknown")
+                old_net = sh.get("old_is_network")
+                new_net = sh.get("new_is_network")
+                old_tag = " (network)" if old_net is True else (" (local)" if old_net is False else "")
+                new_tag = " (network)" if new_net is True else (" (local)" if new_net is False else "")
+                cont_rows.append((f"  ~ [FILESYSTEM] {loc}: {old_fs}{old_tag} -> {new_fs}{new_tag}", "#f9e2af"))
+
+        highlights = contention.get("highlights")
+        if isinstance(highlights, list):
+            for h in highlights:
+                clean_h = _sanitize_untrusted_text(h)
+                if clean_h:
+                    cont_rows.append((f"    * {clean_h}", "#cdd6f4"))
+
+        if cont_rows:
+            rows.append(("CONTENTION & RESOURCE DELTAS:", "bold #cba6f7"))
+            rows.extend(cont_rows)
+            rows.append(("", ""))
+
+    return rows
 
 
 class DiffView(Vertical):
@@ -176,13 +451,35 @@ class DiffView(Vertical):
                 manifest_a, manifest_b, ignores, show_same=show_same, depth=depth
             )
 
+            # Compute regression deltas defensively so manifest diffs still render on error
+            regression_deltas: Optional[Dict[str, Any]] = None
+            try:
+                regression_deltas = build_regression_deltas(
+                    manifest_a,
+                    manifest_b,
+                    run_dir_a=Path(str(run_dir_a)),
+                    run_dir_b=Path(str(run_dir_b)),
+                    include_git_diff=False,
+                )
+            except Exception:
+                regression_deltas = None
+
             # Format and render
-            self.render_diff_report(diff_report, warnings=warnings)
+            self.render_diff_report(
+                diff_report,
+                warnings=warnings,
+                regression_deltas=regression_deltas,
+            )
 
         except Exception as e:
             output.write(f"Error computing diff: {e}")
 
-    def render_diff_report(self, diff_report: Dict[str, Any], warnings: Optional[List[str]] = None) -> None:
+    def render_diff_report(
+        self,
+        diff_report: Dict[str, Any],
+        warnings: Optional[List[str]] = None,
+        regression_deltas: Optional[Dict[str, Any]] = None,
+    ) -> None:
         """Render difference report to the RichLog area using Textual colors."""
         output = self.query_one("#diff-output-area", RichLog)
         output.clear()
@@ -250,6 +547,17 @@ class DiffView(Vertical):
                     output.write(Text(f"      ! Note: {note}", style="#f9e2af"))
             output.write("")
 
+        # REGRESSION DELTAS (phase_timing, data_files, contention)
+        reg_lines = _format_regression_delta_lines(regression_deltas)
+        if reg_lines:
+            for line_text, style in reg_lines:
+                if not line_text:
+                    output.write("")
+                elif style:
+                    output.write(Text(line_text, style=style))
+                else:
+                    output.write(Text(line_text))
+
         # SAME (Dim/Unchanged)
         same = diff_report.get("same", {})
         if same:
@@ -260,5 +568,5 @@ class DiffView(Vertical):
                 output.write(t)
 
         # Summarize if nothing changed
-        if not added and not removed and not modified:
+        if not added and not removed and not modified and not reg_lines:
             output.write("No differences detected between the selected runs.")

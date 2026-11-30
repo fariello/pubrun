@@ -16,13 +16,51 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, ScrollableContainer, Vertical
-from textual.message import Message
-from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Input, Label, RichLog, Static
-from rich.text import Text
+try:
+    from textual.app import ComposeResult
+    from textual.binding import Binding
+    from textual.containers import Horizontal, ScrollableContainer, Vertical
+    from textual.message import Message
+    from textual.screen import ModalScreen
+    from textual.widgets import Button, Checkbox, Input, Label, RichLog, Static
+    from rich.text import Text
+except ImportError:
+    ComposeResult = Any  # type: ignore[assignment,misc]
+    Horizontal = object  # type: ignore[assignment,misc]
+    ScrollableContainer = object  # type: ignore[assignment,misc]
+    Vertical = object  # type: ignore[assignment,misc]
+    Message = object  # type: ignore[assignment,misc]
+    Button = object  # type: ignore[assignment,misc]
+    Checkbox = object  # type: ignore[assignment,misc]
+    Input = object  # type: ignore[assignment,misc]
+    Label = object  # type: ignore[assignment,misc]
+    RichLog = object  # type: ignore[assignment,misc]
+    Static = object  # type: ignore[assignment,misc]
+
+    class _FallbackBinding:
+        """Minimal Binding stub when optional ``textual`` is absent."""
+
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+    Binding = _FallbackBinding  # type: ignore[assignment,misc]
+
+    class _FallbackModalScreen:
+        """Minimal subscriptable ModalScreen stub when optional ``textual`` is absent."""
+
+        @classmethod
+        def __class_getitem__(cls, _item: Any) -> type:
+            return cls
+
+    ModalScreen = _FallbackModalScreen  # type: ignore[assignment,misc]
+
+    class _FallbackText(str):
+        """Minimal fallback stub when optional ``rich`` is not installed."""
+
+        def __new__(cls, text: str = "", *_args: Any, **_kwargs: Any) -> "_FallbackText":
+            return super().__new__(cls, text)
+
+    Text = _FallbackText  # type: ignore[assignment,misc]
 
 from pubrun.status import (
     RunInfo,
@@ -68,9 +106,12 @@ def _build_rerun_command(lock_data: Dict[str, Any]) -> str:
     """Reconstruct a shell-safe rerun command from a run's ``.pubrun.lock`` payload.
 
     On Windows (``sys.platform == "win32"``), emits PowerShell 5.1-safe two-line
-    output (``cd <cwd>\\n<py_cmd>``) instead of ``&&``. On POSIX, preserves
-    ``cd <cwd> && <py_cmd>``. Avoids duplicating ``script`` when ``sys_argv`` is
-    present or ``argv`` already begins with ``script``.
+    output (``cd <cwd>\\n<cmd>``) instead of ``&&``. On POSIX, preserves
+    ``cd <cwd> && <cmd>``. For lock-only ``pubrun exec`` runs
+    (``exec_wrapper`` truthy), omits the ``python`` prefix (matching
+    ``build_exec_invocation``) and returns ``"-"`` when no command tokens are
+    recorded. Avoids duplicating ``script`` when ``sys_argv`` is present or
+    ``argv`` already begins with ``script``.
     """
     sys_argv = lock_data.get("sys_argv")
     if isinstance(sys_argv, list) and sys_argv:
@@ -91,16 +132,23 @@ def _build_rerun_command(lock_data: Dict[str, Any]) -> str:
         else:
             tokens = argv
 
-    cmd_tokens = ["python"] + tokens
+    is_exec_wrapper = bool(lock_data.get("exec_wrapper"))
+    if is_exec_wrapper:
+        if not tokens:
+            return "-"
+        cmd_tokens = tokens
+    else:
+        cmd_tokens = ["python"] + tokens
+
     cwd = str(lock_data.get("cwd") or "")
     if sys.platform == "win32":
-        py_cmd = subprocess.list2cmdline(cmd_tokens)
+        cmd = subprocess.list2cmdline(cmd_tokens)
         if cwd:
-            return f"cd {subprocess.list2cmdline([cwd])}\n{py_cmd}"
-        return py_cmd
+            return f"cd {subprocess.list2cmdline([cwd])}\n{cmd}"
+        return cmd
 
-    py_cmd = shlex.join(cmd_tokens)
-    return f"cd {shlex.quote(cwd)} && {py_cmd}" if cwd else py_cmd
+    cmd = shlex.join(cmd_tokens)
+    return f"cd {shlex.quote(cwd)} && {cmd}" if cwd else cmd
 
 
 # Dynamic clipboard helper

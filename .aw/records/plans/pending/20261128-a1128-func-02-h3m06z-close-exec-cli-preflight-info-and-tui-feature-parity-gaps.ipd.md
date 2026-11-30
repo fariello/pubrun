@@ -51,41 +51,41 @@ Cross-Set sibling overlap rule (applies to `E-01` through `E-05`): pending plans
 
 ### Task group 1: CLI parity (`pubrun exec --file-level` and `pubrun --info`)
 
-- [ ] E-01 Add `"sample_hash"` to `pubrun exec --file-level` choices and include `force_console` in `pubrun --info` inside `src/pubrun/__main__.py`
+- [x] E-01 Add `"sample_hash"` to `pubrun exec --file-level` choices and include `force_console` in `pubrun --info` inside `src/pubrun/__main__.py`
   - Depends on: none
   - Expected outcome: `pubrun exec --file-level sample_hash --input <path> -- <cmd>` is accepted by the argument parser in `src/pubrun/__main__.py` (choices ordered as `["none", "name", "stat", "realpath", "sample_hash", "hash"]`, matching `src/pubrun/capture/file_io.py::FILE_IO_LEVELS`, with updated help text) and records `sampled_3x1mib_v1` digests (`hash_status == "sampled"`, `bytes_hashed == 3145728`) for regular files larger than 3 mebibytes (MiB) and `dir_fingerprint_v1` fingerprints for directory datasets. `src/pubrun/__main__.py::_show_info` includes `"force_console": False` in its fallback behavior dictionary and prints `force_console` using `bool(behavior.get("force_console", False))` (so non-`full` modes display `False` rather than `None`, and `full` displays `True`) alongside `auto_start`, `global_hooks`, `patch_subprocesses`, `patch_console`, and `signal_hooks`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Offline preflight verification for `pubrun exec` runs
 
-- [ ] E-02 Extend `src/pubrun/report/reproducibility.py::_preflight_source` to verify recorded `invocation.executable` and local container image identity when `entrypoint_type == "exec"`
+- [x] E-02 Extend `src/pubrun/report/reproducibility.py::_preflight_source` to verify recorded `invocation.executable` and local container image identity when `entrypoint_type == "exec"`
   - Depends on: none
   - Expected outcome: When `assess_run(..., preflight=True)` or `compare_with_current_environment(...)` inspects an `entrypoint_type == "exec"` manifest, `_preflight_source` runs a dedicated `exec` branch before the `entrypoint_script` fallback (emitting `entrypoint_executable`, and NOT `entrypoint_script`, while leaving non-`exec` entrypoints unchanged):
     - Missing identity: if `invocation.executable` is absent/non-dict or records neither `path` nor `real_path`, emit `entrypoint_executable` with `comparison="not_checked"`, `evidence_status="not_checked"`, `impact="informational"`.
     - Path and permission verification: resolve relative `path` against `Path(cwd) if cwd is not None else Path.cwd()`, falling back to `real_path` (matching the script branch). If missing or not a regular file, emit `comparison="mismatch"` with `WARN`, `impact="material"`, and finding `preflight_executable_missing` (optionally including `shutil.which` basename hint in `details`). On Portable Operating System Interface (POSIX) (`os.name != "nt"`), if the resolved regular file lacks execute permission (`not os.access(resolved, os.X_OK)`), emit `comparison="mismatch"` with `WARN`, `impact="material"`, and finding `preflight_executable_not_executable`.
     - Digest and size verification (strictly read-only, offline, never executing the binary or probing `--version`): when `check_hashes=True` and `invocation.executable.sha256` is recorded, check `st.st_size > max_hash_bytes` (`not_checked`), catch `OSError` during `_stream_file_digest` (`mismatch` + `preflight_executable_missing`), and emit `match` on digest equality or `mismatch` with `WARN`, `impact="material"`, and finding `preflight_executable_hash_mismatch` on difference. When `check_hashes=False` or `sha256` is absent, compare `invocation.executable.size_bytes` (strict non-boolean integer) if recorded, emitting `mismatch` with finding `preflight_executable_size_mismatch` on difference or `unknown`/`not_checked` otherwise.
     - Local container image verification: when `invocation.executable.container` is a dict with a non-empty local `image_path` string (leaving remote registry references where `image_path` is `None` untouched), emit `entrypoint_container_image` using the same read-only stat + `max_hash_bytes`-bounded `_stream_file_digest` logic against `image_sha256` and `image_size_bytes` (with findings `preflight_container_image_missing`, `preflight_container_image_hash_mismatch`, and `preflight_container_image_size_mismatch`).
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: TUI parity (`actions.py`, `details.py`, `diff.py`)
 
-- [ ] E-03 Fix `src/pubrun/tui/widgets/actions.py::_build_rerun_command` to honor `exec_wrapper` in `.pubrun.lock`, handle empty tokens safely, and guard optional `textual` imports
+- [x] E-03 Fix `src/pubrun/tui/widgets/actions.py::_build_rerun_command` to honor `exec_wrapper` in `.pubrun.lock`, handle empty tokens safely, and guard optional `textual` imports
   - Depends on: none
   - Expected outcome: For lock-only `pubrun exec` runs (`bool(lock_data.get("exec_wrapper"))` is true), `_build_rerun_command` constructs the direct non-Python rerun command without prepending `"python"` (matching `src/pubrun/exec_wrapper/identity.py::build_exec_invocation` on both POSIX and Windows), and returns `"-"` when `tokens` is empty (preventing malformed `"cd <cwd> && "` strings and matching `ActionsPanel.display_run`'s sentinel). Standard Python runs keep existing `"python"` formatting. Optional `textual`/`rich` imports in `src/pubrun/tui/widgets/actions.py` use a `try/except ImportError` guard (matching `src/pubrun/tui/widgets/details.py`) so pure helpers like `_build_rerun_command` remain importable and testable in `no-tui` environments.
-  - Execution state: pending
-- [ ] E-04 Update `src/pubrun/tui/widgets/details.py` (`RunDetailsView`) and `src/pubrun/tui/widgets/diff.py` (`DiffView`) to surface reconciliation metadata, `exec` executable/container info, `data_files` summary, and regression deltas
+  - Execution state: performed
+- [x] E-04 Update `src/pubrun/tui/widgets/details.py` (`RunDetailsView`) and `src/pubrun/tui/widgets/diff.py` (`DiffView`) to surface reconciliation metadata, `exec` executable/container info, `data_files` summary, and regression deltas
   - Depends on: none
   - Expected outcome:
     - `src/pubrun/tui/widgets/details.py` adds pure, Textual-free formatting helpers (sanitizing control/ANSI characters and escaping markup via `_escape_markup`, while tolerating non-dict/malformed sections): (1) reconciliation summary reading `run_info.reconciliation` dict (`adapter`, `status`, `reason`, `confidence`, `detail`, falling back to `run_info.reconciliation_adapter`/`reconciliation_reason`) when `run_info.reconciled` is true; (2) `invocation.executable` summary (`path`/`real_path`, `format`, `version`, and `container` runtime/image when present) for `exec` runs; and (3) concise `data_files` provenance summary (counts of `inputs`, `outputs`, `mixed`, plus `records_truncated` or `capture_state.status` when non-complete). `RunDetailsView.update_general_pane` renders all three sections when present.
     - `src/pubrun/tui/widgets/diff.py` guards optional `textual`/`rich` imports with `try/except ImportError` (matching `details.py`), adds a pure Textual-free helper formatting non-empty `phase_timing`, `data_files`, and `contention` regression deltas (sanitizing control/ANSI characters via `src/pubrun/analysis/render.py::_sanitize_untrusted_text`), calls `build_regression_deltas(manifest_a, manifest_b, run_dir_a=Path(str(run_dir_a)), run_dir_b=Path(str(run_dir_b)), include_git_diff=False)` inside a defensive `try/except` in `DiffView.run_difference`, and accepts optional `regression_deltas: Optional[Dict[str, Any]] = None` in `DiffView.render_diff_report` so active regression sections render via `rich.text.Text` and the `"No differences detected between the selected runs."` fallback fires only when both manifest diffs and regression deltas are empty.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Behavioral tests and cross-IPD regression validation
 
-- [ ] E-05 Add behavioral tests in `tests/test_exec_consumers.py` and `tests/test_tui.py` and run combined regression tests and `mypy` across `scycky` and `h3m06z`
+- [x] E-05 Add behavioral tests in `tests/test_exec_consumers.py` and `tests/test_tui.py` and run combined regression tests and `mypy` across `scycky` and `h3m06z`
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: New behavioral tests verify: (1) `python -m pubrun exec --file-level sample_hash` with a regular file larger than 3 MiB (`sampled_3x1mib_v1`, `hash_status == "sampled"`, `bytes_hashed == 3145728`) and a directory (`dir_fingerprint_v1`), and `python -m pubrun --info` reporting `force_console` as `False` under default/non-`full` mode and `True` under `PUBRUN_IMPORT_MODE=full`; (2) `assess_run(..., preflight=True)` for matching, hash-modified, size-modified (`check_hashes=False`), missing, non-executable (POSIX), missing-identity, and `max_hash_bytes`-exceeding `exec` binaries plus local container image match/mismatch/missing and remote image (`image_path: None`) pass-through; (3) TUI `_build_rerun_command` on `exec_wrapper` lock files (POSIX, Windows, and empty tokens returning `"-"`) and standard Python locks without requiring `textual`; (4) TUI detail formatting helpers (including ANSI/markup-injection payloads and malformed sections) for reconciliation, `exec` executable/container, and `data_files`; and (5) TUI diff regression rendering (including phase-only regression where manifest diff is empty). The combined regression suite and `mypy` pass with zero failures and zero errors.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -140,26 +140,26 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `pytest` output exercising `python -m pubrun exec --file-level sample_hash` on a regular file larger than 3 MiB (verifying `sampled_3x1mib_v1`, `hash_status == "sampled"`, and `bytes_hashed == 3145728`) and a directory (verifying `dir_fingerprint_v1`), and `python -m pubrun --info` verifying `force_console` prints `False` by default and `True` under `PUBRUN_IMPORT_MODE=full` (code paths: `src/pubrun/__main__.py::main` and `src/pubrun/__main__.py::_show_info`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-02 validates E-02
+  - Observed evidence: `python3 -m pytest tests/test_exec_consumers.py::TestExecCliAndInfoParity -v` -> `tests/test_exec_consumers.py::TestExecCliAndInfoParity::test_exec_cli_file_level_sample_hash_large_file_and_directory PASSED [ 50%]`, `tests/test_exec_consumers.py::TestExecCliAndInfoParity::test_info_reports_force_console_false_by_default_and_true_under_full_mode PASSED [100%]`, `2 passed in 0.90s` (exit 0); also `python3 -m pytest tests/test_cli.py -q` -> `124 passed in 39.37s` (exit 0). Verified `exec_parser` `--file-level` accepts `sample_hash` (shipped in `FILE_IO_LEVELS` order by sibling `1vjfcg` and verified here) and `_show_info` prints `force_console:       False` by default and `force_console:       True` under `PUBRUN_IMPORT_MODE=full`.
+  - Result: pass
+- [x] V-02 validates E-02
   - Required evidence: Pasted `pytest` output from `tests/test_exec_consumers.py` exercising `assess_run(..., preflight=True)` on `exec` manifests with matching binary, hash-modified binary (`preflight_executable_hash_mismatch`), size-modified binary with `check_hashes=False` (`preflight_executable_size_mismatch`), missing binary (`preflight_executable_missing`), non-executable POSIX binary (`preflight_executable_not_executable`), missing identity (`not_checked`), `max_hash_bytes`-exceeding binary (`not_checked`), local container image match/mismatch/missing, and remote container image (`image_path: None`) pass-through (code path: `src/pubrun/report/reproducibility.py::_preflight_source`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-03 validates E-03
+  - Observed evidence: `python3 -m pytest tests/test_exec_consumers.py::TestExecAndContainerPreflight -v` -> `tests/test_exec_consumers.py::TestExecAndContainerPreflight::test_exec_binary_preflight_all_states_and_never_executes_binary PASSED [ 50%]`, `tests/test_exec_consumers.py::TestExecAndContainerPreflight::test_local_container_image_preflight_and_remote_passthrough PASSED [100%]`, `2 passed in 1.20s` (exit 0); also `python3 -m pytest tests/test_exec_and_scheduler_parity.py tests/test_reconciliation_downstream_use_cases.py -q` -> `31 passed in 8.65s` (exit 0). Verified `_preflight_source` (via `_preflight_exec_executable` and `_preflight_exec_container_image`) checks executable and local container image identity read-only without emitting `entrypoint_script` or executing the binary, and leaves remote registry references (`image_path: None`) untouched.
+  - Result: pass
+- [x] V-03 validates E-03
   - Required evidence: Pasted `pytest` output from `tests/test_tui.py` demonstrating `_build_rerun_command` returns a direct non-Python command (no `"python"` prefix) on POSIX and Windows when `exec_wrapper` is true in `.pubrun.lock`, returns `"-"` when `exec_wrapper` is true and tokens are empty, keeps `"python"` for standard Python locks, and imports cleanly without `textual` (code path: `src/pubrun/tui/widgets/actions.py::_build_rerun_command`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-04 validates E-04
+  - Observed evidence: `python3 -m pytest tests/test_tui.py::TestBuildRerunCommand tests/test_tui.py::TestTuiParityPureHelpers::test_build_rerun_command_exec_wrapper_posix_windows_empty_and_python tests/test_tui.py::TestTuiParityPureHelpers::test_actions_details_and_diff_helpers_import_without_textual_or_rich -v` -> `4 passed in 0.75s` (exit 0). Verified POSIX and Windows `exec_wrapper` direct commands, empty-token `"-"` sentinel, preserved Python lock formatting, and clean import in an isolated subprocess blocking both `textual` and `rich`.
+  - Result: pass
+- [x] V-04 validates E-04
   - Required evidence: Pasted `pytest` output from `tests/test_tui.py` verifying `RunDetailsView` and its pure helpers render sanitized, markup-escaped reconciliation metadata (`run_info.reconciliation`), `exec` executable/container info, and `data_files` summary (tolerating malformed sections), and verifying `DiffView` and its pure formatter render `build_regression_deltas` sections (including suppressing `"No differences detected..."` when only phase timing deltas exist) (code paths: `src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/diff.py`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-05 validates E-05
+  - Observed evidence: `python3 -m pytest tests/test_tui.py::TestTuiParityPureHelpers::test_details_pure_helpers_reconciliation_exec_data_files_sanitization_and_malformed tests/test_tui.py::TestTuiParityPureHelpers::test_diff_regression_delta_formatter_pure_python_and_sanitization tests/test_tui.py::TestTuiParityPilotRendering -v` -> `3 passed in 1.34s` (exit 0). Verified pure Textual-free helpers (`_format_reconciliation_lines`, `_format_exec_executable_lines`, `_format_data_files_lines`, `_format_regression_delta_lines`), ANSI/markup sanitization, malformed-section tolerance, and live Textual Pilot rendering in `RunDetailsView` and `DiffView` (including suppressing `"No differences detected between the selected runs."` on a phase-only regression).
+  - Result: pass
+- [x] V-05 validates E-05
   - Required evidence: Pasted combined runner outputs for `python -m pytest tests/test_exec_cli.py tests/test_exec_consumers.py tests/test_exec_runner.py tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_reproducibility_assessment.py tests/test_reproducibility_preflight.py tests/test_reproducibility_e2e.py tests/test_reconcile_consumers.py tests/test_reconcile_cli.py` and `mypy`, both exiting with code 0 (confirming zero merge regressions across `scycky` and `h3m06z`).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_exec_cli.py tests/test_exec_consumers.py tests/test_exec_runner.py tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_reproducibility_assessment.py tests/test_reproducibility_preflight.py tests/test_reproducibility_e2e.py tests/test_reconcile_consumers.py tests/test_reconcile_cli.py` -> `393 passed in 210.13s (0:03:30)` (exit 0); `mypy` -> `Success: no issues found in 92 source files` (exit 0).
+  - Result: pass
 
 ## Approval and execution gate
 

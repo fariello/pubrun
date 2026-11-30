@@ -3416,6 +3416,568 @@ def _preflight_packages(
     return checks, findings
 
 
+def _preflight_exec_executable(
+    exec_dict: Dict[str, Any],
+    *,
+    entrypoint_type: Any,
+    cwd: Optional[Union[str, os.PathLike]],
+    check_hashes: bool,
+    max_hash_bytes: int,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Verify recorded ``invocation.executable`` identity for ``pubrun exec`` runs."""
+    checks: List[Dict[str, Any]] = []
+    findings: List[Dict[str, Any]] = []
+
+    exec_raw_path = _str_field(exec_dict, "path")
+    exec_raw_real = _str_field(exec_dict, "real_path")
+
+    if not exec_raw_path and not exec_raw_real:
+        checks.append(
+            _make_preflight_check(
+                "entrypoint_executable",
+                "source",
+                "not_checked",
+                "not_checked",
+                "informational",
+                INFO,
+                "Wrapped executable path was not recorded; executable identity was not checked.",
+                details={"entrypoint_type": entrypoint_type},
+            )
+        )
+        return checks, findings
+
+    base_dir = Path(cwd) if cwd is not None else Path.cwd()
+    candidates: List[Path] = []
+    if exec_raw_path:
+        p_obj = Path(exec_raw_path)
+        candidates.append(p_obj if p_obj.is_absolute() else base_dir / p_obj)
+    if exec_raw_real:
+        r_obj = Path(exec_raw_real)
+        r_cand = r_obj if r_obj.is_absolute() else base_dir / r_obj
+        if not candidates or r_cand != candidates[0]:
+            candidates.append(r_cand)
+
+    resolved_exec: Optional[Path] = None
+    exec_st: Optional[os.stat_result] = None
+    for cand in candidates:
+        try:
+            cand_st = os.stat(cand)
+        except OSError:
+            cand_st = None
+        if cand_st is not None and stat.S_ISREG(cand_st.st_mode):
+            resolved_exec = cand
+            exec_st = cand_st
+            break
+
+    if resolved_exec is None or exec_st is None:
+        primary_target = candidates[0]
+        rec_basename = _str_field(exec_dict, "basename")
+        bare_name = os.path.basename(rec_basename) if rec_basename else ""
+        if not bare_name:
+            fallback_src = exec_raw_path or exec_raw_real or ""
+            bare_name = os.path.basename(Path(fallback_src).name) if fallback_src else ""
+        which_hint = shutil.which(bare_name) if bare_name else None
+
+        missing_details: Dict[str, Any] = {
+            "recorded_path": exec_raw_path,
+            "recorded_real_path": exec_raw_real,
+            "resolved_path": str(primary_target),
+        }
+        if which_hint:
+            missing_details["which_hint"] = which_hint
+            msg = (
+                f"Recorded executable '{primary_target}' is missing, unreadable, or not a regular file "
+                f"(hint: '{bare_name}' found on PATH at '{which_hint}')."
+            )
+            suggestion = (
+                f"Install or restore the executable at the recorded path, or verify whether "
+                f"'{which_hint}' on PATH matches the recorded run."
+            )
+        else:
+            msg = f"Recorded executable '{primary_target}' is missing, unreadable, or not a regular file."
+            suggestion = "Locate or restore the recorded executable before re-running."
+
+        checks.append(
+            _make_preflight_check(
+                "entrypoint_executable",
+                "source",
+                "mismatch",
+                "unavailable",
+                "material",
+                WARN,
+                msg,
+                details=missing_details,
+            )
+        )
+        findings.append(
+            _make_finding(
+                WARN,
+                "preflight_executable_missing",
+                msg,
+                suggestion,
+                category="source",
+                evidence_status="unavailable",
+                impact="material",
+                comparison="mismatch",
+                details=missing_details,
+            )
+        )
+        return checks, findings
+
+    if os.name != "nt" and not os.access(resolved_exec, os.X_OK):
+        msg = f"Recorded executable '{resolved_exec}' exists but lacks execute permission."
+        perm_details: Dict[str, Any] = {
+            "recorded_path": exec_raw_path,
+            "recorded_real_path": exec_raw_real,
+            "resolved_path": str(resolved_exec),
+        }
+        checks.append(
+            _make_preflight_check(
+                "entrypoint_executable",
+                "source",
+                "mismatch",
+                "observed",
+                "material",
+                WARN,
+                msg,
+                details=perm_details,
+            )
+        )
+        findings.append(
+            _make_finding(
+                WARN,
+                "preflight_executable_not_executable",
+                msg,
+                "Restore execute permission (for example `chmod +x`) on the recorded executable before re-running.",
+                category="source",
+                evidence_status="observed",
+                impact="material",
+                comparison="mismatch",
+                details=perm_details,
+            )
+        )
+        return checks, findings
+
+    rec_exec_sha256 = _str_field(exec_dict, "sha256")
+    rec_exec_size = (
+        exec_dict.get("size_bytes")
+        if isinstance(exec_dict.get("size_bytes"), int)
+        and not isinstance(exec_dict.get("size_bytes"), bool)
+        else None
+    )
+    rec_exec_skipped = _str_field(exec_dict, "sha256_skipped")
+
+    if rec_exec_sha256 and check_hashes:
+        if exec_st.st_size > max_hash_bytes:
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_executable",
+                    "source",
+                    "not_checked",
+                    "not_checked",
+                    "informational",
+                    INFO,
+                    f"Recorded executable '{resolved_exec}' ({exec_st.st_size} bytes) exceeds max_hash_bytes ({max_hash_bytes} bytes); content hash was not checked.",
+                    details={
+                        "resolved_path": str(resolved_exec),
+                        "size_bytes": exec_st.st_size,
+                        "max_hash_bytes": max_hash_bytes,
+                    },
+                )
+            )
+            return checks, findings
+
+        try:
+            cur_exec_sha256 = _stream_file_digest(resolved_exec, "sha256")
+        except OSError as exc:
+            msg = f"Recorded executable '{resolved_exec}' could not be read for SHA-256 verification ({type(exc).__name__})."
+            details = {"resolved_path": str(resolved_exec), "error": type(exc).__name__}
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_executable",
+                    "source",
+                    "mismatch",
+                    "unavailable",
+                    "material",
+                    WARN,
+                    msg,
+                    details=details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_executable_missing",
+                    msg,
+                    "Ensure the recorded executable is readable before re-running.",
+                    category="source",
+                    evidence_status="unavailable",
+                    impact="material",
+                    comparison="mismatch",
+                    details=details,
+                )
+            )
+            return checks, findings
+
+        if cur_exec_sha256.lower() == rec_exec_sha256.lower():
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_executable",
+                    "source",
+                    "match",
+                    "observed",
+                    "informational",
+                    INFO,
+                    f"Recorded executable '{resolved_exec}' matches recorded SHA-256 digest.",
+                    details={
+                        "resolved_path": str(resolved_exec),
+                        "recorded_sha256": rec_exec_sha256,
+                        "current_sha256": cur_exec_sha256,
+                    },
+                )
+            )
+        else:
+            msg = f"Recorded executable '{resolved_exec}' content differs from the recorded SHA-256 digest."
+            details = {
+                "resolved_path": str(resolved_exec),
+                "recorded_sha256": rec_exec_sha256,
+                "current_sha256": cur_exec_sha256,
+            }
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_executable",
+                    "source",
+                    "mismatch",
+                    "observed",
+                    "material",
+                    WARN,
+                    msg,
+                    details=details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_executable_hash_mismatch",
+                    msg,
+                    "Inspect executable differences or install the recorded binary build before re-running.",
+                    category="source",
+                    evidence_status="observed",
+                    impact="material",
+                    comparison="mismatch",
+                    details=details,
+                )
+            )
+    else:
+        if rec_exec_size is not None and exec_st.st_size != rec_exec_size:
+            msg = (
+                f"Recorded executable '{resolved_exec}' size differs: recorded "
+                f"{rec_exec_size} bytes, current {exec_st.st_size} bytes."
+            )
+            size_details: Dict[str, Any] = {
+                "resolved_path": str(resolved_exec),
+                "recorded_size_bytes": rec_exec_size,
+                "current_size_bytes": exec_st.st_size,
+            }
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_executable",
+                    "source",
+                    "mismatch",
+                    "observed",
+                    "material",
+                    WARN,
+                    msg,
+                    details=size_details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_executable_size_mismatch",
+                    msg,
+                    "Inspect executable modifications before re-running.",
+                    category="source",
+                    evidence_status="observed",
+                    impact="material",
+                    comparison="mismatch",
+                    details=size_details,
+                )
+            )
+        else:
+            if not check_hashes and rec_exec_sha256:
+                reason = "check_hashes=False was requested"
+            elif rec_exec_skipped:
+                reason = f"no SHA-256 hash was recorded ({rec_exec_skipped})"
+            else:
+                reason = "no SHA-256 hash was recorded"
+            exec_details: Dict[str, Any] = {
+                "resolved_path": str(resolved_exec),
+                "recorded_size_bytes": rec_exec_size,
+                "current_size_bytes": exec_st.st_size,
+                "check_hashes": check_hashes,
+                "reason": reason,
+            }
+            if rec_exec_skipped:
+                exec_details["sha256_skipped"] = rec_exec_skipped
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_executable",
+                    "source",
+                    "unknown",
+                    "not_checked",
+                    "informational",
+                    INFO,
+                    f"Recorded executable '{resolved_exec}' exists locally, but content hash was not checked ({reason}).",
+                    details=exec_details,
+                )
+            )
+
+    return checks, findings
+
+
+def _preflight_exec_container_image(
+    exec_dict: Dict[str, Any],
+    *,
+    cwd: Optional[Union[str, os.PathLike]],
+    check_hashes: bool,
+    max_hash_bytes: int,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Verify a local ``invocation.executable.container.image_path`` file when recorded."""
+    checks: List[Dict[str, Any]] = []
+    findings: List[Dict[str, Any]] = []
+
+    container_dict = _dict_field(exec_dict, "container")
+    raw_img_path = _str_field(container_dict, "image_path")
+    if not raw_img_path:
+        return checks, findings
+
+    base_dir = Path(cwd) if cwd is not None else Path.cwd()
+    img_obj = Path(raw_img_path)
+    resolved_img = img_obj if img_obj.is_absolute() else base_dir / img_obj
+
+    runtime_name = _str_field(container_dict, "runtime")
+    image_ref = _str_field(container_dict, "image")
+    base_details: Dict[str, Any] = {
+        "recorded_image_path": raw_img_path,
+        "resolved_path": str(resolved_img),
+    }
+    if runtime_name:
+        base_details["runtime"] = runtime_name
+    if image_ref:
+        base_details["image"] = image_ref
+
+    try:
+        img_st: Optional[os.stat_result] = os.stat(resolved_img)
+    except OSError:
+        img_st = None
+
+    if img_st is None or not stat.S_ISREG(img_st.st_mode):
+        msg = (
+            f"Recorded container image '{resolved_img}' is missing, unreadable, "
+            f"or not a regular file."
+        )
+        checks.append(
+            _make_preflight_check(
+                "entrypoint_container_image",
+                "source",
+                "mismatch",
+                "unavailable",
+                "material",
+                WARN,
+                msg,
+                details=base_details,
+            )
+        )
+        findings.append(
+            _make_finding(
+                WARN,
+                "preflight_container_image_missing",
+                msg,
+                "Restore or locate the recorded local container image before re-running.",
+                category="source",
+                evidence_status="unavailable",
+                impact="material",
+                comparison="mismatch",
+                details=base_details,
+            )
+        )
+        return checks, findings
+
+    rec_img_sha256 = _str_field(container_dict, "image_sha256")
+    raw_img_size = container_dict.get("image_size_bytes")
+    rec_img_size = (
+        raw_img_size
+        if isinstance(raw_img_size, int) and not isinstance(raw_img_size, bool)
+        else None
+    )
+    rec_img_skipped = _str_field(container_dict, "image_sha256_skipped")
+
+    if rec_img_sha256 and check_hashes:
+        if img_st.st_size > max_hash_bytes:
+            cap_details = dict(base_details)
+            cap_details["size_bytes"] = img_st.st_size
+            cap_details["max_hash_bytes"] = max_hash_bytes
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_container_image",
+                    "source",
+                    "not_checked",
+                    "not_checked",
+                    "informational",
+                    INFO,
+                    f"Recorded container image '{resolved_img}' ({img_st.st_size} bytes) exceeds max_hash_bytes ({max_hash_bytes} bytes); content hash was not checked.",
+                    details=cap_details,
+                )
+            )
+            return checks, findings
+
+        try:
+            cur_img_sha256 = _stream_file_digest(resolved_img, "sha256")
+        except OSError as exc:
+            msg = (
+                f"Recorded container image '{resolved_img}' could not be read for "
+                f"SHA-256 verification ({type(exc).__name__})."
+            )
+            err_details = dict(base_details)
+            err_details["error"] = type(exc).__name__
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_container_image",
+                    "source",
+                    "mismatch",
+                    "unavailable",
+                    "material",
+                    WARN,
+                    msg,
+                    details=err_details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_container_image_missing",
+                    msg,
+                    "Ensure the recorded local container image is readable before re-running.",
+                    category="source",
+                    evidence_status="unavailable",
+                    impact="material",
+                    comparison="mismatch",
+                    details=err_details,
+                )
+            )
+            return checks, findings
+
+        hash_details = dict(base_details)
+        hash_details["recorded_sha256"] = rec_img_sha256
+        hash_details["current_sha256"] = cur_img_sha256
+        if cur_img_sha256.lower() == rec_img_sha256.lower():
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_container_image",
+                    "source",
+                    "match",
+                    "observed",
+                    "informational",
+                    INFO,
+                    f"Recorded container image '{resolved_img}' matches recorded SHA-256 digest.",
+                    details=hash_details,
+                )
+            )
+        else:
+            msg = (
+                f"Recorded container image '{resolved_img}' content differs from "
+                f"the recorded SHA-256 digest."
+            )
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_container_image",
+                    "source",
+                    "mismatch",
+                    "observed",
+                    "material",
+                    WARN,
+                    msg,
+                    details=hash_details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_container_image_hash_mismatch",
+                    msg,
+                    "Inspect container image differences or restore the recorded image before re-running.",
+                    category="source",
+                    evidence_status="observed",
+                    impact="material",
+                    comparison="mismatch",
+                    details=hash_details,
+                )
+            )
+    else:
+        if rec_img_size is not None and img_st.st_size != rec_img_size:
+            msg = (
+                f"Recorded container image '{resolved_img}' size differs: recorded "
+                f"{rec_img_size} bytes, current {img_st.st_size} bytes."
+            )
+            size_details = dict(base_details)
+            size_details["recorded_size_bytes"] = rec_img_size
+            size_details["current_size_bytes"] = img_st.st_size
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_container_image",
+                    "source",
+                    "mismatch",
+                    "observed",
+                    "material",
+                    WARN,
+                    msg,
+                    details=size_details,
+                )
+            )
+            findings.append(
+                _make_finding(
+                    WARN,
+                    "preflight_container_image_size_mismatch",
+                    msg,
+                    "Inspect container image modifications before re-running.",
+                    category="source",
+                    evidence_status="observed",
+                    impact="material",
+                    comparison="mismatch",
+                    details=size_details,
+                )
+            )
+        else:
+            if not check_hashes and rec_img_sha256:
+                reason = "check_hashes=False was requested"
+            elif rec_img_skipped:
+                reason = f"no SHA-256 hash was recorded ({rec_img_skipped})"
+            else:
+                reason = "no SHA-256 hash was recorded"
+            img_details = dict(base_details)
+            img_details["recorded_size_bytes"] = rec_img_size
+            img_details["current_size_bytes"] = img_st.st_size
+            img_details["check_hashes"] = check_hashes
+            img_details["reason"] = reason
+            if rec_img_skipped:
+                img_details["image_sha256_skipped"] = rec_img_skipped
+            checks.append(
+                _make_preflight_check(
+                    "entrypoint_container_image",
+                    "source",
+                    "unknown",
+                    "not_checked",
+                    "informational",
+                    INFO,
+                    f"Recorded container image '{resolved_img}' exists locally, but content hash was not checked ({reason}).",
+                    details=img_details,
+                )
+            )
+
+    return checks, findings
+
+
 def _preflight_source(
     manifest_dict: Dict[str, Any],
     *,
@@ -3788,311 +4350,24 @@ def _preflight_source(
 
     if entrypoint_type == "exec":
         exec_dict = _dict_field(inv_dict, "executable")
-        exec_raw_path = _str_field(exec_dict, "path")
-        exec_raw_real = _str_field(exec_dict, "real_path")
-
-        if not exec_raw_path and not exec_raw_real:
-            checks.append(
-                _make_preflight_check(
-                    "entrypoint_executable",
-                    "source",
-                    "not_checked",
-                    "not_checked",
-                    "informational",
-                    INFO,
-                    "Wrapped executable path was not recorded; executable identity was not checked.",
-                    details={"entrypoint_type": entrypoint_type},
-                )
-            )
-            return checks, findings
-
-        base_dir = Path(cwd) if cwd is not None else Path.cwd()
-        candidates: List[Path] = []
-        if exec_raw_path:
-            p_obj = Path(exec_raw_path)
-            candidates.append(p_obj if p_obj.is_absolute() else base_dir / p_obj)
-        if exec_raw_real:
-            r_obj = Path(exec_raw_real)
-            r_cand = r_obj if r_obj.is_absolute() else base_dir / r_obj
-            if not candidates or r_cand != candidates[0]:
-                candidates.append(r_cand)
-
-        resolved_exec: Optional[Path] = None
-        exec_st: Optional[os.stat_result] = None
-        for cand in candidates:
-            try:
-                cand_st = os.stat(cand)
-            except OSError:
-                cand_st = None
-            if cand_st is not None and stat.S_ISREG(cand_st.st_mode):
-                resolved_exec = cand
-                exec_st = cand_st
-                break
-
-        if resolved_exec is None or exec_st is None:
-            primary_target = candidates[0]
-            rec_basename = _str_field(exec_dict, "basename")
-            bare_name = os.path.basename(rec_basename) if rec_basename else ""
-            if not bare_name:
-                fallback_src = exec_raw_path or exec_raw_real or ""
-                bare_name = os.path.basename(Path(fallback_src).name) if fallback_src else ""
-            which_hint = shutil.which(bare_name) if bare_name else None
-
-            missing_details: Dict[str, Any] = {
-                "recorded_path": exec_raw_path,
-                "recorded_real_path": exec_raw_real,
-                "resolved_path": str(primary_target),
-            }
-            if which_hint:
-                missing_details["which_hint"] = which_hint
-                msg = (
-                    f"Recorded executable '{primary_target}' is missing, unreadable, or not a regular file "
-                    f"(hint: '{bare_name}' found on PATH at '{which_hint}')."
-                )
-                suggestion = (
-                    f"Install or restore the executable at the recorded path, or verify whether "
-                    f"'{which_hint}' on PATH matches the recorded run."
-                )
-            else:
-                msg = f"Recorded executable '{primary_target}' is missing, unreadable, or not a regular file."
-                suggestion = "Locate or restore the recorded executable before re-running."
-
-            checks.append(
-                _make_preflight_check(
-                    "entrypoint_executable",
-                    "source",
-                    "mismatch",
-                    "unavailable",
-                    "material",
-                    WARN,
-                    msg,
-                    details=missing_details,
-                )
-            )
-            findings.append(
-                _make_finding(
-                    WARN,
-                    "preflight_executable_missing",
-                    msg,
-                    suggestion,
-                    category="source",
-                    evidence_status="unavailable",
-                    impact="material",
-                    comparison="mismatch",
-                    details=missing_details,
-                )
-            )
-            return checks, findings
-
-        if os.name != "nt" and not os.access(resolved_exec, os.X_OK):
-            msg = f"Recorded executable '{resolved_exec}' exists but lacks execute permission."
-            details = {
-                "recorded_path": exec_raw_path,
-                "recorded_real_path": exec_raw_real,
-                "resolved_path": str(resolved_exec),
-            }
-            checks.append(
-                _make_preflight_check(
-                    "entrypoint_executable",
-                    "source",
-                    "mismatch",
-                    "observed",
-                    "material",
-                    WARN,
-                    msg,
-                    details=details,
-                )
-            )
-            findings.append(
-                _make_finding(
-                    WARN,
-                    "preflight_executable_not_executable",
-                    msg,
-                    "Restore execute permission (for example `chmod +x`) on the recorded executable before re-running.",
-                    category="source",
-                    evidence_status="observed",
-                    impact="material",
-                    comparison="mismatch",
-                    details=details,
-                )
-            )
-            return checks, findings
-
-        rec_exec_sha256 = _str_field(exec_dict, "sha256")
-        rec_exec_size = (
-            exec_dict.get("size_bytes")
-            if isinstance(exec_dict.get("size_bytes"), int)
-            and not isinstance(exec_dict.get("size_bytes"), bool)
-            else None
+        exec_checks, exec_findings = _preflight_exec_executable(
+            exec_dict,
+            entrypoint_type=entrypoint_type,
+            cwd=cwd,
+            check_hashes=check_hashes,
+            max_hash_bytes=max_hash_bytes,
         )
-        rec_exec_skipped = _str_field(exec_dict, "sha256_skipped")
+        checks.extend(exec_checks)
+        findings.extend(exec_findings)
 
-        if rec_exec_sha256 and check_hashes:
-            if exec_st.st_size > max_hash_bytes:
-                checks.append(
-                    _make_preflight_check(
-                        "entrypoint_executable",
-                        "source",
-                        "not_checked",
-                        "not_checked",
-                        "informational",
-                        INFO,
-                        f"Recorded executable '{resolved_exec}' ({exec_st.st_size} bytes) exceeds max_hash_bytes ({max_hash_bytes} bytes); content hash was not checked.",
-                        details={
-                            "resolved_path": str(resolved_exec),
-                            "size_bytes": exec_st.st_size,
-                            "max_hash_bytes": max_hash_bytes,
-                        },
-                    )
-                )
-                return checks, findings
-
-            try:
-                cur_exec_sha256 = _stream_file_digest(resolved_exec, "sha256")
-            except OSError as exc:
-                msg = f"Recorded executable '{resolved_exec}' could not be read for SHA-256 verification ({type(exc).__name__})."
-                details = {"resolved_path": str(resolved_exec), "error": type(exc).__name__}
-                checks.append(
-                    _make_preflight_check(
-                        "entrypoint_executable",
-                        "source",
-                        "mismatch",
-                        "unavailable",
-                        "material",
-                        WARN,
-                        msg,
-                        details=details,
-                    )
-                )
-                findings.append(
-                    _make_finding(
-                        WARN,
-                        "preflight_executable_missing",
-                        msg,
-                        "Ensure the recorded executable is readable before re-running.",
-                        category="source",
-                        evidence_status="unavailable",
-                        impact="material",
-                        comparison="mismatch",
-                        details=details,
-                    )
-                )
-                return checks, findings
-
-            if cur_exec_sha256.lower() == rec_exec_sha256.lower():
-                checks.append(
-                    _make_preflight_check(
-                        "entrypoint_executable",
-                        "source",
-                        "match",
-                        "observed",
-                        "informational",
-                        INFO,
-                        f"Recorded executable '{resolved_exec}' matches recorded SHA-256 digest.",
-                        details={
-                            "resolved_path": str(resolved_exec),
-                            "recorded_sha256": rec_exec_sha256,
-                            "current_sha256": cur_exec_sha256,
-                        },
-                    )
-                )
-            else:
-                msg = f"Recorded executable '{resolved_exec}' content differs from the recorded SHA-256 digest."
-                details = {
-                    "resolved_path": str(resolved_exec),
-                    "recorded_sha256": rec_exec_sha256,
-                    "current_sha256": cur_exec_sha256,
-                }
-                checks.append(
-                    _make_preflight_check(
-                        "entrypoint_executable",
-                        "source",
-                        "mismatch",
-                        "observed",
-                        "material",
-                        WARN,
-                        msg,
-                        details=details,
-                    )
-                )
-                findings.append(
-                    _make_finding(
-                        WARN,
-                        "preflight_executable_hash_mismatch",
-                        msg,
-                        "Inspect executable differences or install the recorded binary build before re-running.",
-                        category="source",
-                        evidence_status="observed",
-                        impact="material",
-                        comparison="mismatch",
-                        details=details,
-                    )
-                )
-        else:
-            if rec_exec_size is not None and exec_st.st_size != rec_exec_size:
-                msg = (
-                    f"Recorded executable '{resolved_exec}' size differs: recorded "
-                    f"{rec_exec_size} bytes, current {exec_st.st_size} bytes."
-                )
-                details = {
-                    "resolved_path": str(resolved_exec),
-                    "recorded_size_bytes": rec_exec_size,
-                    "current_size_bytes": exec_st.st_size,
-                }
-                checks.append(
-                    _make_preflight_check(
-                        "entrypoint_executable",
-                        "source",
-                        "mismatch",
-                        "observed",
-                        "material",
-                        WARN,
-                        msg,
-                        details=details,
-                    )
-                )
-                findings.append(
-                    _make_finding(
-                        WARN,
-                        "preflight_executable_size_mismatch",
-                        msg,
-                        "Inspect executable modifications before re-running.",
-                        category="source",
-                        evidence_status="observed",
-                        impact="material",
-                        comparison="mismatch",
-                        details=details,
-                    )
-                )
-            else:
-                if not check_hashes and rec_exec_sha256:
-                    reason = "check_hashes=False was requested"
-                elif rec_exec_skipped:
-                    reason = f"no SHA-256 hash was recorded ({rec_exec_skipped})"
-                else:
-                    reason = "no SHA-256 hash was recorded"
-                exec_details: Dict[str, Any] = {
-                    "resolved_path": str(resolved_exec),
-                    "recorded_size_bytes": rec_exec_size,
-                    "current_size_bytes": exec_st.st_size,
-                    "check_hashes": check_hashes,
-                    "reason": reason,
-                }
-                if rec_exec_skipped:
-                    exec_details["sha256_skipped"] = rec_exec_skipped
-                checks.append(
-                    _make_preflight_check(
-                        "entrypoint_executable",
-                        "source",
-                        "unknown",
-                        "not_checked",
-                        "informational",
-                        INFO,
-                        f"Recorded executable '{resolved_exec}' exists locally, but content hash was not checked ({reason}).",
-                        details=exec_details,
-                    )
-                )
-
+        img_checks, img_findings = _preflight_exec_container_image(
+            exec_dict,
+            cwd=cwd,
+            check_hashes=check_hashes,
+            max_hash_bytes=max_hash_bytes,
+        )
+        checks.extend(img_checks)
+        findings.extend(img_findings)
         return checks, findings
 
     script_dict = _dict_field(inv_dict, "script")

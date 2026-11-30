@@ -240,6 +240,169 @@ def _unwrap_hostname(host: Any) -> Optional[str]:
     return val if isinstance(val, str) and val else None
 
 
+def _clean_plain_text(value: Any) -> str:
+    """Return single-line ANSI/control-sanitized text for a string value, else ``''``."""
+    if not isinstance(value, str):
+        return ""
+    return _sanitize_terminal_text(value)
+
+
+def _format_reconciliation_lines(run_info: Any) -> List[str]:
+    """Format sanitized, markup-escaped reconciliation summary lines for ``RunDetailsView``.
+
+    Pure helper with no ``textual`` dependency. Reads ``run_info.reconciliation``
+    when ``run_info.reconciled`` is true, falling back to
+    ``run_info.reconciliation_adapter``, ``run_info.reconciliation_reason``, and
+    ``run_info.status`` when individual keys or the dict are absent.
+    """
+    if not bool(getattr(run_info, "reconciled", False)):
+        return []
+
+    raw_rec = getattr(run_info, "reconciliation", None)
+    rec: Dict[str, Any] = raw_rec if isinstance(raw_rec, dict) else {}
+
+    def _clean_field(primary: Any, fallback: Any = None) -> str:
+        text = _clean_plain_text(primary)
+        if not text:
+            text = _clean_plain_text(fallback)
+        return _escape_markup(text) if text else "-"
+
+    adapter_disp = _clean_field(rec.get("adapter"), getattr(run_info, "reconciliation_adapter", None))
+    status_disp = _clean_field(rec.get("status"), getattr(run_info, "status", None))
+    reason_disp = _clean_field(rec.get("reason"), getattr(run_info, "reconciliation_reason", None))
+    confidence_disp = _clean_field(rec.get("confidence"))
+    reconciled_at_disp = _format_timestamp(_as_float(rec.get("reconciled_at_utc")))
+    detail_disp = _clean_field(rec.get("detail"))
+
+    return [
+        "[bold #cba6f7]=== RECONCILIATION ===[/bold #cba6f7]",
+        f"  [bold]Adapter:[/]       {adapter_disp}",
+        f"  [bold]Status:[/]        {status_disp}",
+        f"  [bold]Reason:[/]        {reason_disp}",
+        f"  [bold]Confidence:[/]    {confidence_disp}",
+        f"  [bold]Reconciled at:[/] {reconciled_at_disp}",
+        f"  [bold]Detail:[/]        {detail_disp}",
+    ]
+
+
+def _format_exec_executable_lines(manifest: Any) -> List[str]:
+    """Format sanitized, markup-escaped ``invocation.executable`` lines for ``pubrun exec`` runs.
+
+    Pure helper with no ``textual`` dependency. Tolerates non-dict or malformed
+    sections and surfaces executable path/real_path, format, version, SHA-256
+    prefix (or skip reason), and container runtime/image metadata when present.
+    """
+    if not isinstance(manifest, dict):
+        return []
+    inv = manifest.get("invocation")
+    if not isinstance(inv, dict) or inv.get("entrypoint_type") != "exec":
+        return []
+    exe = inv.get("executable")
+    if not isinstance(exe, dict):
+        return []
+
+    path = _clean_plain_text(exe.get("path"))
+    real_path = _clean_plain_text(exe.get("real_path"))
+    basename = _clean_plain_text(exe.get("basename")) or _clean_plain_text(exe.get("invoked"))
+    fmt = _clean_plain_text(exe.get("format"))
+    version = _clean_plain_text(exe.get("version"))
+    sha256 = _clean_plain_text(exe.get("sha256"))
+    sha256_skipped = _clean_plain_text(exe.get("sha256_skipped"))
+
+    raw_container = exe.get("container")
+    container: Optional[Dict[str, Any]] = raw_container if isinstance(raw_container, dict) else None
+    c_runtime = _clean_plain_text(container.get("runtime")) if container else ""
+    c_sub = _clean_plain_text(container.get("subcommand")) if container else ""
+    c_image = _clean_plain_text(container.get("image")) if container else ""
+    c_img_path = _clean_plain_text(container.get("image_path")) if container else ""
+    c_img_sha = _clean_plain_text(container.get("image_sha256")) if container else ""
+
+    has_container_info = bool(c_runtime or c_image or c_img_path)
+    if not any((path, real_path, basename, fmt, version, sha256, sha256_skipped, has_container_info)):
+        return []
+
+    lines: List[str] = ["[bold #cba6f7]=== EXECUTABLE ===[/bold #cba6f7]"]
+    if path:
+        lines.append(f"  [bold]Path:[/]          {_escape_markup(path)}")
+        if real_path and real_path != path:
+            lines.append(f"  [bold]Real Path:[/]     {_escape_markup(real_path)}")
+    elif real_path:
+        lines.append(f"  [bold]Path:[/]          {_escape_markup(real_path)}")
+    elif basename:
+        lines.append(f"  [bold]Executable:[/]    {_escape_markup(basename)}")
+
+    if fmt:
+        lines.append(f"  [bold]Format:[/]        {_escape_markup(fmt)}")
+    if version:
+        lines.append(f"  [bold]Version:[/]       {_escape_markup(version)}")
+    if sha256:
+        lines.append(f"  [bold]SHA-256:[/]       {_escape_markup(sha256[:12])}")
+    elif sha256_skipped:
+        lines.append(f"  [bold]SHA-256:[/]       skipped ({_escape_markup(sha256_skipped)})")
+
+    if has_container_info:
+        c_parts = [p for p in (c_runtime, c_sub, c_image) if p]
+        c_summary = " ".join(c_parts) if c_parts else "-"
+        lines.append(f"  [bold]Container:[/]     {_escape_markup(c_summary)}")
+        if c_img_path:
+            lines.append(f"  [bold]Image Path:[/]    {_escape_markup(c_img_path)}")
+        if c_img_sha:
+            lines.append(f"  [bold]Image SHA-256:[/] {_escape_markup(c_img_sha[:12])}")
+
+    return lines
+
+
+def _format_data_files_lines(manifest: Any) -> List[str]:
+    """Format a concise, sanitized, markup-escaped ``data_files`` provenance summary.
+
+    Pure helper with no ``textual`` dependency. Returns lines when at least one
+    tracked file record, truncation indicator, or non-complete capture state is
+    present; tolerates non-dict or malformed sections.
+    """
+    if not isinstance(manifest, dict):
+        return []
+    df = manifest.get("data_files")
+    if not isinstance(df, dict):
+        return []
+
+    raw_inputs = df.get("inputs")
+    raw_outputs = df.get("outputs")
+    raw_mixed = df.get("mixed")
+    n_inputs = len(raw_inputs) if isinstance(raw_inputs, list) else 0
+    n_outputs = len(raw_outputs) if isinstance(raw_outputs, list) else 0
+    n_mixed = len(raw_mixed) if isinstance(raw_mixed, list) else 0
+
+    raw_trunc = df.get("records_truncated")
+    trunc_disp: Optional[str] = None
+    if isinstance(raw_trunc, bool):
+        if raw_trunc:
+            trunc_disp = "yes (records omitted)"
+    elif isinstance(raw_trunc, int) and raw_trunc > 0:
+        trunc_disp = f"{raw_trunc} record(s) omitted"
+
+    raw_cs = df.get("capture_state")
+    cs: Dict[str, Any] = raw_cs if isinstance(raw_cs, dict) else {}
+    cs_status = _clean_plain_text(cs.get("status"))
+    cs_detail = _clean_plain_text(cs.get("detail"))
+    non_complete = bool(cs_status and cs_status != "complete")
+
+    if n_inputs == 0 and n_outputs == 0 and n_mixed == 0 and not trunc_disp and not non_complete:
+        return []
+
+    lines: List[str] = [
+        "[bold #cba6f7]=== DATA FILES ===[/bold #cba6f7]",
+        f"  [bold]Tracked:[/]       {n_inputs} input(s), {n_outputs} output(s), {n_mixed} mixed",
+    ]
+    if trunc_disp:
+        lines.append(f"  [bold]Truncated:[/]     {_escape_markup(trunc_disp)}")
+    if non_complete:
+        state_str = _escape_markup(cs_status)
+        if cs_detail:
+            state_str += f" ({_escape_markup(cs_detail)})"
+        lines.append(f"  [bold]Capture State:[/] {state_str}")
+    return lines
+
+
 class RunDetailsView(Vertical):
     """Component to display all metadata groups for a single selected run."""
 
@@ -373,25 +536,14 @@ class RunDetailsView(Vertical):
         lines.append(f"  [bold]Directory:[/]     {_escape_markup(str(r.run_dir))}")
         lines.append("")
 
-        if r.reconciled and isinstance(r.reconciliation, dict):
-            rec = r.reconciliation
+        rec_lines = _format_reconciliation_lines(r)
+        if rec_lines:
+            lines.extend(rec_lines)
+            lines.append("")
 
-            def _clean_rec_field(key: str) -> str:
-                raw = rec.get(key)
-                if not isinstance(raw, str):
-                    return "-"
-                sanitized = _sanitize_terminal_text(raw)
-                return _escape_markup(sanitized) if sanitized else "-"
-
-            lines.append("[bold #cba6f7]=== RECONCILIATION ===[/bold #cba6f7]")
-            lines.append(f"  [bold]Adapter:[/]       {_clean_rec_field('adapter')}")
-            lines.append(f"  [bold]Status:[/]        {_clean_rec_field('status')}")
-            lines.append(f"  [bold]Reason:[/]        {_clean_rec_field('reason')}")
-            lines.append(f"  [bold]Confidence:[/]    {_clean_rec_field('confidence')}")
-            lines.append(
-                f"  [bold]Reconciled at:[/] {_format_timestamp(_as_float(rec.get('reconciled_at_utc')))}"
-            )
-            lines.append(f"  [bold]Detail:[/]        {_clean_rec_field('detail')}")
+        exec_lines = _format_exec_executable_lines(manifest)
+        if exec_lines:
+            lines.extend(exec_lines)
             lines.append("")
 
         lines.append("[bold #cba6f7]=== TIMING & METRICS ===[/bold #cba6f7]")
@@ -512,6 +664,11 @@ class RunDetailsView(Vertical):
         else:
             lines.append("  (No host specs recorded)")
         lines.append("")
+
+        df_lines = _format_data_files_lines(manifest)
+        if df_lines:
+            lines.extend(df_lines)
+            lines.append("")
 
         # Reproducibility & Evidence (read-only manifest summary; never runs live preflight)
         lines.append("[bold #cba6f7]=== REPRODUCIBILITY & EVIDENCE ===[/bold #cba6f7]")

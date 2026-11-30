@@ -1134,3 +1134,394 @@ class TestMethodsExecSupport:
 
         py_payload = build_methods_payload([py_1, py_2], "markdown")
         assert "Executable" not in py_payload["variance"]
+
+
+# ---------------------------------------------------------------------------
+# 6. CLI parity (`pubrun exec --file-level sample_hash`, `pubrun --info`) and
+#    `exec` + local container image offline preflight verification (h3m06z)
+# ---------------------------------------------------------------------------
+
+
+def _cli_subprocess_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Build a clean subprocess environment rooted on this checkout's ``src/``."""
+    import os
+
+    src_dir = Path(__file__).resolve().parents[1] / "src"
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("PUBRUN_", "SLURM_", "PBS_", "LSB_", "SGE_"))
+    }
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
+    env["NO_COLOR"] = "1"
+    env["PUBRUN_ICONS"] = "never"
+    if extra:
+        env.update(extra)
+    return env
+
+
+class TestExecCliAndInfoParity:
+    """Behavioral tests for `pubrun exec --file-level sample_hash` and `pubrun --info` force_console."""
+
+    def test_exec_cli_file_level_sample_hash_large_file_and_directory(self, tmp_path: Path) -> None:
+        import subprocess
+        import sys
+
+        runs_dir = tmp_path / "runs"
+        large_file = tmp_path / "dataset.bin"
+        # > 3 MiB so sampled_3x1mib_v1 samples three 1 MiB windows (3145728 bytes)
+        large_file.write_bytes(b"A" * (3 * 1024 * 1024 + 4096))
+
+        data_dir = tmp_path / "dataset_dir"
+        data_dir.mkdir()
+        (data_dir / "part_0.csv").write_text("x,y\n1,2\n", encoding="utf-8")
+        (data_dir / "part_1.csv").write_text("x,y\n3,4\n", encoding="utf-8")
+
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pubrun",
+                "exec",
+                "--dir",
+                str(runs_dir),
+                "--file-level",
+                "sample_hash",
+                "--input",
+                str(large_file),
+                "--input",
+                str(data_dir),
+                "--no-version-probe",
+                "--quiet",
+                "--",
+                sys.executable,
+                "-c",
+                "print('ok')",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(tmp_path),
+            env=_cli_subprocess_env(),
+            timeout=60,
+        )
+        assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+
+        manifests = list(runs_dir.glob("*/manifest.json"))
+        assert len(manifests) == 1
+        manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+        inputs = manifest["data_files"]["inputs"]
+
+        file_recs = [r for r in inputs if r.get("entry_type") == "file"]
+        dir_recs = [r for r in inputs if r.get("entry_type") == "directory"]
+        assert len(file_recs) == 1
+        assert len(dir_recs) == 1
+
+        f_rec = file_recs[0]
+        assert f_rec["digest"]["algorithm"] == "sampled_3x1mib_v1"
+        assert f_rec["hash_algorithm"] == "sampled_3x1mib_v1"
+        assert f_rec["hash_status"] == "sampled"
+        assert f_rec["hash_stats"]["bytes_hashed"] == 3145728
+
+        d_rec = dir_recs[0]
+        assert d_rec["digest"]["algorithm"] == "dir_fingerprint_v1"
+        assert d_rec["hash_algorithm"] == "dir_fingerprint_v1"
+
+    def test_info_reports_force_console_false_by_default_and_true_under_full_mode(
+        self, tmp_path: Path
+    ) -> None:
+        import subprocess
+        import sys
+
+        res_default = subprocess.run(
+            [sys.executable, "-m", "pubrun", "--info"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(tmp_path),
+            env=_cli_subprocess_env(),
+            timeout=30,
+        )
+        assert res_default.returncode == 0, res_default.stderr
+        assert "force_console:       False" in res_default.stdout
+        assert "force_console:       None" not in res_default.stdout
+
+        res_full = subprocess.run(
+            [sys.executable, "-m", "pubrun", "--info"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(tmp_path),
+            env=_cli_subprocess_env({"PUBRUN_IMPORT_MODE": "full"}),
+            timeout=30,
+        )
+        assert res_full.returncode == 0, res_full.stderr
+        assert "Active mode:         full" in res_full.stdout
+        assert "force_console:       True" in res_full.stdout
+
+
+class TestExecAndContainerPreflight:
+    """Behavioral tests for `assess_run(..., preflight=True)` on `exec` binaries and local container images."""
+
+    @staticmethod
+    def _check_by_name(assessment: Dict[str, Any], name: str) -> Dict[str, Any]:
+        matches = [c for c in assessment["preflight"]["checks"] if c.get("name") == name]
+        assert len(matches) == 1, f"expected 1 check named {name!r}, got {matches}"
+        return matches[0]
+
+    def test_exec_binary_preflight_all_states_and_never_executes_binary(
+        self, tmp_path: Path
+    ) -> None:
+        import hashlib
+        import os
+        import sys
+
+        marker = tmp_path / "should_not_run.txt"
+        exe_file = tmp_path / "solver_bin.sh"
+        body = f"#!/bin/sh\necho ran > {marker}\n".encode("utf-8")
+        exe_file.write_bytes(body)
+        if os.name != "nt":
+            exe_file.chmod(0o755)
+        digest = hashlib.sha256(body).hexdigest()
+
+        base_manifest = _make_exec_manifest(
+            exe_basename=exe_file.name,
+            exe_path=str(exe_file),
+            exe_real_path=str(exe_file.resolve()),
+            exe_sha256=digest,
+            hostname=platform.node(),
+        )
+        base_manifest["invocation"]["executable"]["size_bytes"] = len(body)
+
+        # 1. Matching binary (and no entrypoint_script check, never executes binary)
+        res_match = assess_run(
+            base_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        assert not marker.exists(), "preflight must never execute recorded binary"
+        assert all(c.get("name") != "entrypoint_script" for c in res_match["preflight"]["checks"])
+        chk_match = self._check_by_name(res_match, "entrypoint_executable")
+        assert chk_match["comparison"] == "match"
+        assert chk_match["evidence_status"] == "observed"
+
+        # 2. Exceeds max_hash_bytes -> not_checked
+        res_cap = assess_run(
+            base_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+            max_hash_bytes=len(body) - 1,
+        )
+        chk_cap = self._check_by_name(res_cap, "entrypoint_executable")
+        assert chk_cap["comparison"] == "not_checked"
+        assert chk_cap["evidence_status"] == "not_checked"
+
+        # 3. Hash-modified binary (same size, different bytes) -> preflight_executable_hash_mismatch
+        exe_file.write_bytes(b"X" + body[1:])
+        if os.name != "nt":
+            exe_file.chmod(0o755)
+        res_hash = assess_run(
+            base_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        chk_hash = self._check_by_name(res_hash, "entrypoint_executable")
+        assert chk_hash["comparison"] == "mismatch"
+        assert "preflight_executable_hash_mismatch" in {f["code"] for f in res_hash["findings"]}
+
+        # 4. Size-modified binary with check_hashes=False -> preflight_executable_size_mismatch
+        exe_file.write_bytes(body + b"\n# extra bytes\n")
+        if os.name != "nt":
+            exe_file.chmod(0o755)
+        res_size = assess_run(
+            base_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+            check_hashes=False,
+        )
+        chk_size = self._check_by_name(res_size, "entrypoint_executable")
+        assert chk_size["comparison"] == "mismatch"
+        assert "preflight_executable_size_mismatch" in {f["code"] for f in res_size["findings"]}
+
+        # 5. Non-executable POSIX binary -> preflight_executable_not_executable
+        if sys.platform != "win32":
+            exe_file.chmod(0o644)
+            try:
+                res_noexec = assess_run(
+                    base_manifest,
+                    current_hostname=platform.node(),
+                    preflight=True,
+                    cwd=tmp_path,
+                )
+                chk_noexec = self._check_by_name(res_noexec, "entrypoint_executable")
+                assert chk_noexec["comparison"] == "mismatch"
+                assert "preflight_executable_not_executable" in {
+                    f["code"] for f in res_noexec["findings"]
+                }
+            finally:
+                exe_file.chmod(0o755)
+
+        # 6. Missing binary -> preflight_executable_missing
+        exe_file.unlink()
+        res_missing = assess_run(
+            base_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        chk_missing = self._check_by_name(res_missing, "entrypoint_executable")
+        assert chk_missing["comparison"] == "mismatch"
+        assert "preflight_executable_missing" in {f["code"] for f in res_missing["findings"]}
+
+        # 7. Missing identity -> not_checked
+        no_id_manifest = _make_exec_manifest(hostname=platform.node())
+        no_id_manifest["invocation"]["executable"] = {}
+        res_noid = assess_run(
+            no_id_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        chk_noid = self._check_by_name(res_noid, "entrypoint_executable")
+        assert chk_noid["comparison"] == "not_checked"
+        assert chk_noid["evidence_status"] == "not_checked"
+        assert not marker.exists()
+
+    def test_local_container_image_preflight_and_remote_passthrough(self, tmp_path: Path) -> None:
+        import hashlib
+        import os
+
+        runtime_bin = tmp_path / "apptainer"
+        runtime_bytes = b"#!/bin/sh\nexit 0\n"
+        runtime_bin.write_bytes(runtime_bytes)
+        if os.name != "nt":
+            runtime_bin.chmod(0o755)
+        runtime_sha = hashlib.sha256(runtime_bytes).hexdigest()
+
+        img_file = tmp_path / "model.sif"
+        img_bytes = b"SIF-IMAGE-PAYLOAD-V1" * 16
+        img_file.write_bytes(img_bytes)
+        img_sha = hashlib.sha256(img_bytes).hexdigest()
+
+        container_manifest = _make_exec_manifest(
+            exe_basename="apptainer",
+            exe_path=str(runtime_bin),
+            exe_real_path=str(runtime_bin.resolve()),
+            exe_sha256=runtime_sha,
+            container={
+                "runtime": "apptainer",
+                "subcommand": "exec",
+                "image": "model.sif",
+                "image_path": str(img_file),
+                "image_size_bytes": len(img_bytes),
+                "image_mtime": 1700000000.0,
+                "image_sha256": img_sha,
+                "image_sha256_skipped": None,
+            },
+            hostname=platform.node(),
+        )
+        container_manifest["invocation"]["executable"]["size_bytes"] = len(runtime_bytes)
+
+        # 1. Local container image matches
+        res_ok = assess_run(
+            container_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        img_ok = self._check_by_name(res_ok, "entrypoint_container_image")
+        assert img_ok["comparison"] == "match"
+        assert img_ok["evidence_status"] == "observed"
+
+        # 2. Local container image exceeds max_hash_bytes -> not_checked
+        res_cap = assess_run(
+            container_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+            max_hash_bytes=len(img_bytes) - 1,
+        )
+        img_cap = self._check_by_name(res_cap, "entrypoint_container_image")
+        assert img_cap["comparison"] == "not_checked"
+        assert img_cap["evidence_status"] == "not_checked"
+
+        # 3. Local container image hash mismatch
+        img_file.write_bytes(b"X" + img_bytes[1:])
+        res_hash = assess_run(
+            container_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        img_hash = self._check_by_name(res_hash, "entrypoint_container_image")
+        assert img_hash["comparison"] == "mismatch"
+        assert "preflight_container_image_hash_mismatch" in {
+            f["code"] for f in res_hash["findings"]
+        }
+
+        # 4. Local container image size mismatch with check_hashes=False
+        img_file.write_bytes(img_bytes + b"EXTRA")
+        res_size = assess_run(
+            container_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+            check_hashes=False,
+        )
+        img_size = self._check_by_name(res_size, "entrypoint_container_image")
+        assert img_size["comparison"] == "mismatch"
+        assert "preflight_container_image_size_mismatch" in {
+            f["code"] for f in res_size["findings"]
+        }
+
+        # 5. Local container image missing (even if runtime binary is also missing)
+        img_file.unlink()
+        res_miss = assess_run(
+            container_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        img_miss = self._check_by_name(res_miss, "entrypoint_container_image")
+        assert img_miss["comparison"] == "mismatch"
+        assert "preflight_container_image_missing" in {
+            f["code"] for f in res_miss["findings"]
+        }
+
+        # 6. Remote registry reference (image_path: None) left untouched
+        remote_manifest = _make_exec_manifest(
+            exe_basename="apptainer",
+            exe_path=str(runtime_bin),
+            exe_real_path=str(runtime_bin.resolve()),
+            exe_sha256=runtime_sha,
+            container={
+                "runtime": "docker",
+                "subcommand": "run",
+                "image": "alpine:3.20",
+                "image_path": None,
+                "image_size_bytes": None,
+                "image_mtime": None,
+                "image_sha256": None,
+                "image_sha256_skipped": None,
+            },
+            hostname=platform.node(),
+        )
+        remote_manifest["invocation"]["executable"]["size_bytes"] = len(runtime_bytes)
+        res_remote = assess_run(
+            remote_manifest,
+            current_hostname=platform.node(),
+            preflight=True,
+            cwd=tmp_path,
+        )
+        assert all(
+            c.get("name") != "entrypoint_container_image"
+            for c in res_remote["preflight"]["checks"]
+        )

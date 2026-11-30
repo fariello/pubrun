@@ -659,3 +659,469 @@ class TestTuiLayout80x24:
                 assert not isinstance(app.screen, KeybindHelpModal)
 
         asyncio.run(_drive())
+
+
+# ---------------------------------------------------------------------------
+# h3m06z: TUI parity tests (no-tui safe helpers + live Pilot rendering)
+# ---------------------------------------------------------------------------
+
+
+class TestTuiParityPureHelpers:
+    """Pure helper tests requiring zero optional ``textual``/``rich`` packages."""
+
+    def test_build_rerun_command_exec_wrapper_posix_windows_empty_and_python(
+        self, monkeypatch
+    ) -> None:
+        import types
+        from pubrun.tui.widgets import actions as actions_mod
+
+        # POSIX exec_wrapper: no "python" prefix
+        monkeypatch.setattr(actions_mod, "sys", types.SimpleNamespace(platform="linux"))
+        cmd_posix = actions_mod._build_rerun_command(
+            {
+                "exec_wrapper": True,
+                "sys_argv": ["./solver", "--threads", "8"],
+                "cwd": "/tmp/my work",
+            }
+        )
+        assert cmd_posix == "cd '/tmp/my work' && ./solver --threads 8"
+        assert "python " not in cmd_posix
+
+        # POSIX exec_wrapper with empty tokens -> "-" (never malformed "cd <cwd> && ")
+        cmd_empty = actions_mod._build_rerun_command(
+            {"exec_wrapper": True, "sys_argv": [], "argv": [], "script": "", "cwd": "/tmp/work"}
+        )
+        assert cmd_empty == "-"
+
+        # Windows exec_wrapper: PowerShell-safe two-line without "python"
+        monkeypatch.setattr(actions_mod, "sys", types.SimpleNamespace(platform="win32"))
+        cmd_win = actions_mod._build_rerun_command(
+            {
+                "exec_wrapper": True,
+                "sys_argv": ["solver.exe", "--input", "data dir/in.csv"],
+                "cwd": r"C:\my work\proj",
+            }
+        )
+        assert cmd_win.startswith('cd "C:\\my work\\proj"\n')
+        assert "python" not in cmd_win.lower()
+        assert "solver.exe" in cmd_win
+
+        cmd_win_empty = actions_mod._build_rerun_command(
+            {"exec_wrapper": True, "cwd": r"C:\work"}
+        )
+        assert cmd_win_empty == "-"
+
+        # Standard Python lock keeps "python" prefix on POSIX and Windows
+        monkeypatch.setattr(actions_mod, "sys", types.SimpleNamespace(platform="linux"))
+        py_cmd = actions_mod._build_rerun_command(
+            {"script": "train.py", "argv": ["--epochs", "5"], "cwd": "/tmp/work"}
+        )
+        assert py_cmd == "cd /tmp/work && python train.py --epochs 5"
+
+    def test_actions_details_and_diff_helpers_import_without_textual_or_rich(self) -> None:
+        import os
+        import subprocess
+
+        src_dir = _Path(__file__).resolve().parents[1] / "src"
+        env = dict(os.environ)
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
+
+        probe_code = (
+            "import sys\n"
+            "class _BlockTui:\n"
+            "    def find_spec(self, fullname, path, target=None):\n"
+            "        if fullname == 'textual' or fullname.startswith('textual.') or fullname == 'rich' or fullname.startswith('rich.'):\n"
+            "            raise ImportError(f'blocked {fullname}')\n"
+            "        return None\n"
+            "sys.meta_path.insert(0, _BlockTui())\n"
+            "from pubrun.tui.widgets.actions import _build_rerun_command\n"
+            "from pubrun.tui.widgets.details import (\n"
+            "    _format_reconciliation_lines,\n"
+            "    _format_exec_executable_lines,\n"
+            "    _format_data_files_lines,\n"
+            ")\n"
+            "from pubrun.tui.widgets.diff import _format_regression_delta_lines\n"
+            "assert _build_rerun_command({'exec_wrapper': True, 'sys_argv': ['./bin', '--x']}) == './bin --x'\n"
+            "assert _build_rerun_command({'exec_wrapper': True, 'cwd': '/tmp'}) == '-'\n"
+            "assert _format_reconciliation_lines(object()) == []\n"
+            "assert _format_exec_executable_lines({}) == []\n"
+            "assert _format_data_files_lines({}) == []\n"
+            "assert _format_regression_delta_lines(None) == []\n"
+            "print('NO_TUI_OK')\n"
+        )
+        res = subprocess.run(
+            [sys.executable, "-c", probe_code],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=30,
+        )
+        assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+        assert "NO_TUI_OK" in res.stdout
+
+    def test_details_pure_helpers_reconciliation_exec_data_files_sanitization_and_malformed(
+        self,
+    ) -> None:
+        import types
+        from pubrun.tui.widgets.details import (
+            _format_data_files_lines,
+            _format_exec_executable_lines,
+            _format_reconciliation_lines,
+        )
+
+        # 1. Reconciliation from dict + ANSI/markup sanitization
+        rec_run = types.SimpleNamespace(
+            reconciled=True,
+            status="crashed",
+            reconciliation={
+                "adapter": "slurm\x1b[31m",
+                "status": "crashed",
+                "reason": "oom_killed",
+                "confidence": "high",
+                "reconciled_at_utc": 1764333000.0,
+                "detail": "\x1b[31mKilled [bold red]boom[/] limit\x07\nnext",
+            },
+            reconciliation_adapter="slurm",
+            reconciliation_reason="oom_killed",
+        )
+        rec_lines = _format_reconciliation_lines(rec_run)
+        rec_joined = "\n".join(rec_lines)
+        assert "=== RECONCILIATION ===" in rec_joined
+        assert "slurm" in rec_joined
+        assert "oom_killed" in rec_joined
+        assert "high" in rec_joined
+        assert "\x1b" not in rec_joined
+        assert "\x07" not in rec_joined
+        assert r"\[bold red]boom\[/]" in rec_joined
+
+        # 1b. Reconciliation fallback to reconciliation_adapter/reconciliation_reason when dict is malformed
+        rec_fallback = types.SimpleNamespace(
+            reconciled=True,
+            status="failed",
+            reconciliation="not-a-dict",
+            reconciliation_adapter="local",
+            reconciliation_reason="process_missing",
+        )
+        fb_joined = "\n".join(_format_reconciliation_lines(rec_fallback))
+        assert "=== RECONCILIATION ===" in fb_joined
+        assert "local" in fb_joined
+        assert "process_missing" in fb_joined
+
+        # 1c. Unreconciled run returns []
+        assert _format_reconciliation_lines(types.SimpleNamespace(reconciled=False)) == []
+
+        # 2. Exec executable + container metadata with ANSI/markup payloads
+        exec_manifest = {
+            "invocation": {
+                "entrypoint_type": "exec",
+                "executable": {
+                    "path": "/opt/bin/[solver]\x1b[32m",
+                    "real_path": "/opt/real/solver",
+                    "format": "elf",
+                    "version": "v2.1 [beta]\x1b[0m",
+                    "sha256": "abcdef1234567890" * 4,
+                    "container": {
+                        "runtime": "apptainer",
+                        "subcommand": "exec",
+                        "image": "sim[1].sif\x1b[33m",
+                        "image_path": "/images/sim[1].sif",
+                        "image_sha256": "9988776655443322" * 4,
+                    },
+                },
+            }
+        }
+        exe_joined = "\n".join(_format_exec_executable_lines(exec_manifest))
+        assert "=== EXECUTABLE ===" in exe_joined
+        assert r"\[solver]" in exe_joined
+        assert "/opt/real/solver" in exe_joined
+        assert "elf" in exe_joined
+        assert r"v2.1 \[beta]" in exe_joined
+        assert "abcdef123456" in exe_joined
+        assert r"apptainer exec sim\[1].sif" in exe_joined
+        assert r"/images/sim\[1].sif" in exe_joined
+        assert "998877665544" in exe_joined
+        assert "\x1b" not in exe_joined
+
+        # 2b. Non-exec and malformed manifest sections tolerated
+        assert _format_exec_executable_lines("bad") == []
+        assert _format_exec_executable_lines({"invocation": "bad"}) == []
+        assert (
+            _format_exec_executable_lines(
+                {"invocation": {"entrypoint_type": "script", "executable": {"path": "/bin/x"}}}
+            )
+            == []
+        )
+        assert (
+            _format_exec_executable_lines(
+                {"invocation": {"entrypoint_type": "exec", "executable": "not-a-dict"}}
+            )
+            == []
+        )
+
+        # 3. data_files summary with counts, truncation, and non-complete capture_state
+        df_manifest = {
+            "data_files": {
+                "inputs": [{"path": "a.csv"}, {"path": "b.csv"}],
+                "outputs": [{"path": "out.parquet"}],
+                "mixed": [],
+                "records_truncated": 12,
+                "capture_state": {
+                    "status": "partial",
+                    "detail": "cap reached [warn]\x1b[31m",
+                },
+            }
+        }
+        df_joined = "\n".join(_format_data_files_lines(df_manifest))
+        assert "=== DATA FILES ===" in df_joined
+        assert "2 input(s), 1 output(s), 0 mixed" in df_joined
+        assert "12 record(s) omitted" in df_joined
+        assert r"partial (cap reached \[warn])" in df_joined
+        assert "\x1b" not in df_joined
+
+        # 3b. Empty complete data_files and malformed sections tolerated
+        assert _format_data_files_lines({"data_files": {"inputs": [], "outputs": [], "mixed": []}}) == []
+        assert _format_data_files_lines({"data_files": "malformed"}) == []
+        assert (
+            _format_data_files_lines(
+                {"data_files": {"inputs": "bad", "outputs": 42, "mixed": None}}
+            )
+            == []
+        )
+
+    def test_diff_regression_delta_formatter_pure_python_and_sanitization(self, tmp_path) -> None:
+        from pubrun.analysis.regression import build_regression_deltas
+        from pubrun.tui.widgets.diff import _format_regression_delta_lines
+
+        run_a = tmp_path / "run_a"
+        run_b = tmp_path / "run_b"
+        run_a.mkdir()
+        run_b.mkdir()
+
+        (run_a / "events.jsonl").write_text(
+            _json.dumps(
+                {
+                    "type": "phase_start",
+                    "name": "load\x1b[31m[red]",
+                    "timestamp_utc": 1000.0,
+                    "payload": {},
+                }
+            )
+            + "\n"
+            + _json.dumps(
+                {
+                    "type": "phase_end",
+                    "name": "load\x1b[31m[red]",
+                    "timestamp_utc": 1001.0,
+                    "payload": {"duration_seconds": 1.0},
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (run_b / "events.jsonl").write_text(
+            _json.dumps(
+                {
+                    "type": "phase_start",
+                    "name": "load\x1b[31m[red]",
+                    "timestamp_utc": 2000.0,
+                    "payload": {},
+                }
+            )
+            + "\n"
+            + _json.dumps(
+                {
+                    "type": "phase_end",
+                    "name": "load\x1b[31m[red]",
+                    "timestamp_utc": 2003.5,
+                    "payload": {"duration_seconds": 3.5},
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        manifest_a = {
+            "data_files": {
+                "inputs": [
+                    {
+                        "path": "/data/in.csv",
+                        "role": "input",
+                        "entry_type": "file",
+                        "size_bytes": 100,
+                        "digest": {"algorithm": "sha256", "value": "1" * 64},
+                    }
+                ],
+                "outputs": [],
+                "mixed": [],
+            },
+            "resources": {"peak_rss_bytes": 10 * 1024 * 1024},
+        }
+        manifest_b = {
+            "data_files": {
+                "inputs": [
+                    {
+                        "path": "/data/in.csv",
+                        "role": "input",
+                        "entry_type": "file",
+                        "size_bytes": 200,
+                        "digest": {"algorithm": "sha256", "value": "2" * 64},
+                    }
+                ],
+                "outputs": [],
+                "mixed": [],
+            },
+            "resources": {"peak_rss_bytes": 50 * 1024 * 1024},
+        }
+
+        deltas = build_regression_deltas(
+            manifest_a,
+            manifest_b,
+            run_dir_a=run_a,
+            run_dir_b=run_b,
+            include_git_diff=False,
+        )
+        rows = _format_regression_delta_lines(deltas)
+        joined = "\n".join(line for line, _ in rows)
+        assert "PHASE TIMING DELTAS:" in joined
+        assert "load[red]" in joined
+        assert "\x1b" not in joined
+        assert "DATA FILES DELTAS:" in joined
+        assert "/data/in.csv" in joined
+        assert "CONTENTION & RESOURCE DELTAS:" in joined
+
+        # Malformed inputs return empty safely
+        assert _format_regression_delta_lines(None) == []
+        assert _format_regression_delta_lines("bad") == []
+        assert _format_regression_delta_lines({"phase_timing": "bad", "data_files": 1}) == []
+
+
+class TestTuiParityPilotRendering:
+    """Live Textual Pilot tests for RunDetailsView parity sections and DiffView regression deltas."""
+
+    def test_details_renders_exec_executable_container_and_data_files_and_diff_renders_phase_only_regression(
+        self, tmp_path
+    ) -> None:
+        pytest.importorskip("textual")
+        import asyncio
+        from textual.widgets import RichLog
+        from pubrun.status import RunInfo
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.details import RunDetailsView
+        from pubrun.tui.widgets.diff import DiffView
+
+        runs_dir = tmp_path / "runs"
+        run_a = runs_dir / "pubrun-exec-aaaa1111"
+        run_b = runs_dir / "pubrun-exec-bbbb2222"
+        run_a.mkdir(parents=True)
+        run_b.mkdir(parents=True)
+
+        shared_manifest = {
+            "schema_version": "1.0",
+            "run": {"run_id": "aaaa1111"},
+            "status": {"outcome": "completed", "exit_code": 0},
+            "timing": {"started_at_utc": 1700000000.0, "elapsed_seconds": 2.0},
+            "invocation": {
+                "entrypoint_type": "exec",
+                "argv": ["apptainer", "exec", "sim.sif", "solver"],
+                "rerun_command": "apptainer exec sim.sif solver",
+                "executable": {
+                    "path": "/usr/bin/apptainer",
+                    "real_path": "/usr/bin/apptainer",
+                    "basename": "apptainer",
+                    "format": "elf",
+                    "version": "apptainer 1.3.0",
+                    "sha256": "deadbeef12345678" * 4,
+                    "container": {
+                        "runtime": "apptainer",
+                        "subcommand": "exec",
+                        "image": "sim.sif",
+                        "image_path": "/images/sim.sif",
+                        "image_sha256": "cafebabe87654321" * 4,
+                    },
+                },
+            },
+            "data_files": {
+                "inputs": [{"path": "/data/input.csv", "role": "input"}],
+                "outputs": [{"path": "/data/out.csv", "role": "output"}],
+                "mixed": [],
+                "records_truncated": 3,
+                "capture_state": {"status": "partial", "detail": "cap reached"},
+            },
+        }
+        (run_a / "manifest.json").write_text(_json.dumps(shared_manifest), encoding="utf-8")
+        # Identical manifest for run_b so manifest diff has zero added/removed/modified keys
+        # while events.jsonl has a phase timing regression!
+        (run_b / "manifest.json").write_text(_json.dumps(shared_manifest), encoding="utf-8")
+
+        (run_a / "events.jsonl").write_text(
+            _json.dumps({"type": "phase_start", "name": "solve", "timestamp_utc": 100.0, "payload": {}})
+            + "\n"
+            + _json.dumps(
+                {
+                    "type": "phase_end",
+                    "name": "solve",
+                    "timestamp_utc": 101.0,
+                    "payload": {"duration_seconds": 1.0},
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (run_b / "events.jsonl").write_text(
+            _json.dumps({"type": "phase_start", "name": "solve", "timestamp_utc": 200.0, "payload": {}})
+            + "\n"
+            + _json.dumps(
+                {
+                    "type": "phase_end",
+                    "name": "solve",
+                    "timestamp_utc": 205.0,
+                    "payload": {"duration_seconds": 5.0},
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        async def _drive() -> tuple[str, str]:
+            app = PubrunTUIApp(output_dir=str(runs_dir))
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+
+                details = app.query_one("#details-view", RunDetailsView)
+                details.display_run(RunInfo(run_a, keep_manifest=False))
+                await pilot.pause()
+                details_text = str(details.query_one("#lbl-general-info").render())
+
+                from textual.widgets import TabbedContent
+
+                app.query_one("#workspace-tabs", TabbedContent).active = "tab-diff"
+                await pilot.pause()
+                diff_view = app.query_one("#diff-view", DiffView)
+                diff_view.query_one("#select-diff-a").value = str(run_a)
+                diff_view.query_one("#select-diff-b").value = str(run_b)
+                await pilot.pause()
+                diff_view.run_difference()
+                await pilot.pause()
+
+                diff_log = diff_view.query_one("#diff-output-area", RichLog)
+                diff_text = "\n".join(line.text for line in diff_log.lines)
+                return details_text, diff_text
+
+        details_text, diff_text = asyncio.run(_drive())
+
+        assert "=== EXECUTABLE ===" in details_text
+        assert "/usr/bin/apptainer" in details_text
+        assert "elf" in details_text
+        assert "apptainer 1.3.0" in details_text
+        assert "apptainer exec sim.sif" in details_text
+        assert "/images/sim.sif" in details_text
+        assert "=== DATA FILES ===" in details_text
+        assert "1 input(s), 1 output(s), 0 mixed" in details_text
+        assert "3 record(s) omitted" in details_text
+        assert "partial (cap reached)" in details_text
+
+        assert "PHASE TIMING DELTAS:" in diff_text
+        assert "solve" in diff_text
+        assert "No differences detected between the selected runs." not in diff_text

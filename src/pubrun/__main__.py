@@ -4792,6 +4792,7 @@ def _show_info() -> None:
             "global_hooks": True,
             "patch_subprocesses": True,
             "patch_console": True,
+            "force_console": False,
             "signal_hooks": True,
         }
         import_mode_env = os.environ.get("PUBRUN_IMPORT_MODE", "")
@@ -4800,6 +4801,7 @@ def _show_info() -> None:
         print(f"  global_hooks:        {behavior.get('global_hooks')}")
         print(f"  patch_subprocesses:  {behavior.get('patch_subprocesses')}")
         print(f"  patch_console:       {behavior.get('patch_console')}")
+        print(f"  force_console:       {bool(behavior.get('force_console', False))}")
         try:
             from pubrun.config import _section, resolve_config
             console_capture_mode = _section(resolve_config(), "console").get("capture_mode", "off")
