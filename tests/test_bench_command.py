@@ -123,6 +123,95 @@ class TestRedaction:
         assert red["scenario_defs"]["s"]["config"]["output"]["run_dir"] == "<redacted>"
         assert red["pass_results"][0]["timings"]["s"] == [0.1, 0.2]
 
+    @pytest.mark.parametrize("degenerate_home", ["/", "C:\\", "C:"])
+    def test_redaction_ignores_degenerate_home_roots(self, monkeypatch, degenerate_home):
+        import platform
+
+        h = _load_harness()
+        monkeypatch.setattr(os.path, "expanduser", lambda p: degenerate_home)
+        monkeypatch.setattr(getpass, "getuser", lambda: "benchuser")
+        monkeypatch.setattr(platform, "node", lambda: "localhost")
+
+        payload = {
+            "machine": {
+                "os_version": "Linux 6.1 x86_64/GNU",
+                "slurm": {"partition": "gpu/a100"},
+            },
+            "skipped": {"x": "needs /dev/shm"},
+            "win_sample": "C:\\tmp\\x",
+        }
+        red = h.redact_result(payload)
+        assert red["machine"]["os_version"] == "Linux 6.1 x86_64/GNU"
+        assert red["machine"]["slurm"]["partition"] == "gpu/a100"
+        assert red["skipped"]["x"] == "needs /dev/shm"
+        assert red["win_sample"] == "C:\\tmp\\x"
+
+    def test_redaction_strips_trailing_slash_from_home_needle(self, monkeypatch):
+        import platform
+
+        h = _load_harness()
+        monkeypatch.setattr(os.path, "expanduser", lambda p: "/opt/benchhome/")
+        monkeypatch.setattr(getpass, "getuser", lambda: "benchuser")
+        monkeypatch.setattr(platform, "node", lambda: "localhost")
+
+        red = h.redact_result({"note": "/opt/benchhome/project"})
+        assert red["note"] == "<redacted>/project"
+
+
+class TestBaselinePassIsolation:
+
+    def test_baseline_pass_forces_file_read_mode_to_baseline(self, tmp_path, monkeypatch):
+        h = _load_harness()
+        recorded = {}
+
+        def _fake_time_once(argv, env, cwd):
+            recorded[cwd.name] = dict(env)
+            return 0.001
+
+        monkeypatch.setattr(h, "_time_once", _fake_time_once)
+        h._run_baseline_pass(iterations=1, warmup=0, workdir=tmp_path)
+
+        file_read_scenarios = (
+            "hotpath-open-baseline",
+            "hotpath-open-stat",
+            "hotpath-open-hash-stream",
+            "hotpath-open-hash-fallback",
+            "hotpath-register-stat",
+            "hotpath-register-hash",
+        )
+        for scn_name in file_read_scenarios:
+            assert scn_name in recorded
+            assert recorded[scn_name]["PUBRUN_BENCH_FILE_MODE"] == "baseline"
+
+    def test_baseline_pass_file_read_child_creates_no_pubrun_run_dir(self, tmp_path, monkeypatch):
+        h = _load_harness()
+        recorded = {}
+
+        def _fake_time_once(argv, env, cwd):
+            recorded[cwd.name] = dict(env)
+            return 0.001
+
+        monkeypatch.setattr(h, "_time_once", _fake_time_once)
+        h._run_baseline_pass(iterations=1, warmup=0, workdir=tmp_path / "pass_capture")
+
+        child_env = dict(recorded["hotpath-open-stat"])
+        child_env["PUBRUN_BENCH_FILE_BYTES"] = "1024"
+        child_dir = tmp_path / "child_cwd"
+        child_dir.mkdir()
+        workload = _REPO / "src" / "pubrun" / "_bench" / "workloads" / "file_read.py"
+
+        res = subprocess.run(
+            [PYTHON, str(workload)],
+            cwd=str(child_dir),
+            env=child_env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert res.returncode == 0, res.stderr
+        assert list((child_dir / "runs").glob("pubrun-*")) == []
+        assert list(child_dir.glob("runs/pubrun-*")) == []
+
 
 # ----------------------------------------------------------------- harness resolution
 

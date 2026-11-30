@@ -457,6 +457,54 @@ class TestDiffEngine:
         mod = compare_manifests(a, b, ignores=["git*"])["modified"]
         assert mod == {}
 
+    def test_hashed_and_redacted_path_env_vars_are_standard_diffs(self):
+        def _linux_env(*variables):
+            manifest = _env_manifest(*variables)
+            manifest["host"] = {"os_name": "Linux"}
+            return manifest
+
+        # Hashed vs hashed SSL_KEY_PATH stays standard (not split on ':').
+        a_hash = _linux_env({
+            "name": "SSL_KEY_PATH",
+            "value": {"representation": "hashed", "hash_algorithm": "sha256", "hash_value": "aaa"},
+        })
+        b_hash = _linux_env({
+            "name": "SSL_KEY_PATH",
+            "value": {"representation": "hashed", "hash_algorithm": "sha256", "hash_value": "bbb"},
+        })
+        assert compare_manifests(a_hash, b_hash)["modified"]["environment.SSL_KEY_PATH"] == {
+            "type": "standard",
+            "old": "[HASHED:sha256:aaa]",
+            "new": "[HASHED:sha256:bbb]",
+        }
+
+        # Plain vs redacted stays standard.
+        a_plain = _linux_env({"name": "SSL_KEY_PATH", "value": "/a:/b"})
+        b_redacted = _linux_env({"name": "SSL_KEY_PATH", "value": {"representation": "redacted"}})
+        assert compare_manifests(a_plain, b_redacted)["modified"]["environment.SSL_KEY_PATH"] == {
+            "type": "standard",
+            "old": "/a:/b",
+            "new": "[REDACTED]",
+        }
+
+        # Plain vs hashed stays standard.
+        b_hash_c = _linux_env({
+            "name": "SSL_KEY_PATH",
+            "value": {"representation": "hashed", "hash_algorithm": "sha256", "hash_value": "ccc"},
+        })
+        assert compare_manifests(a_plain, b_hash_c)["modified"]["environment.SSL_KEY_PATH"] == {
+            "type": "standard",
+            "old": "/a:/b",
+            "new": "[HASHED:sha256:ccc]",
+        }
+
+        # Plain PATH still uses path_split.
+        p_a = _linux_env({"name": "PATH", "value": "/x:/y"})
+        p_b = _linux_env({"name": "PATH", "value": "/x:/new:/y"})
+        mod_path = compare_manifests(p_a, p_b)["modified"]["environment.PATH"]
+        assert mod_path["type"] == "path_split"
+        assert mod_path["added"] == ["/new"]
+
 
 # ---------------------------------------------------------------- BUG-50 / BUG-64: render
 
@@ -517,6 +565,143 @@ class TestRender:
         out = capsys.readouterr().out
         assert "[-0, 5]" in out
         assert "[5, +False]" in out
+
+    def test_table_wrap_true_preserves_full_cells_and_path_summary(self, capsys):
+        rep = {
+            "added": {"k_add": "v" * 50},
+            "removed": {},
+            "modified": {
+                "m": {"type": "standard", "old": "o" * 30, "new": "n" * 30},
+            },
+            "same": {},
+        }
+        print_diff(rep, no_color=True, table=True, wrap=True, max_length=10)
+        out = capsys.readouterr().out
+        assert "v" * 50 in out
+        assert "o" * 30 + "  ->  " + "n" * 30 in out
+        assert " ..." not in out
+
+        rep_path = {
+            "added": {},
+            "removed": {},
+            "modified": {
+                "environment.PATH": {
+                    "type": "path_split",
+                    "added": ["/new"],
+                    "removed": [],
+                    "order_changed": False,
+                    "old": "/x",
+                    "new": "/x:/new",
+                },
+            },
+            "same": {},
+        }
+        print_diff(rep_path, no_color=True, table=True, wrap=True, max_length=3)
+        out_path = capsys.readouterr().out
+        assert "PATH +1" in out_path
+        assert " ..." not in out_path
+
+    def test_table_negative_max_length_clamps_to_zero(self, capsys):
+        rep = {
+            "added": {"k_add": "v" * 50},
+            "removed": {},
+            "modified": {
+                "m": {"type": "standard", "old": "o" * 30, "new": "n" * 30},
+            },
+            "same": {},
+        }
+        print_diff(rep, no_color=True, table=True, max_length=-3)
+        out = capsys.readouterr().out
+        assert "v" * 47 not in out
+        lines = out.splitlines()
+        header = next(ln for ln in lines if "Field" in ln and "Change" in ln)
+        col_start = header.index("Change")
+        data_rows = [ln for ln in lines if ln.startswith(("+  ", "~  "))]
+        assert len(data_rows) == 2
+        for row in data_rows:
+            assert row[col_start:] == " ..."
+
+
+class TestRegressionDataFilesAndGitPatch:
+
+    def test_diff_data_files_uses_directory_fingerprint_total_size(self):
+        from pubrun.analysis.regression import diff_data_files
+
+        def _df_manifest(*inputs):
+            return {"data_files": {"inputs": list(inputs)}}
+
+        # Same total_size_bytes with different inode size_bytes -> no content change.
+        a_same = _df_manifest({
+            "path": "/data/ds",
+            "entry_type": "directory",
+            "size_bytes": 4096,
+            "directory_fingerprint": {"total_size_bytes": 100},
+        })
+        b_same = _df_manifest({
+            "path": "/data/ds",
+            "entry_type": "directory",
+            "size_bytes": 64,
+            "directory_fingerprint": {"total_size_bytes": 100},
+        })
+        assert diff_data_files(a_same, b_same)["content_changed"] == []
+
+        # Changed total_size_bytes -> content_changed reports old/new total_size_bytes.
+        b_grown = _df_manifest({
+            "path": "/data/ds",
+            "entry_type": "directory",
+            "size_bytes": 64,
+            "directory_fingerprint": {"total_size_bytes": 200},
+        })
+        grown_res = diff_data_files(a_same, b_grown)
+        assert len(grown_res["content_changed"]) == 1
+        assert grown_res["content_changed"][0]["old_size_bytes"] == 100
+        assert grown_res["content_changed"][0]["new_size_bytes"] == 200
+
+        # Directory without fingerprint ignores inode size_bytes difference.
+        a_nofp = _df_manifest({"path": "/data/ds", "entry_type": "directory", "size_bytes": 4096})
+        b_nofp = _df_manifest({"path": "/data/ds", "entry_type": "directory", "size_bytes": 64})
+        assert diff_data_files(a_nofp, b_nofp)["content_changed"] == []
+
+        # Added directory reports fingerprint total_size_bytes rather than inode size_bytes.
+        b_added = _df_manifest({
+            "path": "/data/new_ds",
+            "entry_type": "directory",
+            "size_bytes": 4096,
+            "directory_fingerprint": {"total_size_bytes": 5000},
+        })
+        added_res = diff_data_files(_df_manifest(), b_added)
+        assert len(added_res["added"]) == 1
+        assert added_res["added"][0]["size_bytes"] == 5000
+
+        # Regular file without digest still detects size_bytes changes.
+        f_a = _df_manifest({"path": "/data/f.bin", "size_bytes": 10})
+        f_b = _df_manifest({"path": "/data/f.bin", "size_bytes": 20})
+        file_res = diff_data_files(f_a, f_b)
+        assert len(file_res["content_changed"]) == 1
+        assert file_res["content_changed"][0]["old_size_bytes"] == 10
+        assert file_res["content_changed"][0]["new_size_bytes"] == 20
+
+    def test_stream_git_patch_does_not_deadlock_on_large_stderr(self, monkeypatch):
+        from pubrun.analysis import regression
+
+        real_popen = subprocess.Popen
+        child_code = (
+            "import sys; "
+            "sys.stderr.buffer.write(b'w' * 200000); "
+            "sys.stderr.buffer.flush(); "
+            "sys.stdout.buffer.write(b'diff --git a/x b/x\\n+line\\n'); "
+            "sys.stdout.buffer.flush()"
+        )
+
+        def _fake_popen(cmd, *args, **kwargs):
+            return real_popen([sys.executable, "-c", child_code], *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "Popen", _fake_popen)
+        t0 = time.monotonic()
+        result = regression._stream_git_patch(".", "a", "b", None, time.monotonic() + 10, 100, 10000)
+        elapsed = time.monotonic() - t0
+        assert result == ("diff --git a/x b/x\n+line\n", False, None)
+        assert elapsed < 5.0
 
 
 # ------------------------------------------- BUG-U3/U5/U7/U9/U11/U12 (IPD kk83rk)

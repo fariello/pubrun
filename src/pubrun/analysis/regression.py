@@ -430,6 +430,26 @@ def _extract_canonical_digest(rec: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     return None
 
 
+def _extract_effective_size_bytes(rec: Dict[str, Any]) -> Optional[Union[int, float]]:
+    """Return the effective byte size of a ``data_files`` record.
+
+    For directory records, use ``directory_fingerprint.total_size_bytes`` rather
+    than the filesystem-dependent inode ``size_bytes``, returning ``None`` when
+    no fingerprint is present.
+    """
+    fp = rec.get("directory_fingerprint")
+    is_dir_rec = (
+        rec.get("entry_type") == "directory"
+        or rec.get("is_dir") is True
+        or isinstance(fp, dict)
+    )
+    if is_dir_rec:
+        if isinstance(fp, dict):
+            return _nonneg_finite_size(fp.get("total_size_bytes"))
+        return None
+    return _nonneg_finite_size(rec.get("size_bytes"))
+
+
 def _format_digest_prefix(digest_pair: Optional[Tuple[str, str]]) -> Optional[str]:
     """Return compact ``alg:prefix`` string (first 12 chars of digest value) or ``None``."""
     if digest_pair is None:
@@ -497,7 +517,7 @@ def diff_data_files(
                     "role": role,
                     "path": path,
                     "badge": _classify_file_record(rec_b),
-                    "size_bytes": _nonneg_finite_size(rec_b.get("size_bytes")),
+                    "size_bytes": _extract_effective_size_bytes(rec_b),
                     "digest_prefix": _format_digest_prefix(dig_b),
                     "label": label_b,
                 }
@@ -512,7 +532,7 @@ def diff_data_files(
                     "role": role,
                     "path": path,
                     "badge": _classify_file_record(rec_a),
-                    "size_bytes": _nonneg_finite_size(rec_a.get("size_bytes")),
+                    "size_bytes": _extract_effective_size_bytes(rec_a),
                     "digest_prefix": _format_digest_prefix(dig_a),
                     "label": label_a,
                 }
@@ -525,8 +545,8 @@ def diff_data_files(
         alg_a = dig_a[0] if dig_a is not None else None
         alg_b = dig_b[0] if dig_b is not None else None
 
-        size_a = _nonneg_finite_size(rec_a.get("size_bytes"))
-        size_b = _nonneg_finite_size(rec_b.get("size_bytes"))
+        size_a = _extract_effective_size_bytes(rec_a)
+        size_b = _extract_effective_size_bytes(rec_b)
         badge_a = _classify_file_record(rec_a)
         badge_b = _classify_file_record(rec_b)
         hs_a = rec_a.get("hash_status") if isinstance(rec_a.get("hash_status"), str) else None
@@ -1154,7 +1174,7 @@ def _stream_git_patch(
                 shell=False,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 env=env,
             )
     except FileNotFoundError:

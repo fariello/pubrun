@@ -229,12 +229,35 @@ class TestDiffFlags:
         assert ["~", "invocation.argv", "list", "[+1,", "-1]"] in rows
 
         res_trunc = run_pubrun(
-            "diff", dir_a, dir_b, "--table", "--max-length", "5", cwd=str(tmp_path), env=_CLI_ENV
+            "diff",
+            dir_a,
+            dir_b,
+            "--table",
+            "--max-length",
+            "5",
+            "--no-wrap",
+            cwd=str(tmp_path),
+            env=_CLI_ENV,
         )
         assert res_trunc.returncode == 0
         rows_trunc = [line.split() for line in res_trunc.stdout.splitlines()]
         assert ["~", "python.version", "3.11.", "..."] in rows_trunc
         assert ["~", "invocation.argv", "list", "..."] in rows_trunc
+
+        res_wrap = run_pubrun(
+            "diff",
+            dir_a,
+            dir_b,
+            "--table",
+            "--max-length",
+            "5",
+            cwd=str(tmp_path),
+            env=_CLI_ENV,
+        )
+        assert res_wrap.returncode == 0
+        rows_wrap = [line.split() for line in res_wrap.stdout.splitlines()]
+        assert ["~", "python.version", "3.11.1", "->", "3.12.0"] in rows_wrap
+        assert ["~", "invocation.argv", "list", "[+1,", "-1]"] in rows_wrap
 
     def test_diff_same_and_no_same(self, tmp_path, diff_pair):
         dir_a, dir_b = diff_pair

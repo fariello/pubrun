@@ -400,6 +400,9 @@ def _run_baseline_pass(iterations: int, warmup: int, workdir: Path) -> Dict[str,
         env = _child_env_with_checkout_src()
         for k, v in getattr(scn, "env", {}).items():
             env[k] = v
+        # Force file_read.py into its pubrun-free baseline mode during Pass 0.
+        if "PUBRUN_BENCH_FILE_MODE" in env:
+            env["PUBRUN_BENCH_FILE_MODE"] = "baseline"
         argv = [sys.executable, str(workload_path)]
         samples: List[float] = []
         failures = 0
@@ -712,6 +715,22 @@ def _scrub_pii_substrings(obj: Any, needles: Sequence[str]) -> Any:
     return _walk(obj)
 
 
+def _clean_home_needle(raw: str) -> Optional[str]:
+    """Normalize a home path into a safe redaction needle, rejecting degenerate roots."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.rstrip("/\\")
+    if (
+        not cleaned
+        or cleaned in ("~", "/", "\\", _REDACTED)
+        or len(cleaned) < 3
+    ):
+        return None
+    if len(cleaned) == 2 and cleaned[1] == ":" and cleaned[0].isalpha():
+        return None
+    return cleaned
+
+
 def redact_result(result: Dict[str, Any]) -> Dict[str, Any]:
     """Return a redacted copy of a benchmark result safe to share to a PUBLIC repo.
 
@@ -731,8 +750,8 @@ def redact_result(result: Dict[str, Any]) -> Dict[str, Any]:
                 slurm[key] = _REDACTED
     needles: List[str] = []
     try:
-        home = os.path.expanduser("~")
-        if home and home != "~":
+        home = _clean_home_needle(os.path.expanduser("~"))
+        if home:
             needles.append(home)
     except Exception:
         pass

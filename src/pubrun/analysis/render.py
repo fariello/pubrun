@@ -725,7 +725,17 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
             print(f"= {k}: {_fmt(v, max_length, wrap)}")
 
 
-def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
+def _truncate_table_cell(text: str, max_length: int, wrap: bool) -> str:
+    """Truncate a table cell unless ``wrap=True``, clamping negative limits at zero."""
+    if wrap:
+        return text
+    limit = max(0, max_length)
+    if len(text) > limit:
+        return text[:limit] + " ..."
+    return text
+
+
+def _summarize_change(mod: Dict[str, Any], max_length: int, wrap: bool = False) -> str:
     """One-cell 'A -> B' summary of a modified entry for the table view."""
     t = mod.get("type")
     note = mod.get("note")
@@ -741,9 +751,7 @@ def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
         if mod.get("order_changed"):
             bits.append("reordered")
         cell = (f"PATH {' '.join(bits)}" if bits else "PATH changed") + note_suffix
-        if len(cell) > max_length:
-            cell = cell[:max_length] + " ..."
-        return cell
+        return _truncate_table_cell(cell, max_length, wrap)
     if t == "list_diff":
         added = mod.get("added", [])
         removed = mod.get("removed", [])
@@ -755,15 +763,11 @@ def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
         if mod.get("order_changed"):
             parts.append("reordered")
         cell = (f"list [{', '.join(parts)}]" if parts else "list changed") + note_suffix
-        if len(cell) > max_length:
-            cell = cell[:max_length] + " ..."
-        return cell
+        return _truncate_table_cell(cell, max_length, wrap)
     old = str(mod.get("old", ""))
     new = str(mod.get("new", ""))
     cell = f"{old}  ->  {new}{note_suffix}"
-    if len(cell) > max_length:
-        cell = cell[:max_length] + " ..."
-    return cell
+    return _truncate_table_cell(cell, max_length, wrap)
 
 
 def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int = 300, wrap: bool = False) -> None:
@@ -775,10 +779,7 @@ def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int 
     rst = Colors.RESET if use_color else ""
 
     def _cell(v: Any) -> str:
-        s = str(v)
-        if len(s) > max_length:
-            s = s[:max_length] + " ..."
-        return s
+        return _truncate_table_cell(str(v), max_length, wrap)
 
     rows = []  # (mark, color, key, detail)
     for k, v in sorted(diff_report.get("added", {}).items()):
@@ -786,7 +787,7 @@ def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int 
     for k, v in sorted(diff_report.get("removed", {}).items()):
         rows.append(("-", red, k, _cell(v)))
     for k, mod in sorted(diff_report.get("modified", {}).items()):
-        rows.append(("~", yel, k, _summarize_change(mod, max_length)))
+        rows.append(("~", yel, k, _summarize_change(mod, max_length, wrap=wrap)))
     has_differences = bool(rows)
     for k, v in sorted(diff_report.get("same", {}).items()):
         rows.append(("=", "", k, _cell(v)))

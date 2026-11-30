@@ -149,6 +149,15 @@ def _is_path_var(key_path: str) -> bool:
     return "PATH" in key_path[len(prefix):].upper()
 
 
+def _is_protected_env_marker(val: Any) -> bool:
+    """Return True for hashed or redacted sentinel strings produced by ``_normalize_manifest``."""
+    if not isinstance(val, str):
+        return False
+    if val in ("[REDACTED]", "[HASHED]"):
+        return True
+    return val.startswith("[HASHED:") and val.endswith("]") and len(val) > len("[HASHED:]")
+
+
 def _format_epoch(ts: float, include_float: bool) -> str:
     try:
         from datetime import datetime, timezone
@@ -461,8 +470,15 @@ def compare_manifests(raw_a: Dict[str, Any], raw_b: Dict[str, Any], ignores: Opt
                     "old": val_a,
                     "new": val_b
                 }
-            # PATH-style variable: split on each manifest's inferred OS path separator
-            elif _is_path_var(k) and isinstance(val_a, str) and isinstance(val_b, str):
+            # PATH-style variable: split on each manifest's inferred OS path separator,
+            # unless either side is a hashed or redacted sentinel marker.
+            elif (
+                _is_path_var(k)
+                and isinstance(val_a, str)
+                and isinstance(val_b, str)
+                and not _is_protected_env_marker(val_a)
+                and not _is_protected_env_marker(val_b)
+            ):
                 seq_a = val_a.split(sep_a) if val_a else []
                 seq_b = val_b.split(sep_b) if val_b else []
                 parts_a = set(seq_a)

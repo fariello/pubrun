@@ -61,7 +61,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Benchmark Pass 0 baseline isolation and `HOME="/"` redaction guard
 
-- [ ] E-01 Fix `_run_baseline_pass` and `redact_result` in `src/pubrun/_bench/harness.py` (`BUG-42`, `BUG-43`), and add regression tests in `tests/test_bench_command.py`.
+- [x] E-01 Fix `_run_baseline_pass` and `redact_result` in `src/pubrun/_bench/harness.py` (`BUG-42`, `BUG-43`), and add regression tests in `tests/test_bench_command.py`.
   - Depends on: none
   - Expected outcome:
     - `_run_baseline_pass` (`harness.py`:381): after the loop that copies `scn.env` into `env` (line 401), if `"PUBRUN_BENCH_FILE_MODE"` is in `env`, set it to `"baseline"`. `file_read.py` imports `pubrun` in every other mode (`workloads/file_read.py` `_read_once`), and it is the only workload that does. Leave every other `scn.env` key unchanged, so `PUBRUN_BENCH_IO_TARGET` stays as the existing `benchmarks/test_benchmarks.py` env-isolation test expects.
@@ -70,11 +70,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - New test, Pass 0 behavior: run `src/pubrun/_bench/workloads/file_read.py` with `sys.executable` in a fresh `tmp_path` directory, using the environment recorded for `hotpath-open-stat` plus `PUBRUN_BENCH_FILE_BYTES=1024`. It exits `0`, and `tmp_path` contains no `runs/pubrun-*` directory. A review probe showed that the same command with `PUBRUN_BENCH_FILE_MODE=open-stat` creates `runs/pubrun-file_read-*`.
     - New test, redaction: monkeypatch `os.path.expanduser` to return `"/"`, `getpass.getuser` to return `"benchuser"`, and `platform.node` to return `"localhost"`. Patching `expanduser` instead of setting `HOME` keeps the test valid on Windows, where `expanduser` reads `USERPROFILE`. `redact_result({"machine": {"os_version": "Linux 6.1 x86_64/GNU", "slurm": {"partition": "gpu/a100"}}, "skipped": {"x": "needs /dev/shm"}})` keeps all three strings unchanged. A review probe at HEAD showed `x86_64<redacted>GNU`, `gpu<redacted>a100`, and `needs <redacted>dev<redacted>shm`. Repeat with `expanduser` returning `"C:\\"` and then `"C:"`, adding the value `"C:\\tmp\\x"`, which also stays unchanged (a review probe at HEAD gave `"<redacted>tmp\\x"` and `"<redacted>\\tmp\\x"`).
     - New test, redaction still works: with `expanduser` returning `"/opt/benchhome/"`, a value `"/opt/benchhome/project"` becomes `"<redacted>/project"`. The needle is `/opt/benchhome` after the trailing `/` is stripped; at HEAD, with the slash kept in the needle, the probe gave `"<redacted>project"`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Guard hashed and redacted `*_PATH` sentinels in `compare_manifests`
 
-- [ ] E-02 Fix `compare_manifests` in `src/pubrun/analysis/diff.py` (`BUG-44`) so a hashed or redacted value is never split as a path list, and add regression tests in `tests/test_cli_diff_bugs.py`.
+- [x] E-02 Fix `compare_manifests` in `src/pubrun/analysis/diff.py` (`BUG-44`) so a hashed or redacted value is never split as a path list, and add regression tests in `tests/test_cli_diff_bugs.py`.
   - Depends on: none
   - Expected outcome:
     - `_normalize_manifest` (`diff.py`:164) turns a hashed environment value into `[HASHED:<algorithm>:<value>]`, `[HASHED:<value>]`, or `[HASHED]`, and a redacted one into `[REDACTED]` (lines 195-201). Add a small helper that returns `True` for exactly these forms, and take the `path_split` branch (line 465) only when neither `val_a` nor `val_b` is one of them. Otherwise the change falls through to the `"standard"` branch.
@@ -83,11 +83,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Plain `"/a:/b"` versus redacted: `{"type": "standard", "old": "/a:/b", "new": "[REDACTED]"}`.
       - Plain `"/a:/b"` versus hashed `ccc`: type `"standard"`. At HEAD `added` is `["[HASHED", "ccc]", "sha256"]`.
       - Plain `PATH` `"/x:/y"` versus `"/x:/new:/y"` is still a `path_split` with `added == ["/new"]`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Directory sizes in `diff_data_files` and the unread `stderr` pipe in `_stream_git_patch`
 
-- [ ] E-03 Fix `diff_data_files` and `_stream_git_patch` in `src/pubrun/analysis/regression.py` (`BUG-45`, `BUG-46b`), and add regression tests in `tests/test_cli_diff_bugs.py`.
+- [x] E-03 Fix `diff_data_files` and `_stream_git_patch` in `src/pubrun/analysis/regression.py` (`BUG-45`, `BUG-46b`), and add regression tests in `tests/test_cli_diff_bugs.py`.
   - Depends on: none
   - Expected outcome:
     - Add `_extract_effective_size_bytes(rec)`. For a directory record (`rec.get("entry_type") == "directory"`, `rec.get("is_dir") is True`, or `rec["directory_fingerprint"]` is a dict) it returns `_nonneg_finite_size(directory_fingerprint["total_size_bytes"])`, or `None` when there is no fingerprint. For any other record it returns `_nonneg_finite_size(rec.get("size_bytes"))`. Use it in all four places `diff_data_files` reads `size_bytes` (lines 500, 515, 528, 529), so added, removed, and changed directory rows show the dataset size and not the inode size. A directory recorded without a fingerprint (for example at `stat` level) then has no displayed size and no size-based content change.
@@ -99,11 +99,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - A directory only in the second manifest with `size_bytes` 4096 and `total_size_bytes` 5000: its `added` entry has `size_bytes == 5000`.
       - A regular file with `size_bytes` 10 versus 20 and no digest is still in `content_changed`.
     - New test for `_stream_git_patch`: monkeypatch `subprocess.Popen` with a wrapper that ignores the `git` command and starts `[sys.executable, "-c", <code>]` with the same keyword arguments, where `<code>` writes 200,000 bytes to standard error, flushes, then writes `b"diff --git a/x b/x\n+line\n"` with `sys.stdout.buffer.write` (binary, so Windows adds no `\r`). Call `regression._stream_git_patch(".", "a", "b", None, time.monotonic() + 10, 100, 10000)`. It returns `("diff --git a/x b/x\n+line\n", False, None)` in under 5 seconds. A review probe returned `('', False, 'git diff timed out')` after the full 3-second deadline at HEAD, and the expected tuple in 0.03 seconds with `stderr=subprocess.DEVNULL`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Honor `wrap=True` and clamp a negative `max_length` in the table view
 
-- [ ] E-04 Fix `_summarize_change` and `_render_table` in `src/pubrun/analysis/render.py` (`BUG-46a`), update the CLI table truncation test in `tests/test_cli_negative_paths.py`, and add regression tests in `tests/test_cli_diff_bugs.py`.
+- [x] E-04 Fix `_summarize_change` and `_render_table` in `src/pubrun/analysis/render.py` (`BUG-46a`), update the CLI table truncation test in `tests/test_cli_negative_paths.py`, and add regression tests in `tests/test_cli_diff_bugs.py`.
   - Depends on: none
   - Expected outcome:
     - `_summarize_change` (`render.py`:728) adds an optional `wrap: bool = False` parameter so existing two-argument callers (such as `tests/test_render.py::test_summarize_change_truncation_and_empty_list_diff`) continue to work unchanged. `_render_table` (line 769) passes `wrap=wrap` to it and uses `wrap` in its inner `_cell` (line 777). With `wrap=True`, no cell is truncated, including the `PATH` and `list` summary cells. With `wrap=False`, the limit is `max(0, max_length)`, and the result keeps the existing `" ..."` suffix.
@@ -114,16 +114,16 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - `print_diff(rep, no_color=True, table=True, max_length=-3)`: the output does not contain `"v" * 47` (at HEAD it does, because `s[:-3]` keeps all but three characters), and each detail cell is `" ..."` after the column padding.
       - A `path_split` modification with `wrap=True, max_length=3` shows the full `PATH +1` cell.
     - The existing `test_table_truncates_added_removed_same` (which leaves `wrap` at its default `False`) and `tests/test_render.py::test_summarize_change_truncation_and_empty_list_diff` still pass.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 5: Subsystem validation
 
-- [ ] E-05 Run the targeted test files and three-platform `mypy` for the changed modules.
+- [x] E-05 Run the targeted test files and three-platform `mypy` for the changed modules.
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: All commands exit `0`:
     - `python -m pytest tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py tests/test_diff_regression.py tests/test_diff_usability.py tests/test_render.py tests/test_bench_command.py tests/test_benchmark_intake_bugs.py tests/test_sample_hash_and_dir_consumers.py benchmarks/test_benchmarks.py -m "not slow" -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad`. `tests/test_benchmark_intake_bugs.py` calls `redact_result`, `benchmarks/test_benchmarks.py` checks the Pass 0 environment, and `tests/test_cli_negative_paths.py` exercises `pubrun diff --table`, so all three run here.
     - `mypy`, `mypy --platform win32`, and `mypy --platform darwin` (each with no path arguments, checking `src/pubrun` as set in `pyproject.toml` `[tool.mypy].files`, matching `.github/workflows/ci.yml`). All three platforms passed on `src/pubrun/analysis/` and `src/pubrun/_bench/` at review time.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -183,30 +183,351 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `git diff src/pubrun/_bench/harness.py` hunks for `_run_baseline_pass` and `redact_result`. Paste `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad` output with exit code `0`, showing each new test passing: the Pass 0 environment for all six `file_read.py` scenarios, the real `file_read.py` child leaving no `runs/pubrun-*` directory, the `"/"`, `"C:\\"`, and `"C:"` home cases, and the `/opt/benchhome/` case still redacted.
   - Observed evidence:
-  - Result: pending
+    - Sibling plan `386ej4` has not executed yet (still in `pending/`).
+    - `git diff src/pubrun/_bench/harness.py`:
+      ```diff
+      @@ -400,6 +400,9 @@ def _run_baseline_pass(iterations: int, warmup: int, workdir: Path) -> Dict[str,
+               env = _child_env_with_checkout_src()
+               for k, v in getattr(scn, "env", {}).items():
+                   env[k] = v
+      +        # Force file_read.py into its pubrun-free baseline mode during Pass 0.
+      +        if "PUBRUN_BENCH_FILE_MODE" in env:
+      +            env["PUBRUN_BENCH_FILE_MODE"] = "baseline"
+               argv = [sys.executable, str(workload_path)]
+      @@ -712,6 +715,22 @@ def _scrub_pii_substrings(obj: Any, needles: Sequence[str]) -> Any:
+           return _walk(obj)
 
-- [ ] V-02 validates E-02
+
+      +def _clean_home_needle(raw: str) -> Optional[str]:
+      +    """Normalize a home path into a safe redaction needle, rejecting degenerate roots."""
+      +    if not isinstance(raw, str):
+      +        return None
+      +    cleaned = raw.rstrip("/\\")
+      +    if (
+      +        not cleaned
+      +        or cleaned in ("~", "/", "\\", _REDACTED)
+      +        or len(cleaned) < 3
+      +    ):
+      +        return None
+      +    if len(cleaned) == 2 and cleaned[1] == ":" and cleaned[0].isalpha():
+      +        return None
+      +    return cleaned
+      +
+      +
+       def redact_result(result: Dict[str, Any]) -> Dict[str, Any]:
+      @@ -731,8 +750,8 @@ def redact_result(result: Dict[str, Any]) -> Dict[str, Any]:
+                       slurm[key] = _REDACTED
+           needles: List[str] = []
+           try:
+      -        home = os.path.expanduser("~")
+      -        if home and home != "~":
+      +        home = _clean_home_needle(os.path.expanduser("~"))
+      +        if home:
+                   needles.append(home)
+           except Exception:
+               pass
+      ```
+    - `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad` (exit code `0`, `--randomly-seed=1814564740`):
+      ```text
+      collected 103 items
+      ...
+      tests/test_bench_command.py::TestRedaction::test_redaction_preserves_analysis_fields PASSED [ 52%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_ignores_degenerate_home_roots[/] PASSED [ 53%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_ignores_degenerate_home_roots[C:] PASSED [ 54%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_ignores_degenerate_home_roots[C:\\] PASSED [ 55%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_does_not_mutate_input PASSED [ 56%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_of_schema5_shape_removes_all_pii PASSED [ 57%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_removes_all_pii PASSED [ 58%]
+      tests/test_bench_command.py::TestRedaction::test_redaction_strips_trailing_slash_from_home_needle PASSED [ 59%]
+      ...
+      tests/test_bench_command.py::TestBaselinePassIsolation::test_baseline_pass_forces_file_read_mode_to_baseline PASSED [ 93%]
+      tests/test_bench_command.py::TestBaselinePassIsolation::test_baseline_pass_file_read_child_creates_no_pubrun_run_dir PASSED [ 94%]
+      ...
+      ======================= 103 passed in 151.66s (0:02:31) ========================
+      EXIT_V01=0
+      ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Paste the `git diff src/pubrun/analysis/diff.py` hunk. Paste `python -m pytest tests/test_cli_diff_bugs.py -v -p randomly -k TestDiffEngine -o cache_dir=/tmp/pytest_cache_d4fpad` output with exit code `0`, showing the hashed-versus-hashed, plain-versus-redacted, and plain-versus-hashed `SSL_KEY_PATH` cases and the plain `PATH` case passing.
   - Observed evidence:
-  - Result: pending
+    - Sibling plan `av9iix` has not executed yet (still in `pending/`).
+    - `git diff src/pubrun/analysis/diff.py`:
+      ```diff
+      @@ -149,6 +149,15 @@ def _is_path_var(key_path: str) -> bool:
+           return "PATH" in key_path[len(prefix):].upper()
 
-- [ ] V-03 validates E-03
+
+      +def _is_protected_env_marker(val: Any) -> bool:
+      +    """Return True for hashed or redacted sentinel strings produced by ``_normalize_manifest``."""
+      +    if not isinstance(val, str):
+      +        return False
+      +    if val in ("[REDACTED]", "[HASHED]"):
+      +        return True
+      +    return val.startswith("[HASHED:") and val.endswith("]") and len(val) > len("[HASHED:]")
+      +
+      +
+       def _format_epoch(ts: float, include_float: bool) -> str:
+      @@ -461,8 +470,15 @@ def compare_manifests(raw_a: Dict[str, Any], raw_b: Dict[str, Any], ignores: Opt
+                           "old": val_a,
+                           "new": val_b
+                       }
+      -            # PATH-style variable: split on each manifest's inferred OS path separator
+      -            elif _is_path_var(k) and isinstance(val_a, str) and isinstance(val_b, str):
+      +            # PATH-style variable: split on each manifest's inferred OS path separator,
+      +            # unless either side is a hashed or redacted sentinel marker.
+      +            elif (
+      +                _is_path_var(k)
+      +                and isinstance(val_a, str)
+      +                and isinstance(val_b, str)
+      +                and not _is_protected_env_marker(val_a)
+      +                and not _is_protected_env_marker(val_b)
+      +            ):
+      ```
+    - `python -m pytest tests/test_cli_diff_bugs.py -v -p randomly -k TestDiffEngine -o cache_dir=/tmp/pytest_cache_d4fpad` (exit code `0`, `--randomly-seed=3735433734`):
+      ```text
+      collected 70 items / 54 deselected / 16 selected
+
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_ignore_with_trailing_dot_and_wildcard PASSED [  6%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_hashed_and_redacted_path_env_vars_are_standard_diffs PASSED [ 12%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_reordered_path_records_order_changed PASSED [ 18%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_env_path_vars_split[environment.LD_LIBRARY_PATH] PASSED [ 25%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_non_env_path_fields_are_scalar[invocation.script.real_path] PASSED [ 31%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_env_path_vars_split[environment.PythonPath] PASSED [ 37%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_changed_hash_value_is_modified PASSED [ 43%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_script_path_change_is_standard_diff PASSED [ 50%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_ignore_respects_dot_boundary PASSED [ 56%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_non_env_path_fields_are_scalar[invocation.script.path] PASSED [ 62%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_path_add_without_reorder PASSED [ 68%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_non_env_path_fields_are_scalar[filesystem.run_dir.path] PASSED [ 75%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_identical_hashes_are_same PASSED [ 81%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_non_env_path_fields_are_scalar[data_files.inputs.0.path] PASSED [ 87%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_hashed_and_redacted_differ_from_empty_plain PASSED [ 93%]
+      tests/test_cli_diff_bugs.py::TestDiffEngine::test_env_path_vars_split[environment.PATH] PASSED [100%]
+
+      ====================== 16 passed, 54 deselected in 0.22s =======================
+      EXIT_V02=0
+      ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the `git diff src/pubrun/analysis/regression.py` hunks, including the `Popen` call with `stderr=subprocess.DEVNULL`. Paste `python -m pytest tests/test_cli_diff_bugs.py tests/test_diff_regression.py -v -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad` output with exit code `0`, showing the five `diff_data_files` cases and the 200,000-byte standard-error `_stream_git_patch` case passing, with the reported duration of that case.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/analysis/regression.py`:
+      ```diff
+      @@ -430,6 +430,26 @@ def _extract_canonical_digest(rec: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+           return None
 
-- [ ] V-04 validates E-04
+
+      +def _extract_effective_size_bytes(rec: Dict[str, Any]) -> Optional[Union[int, float]]:
+      +    """Return the effective byte size of a ``data_files`` record.
+      +
+      +    For directory records, use ``directory_fingerprint.total_size_bytes`` rather
+      +    than the filesystem-dependent inode ``size_bytes``, returning ``None`` when
+      +    no fingerprint is present.
+      +    """
+      +    fp = rec.get("directory_fingerprint")
+      +    is_dir_rec = (
+      +        rec.get("entry_type") == "directory"
+      +        or rec.get("is_dir") is True
+      +        or isinstance(fp, dict)
+      +    )
+      +    if is_dir_rec:
+      +        if isinstance(fp, dict):
+      +            return _nonneg_finite_size(fp.get("total_size_bytes"))
+      +        return None
+      +    return _nonneg_finite_size(rec.get("size_bytes"))
+      +
+      +
+       def _format_digest_prefix(digest_pair: Optional[Tuple[str, str]]) -> Optional[str]:
+      @@ -497,7 +517,7 @@ def diff_data_files(
+                           "role": role,
+                           "path": path,
+                           "badge": _classify_file_record(rec_b),
+      -                    "size_bytes": _nonneg_finite_size(rec_b.get("size_bytes")),
+      +                    "size_bytes": _extract_effective_size_bytes(rec_b),
+                           "digest_prefix": _format_digest_prefix(dig_b),
+                           "label": label_b,
+                       }
+      @@ -512,7 +532,7 @@ def diff_data_files(
+                           "role": role,
+                           "path": path,
+                           "badge": _classify_file_record(rec_a),
+      -                    "size_bytes": _nonneg_finite_size(rec_a.get("size_bytes")),
+      +                    "size_bytes": _extract_effective_size_bytes(rec_a),
+                           "digest_prefix": _format_digest_prefix(dig_a),
+                           "label": label_a,
+                       }
+      @@ -525,8 +545,8 @@ def diff_data_files(
+               alg_a = dig_a[0] if dig_a is not None else None
+               alg_b = dig_b[0] if dig_b is not None else None
+
+      -        size_a = _nonneg_finite_size(rec_a.get("size_bytes"))
+      -        size_b = _nonneg_finite_size(rec_b.get("size_bytes"))
+      +        size_a = _extract_effective_size_bytes(rec_a)
+      +        size_b = _extract_effective_size_bytes(rec_b)
+      @@ -1154,7 +1174,7 @@ def _stream_git_patch(
+                       shell=False,
+                       stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE,
+      -                stderr=subprocess.PIPE,
+      +                stderr=subprocess.DEVNULL,
+                       env=env,
+                   )
+      ```
+    - `python -m pytest tests/test_cli_diff_bugs.py tests/test_diff_regression.py -v -p randomly --durations=0 -o cache_dir=/tmp/pytest_cache_d4fpad` (exit code `0`, `--randomly-seed=513460980`):
+      ```text
+      collected 92 items
+      ...
+      tests/test_cli_diff_bugs.py::TestRegressionDataFilesAndGitPatch::test_stream_git_patch_does_not_deadlock_on_large_stderr PASSED [ 73%]
+      tests/test_cli_diff_bugs.py::TestRegressionDataFilesAndGitPatch::test_diff_data_files_uses_directory_fingerprint_total_size PASSED [ 75%]
+      ...
+      ============================== slowest durations ===============================
+      ...
+      0.02s call     tests/test_cli_diff_bugs.py::TestRegressionDataFilesAndGitPatch::test_stream_git_patch_does_not_deadlock_on_large_stderr
+      ...
+      ============================== 92 passed in 4.23s ==============================
+      EXIT_V03=0
+      ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Paste the `git diff src/pubrun/analysis/render.py tests/test_cli_negative_paths.py` hunks showing `wrap: bool = False` on `_summarize_change`, `wrap` handling and `max(0, max_length)` clamping in `_render_table`, and `--no-wrap` plus the untruncated default check in `test_diff_table_and_max_length`. Paste `python -m pytest tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py tests/test_render.py -v -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad` output with exit code `0`, showing the `wrap=True`, negative `max_length`, and `PATH` cell cases passing, `test_diff_table_and_max_length` passing, and `test_table_truncates_added_removed_same` plus `test_summarize_change_truncation_and_empty_list_diff` still passing.
   - Observed evidence:
-  - Result: pending
+    - `git diff src/pubrun/analysis/render.py tests/test_cli_negative_paths.py`:
+      ```diff
+      --- a/src/pubrun/analysis/render.py
+      +++ b/src/pubrun/analysis/render.py
+      @@ -725,7 +725,17 @@ def _render_inline(diff_report: Dict[str, Any], use_color: bool, max_length: int
+                   print(f"= {k}: {_fmt(v, max_length, wrap)}")
 
-- [ ] V-05 validates E-05
+
+      -def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
+      +def _truncate_table_cell(text: str, max_length: int, wrap: bool) -> str:
+      +    """Truncate a table cell unless ``wrap=True``, clamping negative limits at zero."""
+      +    if wrap:
+      +        return text
+      +    limit = max(0, max_length)
+      +    if len(text) > limit:
+      +        return text[:limit] + " ..."
+      +    return text
+      +
+      +
+      +def _summarize_change(mod: Dict[str, Any], max_length: int, wrap: bool = False) -> str:
+      @@ -741,9 +751,7 @@ def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
+               cell = (f"PATH {' '.join(bits)}" if bits else "PATH changed") + note_suffix
+      -        if len(cell) > max_length:
+      -            cell = cell[:max_length] + " ..."
+      -        return cell
+      +        return _truncate_table_cell(cell, max_length, wrap)
+      @@ -755,15 +763,11 @@ def _summarize_change(mod: Dict[str, Any], max_length: int) -> str:
+               cell = (f"list [{', '.join(parts)}]" if parts else "list changed") + note_suffix
+      -        if len(cell) > max_length:
+      -            cell = cell[:max_length] + " ..."
+      -        return cell
+      +        return _truncate_table_cell(cell, max_length, wrap)
+           old = str(mod.get("old", ""))
+           new = str(mod.get("new", ""))
+           cell = f"{old}  ->  {new}{note_suffix}"
+      -    if len(cell) > max_length:
+      -        cell = cell[:max_length] + " ..."
+      -    return cell
+      +    return _truncate_table_cell(cell, max_length, wrap)
+      @@ -775,10 +779,7 @@ def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int
+           def _cell(v: Any) -> str:
+      -        s = str(v)
+      -        if len(s) > max_length:
+      -            s = s[:max_length] + " ..."
+      -        return s
+      +        return _truncate_table_cell(str(v), max_length, wrap)
+      @@ -786,7 +787,7 @@ def _render_table(diff_report: Dict[str, Any], use_color: bool, max_length: int
+           for k, mod in sorted(diff_report.get("modified", {}).items()):
+      -        rows.append(("~", yel, k, _summarize_change(mod, max_length)))
+      +        rows.append(("~", yel, k, _summarize_change(mod, max_length, wrap=wrap)))
+      --- a/tests/test_cli_negative_paths.py
+      +++ b/tests/test_cli_negative_paths.py
+      @@ -229,13 +229,36 @@ class TestDiffFlags:
+               res_trunc = run_pubrun(
+      -            "diff", dir_a, dir_b, "--table", "--max-length", "5", cwd=str(tmp_path), env=_CLI_ENV
+      +            "diff", dir_a, dir_b, "--table", "--max-length", "5", "--no-wrap", cwd=str(tmp_path), env=_CLI_ENV,
+               )
+               assert res_trunc.returncode == 0
+               rows_trunc = [line.split() for line in res_trunc.stdout.splitlines()]
+               assert ["~", "python.version", "3.11.", "..."] in rows_trunc
+               assert ["~", "invocation.argv", "list", "..."] in rows_trunc
+      +
+      +        res_wrap = run_pubrun(
+      +            "diff", dir_a, dir_b, "--table", "--max-length", "5", cwd=str(tmp_path), env=_CLI_ENV,
+      +        )
+      +        assert res_wrap.returncode == 0
+      +        rows_wrap = [line.split() for line in res_wrap.stdout.splitlines()]
+      +        assert ["~", "python.version", "3.11.1", "->", "3.12.0"] in rows_wrap
+      +        assert ["~", "invocation.argv", "list", "[+1,", "-1]"] in rows_wrap
+      ```
+    - `python -m pytest tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py tests/test_render.py -v -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad` (exit code `0`, `--randomly-seed=3455485680`):
+      ```text
+      collected 147 items
+      ...
+      tests/test_cli_diff_bugs.py::TestRender::test_table_negative_max_length_clamps_to_zero PASSED [ 22%]
+      tests/test_cli_diff_bugs.py::TestRender::test_table_truncates_added_removed_same PASSED [ 25%]
+      tests/test_cli_diff_bugs.py::TestRender::test_table_wrap_true_preserves_full_cells_and_path_summary PASSED [ 27%]
+      ...
+      tests/test_render.py::TestRenderTableAndSummarize::test_summarize_change_truncation_and_empty_list_diff PASSED [ 51%]
+      ...
+      tests/test_cli_negative_paths.py::TestDiffFlags::test_diff_table_and_max_length PASSED [ 74%]
+      ...
+      ============================= 147 passed in 13.74s =============================
+      EXIT_V04=0
+      ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Paste the full output and exit code of the E-05 `pytest` command and all three `mypy` commands (`mypy`, `mypy --platform win32`, `mypy --platform darwin`), each with exit code `0`. Report any skipped or deselected tests with their reason. State whether the CI matrix ran and, if it did, paste its result.
   - Observed evidence:
-  - Result: pending
+    - Targeted pytest command (`python -m pytest tests/test_cli_diff_bugs.py tests/test_cli_negative_paths.py tests/test_diff_regression.py tests/test_diff_usability.py tests/test_render.py tests/test_bench_command.py tests/test_benchmark_intake_bugs.py tests/test_sample_hash_and_dir_consumers.py benchmarks/test_benchmarks.py -m "not slow" -p randomly -o cache_dir=/tmp/pytest_cache_d4fpad`, exit code `0`):
+      ```text
+      ============================= test session starts ==============================
+      platform linux -- Python 3.14.6, pytest-8.2.2, pluggy-1.6.0
+      cachedir: /tmp/pytest_cache_d4fpad
+      Using --randomly-seed=4227672109
+      configfile: pyproject.toml
+      plugins: randomly-4.1.0, anyio-4.14.1, cov-7.1.0, xdist-3.8.0
+      collecting ... collected 410 items / 11 deselected / 399 selected
+
+      benchmarks/test_benchmarks.py sss......                                  [  2%]
+      tests/test_diff_regression.py ......................                     [  7%]
+      tests/test_cli_negative_paths.py ....................................... [ 17%]
+      .........                                                                [ 19%]
+      tests/test_diff_usability.py ............                                [ 22%]
+      tests/test_bench_command.py ............................................ [ 33%]
+      ..........................................................               [ 48%]
+      tests/test_cli_diff_bugs.py ............................................ [ 59%]
+      ..........................                                               [ 65%]
+      tests/test_benchmark_intake_bugs.py .................................... [ 74%]
+      ........................................                                 [ 84%]
+      tests/test_sample_hash_and_dir_consumers.py ............................ [ 91%]
+      ...                                                                      [ 92%]
+      tests/test_render.py .............................                       [100%]
+
+      ========== 396 passed, 3 skipped, 11 deselected in 147.62s (0:02:27) ===========
+      EXIT_E05_PYTEST=0
+      ```
+    - Skipped tests (3): `benchmarks/test_benchmarks.py` lines 374, 381, and 395 — each skipped with `requires the optional [bench] extra (pytest-benchmark)`.
+    - Deselected tests (11): deselected by `-m "not slow"` — 10 `@pytest.mark.slow` tests in `benchmarks/test_benchmarks.py` (`TestSchema5Shape::*`, `TestSchema5Conformance::*`) plus 1 `@pytest.mark.slow` test in `tests/test_bench_command.py` (`TestWheelNonCheckoutBench::test_wheel_install_runs_pubrun_bench_outside_checkout`, which ran and passed in V-01).
+    - Three-platform `mypy` (`mypy`, `mypy --platform win32`, `mypy --platform darwin`, each exit code `0`):
+      ```text
+      Success: no issues found in 92 source files
+      EXIT_MYPY_LINUX=0
+      Success: no issues found in 92 source files
+      EXIT_MYPY_WIN32=0
+      Success: no issues found in 92 source files
+      EXIT_MYPY_DARWIN=0
+      ```
+    - CI matrix: has not run (no push was requested; pushing is forbidden in this non-interactive driver run).
+  - Result: pass
 
 ## Approval and execution gate
 
