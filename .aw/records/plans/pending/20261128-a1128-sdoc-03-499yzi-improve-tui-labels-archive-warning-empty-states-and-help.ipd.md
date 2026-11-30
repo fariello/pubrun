@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/app.py, tests/test_tui.py, tests/test_tui_widgets.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-013, PR-014
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-012
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 5 changes (SD-03 TUI slice, SD-06, SD-07)
@@ -76,7 +78,7 @@ Text rule (applies to every item): new strings are ASCII only (no arrows, no em 
   - `#cfg-auto-start`: change the label to `Text("Legacy [core].auto_start (ignored when [imports].mode is set; this panel always saves [imports].mode)")`. Keep the checkbox and keep saving its value: `tests/test_tui_bugs.py::test_save_never_writes_select_null` asserts that `auto_start` is written. Basis: `pubrun._config_boot.resolve_import_mode` reads `[core].auto_start` only when the same file sets no valid `[imports].mode`, and `ConfigPanel.save_settings` writes `[imports].mode` whenever the select has a value.
   - `#cfg-imports-mode-hint`: change it to `Text("[imports].mode takes precedence over [core].auto_start. To stop tracking on import, choose No Auto-Start or Minimal above.")`. Keep the phrase `takes precedence`, which `tests/test_tui_widgets.py::test_target_path_imports_mode_regex_rejection_nondict_guard_and_sidebar_refresh` asserts.
   - Regex hint: add `Static(Text("Python regular expression matched against setting and variable names; matching values are masked. Start with (?i) to ignore case. An empty pattern masks every value."), id="cfg-sensitive-regex-hint")` after `#cfg-sensitive-regex`. Use a `Static`, not an `Input` placeholder: `ConfigPanel.load_settings` fills the field from the resolved config, whose default pattern is not empty, so a placeholder would never be visible. The empty-pattern sentence is true today: `pubrun.capture.redaction.is_secret_key("PATH", {"redaction": {"sensitive_keys_regex": ""}})` returns `True`.
-  - Advanced note: add `Static(Text("Settings not shown here, such as [capture.*] and [resources], are edited in .pubrun.toml. Run 'pubrun show config' to see the values in effect."), id="cfg-advanced-note")` above `#config-buttons-container`. Saving keeps those settings, because `save_settings` merges into `load_local_config()`.
+  - Advanced note: add `Static(Text("Settings not shown here, such as [capture.*] and [resources], are edited in .pubrun.toml. Run 'pubrun show config' to see the values in effect."), id="cfg-advanced-note", classes="info-value")` at the bottom of `VerticalScroll(classes="panel-card")` right after `#cfg-redact-argv` (above `#config-buttons-container`, scrolling with the form so small terminals keep vertical room for the button bar). Saving keeps those settings, because `save_settings` merges into `load_local_config()`.
   - Expected outcome: the Config tab shows each new label and hint with its bracketed keys intact, and saving writes the same TOML values as before.
   - Execution state: pending
 
@@ -93,19 +95,20 @@ Text rule (applies to every item): new strings are ASCII only (no arrows, no em 
   - Depends on: none
   - `show_onboarding`: after step 1, insert `  2. Or run [bold]pubrun exec -- <command>[/] to record any other program.` and renumber the later steps to 3 and 4. Keep `=== NO RUNS FOUND ===`, which `tests/test_tui_widgets.py` asserts. The wording matches the CLI onboarding text in sibling plan `3x0j7d` E-03.
   - Empty-state widgets: in `compose`, add `Static("", id="pkg-empty-state")` between `#pkg-search` and `#packages-table`, and `Static("", id="sub-empty-state")` before `#subprocesses-table`. Set `display = False` on both in `on_mount`. Do not add placeholder rows to the `DataTable`s: a fake row would change `row_count` and `get_row_at(0)`, which `tests/test_package_lifecycle.py`, `tests/test_timing_consumers.py`, and `tests/test_tui_widgets.py` assert, and the row cursor could select it.
-  - `update_packages_pane`: when no run is loaded, hide `#pkg-empty-state`. When rows exist, hide it. When no rows exist, show it with one message, chosen as the Goal flowchart shows:
+  - Optional `rich` import: import `from rich.text import Text` inside the existing `try`/`except ImportError:` block at the top of `src/pubrun/tui/widgets/details.py` (defining a fallback in the `except ImportError:` branch, matching `rich_escape`), so `details.py` remains importable in the `no-tui` CI job without `textual` or `rich` installed.
+  - `update_packages_pane`: when no run or dict manifest is loaded (`not self.run_info or not isinstance(manifest, dict)`, which covers both no-run and lock-only running runs), hide `#pkg-empty-state` before returning so a previous run's empty-state message never lingers. Guard `capture_state = packages_sec.get("capture_state")` with `isinstance(capture_state, dict)` before reading `status` or `detail`. When rows exist, hide `#pkg-empty-state`. When no rows exist, show it with one message, chosen as the Goal flowchart shows:
     - The search text is not empty and `records` is a non-empty list: `Text(f"No packages match '{filter_text}'.")`.
     - `packages.capture_state.status == "suppressed"` and `capture_state.detail == "non-Python exec wrapper"`: `No Python packages are recorded for a 'pubrun exec' run.` (set by `pubrun.exec_wrapper.runner`).
     - `packages.capture_state.status == "suppressed"` otherwise: `No packages recorded: package capture was off for this run ([capture.packages].mode = "off").`, passed as `Text`.
     - Otherwise: `No packages recorded for this run.`
-  - `update_subprocesses_pane`: when no run is loaded or rows exist, hide `#sub-empty-state`; when no rows exist, show `No child subprocesses recorded for this run.`
+  - `update_subprocesses_pane`: when `not self.run_info or not isinstance(manifest, dict)` or rows exist, hide `#sub-empty-state`; when no rows exist for a loaded dict manifest, show `No child subprocesses recorded for this run.`
   - `show_onboarding`: hide both empty-state widgets.
   - Expected outcome: the no-runs guidance names `pubrun exec -- <command>`, and an empty packages or subprocesses table shows one line that says why it is empty, while the table row counts stay unchanged.
   - Execution state: pending
 
 - [ ] E-04 Add the no-run hint in `src/pubrun/tui/widgets/viewer.py` (`LogViewer`) and the navigation keys in `src/pubrun/tui/app.py` (`KeybindHelpModal.compose`).
   - Depends on: none
-  - `LogViewer.clear`: after `log_content.clear()`, write `Select a run from the sidebar to view its console and event logs.` Also write the same line in a new `LogViewer.on_mount`, because the app never calls `clear()` at launch: with no runs on disk the Logs tab is blank until the first refresh.
+  - `LogViewer.clear`: after `log_content.clear()`, write `Select a run from the sidebar to view its console and event logs.` Also write the same line in a new `LogViewer.on_mount` when `self.run_dir is None`, because the app never calls `clear()` at launch: with no runs on disk the Logs tab is blank until the first refresh, and guarding on `self.run_dir is None` ensures `on_mount` never overwrites already-loaded logs.
   - Leave `display_run_logs` unchanged for a run directory that does not exist: `tests/test_tui_widgets.py::test_missing_dir_and_dir_without_logs` asserts that this path writes no lines.
   - Update the two assertions in `tests/test_tui_widgets.py::test_refresh_all_clears_all_run_panels_when_last_run_is_removed` that expect `_log_lines(log_area) == []` after `logs.display_run_logs(None)` and after the refresh that finds no runs: both paths call `clear()`, so both now expect the hint line.
   - `KeybindHelpModal.compose`: add these lines after the `1 - 6` line, aligned with the existing columns:
@@ -121,7 +124,7 @@ Text rule (applies to every item): new strings are ASCII only (no arrows, no em 
   - Follow the existing conventions: `pytest.importorskip("textual")`, the `_run_app`, `_capture_notifications`, `_write_run`, `_show_tab`, `_log_lines`, and `_general_text` helpers in `tests/test_tui_widgets.py`, and assertions on rendered widget text, never on source text.
   - ConfigPanel: assert each console-mode label, that `#cfg-auto-start` renders with `[core].auto_start` intact, that `#cfg-imports-mode-hint`, `#cfg-sensitive-regex-hint`, and `#cfg-advanced-note` render their bracketed keys intact, and that `save_settings` still writes the selected `capture_mode` value.
   - ActionsPanel: assert the archive label contains `unredacted` and `pubrun bundle`; press `#btn-copy-rerun` for a run whose manifest has no `rerun_command` and assert `("No rerun command is recorded for this run.", "warning")`.
-  - RunDetailsView: assert the onboarding text contains `pubrun exec -- <command>`. For a run whose manifest has `packages.records = []` and `capture_state.status = "suppressed"`, assert `#pkg-empty-state` is displayed with the capture-off message and `#packages-table` has `row_count == 0`. Assert the exec-run message with `capture_state.detail = "non-Python exec wrapper"`, the no-match message for a search string with no match, that a search string containing `[/]` renders literally, and that `#pkg-empty-state` is hidden once rows exist. Assert the subprocesses message for a manifest with `subprocesses = []`.
+  - RunDetailsView: assert the onboarding text contains `pubrun exec -- <command>`. For a run whose manifest has `packages.records = []` and `capture_state.status = "suppressed"`, assert `#pkg-empty-state` is displayed with the capture-off message and `#packages-table` has `row_count == 0`. Assert the exec-run message with `capture_state.detail = "non-Python exec wrapper"`, the no-match message for a search string with no match, that a search string containing `[/]` renders literally, that `#pkg-empty-state` is hidden once rows exist or after switching to a lock-only run with no manifest, and that `#sub-empty-state` shows the subprocesses message for `subprocesses = []` and hides on a lock-only run.
   - LogViewer and help: assert the hint line after `clear()` and at launch with no runs; open the help dialog with `?` and assert `#dialog-message` contains `Up/Down`, `Enter`, and `Shift+Tab`.
   - Expected outcome: the new and updated tests pass, or skip when `textual` is absent.
   - Execution state: pending
@@ -197,7 +200,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: paste `python -m pytest tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v` output in which the onboarding test asserts `pubrun exec -- <command>`, the empty-state tests assert the capture-off, exec-run, no-match, and no-subprocesses messages with `row_count == 0`, and the existing `row_count` tests still pass (code path: `RunDetailsView.show_onboarding`, `update_packages_pane`, `update_subprocesses_pane`).
+  - Required evidence: paste `python -m pytest tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v` output in which the onboarding test asserts `pubrun exec -- <command>`, the empty-state tests assert the capture-off, exec-run, no-match (including literal `[/]`), no-subprocesses, and lock-only-run hide behavior with `row_count == 0`, and the existing `row_count` tests still pass (code path: `RunDetailsView.show_onboarding`, `update_packages_pane`, `update_subprocesses_pane`).
   - Observed evidence:
   - Result: pending
 

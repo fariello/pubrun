@@ -3,7 +3,7 @@
 - Subject-Id: 499yzi
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -92,5 +92,82 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. No `E-*` or `V-*` item was added or removed, and `- Item-Dependencies:` and `- Scope-Paths:` did not change. E-03 changed approach (placeholder rows to `Static` widgets) and E-04 gained `LogViewer.on_mount`, so another pass was required. I re-read the revised plan against R1 to R4, confirmed the three test names exist in `tests/test_tui_widgets.py`, checked that the flowchart uses the same messages and conditions as E-03, and swept for stale terms ("placeholder row", "e.g.", "finalized", `mypy src/pubrun/tui/`). No further findings. `aw ipd lint --phase review-finalize` reports `clean`.
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: Complete text, front matter, Mermaid flowchart, `E-01`..`E-05`, `Project conventions`, `Findings`, `Proposed changes`, `Deferred / out of scope`, `Scope check`, `Required tests / validation`, `Spec / documentation sync`, `Open questions`, `V-01`..`V-05`, and `Approval and execution gate` of `.aw/records/plans/pending/20261128-a1128-sdoc-03-499yzi-improve-tui-labels-archive-warning-empty-states-and-help.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`. Confirmed the Goal flowchart matches E-03's four package empty-state branches and tightened optional-dependency import safety, lock-only stale-state hiding, `#cfg-advanced-note` container placement, and `LogViewer.on_mount` guard.
+
+### Proofreading
+
+#### Changes
+
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| E-01 | Added `#cfg-advanced-note` "above `#config-buttons-container`" without specifying whether inside or outside `VerticalScroll` | Places `#cfg-advanced-note` (`classes="info-value"`) at the bottom of `VerticalScroll(classes="panel-card")` right after `#cfg-redact-argv` (above `#config-buttons-container`) | PR-014; Requirement 5 |
+| E-03, E-05, V-03 | Required `Text(...)` in `details.py` without guarding `rich.text.Text` inside `try/except ImportError:`, and hid empty states only when no run was loaded | Requires importing `Text` inside `details.py`'s existing `try/except ImportError:` block (protecting the `no-tui` CI job), hides empty-state widgets on `not self.run_info or not isinstance(manifest, dict)` (covering lock-only runs), guards `isinstance(capture_state, dict)`, and adds lock-only-switch coverage | PR-013; Requirements 5 and 6 |
+| E-04 | Wrote no-run hint unconditionally in `LogViewer.on_mount` | Guards `LogViewer.on_mount` hint write with `if self.run_dir is None:` | PR-014; Requirement 5 |
+
+#### Issues
+
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| (none) | - | No unresolved ambiguities remain after in-place revisions. | None | None | very strong |
+
+### Step T
+
+1. No. No spec, CLI option, output format, file format, or configuration key changes; only TUI labels, hints, empty states, toasts, and help text.
+2. No. Does not touch code guarding private data, commits, worktree isolation, merges to main, or the sandbox.
+3. No. Five focused items in one task group inside `src/pubrun/tui/` and its tests.
+4. Yes. `- Scope-Paths:` explicitly lists all 7 TUI and test files.
+5. Yes, narrowly. A bare top-level `rich.text.Text` import in `details.py` breaks the `no-tui` CI job, and existing tests pin several strings and table row counts.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: Re-verified every cited symbol, widget ID, CSS rule, and test assertion directly against the tree: `src/pubrun/tui/widgets/config.py` (`_SELECT_OPTIONS:67-86`, `ConfigPanel.compose:198-239`, `load_settings:257-315`, `save_settings:323-408`), `src/pubrun/tui/widgets/actions.py` (`ActionsPanel.compose:254-311`, `display_run:312-360`, `on_button_pressed:381-450`), `src/pubrun/tui/widgets/details.py` (`try/except ImportError:10-27`, `compose:216-226`, `on_mount:227-244`, `show_onboarding:246-264`, `update_packages_pane:471-493`, `update_subprocesses_pane:494-508`), `src/pubrun/tui/widgets/viewer.py` (`compose:71-76`, `clear:78-89`, `display_run_logs:90-147`), `src/pubrun/tui/app.py` (`KeybindHelpModal.compose:35-56`, `PubrunTUIApp.on_mount:129-145`), `src/pubrun/tui/css/style.css` (`#dialog-container:256-260`, `DataTable:197-202`), `.github/workflows/ci.yml` (`no-tui:69-88`), and tests in `tests/test_tui_widgets.py` (`237-285`, `301`, `566-592`, `1794-1795`), `tests/test_tui.py`, and `tests/test_tui_bugs.py` (`294`, `318`, `344`, `699-738`).
+
+### Step R2
+
+- Checked: Ran `aw ipd lint --phase author --agent` (clean, 0 findings) before edits; verified 1:1 `E-01`..`E-05` -> `V-01`..`V-05` bijection, runtime-demonstration reachability, `- Scope-Paths:` completeness, `- Item-Dependencies: none`, and the 5-point execution contract. Caught missing `try/except ImportError:` guard for `rich.text.Text` in `details.py` and lock-only-run stale-state gap (PR-013), plus `#cfg-advanced-note` container placement and `LogViewer.on_mount` guard (PR-014).
+
+### Step R3
+
+- Checked: Full security and privacy rubric. E-02 warns accurately that `Archive Run (ZIP)` is unredacted and points to `pubrun bundle`. E-03 uses `rich.text.Text` for user-typed search text so markup injection (`[/]`) renders literally, while keeping `details.py` safe to import without `rich` (PR-013). `LogViewer` uses `RichLog` (`markup=False` default) and preserves all symlink/containment guards.
+
+### Step R4
+
+- Checked: Engineering rubric across E-01..E-05. Verified `details.py:10-27` guards `textual`/`rich` imports for the `no-tui` CI job (PR-013), verified `update_packages_pane`/`update_subprocesses_pane` early-return behavior on lock-only runs (`manifest is None`) and malformed `capture_state` (PR-013), verified `KeybindHelpModal` line lengths (36-48 chars) fit cleanly in `#dialog-container` (`width: 60`), verified `#lbl-archive-dest` contains no `[` markup chars, and verified `#cfg-advanced-note` inside `VerticalScroll(classes="panel-card")` preserves button-bar space on small terminals (PR-014). Verified right-sizing and `Spec / documentation sync`.
+
+### Step R7
+
+- Checked: Cross-plan consistency across Set `a1128-sdoc` (`39h53h`, `3x0j7d`, `ykk38s`, `499yzi`, `x4ggi3`). Onboarding wording (`pubrun exec -- <command>`) matches `3x0j7d` E-03; `499yzi` has no prerequisite plans and feeds `x4ggi3` (Order 04). Sibling overlap rule covers all cross-Set TUI plans (`dri5dn`, `ogpfbh`, `ycln5u`, `yr2aww`, `9y3v5i`, `h3m06z`, `15v5mh`).
+
+### Step S5
+
+- Checked: Open questions (none), all Round 2 findings (`PR-013`, `PR-014`), and carrier obligations on all Deferred items. Both findings had Low remediation risk and were fixed in place; all decisions are reversible (`Reversible: yes`). Zero open or blocking questions remain for the human.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-013 | HIGH | IN-SCOPE | R4/R2 E-03 `no-tui` import safety & lock-only state | `src/pubrun/tui/widgets/details.py:10-27,471-508`; `.github/workflows/ci.yml:69-88` (`no-tui` job); `499yzi:66,96-101` | `details.py` does not import `rich.text.Text` yet and must stay importable without `textual`/`rich` in the `no-tui` CI job; a bare top-level `from rich.text import Text` would fail `no-tui` CI. Also, hiding `#pkg-empty-state`/`#sub-empty-state` only when `self.run_info is None` leaves a previous run's empty-state banner visible when switching to a lock-only running run (`manifest is None`), and `packages.capture_state` was read without guarding `isinstance(capture_state, dict)`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-03 to import `from rich.text import Text` inside `details.py`'s existing `try/except ImportError:` block (with a fallback), hide both empty-state widgets on `not self.run_info or not isinstance(manifest, dict)`, guard `isinstance(capture_state, dict)`, and added lock-only-switch coverage in E-05 and V-03. Recommendation strength: strong. |
+| PR-014 | LOW | IN-SCOPE | R4/R2 E-01 placement & E-04 guard | `src/pubrun/tui/widgets/config.py:198-239`; `src/pubrun/tui/widgets/viewer.py:78-95`; `499yzi:79,108` | E-01 did not specify whether `#cfg-advanced-note` sits inside `VerticalScroll(classes="panel-card")` or outside it above `#config-buttons-container`, and E-04 wrote the no-run hint unconditionally in `LogViewer.on_mount` without guarding `if self.run_dir is None:`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Placed `#cfg-advanced-note` inside `VerticalScroll(classes="panel-card")` right after `#cfg-redact-argv` (above `#config-buttons-container`) and guarded `LogViewer.on_mount` with `if self.run_dir is None:`. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-8 | How to import `rich.text.Text` in `details.py` | Inside the existing `try/except ImportError:` block with a fallback | Bare top-level import or `rich_escape` only | Preserves `no-tui` CI importability (`.github/workflows/ci.yml:69-88`) while keeping literal `Text` rendering | yes |
+| D-9 | Where to place `#cfg-advanced-note` in `ConfigPanel.compose` | Inside `VerticalScroll(classes="panel-card")` after `#cfg-redact-argv` | Outside `VerticalScroll` above `#config-buttons-container` | Scrolls with the form so small terminals keep vertical room for buttons | yes |
+
+### Step S6
+
+- Checked: Whether Round 2 edits require another pass. No `E-*` or `V-*` items were added or removed, `- Scope-Paths:` and `- Item-Dependencies:` did not change, both Round 2 findings are `FIXED` and swept into E-05 and V-03, and `aw ipd lint --phase review-finalize --agent` will be verified before committing.
 
 AW-REVIEW: DONE
