@@ -490,3 +490,116 @@ def test_validate_rocrate_graph_negative_cases() -> None:
     )
     assert not ok
     assert any("runs/run_neg/extra.json" in e for e in errs)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"path": _linux_home("alice") + "/."},
+        {"path": _linux_home("alice") + "/./"},
+        {"path": _linux_home("alice") + "/.."},
+        {"path": _linux_home("alice") + "/../"},
+        {"path": _win_path("Users", "alice", ".")},
+        {"path": "<redacted>", "label": "/var/secret/.."},
+        {"path": "<redacted>", "label": _linux_home("alice") + "/."},
+        {"path": "<redacted>", "label": _linux_home("alice") + "/./"},
+        {"path": "<redacted>", "label": _win_path("Users", "alice", "..")},
+        {"path": "<redacted>", "label": ".."},
+        {"path": "<redacted>", "label": "."},
+        {"path": "<redacted>", "label": "<redacted>"},
+        {"path": "<redacted>", "label": "[REDACTED]"},
+        {"path": "<redacted>", "label": "C:."},
+    ],
+    ids=[
+        "path_dot",
+        "path_dot_slash",
+        "path_dotdot",
+        "path_dotdot_slash",
+        "path_win_dot",
+        "label_var_secret_dotdot",
+        "label_home_dot",
+        "label_home_dot_slash",
+        "label_win_dotdot",
+        "label_dotdot",
+        "label_dot",
+        "label_redacted_angle",
+        "label_redacted_bracket",
+        "label_win_drive_dot",
+    ],
+)
+def test_contextual_file_name_rejects_dot_segments_and_unsafe_labels(
+    record: Dict[str, Any],
+) -> None:
+    run_id = "20261128_180000_rocsafe1"
+    manifest: Dict[str, Any] = {
+        "schema_version": "1.0",
+        "manifest_type": "pubrun-manifest",
+        "run": {"run_id": run_id},
+        "status": {"outcome": "completed"},
+        "data_files": {
+            "inputs": [dict(record, size_bytes=64, sha256="1" * 64)],
+            "outputs": [],
+            "mixed": [],
+        },
+    }
+    entries = _file_entries_for_runs([run_id])
+    doc = build_rocrate_metadata(
+        {"runs": [{"run_id": run_id}], "files": entries[1:]},
+        [(run_id, manifest)],
+        entries,
+        created_at_utc=1732800000.0,
+    )
+    ok, errs = validate_rocrate_graph(doc, expected_files=[e["path"] for e in entries])
+    assert ok, errs
+
+    node = _by_id(doc)[f"#input-{run_id}-1"]
+    assert node["name"] == "input-1"
+    assert "alice" not in node["name"]
+    assert "secret" not in node["name"]
+    assert "/" not in node["name"]
+    assert "\\" not in node["name"]
+
+    identity = IdentityContext(
+        home_dirs=(_linux_home("alice"), _win_path("Users", "alice")),
+        usernames=("alice",),
+    )
+    report = check_json_document_share_safe(
+        doc,
+        member="ro-crate-metadata.json",
+        identity=identity,
+        _in_schema_object=True,
+    )
+    assert report.safe is True, report.findings
+
+
+def test_contextual_file_name_strips_drive_prefix_on_valid_label() -> None:
+    run_id = "20261128_180000_rocsafe2"
+    manifest: Dict[str, Any] = {
+        "schema_version": "1.0",
+        "manifest_type": "pubrun-manifest",
+        "run": {"run_id": run_id},
+        "status": {"outcome": "completed"},
+        "data_files": {
+            "inputs": [
+                {"path": "<redacted>", "label": "C:dataset.parquet", "size_bytes": 128}
+            ],
+            "outputs": [
+                {
+                    "path": _linux_home("alice") + "/.",
+                    "label": "clean_output.json",
+                    "size_bytes": 256,
+                }
+            ],
+            "mixed": [],
+        },
+    }
+    entries = _file_entries_for_runs([run_id])
+    doc = build_rocrate_metadata(
+        {"runs": [{"run_id": run_id}], "files": entries[1:]},
+        [(run_id, manifest)],
+        entries,
+        created_at_utc=1732800000.0,
+    )
+    nodes = _by_id(doc)
+    assert nodes[f"#input-{run_id}-1"]["name"] == "dataset.parquet"
+    assert nodes[f"#output-{run_id}-1"]["name"] == "clean_output.json"

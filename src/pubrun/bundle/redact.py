@@ -23,6 +23,7 @@ from pubrun.bundle.share_safety import (
     _REDACTION_MARKERS,
     _SAFE_CONFIG_FILENAMES,
     _SAFE_CONSOLE_FILENAMES,
+    _SAFE_REDACTED_VALUE_KEYS,
     _SCHEMA_STRUCTURAL_KEYS,
     _WINDOWS_DRIVE_RE,
     _is_bundle_secret_key,
@@ -302,7 +303,7 @@ def _scrub_json_tree(
             skip_bare_identity=skip_bare,
         )
 
-    if isinstance(obj, list):
+    if isinstance(obj, (list, tuple)):
         return [
             _scrub_json_tree(
                 item,
@@ -391,6 +392,26 @@ def _scrub_json_tree(
     return obj
 
 
+def _tuples_to_lists(obj: Any, _seen: Optional[Dict[int, Any]] = None) -> Any:
+    """Convert tuple containers to lists so `_redact_any` traverses them like JSON arrays."""
+    if not isinstance(obj, (dict, list, tuple)):
+        return obj
+    seen = {} if _seen is None else _seen
+    oid = id(obj)
+    if oid in seen:
+        return seen[oid]
+    if isinstance(obj, (list, tuple)):
+        out_list: List[Any] = []
+        seen[oid] = out_list
+        out_list.extend(_tuples_to_lists(item, seen) for item in obj)
+        return out_list
+    out_dict: Dict[Any, Any] = {}
+    seen[oid] = out_dict
+    for k, v in obj.items():
+        out_dict[k] = _tuples_to_lists(v, seen)
+    return out_dict
+
+
 def _redact_freeform_object(
     obj: Any,
     *,
@@ -402,7 +423,7 @@ def _redact_freeform_object(
     schema_extensions_top_level: bool = False,
 ) -> Any:
     """Apply bundle-normalized `_redact_any` plus key and string scrubbing."""
-    redacted = _redact_any(obj, norm_cfg)
+    redacted = _redact_any(_tuples_to_lists(obj), norm_cfg)
     return _scrub_json_tree(
         redacted,
         identity=identity,
@@ -686,37 +707,85 @@ def redact_manifest_for_bundle(
 
     # 14. Environment variables
     env_sec = out.get("environment")
-    if isinstance(env_sec, dict) and isinstance(env_sec.get("variables"), list):
-        for entry in env_sec["variables"]:
-            if not isinstance(entry, dict):
-                continue
-            env_name = entry.get("name")
-            val_obj = entry.get("value")
-            if isinstance(env_name, str) and (
-                _is_bundle_secret_key(env_name, config)
-                or env_name.upper() in _IDENTIFYING_ENV_VARS
-            ):
-                if not _is_safe_redacted_value(val_obj):
-                    entry["value"] = {"representation": "redacted"}
-                    _bump(counts, "environment")
-            else:
-                if isinstance(val_obj, dict):
-                    rep = val_obj.get("representation")
-                    if rep == "plain":
-                        raw_val = val_obj.get("value")
-                        if isinstance(raw_val, str):
+    if isinstance(env_sec, dict):
+        env_vars = env_sec.get("variables")
+        if isinstance(env_vars, list):
+            for entry in env_vars:
+                if not isinstance(entry, dict):
+                    continue
+                env_name = entry.get("name")
+                val_obj = entry.get("value")
+                if isinstance(env_name, str) and (
+                    _is_bundle_secret_key(env_name, config)
+                    or env_name.upper() in _IDENTIFYING_ENV_VARS
+                ):
+                    if not _is_safe_redacted_value(val_obj):
+                        entry["value"] = {"representation": "redacted"}
+                        _bump(counts, "environment")
+                else:
+                    if isinstance(val_obj, dict):
+                        rep = val_obj.get("representation")
+                        if (
+                            rep == "plain"
+                            and set(val_obj.keys()) <= _SAFE_REDACTED_VALUE_KEYS
+                            and val_obj.get("hash") is None
+                            and val_obj.get("hash_value") is None
+                            and val_obj.get("hash_algorithm") is None
+                        ):
+                            raw_val = val_obj.get("value")
+                            if isinstance(raw_val, str):
+                                heur = _redact_value_string_heuristics(raw_val, norm_cfg)
+                                if heur != raw_val:
+                                    _bump(counts, "environment")
+                                val_obj["value"] = _scrub_string(
+                                    heur, identity=identity, counts=counts
+                                )
+                        elif rep == "hashed" or not _is_safe_redacted_value(val_obj):
+                            entry["value"] = {"representation": "redacted"}
+                            _bump(counts, "environment")
+                    elif val_obj is not None:
+                        entry["value"] = {"representation": "redacted"}
+                        _bump(counts, "environment")
+        elif isinstance(env_vars, dict):
+            for env_name, val_obj in list(env_vars.items()):
+                if isinstance(env_name, str) and (
+                    _is_bundle_secret_key(env_name, config)
+                    or env_name.upper() in _IDENTIFYING_ENV_VARS
+                ):
+                    if not _is_safe_redacted_value(val_obj):
+                        env_vars[env_name] = {"representation": "redacted"}
+                        _bump(counts, "environment")
+                else:
+                    if isinstance(val_obj, str):
+                        heur = _redact_value_string_heuristics(val_obj, norm_cfg)
+                        if heur != val_obj:
+                            _bump(counts, "environment")
+                        env_vars[env_name] = _scrub_string(
+                            heur, identity=identity, counts=counts
+                        )
+                    elif isinstance(val_obj, dict):
+                        rep = val_obj.get("representation")
+                        if (
+                            rep == "plain"
+                            and isinstance(val_obj.get("value"), str)
+                            and set(val_obj.keys()) <= _SAFE_REDACTED_VALUE_KEYS
+                            and val_obj.get("hash") is None
+                            and val_obj.get("hash_value") is None
+                            and val_obj.get("hash_algorithm") is None
+                        ):
+                            raw_val = val_obj["value"]
                             heur = _redact_value_string_heuristics(raw_val, norm_cfg)
                             if heur != raw_val:
                                 _bump(counts, "environment")
                             val_obj["value"] = _scrub_string(
                                 heur, identity=identity, counts=counts
                             )
-                    elif rep == "hashed" or not _is_safe_redacted_value(val_obj):
-                        entry["value"] = {"representation": "redacted"}
+                        elif rep == "hashed" or not _is_safe_redacted_value(val_obj):
+                            env_vars[env_name] = {"representation": "redacted"}
+                            _bump(counts, "environment")
+                    elif val_obj is not None:
+                        env_vars[env_name] = {"representation": "redacted"}
                         _bump(counts, "environment")
-                elif val_obj is not None:
-                    entry["value"] = {"representation": "redacted"}
-                    _bump(counts, "environment")
 
     # 15. Data files provenance (note `realpath` has no underscore in schema)
     data_files = out.get("data_files")
@@ -922,7 +991,9 @@ def redact_events_jsonl_for_bundle(
     from pubrun.writer import _sanitize_json_value
 
     out_lines: List[str] = []
-    for raw_line in raw_jsonl.splitlines():
+    for raw_line in raw_jsonl.split("\n"):
+        if raw_line.endswith("\r"):
+            raw_line = raw_line[:-1]
         if not raw_line.strip():
             continue
         parsed = json.loads(raw_line)

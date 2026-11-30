@@ -25,6 +25,7 @@ import time
 from typing import Any, Dict, IO, List, Mapping, Optional, Sequence, Set, Tuple
 import uuid
 import zipfile
+import zlib
 
 from pubrun.bundle.redact import (
     redact_config_for_bundle,
@@ -48,6 +49,7 @@ _BUNDLE_TYPE = "pubrun-bundle"
 _DEFAULT_MAX_LOG_BYTES = 50 * 1024 * 1024
 _DEFAULT_MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
 _DEFAULT_MAX_MEMBERS = 10_000
+_MAX_GZIP_MEMBERS = 1000
 _READ_CHUNK_BYTES = 64 * 1024
 
 _HYDRABLE_SECTIONS: Tuple[str, ...] = (
@@ -242,7 +244,14 @@ def _resolve_created_timestamp(created_at_utc: Optional[float]) -> float:
         or not math.isfinite(created_at_utc)
     ):
         raise ValueError("created_at_utc must be a finite numeric epoch timestamp")
-    return float(created_at_utc)
+    val = float(created_at_utc)
+    try:
+        datetime.fromtimestamp(val, tz=timezone.utc)
+    except (ValueError, OverflowError, OSError) as exc:
+        raise ValueError(
+            f"created_at_utc is outside the supported UTC timestamp range: {exc}"
+        ) from exc
+    return val
 
 
 def _media_type_for_path(posix_path: str) -> str:
@@ -402,12 +411,13 @@ def _write_archive_atomically(
                         zi.external_attr = (0o100644 & 0xFFFF) << 16
                         zf.writestr(zi, members[name], compress_type=zipfile.ZIP_DEFLATED)
             elif fmt == "tar.gz":
-                tar_mtime = max(0, int(created_at_ts))
+                gz_mtime = min(0xFFFFFFFF, max(0, int(created_at_ts)))
+                tar_mtime = gz_mtime
                 with gzip.GzipFile(
                     filename="",
                     mode="wb",
                     fileobj=raw_f,
-                    mtime=tar_mtime,
+                    mtime=gz_mtime,
                 ) as gz_f:
                     with tarfile.open(
                         fileobj=gz_f,
@@ -487,7 +497,11 @@ def export_bundle(
     explicit_output = Path(options.output_path) if options.output_path is not None else None
     fmt = infer_bundle_format(explicit_output, options.format)
 
-    if explicit_output is not None and explicit_output.exists() and not options.force:
+    if (
+        explicit_output is not None
+        and (explicit_output.exists() or explicit_output.is_symlink())
+        and not options.force
+    ):
         raise FileExistsError(
             f"Destination archive already exists: {explicit_output} (use force=True to overwrite)"
         )
@@ -786,7 +800,7 @@ def export_bundle(
         if explicit_output is not None
         else Path(default_bundle_filename(run_ids_out, fmt, created_at_utc=created_at_ts))
     )
-    if output_path.exists() and not options.force:
+    if (output_path.exists() or output_path.is_symlink()) and not options.force:
         raise FileExistsError(
             f"Destination archive already exists: {output_path} (use force=True to overwrite)"
         )
@@ -1042,28 +1056,138 @@ def _read_zip_in_memory(
                     break
                 total_uncompressed += read_len
                 members[name] = payload
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, OSError, ValueError) as exc:
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
+        RuntimeError,
+        EOFError,
+        OSError,
+        ValueError,
+    ) as exc:
         errors.append(f"Corrupt or unreadable zip archive: {exc}")
         aborted = True
 
     return members, errors, aborted
 
 
-def _inspect_gzip_header(archive_path: Path) -> List[str]:
-    """Inspect the raw gzip header for embedded FNAME metadata."""
+def _inspect_gzip_header(
+    archive_path: Path,
+    *,
+    stream_cap: int = _DEFAULT_MAX_UNCOMPRESSED_BYTES,
+) -> List[str]:
+    """Inspect every concatenated gzip member header for FNAME metadata within bounds."""
+    effective_cap = max(0, stream_cap)
     errors: List[str] = []
     try:
         with open(archive_path, "rb") as fh:
-            hdr = fh.read(10)
+            pending = b""
+            eof = False
+            total_decompressed = 0
+            member_idx = 0
+
+            def _fill(needed: int) -> None:
+                nonlocal pending, eof
+                while not eof and len(pending) < needed:
+                    chunk = fh.read(_READ_CHUNK_BYTES)
+                    if not chunk:
+                        eof = True
+                        break
+                    pending += chunk
+
+            while True:
+                _fill(10)
+                if member_idx == 0:
+                    if len(pending) < 10 or pending[:2] != b"\x1f\x8b":
+                        return ["Invalid gzip header in .tar.gz archive"]
+                else:
+                    if not pending:
+                        break
+                    if len(pending) < 10 or pending[:2] != b"\x1f\x8b":
+                        all_nul = not pending.strip(b"\x00")
+                        while all_nul and not eof:
+                            chunk = fh.read(_READ_CHUNK_BYTES)
+                            if not chunk:
+                                eof = True
+                                break
+                            if chunk.strip(b"\x00"):
+                                all_nul = False
+                                break
+                        if all_nul:
+                            break
+                        errors.append("Invalid gzip header in trailing .tar.gz member")
+                        break
+
+                if member_idx >= _MAX_GZIP_MEMBERS:
+                    errors.append(
+                        f"Gzip archive member count exceeds limit ({_MAX_GZIP_MEMBERS})"
+                    )
+                    break
+
+                hdr = pending[:10]
+                if hdr[2] != 8:
+                    errors.append(f"Unsupported gzip compression method: {hdr[2]}")
+                    break
+
+                flg = hdr[3]
+                if flg & 0x08:
+                    fname_err = (
+                        "Gzip header embeds FNAME filename metadata (flags & 0x08 is set)"
+                    )
+                    if fname_err not in errors:
+                        errors.append(fname_err)
+
+                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                buf = pending
+                pending = b""
+                try:
+                    while not decomp.eof:
+                        if not buf:
+                            if eof:
+                                break
+                            buf = fh.read(_READ_CHUNK_BYTES)
+                            if not buf:
+                                eof = True
+                                break
+                        remaining = effective_cap - total_decompressed
+                        max_out = min(_READ_CHUNK_BYTES, remaining + 1)
+                        out = decomp.decompress(buf, max_out)
+                        total_decompressed += len(out)
+                        if total_decompressed > effective_cap:
+                            errors.append(
+                                f"Archive uncompressed stream exceeds max_uncompressed_bytes "
+                                f"limit ({effective_cap} bytes)"
+                            )
+                            return errors
+                        while decomp.unconsumed_tail and not decomp.eof:
+                            prev_tail = decomp.unconsumed_tail
+                            remaining = effective_cap - total_decompressed
+                            max_out = min(_READ_CHUNK_BYTES, remaining + 1)
+                            out = decomp.decompress(prev_tail, max_out)
+                            total_decompressed += len(out)
+                            if total_decompressed > effective_cap:
+                                errors.append(
+                                    f"Archive uncompressed stream exceeds max_uncompressed_bytes "
+                                    f"limit ({effective_cap} bytes)"
+                                )
+                                return errors
+                            if not out and decomp.unconsumed_tail == prev_tail:
+                                errors.append(
+                                    "Corrupt gzip stream in .tar.gz archive: decompressor stalled"
+                                )
+                                return errors
+                        buf = b""
+                    if not decomp.eof:
+                        errors.append("Truncated or corrupt gzip member in .tar.gz archive")
+                        break
+                except zlib.error as exc:
+                    errors.append(f"Corrupt gzip stream in .tar.gz archive: {exc}")
+                    break
+
+                pending = decomp.unused_data
+                member_idx += 1
     except OSError as exc:
         return [f"Unable to read gzip header: {exc}"]
-    if len(hdr) < 10 or hdr[:2] != b"\x1f\x8b":
-        return ["Invalid gzip header in .tar.gz archive"]
-    if hdr[2] != 8:
-        errors.append(f"Unsupported gzip compression method: {hdr[2]}")
-    flg = hdr[3]
-    if flg & 0x08:
-        errors.append("Gzip header embeds FNAME filename metadata (flags & 0x08 is set)")
     return errors
 
 
@@ -1074,14 +1198,20 @@ def _read_targz_in_memory(
     max_members: int,
 ) -> Tuple[Dict[str, bytes], List[str], bool]:
     """Safely inspect and load tar.gz archive members into memory without disk extraction."""
+    # Cap total decompressed tar stream (payload + headers/padding) to block raw gzip bombs.
+    stream_cap = max_uncompressed_bytes + max(1024 * 1024, min(max_members, 100_000) * 4096)
+
     members: Dict[str, bytes] = {}
-    errors: List[str] = _inspect_gzip_header(archive_path)
+    errors: List[str] = _inspect_gzip_header(archive_path, stream_cap=stream_cap)
     aborted = False
     total_uncompressed = 0
     member_count = 0
 
-    # Cap total decompressed tar stream (payload + headers/padding) to block raw gzip bombs.
-    stream_cap = max_uncompressed_bytes + max(1024 * 1024, min(max_members, 100_000) * 4096)
+    if any(
+        "exceeds max_uncompressed_bytes" in err or "member count exceeds limit" in err
+        for err in errors
+    ):
+        return members, errors, True
 
     try:
         with open(archive_path, "rb") as raw_f:
@@ -1169,7 +1299,14 @@ def _read_targz_in_memory(
             f"({max_uncompressed_bytes} bytes)"
         )
         aborted = True
-    except (tarfile.TarError, gzip.BadGzipFile, EOFError, OSError, ValueError) as exc:
+    except (
+        tarfile.TarError,
+        gzip.BadGzipFile,
+        zlib.error,
+        EOFError,
+        OSError,
+        ValueError,
+    ) as exc:
         errors.append(f"Corrupt or unreadable tar.gz archive: {exc}")
         aborted = True
 
@@ -1216,7 +1353,7 @@ def verify_bundle(
         st = os.stat(path)
     except FileNotFoundError:
         return _fail_early(None, f"Archive file does not exist: {path}")
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return _fail_early(None, f"Unable to stat archive file: {exc}")
 
     if not stat.S_ISREG(st.st_mode):

@@ -734,15 +734,24 @@ def _is_bundle_secret_key(key: str, config: Optional[Dict[str, Any]] = None) -> 
     return False
 
 
+_SAFE_REDACTED_VALUE_KEYS: FrozenSet[str] = frozenset(
+    {"representation", "value", "hash", "hash_algorithm", "hash_value"}
+)
+
+
 def _is_safe_redacted_value(obj: Any) -> bool:
     """Return True only for schema-valid non-plain, non-hashed redacted_value objects."""
-    if not isinstance(obj, dict):
+    if not isinstance(obj, Mapping):
+        return False
+    if not (set(obj.keys()) <= _SAFE_REDACTED_VALUE_KEYS):
         return False
     if obj.get("representation") not in ("redacted", "suppressed", "unavailable"):
         return False
     if obj.get("value") is not None:
         return False
     if obj.get("hash") is not None:
+        return False
+    if obj.get("hash_algorithm") is not None:
         return False
     if obj.get("hash_value") is not None:
         return False
@@ -942,32 +951,52 @@ class IdentityContext:
 
             env_info = manifest.get("environment")
             if isinstance(env_info, Mapping):
+                def _collect_env_identity(
+                    env_name: Any,
+                    env_val_obj: Any,
+                    *,
+                    allow_plain_str: bool,
+                ) -> None:
+                    if not isinstance(env_name, str):
+                        return
+                    raw_val: Any = None
+                    if allow_plain_str and isinstance(env_val_obj, str):
+                        raw_val = env_val_obj
+                    elif (
+                        isinstance(env_val_obj, Mapping)
+                        and env_val_obj.get("representation") == "plain"
+                    ):
+                        raw_val = env_val_obj.get("value")
+                    if not isinstance(raw_val, str) or not raw_val:
+                        return
+                    upper = env_name.upper()
+                    if upper in _HOME_ENV_KEYS_UPPER:
+                        for cand in _clean_home_dir_candidates(raw_val):
+                            home_dirs.add(cand)
+                        _collect_paths(raw_val)
+                    elif upper in _USER_ENV_KEYS_UPPER:
+                        if _is_valid_identity_token(raw_val):
+                            usernames.add(raw_val)
+                    elif upper in _HOST_ENV_KEYS_UPPER:
+                        _add_hostname_needles(raw_val, hostnames)
+
                 variables = env_info.get("variables")
                 if isinstance(variables, list):
                     for entry in variables:
                         if not isinstance(entry, Mapping):
                             continue
-                        env_name = entry.get("name")
-                        env_val_obj = entry.get("value")
-                        if (
-                            not isinstance(env_name, str)
-                            or not isinstance(env_val_obj, Mapping)
-                            or env_val_obj.get("representation") != "plain"
-                        ):
-                            continue
-                        raw_val = env_val_obj.get("value")
-                        if not isinstance(raw_val, str) or not raw_val:
-                            continue
-                        upper = env_name.upper()
-                        if upper in _HOME_ENV_KEYS_UPPER:
-                            for cand in _clean_home_dir_candidates(raw_val):
-                                home_dirs.add(cand)
-                            _collect_paths(raw_val)
-                        elif upper in _USER_ENV_KEYS_UPPER:
-                            if _is_valid_identity_token(raw_val):
-                                usernames.add(raw_val)
-                        elif upper in _HOST_ENV_KEYS_UPPER:
-                            _add_hostname_needles(raw_val, hostnames)
+                        _collect_env_identity(
+                            entry.get("name"),
+                            entry.get("value"),
+                            allow_plain_str=False,
+                        )
+                elif isinstance(variables, Mapping):
+                    for env_name, env_val_obj in variables.items():
+                        _collect_env_identity(
+                            env_name,
+                            env_val_obj,
+                            allow_plain_str=True,
+                        )
 
         if include_runtime:
             try:
@@ -1269,7 +1298,7 @@ def _walk_json_value(
             )
         return
 
-    if isinstance(obj, list):
+    if isinstance(obj, (list, tuple)):
         for idx, item in enumerate(obj):
             _walk_json_value(
                 item,
@@ -1334,7 +1363,7 @@ def _walk_json_value(
                     )
                     # Do not recurse into unredacted secret dict to avoid echoing or duplicate noise,
                     # unless it is a container whose keys might themselves be unsafe.
-                    if not isinstance(v, (dict, list)):
+                    if not isinstance(v, (dict, list, tuple)):
                         continue
 
             child_in_schema = in_schema_object and (k not in _FREEFORM_DICT_KEYS)
@@ -1598,10 +1627,11 @@ def _check_manifest_structural(
                             message="sensitive or identifying environment variable is not safely redacted",
                         )
                     )
-            elif isinstance(env_val, dict) and (
+            elif isinstance(env_val, Mapping) and (
                 env_val.get("representation") == "hashed"
                 or env_val.get("hash") is not None
                 or env_val.get("hash_value") is not None
+                or env_val.get("hash_algorithm") is not None
             ):
                 findings.append(
                     ShareSafetyFinding(
@@ -1609,6 +1639,68 @@ def _check_manifest_structural(
                         location=f"environment.variables[{idx}]",
                         rule_id="unredacted_env_var",
                         message="environment variable must not carry a hashed representation or hash digest in a shareable bundle",
+                    )
+                )
+            elif (
+                isinstance(env_val, Mapping)
+                and env_val.get("representation") in ("redacted", "suppressed", "unavailable")
+                and not _is_safe_redacted_value(env_val)
+            ):
+                findings.append(
+                    ShareSafetyFinding(
+                        member=member,
+                        location=f"environment.variables[{idx}]",
+                        rule_id="unredacted_env_var",
+                        message="environment variable redacted_value contains disallowed fields",
+                    )
+                )
+    elif isinstance(env_vars, Mapping):
+        for env_name, env_val in env_vars.items():
+            if not isinstance(env_name, str):
+                continue
+            loc = (
+                "environment.variables.<redacted-key>"
+                if _scan_string_rules(env_name, identity=identity)
+                else f"environment.variables.{env_name}"
+            )
+            if (
+                _is_bundle_secret_key(env_name, config)
+                or env_name.upper() in _IDENTIFYING_ENV_VARS
+            ):
+                if not _is_safe_redacted_value(env_val):
+                    findings.append(
+                        ShareSafetyFinding(
+                            member=member,
+                            location=loc,
+                            rule_id="unredacted_env_var",
+                            message="sensitive or identifying environment variable is not safely redacted",
+                        )
+                    )
+            elif isinstance(env_val, Mapping) and (
+                env_val.get("representation") == "hashed"
+                or env_val.get("hash") is not None
+                or env_val.get("hash_value") is not None
+                or env_val.get("hash_algorithm") is not None
+            ):
+                findings.append(
+                    ShareSafetyFinding(
+                        member=member,
+                        location=loc,
+                        rule_id="unredacted_env_var",
+                        message="environment variable must not carry a hashed representation or hash digest in a shareable bundle",
+                    )
+                )
+            elif (
+                isinstance(env_val, Mapping)
+                and env_val.get("representation") in ("redacted", "suppressed", "unavailable")
+                and not _is_safe_redacted_value(env_val)
+            ):
+                findings.append(
+                    ShareSafetyFinding(
+                        member=member,
+                        location=loc,
+                        rule_id="unredacted_env_var",
+                        message="environment variable redacted_value contains disallowed fields",
                     )
                 )
 
@@ -1991,7 +2083,8 @@ def check_bundle_members_share_safe(
                 )
                 all_findings.extend(rep.findings)
             elif suffix == ".jsonl":
-                for line_no, line in enumerate(text.splitlines(), start=1):
+                for line_no, raw_line in enumerate(text.split("\n"), start=1):
+                    line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
                     if not line.strip():
                         continue
                     try:

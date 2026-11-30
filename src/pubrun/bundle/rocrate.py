@@ -91,24 +91,55 @@ def _extract_sha256(record: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
+_UNSAFE_CONTEXTUAL_NAMES: Tuple[str, ...] = (
+    "",
+    ".",
+    "..",
+    "<redacted>",
+    "[REDACTED]",
+)
+
+
+def _safe_basename_from_normalized_path(norm: str) -> Optional[str]:
+    """Extract a safe basename from a slash-normalized path, or return None."""
+    stripped = norm.rstrip("/")
+    if not stripped:
+        return None
+    raw_last = stripped.rsplit("/", 1)[-1]
+    if _WINDOWS_DRIVE_PREFIX_RE.match(raw_last):
+        raw_last = _WINDOWS_DRIVE_PREFIX_RE.sub("", raw_last).lstrip("/\\")
+    if raw_last in _UNSAFE_CONTEXTUAL_NAMES:
+        return None
+    basename = PurePosixPath(norm).name
+    if _WINDOWS_DRIVE_PREFIX_RE.match(basename):
+        basename = _WINDOWS_DRIVE_PREFIX_RE.sub("", basename).lstrip("/\\")
+    if basename in _UNSAFE_CONTEXTUAL_NAMES:
+        return None
+    return basename
+
+
 def _safe_contextual_file_name(record: Mapping[str, Any], fallback: str) -> str:
     """Derive a cross-platform safe basename or sanitized label without host paths."""
     raw_path = record.get("path")
     if isinstance(raw_path, str) and raw_path.strip():
         normalized = raw_path.strip().replace("\\", "/")
-        basename = PurePosixPath(normalized).name
-        if _WINDOWS_DRIVE_PREFIX_RE.match(basename):
-            basename = _WINDOWS_DRIVE_PREFIX_RE.sub("", basename).lstrip("/\\")
-        if basename and basename not in (".", "..", "<redacted>", "[REDACTED]"):
+        basename = _safe_basename_from_normalized_path(normalized)
+        if basename is not None:
             return basename
     raw_label = record.get("label")
     if isinstance(raw_label, str) and raw_label.strip():
         label_norm = raw_label.strip().replace("\\", "/")
         if "/" in label_norm:
-            label_base = PurePosixPath(label_norm).name
-            if label_base and label_base not in (".", ".."):
+            label_base = _safe_basename_from_normalized_path(label_norm)
+            if label_base is not None:
                 return label_base
-        return raw_label.strip()
+            return fallback
+        cleaned_label = label_norm
+        if _WINDOWS_DRIVE_PREFIX_RE.match(cleaned_label):
+            cleaned_label = _WINDOWS_DRIVE_PREFIX_RE.sub("", cleaned_label).lstrip("/\\")
+        if cleaned_label in _UNSAFE_CONTEXTUAL_NAMES:
+            return fallback
+        return cleaned_label
     return fallback
 
 

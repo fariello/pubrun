@@ -923,3 +923,219 @@ class TestExecutableAndDirectoryFingerprintShareSafety:
         rep = check_manifest_share_safe(manifest, identity=ctx)
         assert rep.safe is True, f"false positive for {target_field}={enum_value!r}: {rep.findings}"
         assert not any(f.rule_id == "identity_username" for f in rep.findings)
+
+
+class TestRedactedValueAllowlistAndLegacyEnvDict:
+    def test_is_safe_redacted_value_strict_allowlist_and_null_fields(self) -> None:
+        assert ss_mod._is_safe_redacted_value({"representation": "redacted"}) is True
+        assert (
+            ss_mod._is_safe_redacted_value(
+                {"representation": "unavailable", "value": None}
+            )
+            is True
+        )
+        assert (
+            ss_mod._is_safe_redacted_value(
+                {
+                    "representation": "suppressed",
+                    "value": None,
+                    "hash": None,
+                    "hash_algorithm": None,
+                    "hash_value": None,
+                }
+            )
+            is True
+        )
+        assert (
+            ss_mod._is_safe_redacted_value(
+                {"representation": "redacted", "raw": "secret"}
+            )
+            is False
+        )
+        assert (
+            ss_mod._is_safe_redacted_value(
+                {"representation": "redacted", "hash_algorithm": "sha256"}
+            )
+            is False
+        )
+
+    def test_manifest_rejects_extra_key_and_hash_algorithm_and_accepts_unavailable(
+        self,
+    ) -> None:
+        # {"representation": "unavailable", "value": None} is accepted.
+        m_ok = _safe_manifest()
+        m_ok["process"]["user"]["username"] = {
+            "representation": "unavailable",
+            "value": None,
+        }
+        rep_ok = check_manifest_share_safe(m_ok)
+        assert rep_ok.safe is True, rep_ok.findings
+
+        # Extra key {"representation": "redacted", "raw": "secret"} rejected without echo.
+        secret_val = _fake_tok("sec_", "x", 12)
+        m_extra = _safe_manifest()
+        m_extra["process"]["user"]["username"] = {
+            "representation": "redacted",
+            "raw": secret_val,
+        }
+        rep_extra = check_manifest_share_safe(m_extra)
+        assert rep_extra.safe is False
+        assert any(
+            f.location == "process.user.username"
+            and f.rule_id == "unredacted_manifest_field"
+            for f in rep_extra.findings
+        )
+        _assert_no_raw_echo(rep_extra, secret_val)
+
+        # Non-null hash_algorithm rejected without echo.
+        m_alg = _safe_manifest()
+        m_alg["process"]["user"]["username"] = {
+            "representation": "redacted",
+            "hash_algorithm": "sha256",
+        }
+        rep_alg = check_manifest_share_safe(m_alg)
+        assert rep_alg.safe is False
+        assert any(
+            f.location == "process.user.username"
+            and f.rule_id == "unredacted_manifest_field"
+            for f in rep_alg.findings
+        )
+        _assert_no_raw_echo(rep_alg, "sha256")
+
+    def test_identity_context_extracts_from_legacy_dict_environment_variables(
+        self,
+    ) -> None:
+        lin_home = _linux_home("leguser1")
+        win_home = _win_home("leguser2")
+        manifest: Dict[str, Any] = {
+            "environment": {
+                "variables": {
+                    "HOME": lin_home,
+                    "USER": "leguser1",
+                    "HOSTNAME": "leg-node-01.cluster.example",
+                    "USERPROFILE": {"representation": "plain", "value": win_home},
+                    "LOGNAME": {"representation": "plain", "value": "leguser2"},
+                    "SLURM_SUBMIT_HOST": {
+                        "representation": "plain",
+                        "value": "submit-02.cluster.example",
+                    },
+                    "API_TOKEN": {"representation": "redacted"},
+                }
+            }
+        }
+        ctx = IdentityContext.from_manifest_and_runtime(manifest, include_runtime=False)
+        assert lin_home in ctx.home_dirs
+        assert win_home in ctx.home_dirs
+        assert "leguser1" in ctx.usernames
+        assert "leguser2" in ctx.usernames
+        assert "leg-node-01.cluster.example" in ctx.hostnames
+        assert "leg-node-01" in ctx.hostnames
+        assert "submit-02.cluster.example" in ctx.hostnames
+        assert "submit-02" in ctx.hostnames
+
+    def test_legacy_dict_environment_variables_structural_validation_no_echo(
+        self,
+    ) -> None:
+        # Clean legacy dict passes.
+        m_clean = _safe_manifest()
+        m_clean["environment"]["variables"] = {
+            "OMP_NUM_THREADS": "4",
+            "CUSTOM_PLAIN": {"representation": "plain", "value": "ok"},
+            "HOME": {"representation": "redacted"},
+            "API_TOKEN": {"representation": "unavailable", "value": None},
+        }
+        rep_clean = check_manifest_share_safe(m_clean)
+        assert rep_clean.safe is True, rep_clean.findings
+
+        # Unredacted secret, identifying var, hashed var, non-null hash_algorithm,
+        # and unsafe key name all fail closed without echoing raw values or unsafe keys.
+        home_val = _linux_home("dictuser9")
+        tok_val = _fake_tok("ghp_", "z", 22)
+        unsafe_key = f"API_TOKEN_{home_val}"
+        identity = IdentityContext(
+            home_dirs=(home_val,),
+            usernames=("dictuser9",),
+        )
+        m_bad = _safe_manifest()
+        m_bad["environment"]["variables"] = {
+            "HOME": home_val,
+            "API_TOKEN": {"representation": "redacted", "raw": tok_val},
+            "MY_HASHED": {
+                "representation": "hashed",
+                "hash_algorithm": "sha256",
+                "hash_value": "a" * 64,
+            },
+            "MY_ALG": {
+                "representation": "plain",
+                "value": "1",
+                "hash_algorithm": "sha256",
+            },
+            unsafe_key: tok_val,
+        }
+        rep_bad = check_manifest_share_safe(m_bad, identity=identity)
+        assert rep_bad.safe is False
+        locs = {
+            f.location
+            for f in rep_bad.findings
+            if f.rule_id == "unredacted_env_var"
+        }
+        assert "environment.variables.HOME" in locs
+        assert "environment.variables.API_TOKEN" in locs
+        assert "environment.variables.MY_HASHED" in locs
+        assert "environment.variables.MY_ALG" in locs
+        assert "environment.variables.<redacted-key>" in locs
+        _assert_no_raw_echo(rep_bad, home_val, tok_val, unsafe_key, "dictuser9")
+
+
+class TestTupleTraversalAndStrictJsonlSplitting:
+    def test_in_memory_tuple_and_nested_secret_key_tuple_detected_without_echo(
+        self,
+    ) -> None:
+        home_val = _linux_home("tupuser")
+        tok_val = _fake_tok("ghp_", "t", 24)
+        identity = IdentityContext(home_dirs=(home_val,), usernames=("tupuser",))
+        doc: Dict[str, Any] = {
+            "items": (f"{home_val}/data.csv", ("nested", tok_val)),
+            "api_key": ({f"path_{home_val}": "v"}, f"{home_val}/secret"),
+        }
+        rep = check_json_document_share_safe(doc, identity=identity)
+        assert rep.safe is False
+        rules = {f.rule_id for f in rep.findings}
+        assert "home_path" in rules
+        assert "github_token" in rules
+        assert "unredacted_secret_key" in rules
+        assert "key_home_path" in rules
+        assert any(f.location == "items[0]" for f in rep.findings)
+        assert any(f.location == "items[1][1]" for f in rep.findings)
+        assert any(f.location == "api_key[0].<redacted-key>" for f in rep.findings)
+        _assert_no_raw_echo(rep, home_val, tok_val, "tupuser")
+
+    def test_jsonl_strict_newline_splitting_preserves_unicode_line_separators(
+        self,
+    ) -> None:
+        clean_line = '{"event":"note","text":"a\u2028b\u2029c\u0085d"}\r\n'
+        rep_clean = check_bundle_members_share_safe(
+            {"runs/r1/events.jsonl": clean_line.encode("utf-8")}
+        )
+        assert rep_clean.safe is True, rep_clean.findings
+
+        home_val = _linux_home("u2028user")
+        tok_val = _fake_tok("ghp_", "u", 24)
+        leaky_line = (
+            '{"event":"note","text":"prefix\u2028'
+            + home_val
+            + '/f\u2029'
+            + tok_val
+            + '\u0085suffix"}\r\n'
+        )
+        rep_leaky = check_bundle_members_share_safe(
+            {"runs/r1/events.jsonl": leaky_line.encode("utf-8")},
+            identity=IdentityContext(home_dirs=(home_val,), usernames=("u2028user",)),
+        )
+        assert rep_leaky.safe is False
+        rules = {f.rule_id for f in rep_leaky.findings}
+        assert "invalid_jsonl" not in rules
+        assert "home_path" in rules
+        assert "github_token" in rules
+        assert all(f.location.startswith("line:1:") for f in rep_leaky.findings)
+        _assert_no_raw_echo(rep_leaky, home_val, tok_val, "u2028user")

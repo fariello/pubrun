@@ -1311,3 +1311,193 @@ def test_export_with_remote_url_sensitive_keys_regex_succeeds_and_validates_sche
         archived_mf = json.loads(zf.read(f"runs/{run_id}/manifest.json").decode("utf-8"))
     jsonschema.validate(instance=archived_mf, schema=_MANIFEST_SCHEMA)
     assert archived_mf["git"]["remote_url"] == {"representation": "redacted"}
+
+
+def test_verify_bundle_catches_corrupt_deflate_zlib_error(tmp_path: Path) -> None:
+    import zlib
+
+    corrupt_zip = tmp_path / "corrupt_deflate.zip"
+    payload = b"hello world " * 400
+    with zipfile.ZipFile(corrupt_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("bundle_manifest.json", payload)
+
+    raw = bytearray(corrupt_zip.read_bytes())
+    # Locate the compressed data right after the local file header (30 + filename_len + extra_len).
+    fname_len = int.from_bytes(raw[26:28], "little")
+    extra_len = int.from_bytes(raw[28:30], "little")
+    data_start = 30 + fname_len + extra_len
+    # Overwrite the start of the DEFLATE stream with invalid block type 3 (0b110) bytes.
+    raw[data_start : data_start + 8] = b"\x06\xff\xff\xff\xff\xff\xff\xff"
+    corrupt_zip.write_bytes(bytes(raw))
+
+    # Confirm the fixture genuinely triggers zlib.error when read directly.
+    with zipfile.ZipFile(corrupt_zip, "r") as zf:
+        with pytest.raises(zlib.error):
+            zf.read("bundle_manifest.json")
+
+    vres = verify_bundle(corrupt_zip)
+    assert isinstance(vres, BundleVerifyResult)
+    assert vres.valid is False
+    assert vres.share_safe is False
+    assert any("Corrupt or unreadable zip archive" in err for err in vres.errors)
+
+
+def test_verify_bundle_handles_nul_byte_path_without_raising(tmp_path: Path) -> None:
+    bad_path = Path(str(tmp_path / "archive") + "\x00.zip")
+    vres = verify_bundle(bad_path)
+    assert isinstance(vres, BundleVerifyResult)
+    assert vres.valid is False
+    assert vres.share_safe is False
+    assert len(vres.errors) == 1
+    assert "Unable to stat archive file" in vres.errors[0]
+
+
+def test_export_targz_clamps_mtime_above_uint32_and_rejects_extreme_timestamp(
+    tmp_path: Path,
+) -> None:
+    run_id = "20261128_180000_ts000001"
+    run_dir = tmp_path / "run_ts"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=False,
+        include_disallowed=False,
+    )
+
+    out_targz = tmp_path / "future_mtime.tar.gz"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_targz,
+            format="tar.gz",
+            ro_crate=False,
+            created_at_utc=4300000000.0,
+        ),
+    )
+    assert res.share_safe is True
+    raw_hdr = out_targz.read_bytes()[:10]
+    assert int.from_bytes(raw_hdr[4:8], "little") == 0xFFFFFFFF
+    vres = verify_bundle(out_targz)
+    assert vres.valid is True, vres.errors
+
+    with pytest.raises(ValueError, match="timestamp"):
+        export_bundle(
+            [run_dir],
+            BundleExportOptions(
+                output_path=tmp_path / "extreme.tar.gz",
+                format="tar.gz",
+                created_at_utc=1e15,
+            ),
+        )
+
+
+def test_verify_bundle_rejects_concatenated_gzip_fname_in_member_two_and_bounds_bomb(
+    tmp_path: Path,
+) -> None:
+    # Build two valid tar.gz members: member 1 clean (no FNAME), member 2 with FNAME set.
+    tar_buf1 = io.BytesIO()
+    with tarfile.open(fileobj=tar_buf1, mode="w", format=tarfile.PAX_FORMAT) as tf:
+        ti = tarfile.TarInfo(name="bundle_manifest.json")
+        body = b'{"schema_version":"1.0"}\n'
+        ti.size = len(body)
+        ti.mode = 0o644
+        ti.uid = 0
+        ti.gid = 0
+        ti.uname = ""
+        ti.gname = ""
+        tf.addfile(ti, io.BytesIO(body))
+
+    m1 = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=m1, mtime=0) as gz:
+        gz.write(tar_buf1.getvalue())
+
+    m2 = io.BytesIO()
+    with gzip.GzipFile(filename="leaked_host_name.tar", mode="wb", fileobj=m2, mtime=0) as gz:
+        gz.write(b"\x00" * 1024)
+
+    concat_path = tmp_path / "concat_fname.tar.gz"
+    concat_path.write_bytes(m1.getvalue() + m2.getvalue())
+
+    hdr_errors = export_mod._inspect_gzip_header(concat_path)
+    assert any(
+        "Gzip header embeds FNAME filename metadata (flags & 0x08 is set)" in e
+        for e in hdr_errors
+    )
+
+    vres = verify_bundle(concat_path)
+    assert vres.valid is False
+    assert any("FNAME" in e for e in vres.errors)
+
+    # Valid concatenated member with trailing NUL padding passes _inspect_gzip_header.
+    clean_m2 = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=clean_m2, mtime=0) as gz:
+        gz.write(b"\x00" * 512)
+    nul_padded = tmp_path / "clean_nul_padded.tar.gz"
+    nul_padded.write_bytes(m1.getvalue() + clean_m2.getvalue() + b"\x00" * 64)
+    assert export_mod._inspect_gzip_header(nul_padded) == []
+
+    # Oversized gzip bomb is bounded by stream_cap without raising.
+    bomb_path = tmp_path / "raw_gzip_bomb.tar.gz"
+    with open(bomb_path, "wb") as raw_bomb:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_bomb, mtime=0) as gz:
+            gz.write(b"\x00" * (2 * 1024 * 1024))
+
+    bomb_hdr_errors = export_mod._inspect_gzip_header(bomb_path, stream_cap=4096)
+    assert any("max_uncompressed_bytes" in e for e in bomb_hdr_errors)
+
+    bomb_vres = verify_bundle(bomb_path, max_uncompressed_bytes=4096, max_members=10)
+    assert bomb_vres.valid is False
+    assert any("max_uncompressed_bytes" in e for e in bomb_vres.errors)
+
+
+def test_export_refuses_dangling_symlink_at_explicit_and_default_output_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_id = "20261128_180000_dsym0001"
+    run_dir = tmp_path / "run_dsym"
+    _populate_run_dir(
+        run_dir,
+        _make_schema_valid_manifest(run_id),
+        include_logs=False,
+        include_disallowed=False,
+    )
+
+    missing_target = tmp_path / "does_not_exist.zip"
+    explicit_link = tmp_path / "explicit_dangling.zip"
+    default_name = default_bundle_filename([run_id], "zip")
+    default_link = tmp_path / default_name
+    try:
+        os.symlink(missing_target, explicit_link)
+        os.symlink(missing_target, default_link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not supported in this environment")
+
+    assert not explicit_link.exists()
+    assert explicit_link.is_symlink()
+    with pytest.raises(FileExistsError):
+        export_bundle(
+            [run_dir],
+            BundleExportOptions(
+                output_path=explicit_link,
+                force=False,
+                created_at_utc=1732800000.0,
+            ),
+        )
+    assert explicit_link.is_symlink()
+    assert not missing_target.exists()
+
+    monkeypatch.chdir(tmp_path)
+    assert not default_link.exists()
+    assert default_link.is_symlink()
+    with pytest.raises(FileExistsError):
+        export_bundle(
+            [run_dir],
+            BundleExportOptions(
+                output_path=None,
+                force=False,
+                created_at_utc=1732800000.0,
+            ),
+        )
+    assert default_link.is_symlink()
+    assert not missing_target.exists()

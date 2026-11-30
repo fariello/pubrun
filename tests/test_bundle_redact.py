@@ -994,3 +994,180 @@ class TestExecutableAndDirectoryFingerprintRedaction:
         rep = check_manifest_share_safe(redacted, identity=identity)
         assert rep.safe is True, rep.findings
         jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+
+
+class TestRedactedValueAllowlistAndLegacyEnvDictRedaction:
+    def test_redact_manifest_replaces_extra_key_and_hash_algorithm_redacted_values(
+        self,
+    ) -> None:
+        raw = _rich_unredacted_manifest()
+        extra_secret = _fake_tok("raw_", "q", 16)
+        raw["process"]["user"]["username"] = {
+            "representation": "redacted",
+            "raw": extra_secret,
+        }
+        raw["git"]["remote_url"] = {
+            "representation": "redacted",
+            "hash_algorithm": "sha256",
+        }
+        raw["environment"]["variables"].extend(
+            [
+                {
+                    "name": "EXTRA_SECRET_TOKEN",
+                    "value": {"representation": "redacted", "raw": extra_secret},
+                    "source": "process",
+                },
+                {
+                    "name": "ALG_ONLY_VAR",
+                    "value": {
+                        "representation": "redacted",
+                        "hash_algorithm": "sha256",
+                    },
+                    "source": "process",
+                },
+                {
+                    "name": "UNAVAIL_VAR",
+                    "value": {"representation": "unavailable", "value": None},
+                    "source": "process",
+                },
+            ]
+        )
+
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
+
+        assert redacted["process"]["user"]["username"] == {"representation": "redacted"}
+        assert redacted["git"]["remote_url"] == {"representation": "redacted"}
+        env_by_name = {
+            e["name"]: e["value"] for e in redacted["environment"]["variables"]
+        }
+        assert env_by_name["EXTRA_SECRET_TOKEN"] == {"representation": "redacted"}
+        assert env_by_name["ALG_ONLY_VAR"] == {"representation": "redacted"}
+        assert env_by_name["UNAVAIL_VAR"] == {
+            "representation": "unavailable",
+            "value": None,
+        }
+        assert extra_secret not in json.dumps(redacted)
+
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+
+    def test_redact_manifest_handles_legacy_dict_environment_variables(self) -> None:
+        home = _linux_home("legreduser")
+        tok = _fake_tok("ghp_", "m", 24)
+        raw = _rich_unredacted_manifest(username="legreduser")
+        raw["environment"]["variables"] = {
+            "HOME": home,
+            "USER": "legreduser",
+            "API_TOKEN": tok,
+            "DB_PASSWORD": {"representation": "redacted", "raw": "leaked_pw"},
+            "OMP_NUM_THREADS": "4",
+            "CUSTOM_URI": f"postgres://legreduser:pw@db.example/prod {home}/cfg",
+            "CUSTOM_PLAIN_OBJ": {
+                "representation": "plain",
+                "value": f"workdir={home}/exp",
+            },
+            "CUSTOM_HASHED": {
+                "representation": "hashed",
+                "hash_algorithm": "sha256",
+                "hash_value": "b" * 64,
+            },
+            "CUSTOM_UNAVAIL": {"representation": "unavailable", "value": None},
+            "CUSTOM_INT": 42,
+            "CUSTOM_NONE": None,
+        }
+
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        assert home in identity.home_dirs
+        assert "legreduser" in identity.usernames
+
+        redacted, counts = redact_manifest_for_bundle(raw, identity=identity)
+        env_vars = redacted["environment"]["variables"]
+        assert counts.get("environment", 0) > 0
+        assert env_vars["HOME"] == {"representation": "redacted"}
+        assert env_vars["USER"] == {"representation": "redacted"}
+        assert env_vars["API_TOKEN"] == {"representation": "redacted"}
+        assert env_vars["DB_PASSWORD"] == {"representation": "redacted"}
+        assert env_vars["OMP_NUM_THREADS"] == "4"
+        assert home not in env_vars["CUSTOM_URI"]
+        assert "legreduser" not in env_vars["CUSTOM_URI"]
+        assert env_vars["CUSTOM_PLAIN_OBJ"] == {
+            "representation": "plain",
+            "value": f"workdir={REDACTED}/exp",
+        }
+        assert env_vars["CUSTOM_HASHED"] == {"representation": "redacted"}
+        assert env_vars["CUSTOM_UNAVAIL"] == {
+            "representation": "unavailable",
+            "value": None,
+        }
+        assert env_vars["CUSTOM_INT"] == {"representation": "redacted"}
+        assert env_vars["CUSTOM_NONE"] is None
+
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+
+
+class TestTupleRedactionAndStrictJsonlSplitting:
+    def test_redact_in_memory_tuples_and_nested_secret_keys(self) -> None:
+        home = _linux_home("tupreduser")
+        tok = _fake_tok("ghp_", "r", 24)
+        identity = IdentityContext(home_dirs=(home,), usernames=("tupreduser",))
+        raw_doc: Dict[str, Any] = {
+            "entries": (
+                f"{home}/work/file.txt",
+                ("inner", tok, '{"password": "raw_inline_pw"}', {"api_token": "raw_secret_val"}),
+            ),
+            "secret_key": (f"{home}/private", "raw"),
+        }
+
+        redacted = redact_json_document_for_bundle(raw_doc, identity=identity)
+        assert isinstance(redacted["entries"], list)
+        assert isinstance(redacted["entries"][1], list)
+        assert redacted["entries"][0] == f"{REDACTED}/work/file.txt"
+        assert redacted["entries"][1][1] == REDACTED
+        assert "raw_inline_pw" not in redacted["entries"][1][2]
+        assert redacted["entries"][1][3]["api_token"] == "[REDACTED]"
+        assert redacted["secret_key"] == "[REDACTED]"
+        serialized = json.dumps(redacted)
+        assert home not in serialized
+        assert tok not in serialized
+        assert "raw_inline_pw" not in serialized
+        assert "raw_secret_val" not in serialized
+
+        rep = check_json_document_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+
+    def test_redact_events_jsonl_preserves_unicode_line_separators(self) -> None:
+        home = _linux_home("jsepreduser")
+        tok = _fake_tok("ghp_", "j", 24)
+        identity = IdentityContext(home_dirs=(home,), usernames=("jsepreduser",))
+
+        clean_raw = '{"event":"ok","msg":"line1\u2028line2\u2029line3\u0085end"}\r\n'
+        clean_out = redact_events_jsonl_for_bundle(clean_raw, identity=identity)
+        clean_parsed = json.loads(clean_out.strip())
+        assert clean_parsed["msg"] == "line1\u2028line2\u2029line3\u0085end"
+        rep_clean = check_bundle_members_share_safe(
+            {"runs/r1/events.jsonl": clean_out.encode("utf-8")},
+            identity=identity,
+        )
+        assert rep_clean.safe is True, rep_clean.findings
+
+        leaky_raw = (
+            '{"event":"leak","msg":"a\u2028'
+            + home
+            + '/x\u2029'
+            + tok
+            + '\u0085b"}\r\n'
+        )
+        leaky_out = redact_events_jsonl_for_bundle(leaky_raw, identity=identity)
+        leaky_parsed = json.loads(leaky_out.strip())
+        assert "\u2028" in leaky_parsed["msg"]
+        assert "\u2029" in leaky_parsed["msg"]
+        assert "\u0085" in leaky_parsed["msg"]
+        assert home not in leaky_out
+        assert tok not in leaky_out
+        rep_leaky = check_bundle_members_share_safe(
+            {"runs/r1/events.jsonl": leaky_out.encode("utf-8")},
+            identity=identity,
+        )
+        assert rep_leaky.safe is True, rep_leaky.findings
