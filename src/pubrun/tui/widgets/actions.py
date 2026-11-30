@@ -279,7 +279,8 @@ class ActionsPanel(Vertical):
                     yield Label("RUN MANAGEMENT", classes="panel-card-title")
                     yield Label("Archive / Compress Run Folder:", classes="info-label")
                     yield Static(
-                        "Packs current run folder into <output_dir>/archive/<run_id>.zip.",
+                        "Creates a local, unredacted backup at <output_dir>/archive/<run_id>.zip. "
+                        "It is not share-safe: use 'pubrun bundle' to export a redacted copy.",
                         id="lbl-archive-dest",
                         classes="info-value",
                     )
@@ -412,12 +413,20 @@ class ActionsPanel(Vertical):
                     if is_redacted:
                         msg += " Remember to supply [REDACTED] arguments before running."
                     self.app.notify(msg, severity="warning")
+            else:
+                self.app.notify(
+                    "No rerun command is recorded for this run.",
+                    severity="warning",
+                )
 
         elif event.button.id in ("btn-copy-md", "btn-copy-latex"):
             if self.run_info is None:
                 return
             if not self.raw_manifest:
-                self.app.notify("Citations not available.", severity="error")
+                self.app.notify(
+                    "Citations need this run's manifest.json, which is missing or unreadable. A run writes it when it finishes.",
+                    severity="error",
+                )
                 return
             try:
                 path = Path(self.run_info.run_dir) / "manifest.json"

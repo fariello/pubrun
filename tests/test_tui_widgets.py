@@ -277,7 +277,9 @@ class TestAppWiring:
             assert logs.run_dir is None
             assert logs.log_files == []
             assert select_log.value == _SELECT_EMPTY_VALUE
-            assert _log_lines(log_area) == []
+            assert _log_lines(log_area) == [
+                "Select a run from the sidebar to view its console and event logs."
+            ]
             assert resources.run_info is None
             assert (
                 str(app.query_one("#resources-body").render())
@@ -302,7 +304,9 @@ class TestAppWiring:
             assert logs.run_dir is None
             assert logs.log_files == []
             assert select_log.value == _SELECT_EMPTY_VALUE
-            assert _log_lines(log_area) == []
+            assert _log_lines(log_area) == [
+                "Select a run from the sidebar to view its console and event logs."
+            ]
             assert resources.run_info is None
             assert (
                 str(app.query_one("#resources-body").render())
@@ -587,7 +591,13 @@ class TestActionsCitations:
             panel.query_one("#btn-copy-latex", Button).press()
             await pilot.pause()
 
-            assert notes == [("Citations not available.", "error")]
+            assert notes == [
+                (
+                    "Citations need this run's manifest.json, which is missing or unreadable. "
+                    "A run writes it when it finishes.",
+                    "error",
+                )
+            ]
 
         _run_app(runs, _body, monkeypatch)
 
@@ -2395,3 +2405,306 @@ class TestTuiSecurityAndMarkupHardening:
                 assert "stdout.log" in zf.namelist()
 
         _run_app(runs, _body, monkeypatch)
+
+
+# --------------------------------------------------------------------------- #
+# 499yzi: Self-documentation labels, warnings, empty states, and help
+# --------------------------------------------------------------------------- #
+
+
+class TestTuiSelfDocumentation:
+    """Behavioral checks for ConfigPanel, ActionsPanel, RunDetailsView, LogViewer, and help."""
+
+    def test_config_panel_labels_hints_bracketed_keys_and_console_mode_save(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.widgets.config import _SELECT_OPTIONS
+
+        monkeypatch.chdir(tmp_path)
+        runs = tmp_path / "runs"
+
+        expected_console_options = [
+            ("Off (do not capture stdout/stderr)", "off"),
+            ("Basic (copy stdout/stderr to log files)", "basic"),
+            ("Standard (Basic plus UTC timestamps; needed by pubrun combined)", "standard"),
+            ("Deep (same as Standard for now)", "deep"),
+        ]
+        assert _SELECT_OPTIONS["cfg-console-mode"] == expected_console_options
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-config")
+            panel = app.query_one("#config-view", ConfigPanel)
+
+            auto_start_label = str(panel.query_one("#cfg-auto-start", Checkbox).label)
+            assert "[core].auto_start" in auto_start_label
+            assert "[imports].mode" in auto_start_label
+            assert "Legacy" in auto_start_label
+
+            imports_hint = str(panel.query_one("#cfg-imports-mode-hint").render())
+            assert "[imports].mode takes precedence over [core].auto_start." in imports_hint
+            assert "No Auto-Start or Minimal" in imports_hint
+
+            console_hint = str(panel.query_one("#cfg-console-mode-hint").render())
+            assert (
+                console_hint
+                == "The Full import mode captures console output even when this is Off."
+            )
+
+            regex_hint = str(panel.query_one("#cfg-sensitive-regex-hint").render())
+            assert "Python regular expression" in regex_hint
+            assert "(?i)" in regex_hint
+            assert "An empty pattern masks every value." in regex_hint
+
+            advanced_note = str(panel.query_one("#cfg-advanced-note").render())
+            assert "[capture.*]" in advanced_note
+            assert "[resources]" in advanced_note
+            assert ".pubrun.toml" in advanced_note
+            assert "pubrun show config" in advanced_note
+
+            # Saving preserves the underlying console.capture_mode TOML value.
+            panel.query_one("#cfg-console-mode", Select).value = "standard"
+            await pilot.pause()
+            panel.save_settings()
+            await pilot.pause()
+
+            saved = tomllib.loads((tmp_path / ".pubrun.toml").read_text(encoding="utf-8"))
+            assert saved["console"]["capture_mode"] == "standard"
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_actions_archive_warning_and_missing_rerun_copy_toast(self, tmp_path, monkeypatch):
+        runs = tmp_path / "runs"
+        no_rerun_dir = _write_run(
+            runs,
+            "norun001",
+            extra={"invocation": {"script": {"basename": "train.py"}}},
+        )
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-actions")
+            panel = app.query_one("#actions-view", ActionsPanel)
+
+            archive_desc = str(panel.query_one("#lbl-archive-dest").render())
+            assert "unredacted" in archive_desc
+            assert "<output_dir>/archive/<run_id>.zip" in archive_desc
+            assert "pubrun bundle" in archive_desc
+
+            panel.display_run(RunInfo(no_rerun_dir))
+            await pilot.pause()
+            assert panel.rerun_command is None
+
+            notes.clear()
+            panel.query_one("#btn-copy-rerun", Button).press()
+            await pilot.pause()
+            assert notes == [("No rerun command is recorded for this run.", "warning")]
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_details_onboarding_and_table_empty_states(self, tmp_path, monkeypatch):
+        from textual.widgets import DataTable
+
+        # 1. Zero-run onboarding mentions pubrun exec -- <command> and hides table empty states.
+        empty_runs = tmp_path / "empty_runs"
+
+        async def _empty_body(app, pilot, notes):
+            await pilot.pause()
+            gen = _general_text(app)
+            assert "=== NO RUNS FOUND ===" in gen
+            assert "pubrun exec -- <command>" in gen
+            details = app.query_one("#details-view", RunDetailsView)
+            assert details.query_one("#pkg-empty-state").display is False
+            assert details.query_one("#sub-empty-state").display is False
+
+        _run_app(empty_runs, _empty_body, monkeypatch)
+
+        # 2. All packages and subprocesses empty-state branches and lock-only hiding.
+        runs = tmp_path / "runs"
+        suppressed_dir = _write_run(
+            runs,
+            "pkgsup01",
+            age=10,
+            extra={
+                "packages": {
+                    "records": [],
+                    "capture_state": {"status": "suppressed"},
+                },
+                "subprocesses": [],
+            },
+        )
+        exec_dir = _write_run(
+            runs,
+            "pkgexe01",
+            age=20,
+            extra={
+                "packages": {
+                    "records": [],
+                    "capture_state": {
+                        "status": "suppressed",
+                        "detail": "non-Python exec wrapper",
+                    },
+                },
+                "subprocesses": [],
+            },
+        )
+        plain_empty_dir = _write_run(
+            runs,
+            "pkgemp01",
+            age=30,
+            extra={
+                "packages": {"records": [], "capture_state": "malformed"},
+                "subprocesses": [],
+            },
+        )
+        populated_dir = _write_run(
+            runs,
+            "pkgpop01",
+            age=40,
+            extra={
+                "packages": {
+                    "records": [
+                        {"name": "numpy", "version": "1.26.4", "editable": False},
+                    ],
+                    "capture_state": {"status": "complete"},
+                },
+                "subprocesses": [
+                    {
+                        "argv": ["echo", "ok"],
+                        "started_at_utc": time.time() - 5,
+                        "elapsed_seconds": 0.1,
+                        "duration_clock": "monotonic",
+                        "exit_code": 0,
+                    }
+                ],
+            },
+        )
+        lock_only_dir = runs / "pubrun-lockonly"
+        lock_only_dir.mkdir(parents=True)
+        (lock_only_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "pid": 999999,
+                    "run_id": "lockonly",
+                    "script": "live.py",
+                    "hostname": "elsewhere-host",
+                    "started_at_utc": time.time(),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            details = app.query_one("#details-view", RunDetailsView)
+            pkg_table = details.query_one("#packages-table", DataTable)
+            sub_table = details.query_one("#subprocesses-table", DataTable)
+            pkg_empty = details.query_one("#pkg-empty-state")
+            sub_empty = details.query_one("#sub-empty-state")
+
+            # Capture-off suppressed run
+            details.display_run(RunInfo(suppressed_dir))
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert pkg_empty.display is True
+            assert (
+                str(pkg_empty.render())
+                == 'No packages recorded: package capture was off for this run ([capture.packages].mode = "off").'
+            )
+            assert sub_table.row_count == 0
+            assert sub_empty.display is True
+            assert str(sub_empty.render()) == "No child subprocesses recorded for this run."
+
+            # pubrun exec suppressed run
+            details.display_run(RunInfo(exec_dir))
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert pkg_empty.display is True
+            assert (
+                str(pkg_empty.render())
+                == "No Python packages are recorded for a 'pubrun exec' run."
+            )
+
+            # Plain empty records (including non-dict capture_state guard)
+            details.display_run(RunInfo(plain_empty_dir))
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert pkg_empty.display is True
+            assert str(pkg_empty.render()) == "No packages recorded for this run."
+
+            # Populated run hides both empty states
+            details.display_run(RunInfo(populated_dir))
+            await pilot.pause()
+            assert pkg_table.row_count == 1
+            assert pkg_empty.display is False
+            assert sub_table.row_count == 1
+            assert sub_empty.display is False
+
+            # Search with no match shows literal search text, including '[/]' without MarkupError
+            search_input = details.query_one("#pkg-search", Input)
+            search_input.value = "does-not-exist"
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert pkg_empty.display is True
+            assert str(pkg_empty.render()) == "No packages match 'does-not-exist'."
+
+            search_input.value = "[/]"
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert pkg_empty.display is True
+            assert str(pkg_empty.render()) == "No packages match '[/]'."
+
+            # Clearing search restores rows and hides empty state
+            search_input.value = ""
+            await pilot.pause()
+            assert pkg_table.row_count == 1
+            assert pkg_empty.display is False
+
+            # Switching from an empty-state run to a lock-only run hides both empty states
+            details.display_run(RunInfo(suppressed_dir))
+            await pilot.pause()
+            assert pkg_empty.display is True
+            assert sub_empty.display is True
+
+            details.display_run(RunInfo(lock_only_dir))
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert sub_table.row_count == 0
+            assert pkg_empty.display is False
+            assert sub_empty.display is False
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_log_viewer_no_run_hint_and_keybind_help_navigation_keys(self, tmp_path, monkeypatch):
+        from pubrun.tui.app import KeybindHelpModal
+
+        # 1. Launch with no runs: LogViewer shows the hint immediately on mount.
+        empty_runs = tmp_path / "empty_runs"
+        expected_hint = "Select a run from the sidebar to view its console and event logs."
+
+        async def _empty_body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-logs")
+            viewer = app.query_one("#logs-view", LogViewer)
+            log_area = viewer.query_one("#log-content-area", RichLog)
+            assert _log_lines(log_area) == [expected_hint]
+
+            # Explicit clear() also leaves the hint in place.
+            viewer.clear()
+            await pilot.pause()
+            assert _log_lines(log_area) == [expected_hint]
+
+        _run_app(empty_runs, _empty_body, monkeypatch)
+
+        # 2. '?' opens KeybindHelpModal with run-list and focus navigation keys.
+        runs = tmp_path / "runs"
+        _write_run(runs, "help0001")
+
+        async def _help_body(app, pilot, notes):
+            await pilot.pause()
+            await pilot.press("?")
+            modal = await _wait_for_modal(app, pilot, KeybindHelpModal, "#dialog-message")
+            help_text = str(modal.query_one("#dialog-message").render())
+            assert "Up/Down" in help_text
+            assert "Enter" in help_text
+            assert "Tab" in help_text
+            assert "Shift+Tab" in help_text
+
+        _run_app(runs, _help_body, monkeypatch)

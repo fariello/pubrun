@@ -256,11 +256,16 @@ class RunDetailsView(Vertical):
             with TabPane("Python & Packages", id="pane-packages"):
                 with Vertical():
                     yield Input(placeholder="Search packages...", id="pkg-search")
+                    yield Static("", id="pkg-empty-state", classes="info-value")
                     yield DataTable(id="packages-table")
             with TabPane("Subprocesses", id="pane-subprocesses"):
+                yield Static("", id="sub-empty-state", classes="info-value")
                 yield DataTable(id="subprocesses-table")
 
     def on_mount(self) -> None:
+        self.query_one("#pkg-empty-state", Static).display = False
+        self.query_one("#sub-empty-state", Static).display = False
+
         # Setup Packages table with narrow-terminal-friendly widths
         pkg_table = self.query_one("#packages-table", DataTable)
         pkg_table.add_column("Package Name", width=22)
@@ -286,6 +291,8 @@ class RunDetailsView(Vertical):
         self._hydration_report = None
         self.query_one("#packages-table", DataTable).clear()
         self.query_one("#subprocesses-table", DataTable).clear()
+        self.query_one("#pkg-empty-state", Static).display = False
+        self.query_one("#sub-empty-state", Static).display = False
         lines = [
             "[bold #cba6f7]=== NO RUNS FOUND ===[/bold #cba6f7]",
             "",
@@ -293,8 +300,9 @@ class RunDetailsView(Vertical):
             "",
             "[bold]Get started:[/]",
             "  1. Add [bold]import pubrun[/] to your Python script and run it normally.",
-            "  2. Run [bold]pubrun init[/] in your project directory to create a .pubrun.toml file.",
-            "  3. Press [bold]Ctrl+R[/] to refresh once runs appear, or press [bold]?[/] for keybindings.",
+            "  2. Or run [bold]pubrun exec -- <command>[/] to record any other program.",
+            "  3. Run [bold]pubrun init[/] in your project directory to create a .pubrun.toml file.",
+            "  4. Press [bold]Ctrl+R[/] to refresh once runs appear, or press [bold]?[/] for keybindings.",
         ]
         self.query_one("#lbl-general-info", Static).update("\n".join(lines))
 
@@ -522,10 +530,12 @@ class RunDetailsView(Vertical):
     def update_packages_pane(self, filter_text: Optional[str] = None) -> None:
         """Repopulate the dependencies table, reapplying current search text when omitted."""
         table = self.query_one("#packages-table", DataTable)
+        empty_state = self.query_one("#pkg-empty-state", Static)
         table.clear()
 
         manifest = self._active_manifest()
         if not self.run_info or not isinstance(manifest, dict):
+            empty_state.display = False
             return
 
         if filter_text is None:
@@ -537,9 +547,8 @@ class RunDetailsView(Vertical):
         packages_sec = manifest.get("packages") or {}
         records = packages_sec.get("records") if isinstance(packages_sec, dict) else []
 
-        for row_idx, (name, version, loc_str) in enumerate(
-            _filter_package_rows(records, filter_text)
-        ):
+        rows = _filter_package_rows(records, filter_text)
+        for row_idx, (name, version, loc_str) in enumerate(rows):
             table.add_row(
                 _CellText(name),
                 _CellText(version),
@@ -547,19 +556,46 @@ class RunDetailsView(Vertical):
                 key=str(row_idx),
             )
 
+        if rows:
+            empty_state.display = False
+            return
+
+        capture_state = (
+            packages_sec.get("capture_state") if isinstance(packages_sec, dict) else None
+        )
+        status = capture_state.get("status") if isinstance(capture_state, dict) else None
+        detail = capture_state.get("detail") if isinstance(capture_state, dict) else None
+
+        if filter_text and isinstance(records, list) and len(records) > 0:
+            empty_state.update(Text(f"No packages match '{filter_text}'."))
+        elif status == "suppressed" and detail == "non-Python exec wrapper":
+            empty_state.update(
+                Text("No Python packages are recorded for a 'pubrun exec' run.")
+            )
+        elif status == "suppressed":
+            empty_state.update(
+                Text(
+                    'No packages recorded: package capture was off for this run ([capture.packages].mode = "off").'
+                )
+            )
+        else:
+            empty_state.update(Text("No packages recorded for this run."))
+        empty_state.display = True
+
     def update_subprocesses_pane(self) -> None:
         """Repopulate the child subprocess execution table."""
         table = self.query_one("#subprocesses-table", DataTable)
+        empty_state = self.query_one("#sub-empty-state", Static)
         table.clear()
 
         manifest = self._active_manifest()
         if not self.run_info or not isinstance(manifest, dict):
+            empty_state.display = False
             return
 
         subprocesses = manifest.get("subprocesses", [])
-        for row_idx, (cmd, start_time, elapsed, exit_code) in enumerate(
-            _format_subprocess_rows(subprocesses)
-        ):
+        rows = _format_subprocess_rows(subprocesses)
+        for row_idx, (cmd, start_time, elapsed, exit_code) in enumerate(rows):
             table.add_row(
                 _CellText(cmd),
                 _CellText(start_time),
@@ -567,6 +603,12 @@ class RunDetailsView(Vertical):
                 _CellText(exit_code),
                 key=str(row_idx),
             )
+
+        if rows:
+            empty_state.display = False
+        else:
+            empty_state.update(Text("No child subprocesses recorded for this run."))
+            empty_state.display = True
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "pkg-search":

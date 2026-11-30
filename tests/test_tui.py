@@ -647,6 +647,10 @@ class TestTuiLayout80x24:
                 assert isinstance(app.screen, KeybindHelpModal)
                 dialog = app.screen.query_one("#dialog-container")
                 assert dialog.size.width <= 72
+                help_msg = str(app.screen.query_one("#dialog-message").render())
+                assert "Up/Down" in help_msg
+                assert "Enter" in help_msg
+                assert "Shift+Tab" in help_msg
                 app.screen.dismiss(None)
                 for _ in range(20):
                     await pilot.pause()

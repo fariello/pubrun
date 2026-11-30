@@ -74,10 +74,10 @@ _SELECT_OPTIONS: Dict[str, List[Any]] = {
         ("Minimal (API only, no auto-start or hooks)", "minimal"),
     ],
     "cfg-console-mode": [
-        ("Off", "off"),
-        ("Basic (Tee to log)", "basic"),
-        ("Standard", "standard"),
-        ("Deep", "deep"),
+        ("Off (do not capture stdout/stderr)", "off"),
+        ("Basic (copy stdout/stderr to log files)", "basic"),
+        ("Standard (Basic plus UTC timestamps; needed by pubrun combined)", "standard"),
+        ("Deep (same as Standard for now)", "deep"),
     ],
     "cfg-redact-repr": [
         ("Redacted [REDACTED]", "redacted"),
@@ -211,16 +211,31 @@ class ConfigPanel(Vertical):
             yield Label("Import Mode ([imports].mode):", classes="info-label")
             yield Select(_SELECT_OPTIONS["cfg-imports-mode"], id="cfg-imports-mode")
             yield Static(
-                "Note: [imports].mode takes precedence over [core].auto_start when both are set.",
+                Text(
+                    "[imports].mode takes precedence over [core].auto_start. "
+                    "To stop tracking on import, choose No Auto-Start or Minimal above."
+                ),
                 id="cfg-imports-mode-hint",
                 classes="info-value",
             )
 
-            yield Checkbox("Enable Auto Start on Import ([core].auto_start)", value=True, id="cfg-auto-start")
+            yield Checkbox(
+                Text(
+                    "Legacy [core].auto_start (ignored when [imports].mode is set; "
+                    "this panel always saves [imports].mode)"
+                ),
+                value=True,
+                id="cfg-auto-start",
+            )
 
             yield Label("CONSOLE INTERCEPTION", classes="panel-card-title")
             yield Label("Stdout / Stderr Interception Mode:", classes="info-label")
             yield Select(_SELECT_OPTIONS["cfg-console-mode"], id="cfg-console-mode")
+            yield Static(
+                Text("The Full import mode captures console output even when this is Off."),
+                id="cfg-console-mode-hint",
+                classes="info-value",
+            )
 
             yield Label("EVENT STREAM SETTINGS", classes="panel-card-title")
             yield Checkbox("Enable Events Logging (events.jsonl)", value=True, id="cfg-events-enabled")
@@ -228,10 +243,27 @@ class ConfigPanel(Vertical):
             yield Label("REDACTION & SECURITY", classes="panel-card-title")
             yield Label("Sensitive Keys Regex Pattern:", classes="info-label")
             yield Input(id="cfg-sensitive-regex")
+            yield Static(
+                Text(
+                    "Python regular expression matched against setting and variable names; "
+                    "matching values are masked. Start with (?i) to ignore case. "
+                    "An empty pattern masks every value."
+                ),
+                id="cfg-sensitive-regex-hint",
+                classes="info-value",
+            )
             yield Label("Masking Representation:", classes="info-label")
             yield Select(_SELECT_OPTIONS["cfg-redact-repr"], id="cfg-redact-repr")
             yield Checkbox("Redact Environment Variables", value=True, id="cfg-redact-env")
             yield Checkbox("Redact Command Line Arguments", value=True, id="cfg-redact-argv")
+            yield Static(
+                Text(
+                    "Settings not shown here, such as [capture.*] and [resources], "
+                    "are edited in .pubrun.toml. Run 'pubrun show config' to see the values in effect."
+                ),
+                id="cfg-advanced-note",
+                classes="info-value",
+            )
 
         with Horizontal(id="config-buttons-container"):
             yield Button("Save Configuration", id="btn-save-config", variant="success")

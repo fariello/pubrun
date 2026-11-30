@@ -61,6 +61,9 @@ def _read_bounded_tail(
     return ("\n".join(lines), byte_truncated or line_truncated, file_size)
 
 
+_NO_RUN_HINT = "Select a run from the sidebar to view its console and event logs."
+
+
 class LogViewer(Vertical):
     """Component to select, load, and display log files associated with a run."""
 
@@ -76,6 +79,10 @@ class LogViewer(Vertical):
             yield Button("Refresh", id="btn-refresh-log", variant="success")
         yield RichLog(id="log-content-area", classes="log-area")
 
+    def on_mount(self) -> None:
+        if self.run_dir is None:
+            self.query_one("#log-content-area", RichLog).write(_NO_RUN_HINT)
+
     def clear(self) -> None:
         """Reset the log viewer to its empty no-run state."""
         self.run_dir = None
@@ -84,6 +91,7 @@ class LogViewer(Vertical):
         select_widget = self.query_one("#select-log-file", Select)
         log_content = self.query_one("#log-content-area", RichLog)
         log_content.clear()
+        log_content.write(_NO_RUN_HINT)
         with select_widget.prevent(Select.Changed):
             select_widget.set_options([])
             select_widget.value = _SELECT_EMPTY_VALUE

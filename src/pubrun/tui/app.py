@@ -36,6 +36,9 @@ class KeybindHelpModal(ModalScreen[None]):
         help_text = "\n".join(
             [
                 "  1 - 6     Switch workspace tabs (Details, Logs, Resources, Diff, Actions, Config)",
+                "  Up/Down   Move through the runs list",
+                "  Enter     Open the highlighted run",
+                "  Tab       Move focus forward (Shift+Tab: back)",
                 "  r         Jump to the Resources tab",
                 "  /         Focus the sidebar run search box",
                 "  ?         Show this keyboard shortcuts help dialog",
