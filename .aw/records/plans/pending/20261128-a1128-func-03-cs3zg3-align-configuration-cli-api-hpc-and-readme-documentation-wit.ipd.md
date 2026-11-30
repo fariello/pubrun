@@ -6,8 +6,9 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z
-- Status: to-review
-- Review-Depth: simple
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: chore
 - Priority: low
 - Set: a1128-func
@@ -20,13 +21,14 @@
 
 ## Workflow history
 
+- 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-203
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-28 /assess functionality (Antigravity): assessed; proposed 2 documentation changes (`FUNC-06`, `FUNC-07`) plus documentation sync for `scycky` and `h3m06z`.
 
 ## Goal
 
-Bring `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `README.md` into exact parity with every shipped configuration key, Command-Line Interface (CLI) subcommand, flag, and reconciliation cleanup contract, and execute the whole-Set `pytest` validation after `scycky` and `h3m06z` complete.
+Bring `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `README.md` into exact parity with every shipped configuration key, Python Application Programming Interface (API) shortcut, Command-Line Interface (CLI) subcommand and flag, High-Performance Computing (HPC) reconciliation behavior, and cleanup contract, and execute the whole-Set `pytest` validation after `scycky` and `h3m06z` complete.
 
 ### Documentation parity map
 
@@ -53,9 +55,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 2: CLI, functional specification, and HPC documentation sync
 
-- [ ] E-02 Update `docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md` to document `pubrun exec --file-level sample_hash`, reconciliation visibility in `inspect`/`show`, and authoritative-reconciliation cleanup semantics for `pubrun clean`
+- [ ] E-02 Update `docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md` to document `pubrun exec --file-level sample_hash`, `exec` `--preflight` executable/container checks, `pubrun --info` `force_console`, reconciliation visibility in `inspect`/`show` (text and `--json`), and `high`-confidence `run_id`-verified remote-lock cleanup semantics for `pubrun clean`
   - Depends on: none
-  - Expected outcome: `docs/cli.md` and `docs/functional_spec.md` list all six `--file-level` values (`none`, `name`, `stat`, `realpath`, `sample_hash`, `hash`) for `pubrun exec`, document that `pubrun inspect` / `--last-failed` and `pubrun show` honor `reconciliation.json`, and document (alongside `docs/hpc.md`) how `pubrun clean` handles authoritatively reconciled remote runs versus unverified remote-host locks.
+  - Expected outcome: `docs/cli.md` and `docs/functional_spec.md` list all six `--file-level` values (`none`, `name`, `stat`, `realpath`, `sample_hash`, `hash`) for `pubrun exec`; document read-only offline `entrypoint_executable` and local `entrypoint_container_image` verification under `pubrun inspect --preflight` and `pubrun rerun --preflight` for `exec` runs; note `force_console` in `pubrun --info` output; document that `pubrun inspect` / `--last-failed` and `pubrun show` honor valid `reconciliation.json` sidecars without mutating `manifest.json` (including `<status> (reconciled)` / `Reconciled` summary lines and the additive `--json` `"effective_status"` and 7-key `"reconciliation"` fields); and document (alongside `docs/hpc.md`) that `pubrun clean` deletes a remote-locked run without `--force-remote-locks` only when a valid `high`-confidence `reconciliation.json` has a non-empty `run_id` matching `.pubrun.lock` (or `manifest.json`), while `"medium"`/`"low"` confidence, mismatched/missing `run_id`, and unverified remote locks still require `--force-remote-locks` and non-bypassable guards remain strictly enforced.
   - Execution state: pending
 
 ### Task group 3: `README.md` CLI Reference and feature summary refresh
@@ -67,16 +69,16 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 4: Cross-document parity check and whole-Set test validation
 
-- [ ] E-04 Verify `default.toml`-to-`docs/configuration.md` key completeness, zero em/en dashes across edited user-facing docs, and run the full `pytest` suite as the whole-Set regression check
+- [ ] E-04 Verify section-scoped `default.toml`-to-`docs/configuration.md` key completeness, zero em/en dashes across edited user-facing docs, and run the full `pytest` suite as the whole-Set regression check
   - Depends on: E-01, E-02, E-03
-  - Expected outcome: Programmatic key check confirms zero keys in `src/pubrun/resources/default.toml` are missing from `docs/configuration.md`; programmatic dash check confirms zero em/en dashes in the six edited user-facing documentation files; and the full repository `pytest` suite passes with zero failures.
+  - Expected outcome: A section-scoped key-audit script (parsing `### \`[<section>]\`` headings and ``| `<key>` |`` table rows in `docs/configuration.md`, not bare whole-file substring search) confirms every leaf key in `src/pubrun/resources/default.toml` is documented in its own section table in `docs/configuration.md`; a programmatic dash check confirms zero em/en dashes in the six edited user-facing documentation files; and the full repository `pytest` suite passes with zero failures.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
 - User-facing prose (`README.md`, `docs/*.md`) MUST NOT contain em dashes (`—`) or en dashes (`–`) per `AGENTS.md`.
 - Follow `.aw/system/workflows/technical-writing/technical-writing.md`: define acronyms on first use, keep prose concise and factual, and keep documented defaults strictly aligned with `src/pubrun/resources/default.toml`.
-- Cite code by symbol (`module.function`) or quoted content string, never bare line numbers (`IPD-C801`).
+- Cite code by symbol (`path::Symbol`) or quoted content string, never bare line numbers (`IPD-C801`).
 
 ## Findings
 
@@ -87,10 +89,10 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Proposed changes (ordered, validatable)
 
-1. **`docs/configuration.md` and `docs/api.md`**: Add `group` to the `[core]` table and update the four-shortcut statement to list all five shortcuts (`profile`, `output_dir`, `auto_start`, `meta_ref`, `group`); add a `[capture.exec]` table documenting `max_executable_hash_bytes` (`67108864`) and `probe_version` (`true`); document `PUBRUN_ALLOW_NESTED` and `PUBRUN_PARENT_RUN_ID` in the environment variables section.
-2. **`docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md`**: Add `sample_hash` to `pubrun exec --file-level` documentation; document `reconciliation.json` support in `pubrun inspect` / `show`; and document `pubrun clean`'s distinction between authoritatively reconciled remote runs and unverified remote-host locks.
+1. **`docs/configuration.md` and `docs/api.md`**: Add `group` to the `### \`[core]\`` table and update the four-shortcut statement to list all five shortcuts (`profile`, `output_dir`, `auto_start`, `meta_ref`, `group`); add a `### \`[capture.exec]\`` table documenting `max_executable_hash_bytes` (`67108864`) and `probe_version` (`true`); document `PUBRUN_ALLOW_NESTED` and `PUBRUN_PARENT_RUN_ID` in the `## Environment Variables` table.
+2. **`docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md`**: Add `sample_hash` to `pubrun exec --file-level` documentation; document `exec` binary/container checks in `--preflight` and `force_console` in `pubrun --info`; document `reconciliation.json` support in `pubrun inspect` and `pubrun show` (both text and additive `--json` `"effective_status"` / `"reconciliation"` fields); and document `pubrun clean`'s exact `high`-confidence plus matching-`run_id` rule for remote-locked runs versus `"medium"`/`"low"` confidence and unverified remote-host locks.
 3. **`README.md`**: Add `### pubrun roots`, add `--all-roots`, `--job`, and `--group`/`--no-group` examples under `### pubrun status`, mention `sample_hash` / directory fingerprinting, and refresh `Recently shipped` to include `pubrun exec`, `pubrun bundle`, `pubrun roots`, and `pubrun status --reconcile`.
-4. **Whole-Set verification**: Run the `default.toml`-vs-`docs/configuration.md` key-coverage check, the em/en dash check on all six edited files, and the full `pytest` test suite.
+4. **Whole-Set verification**: Run the section-scoped `default.toml`-vs-`docs/configuration.md` key-coverage check, the em/en dash check on all six edited files, and the full `pytest` test suite.
 
 ## Deferred / out of scope (with reason)
 
@@ -104,7 +106,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Required tests / validation
 
-Run the `default.toml` key-coverage check, the em/en-dash check on all six edited documentation files, and the full repository `pytest` suite; paste actual command output.
+Run the section-scoped `default.toml` key-coverage check, the em/en-dash check on all six edited documentation files, and the full repository `pytest` suite; paste actual command output.
 
 ## Spec / documentation sync
 
@@ -119,11 +121,11 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted command output confirming zero keys from `src/pubrun/resources/default.toml` are missing from `docs/configuration.md`, plus pasted `git diff` excerpts showing `[core].group`, `[capture.exec]`, `PUBRUN_ALLOW_NESTED`, `PUBRUN_PARENT_RUN_ID`, and all five `pubrun.start()` shortcuts in `docs/configuration.md` and `docs/api.md`.
+  - Required evidence: Pasted output from a section-scoped key-audit script confirming zero leaf keys in `src/pubrun/resources/default.toml` are missing from their matching `### \`[<section>]\`` table in `docs/configuration.md`, plus pasted `git diff` excerpts showing `[core].group`, `[capture.exec]`, `PUBRUN_ALLOW_NESTED`, `PUBRUN_PARENT_RUN_ID`, and all five `pubrun.start()` shortcuts in `docs/configuration.md` and `docs/api.md`.
   - Observed evidence:
   - Result: pending
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted `git diff` excerpts from `docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md` confirming `sample_hash` on `pubrun exec --file-level`, `reconciliation.json` support in `inspect`/`show`, and authoritative-reconciliation cleanup semantics for `pubrun clean`.
+  - Required evidence: Pasted `git diff` excerpts from `docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md` confirming `sample_hash` on `pubrun exec --file-level`, `exec` `--preflight` executable/container checks, `pubrun --info` `force_console`, `reconciliation.json` support in `inspect`/`show` (including `--json` `"effective_status"` and `"reconciliation"`), and `high`-confidence plus matching-`run_id` remote-lock cleanup semantics for `pubrun clean`.
   - Observed evidence:
   - Result: pending
 - [ ] V-03 validates E-03
@@ -131,7 +133,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Observed evidence:
   - Result: pending
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted command outputs covering each unit: (1) `src/pubrun/resources/default.toml` vs `docs/configuration.md` key-audit script reporting zero missing keys; (2) Unicode em/en-dash check across `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `README.md` reporting zero matches; and (3) full `pytest` run output showing `tests/test_reconcile_consumers.py`, `tests/test_exec_consumers.py`, `tests/test_tui.py`, and the complete repository suite passing with zero failures and zero errors.
+  - Required evidence: Pasted command outputs covering each unit: (1) section-scoped `src/pubrun/resources/default.toml` vs `docs/configuration.md` key-audit script reporting zero missing section tables or key rows; (2) Unicode em/en-dash check across `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `README.md` reporting zero matches; and (3) full `python -m pytest` run output showing `tests/test_reconcile_consumers.py`, `tests/test_exec_consumers.py`, `tests/test_tui.py`, and the complete repository suite passing with zero failures and zero errors.
   - Observed evidence:
   - Result: pending
 
@@ -140,4 +142,4 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-Do not execute until approved by a human (`- Status: approved`) and both `scycky` and `h3m06z` reach `executed`. Execute under the repository execution contract: commit only named `Scope-Paths` via `aw commit <plan> -- <paths>` (justifying any out-of-scope edit with `--scope-reason` or unmodified path with `--scope-ack` if needed), never push without explicit human instruction, paste actual runner and test outputs into `Observed evidence`, keep user-facing docs free of em/en dashes, and once all `E-*` and `V-*` items pass, let the runner own the post-gate lifecycle transition in a managed lane or run `aw ipd finalize` if executing by hand.
+Do not execute until approved by a human (`- Status: approved`), all blocking open questions are resolved (zero open questions), and both `scycky` and `h3m06z` reach `executed`. Execute under the repository execution contract: commit only named `Scope-Paths` via `aw commit <plan> -- <paths>` (justifying any out-of-scope edit with `--scope-reason` or unmodified path with `--scope-ack` if needed), never push without explicit human instruction, paste actual runner and test outputs into `Observed evidence`, keep user-facing docs free of em/en dashes, and once all `E-*` and `V-*` items pass, let the runner own the post-gate lifecycle transition in a managed lane or run `aw ipd finalize` if executing by hand.

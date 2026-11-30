@@ -51,3 +51,76 @@ Tier: `simple`
 
 | ID | Question | Chosen | Alternatives considered | Basis | Reversible |
 |---|---|---|---|---|---|
+
+## Round 2
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `- Review-Depth:` | `simple` | `standard` | Updates `docs/functional_spec.md` and public CLI/JSON/cleanup contract documentation across 6 user-facing docs (`Step T` Q1 = Yes) |
+| `## Goal`, `## Project conventions` | Unexpanded `API` and `HPC` in body prose; `module.function` citation form | Expanded `Application Programming Interface (API)` and `High-Performance Computing (HPC)` in `## Goal`; normalized citation convention to `path::Symbol` | Technical Writing Standard Reqs 1, 4 and `steps/p-proofread.md` Section 11.1 (`PR-203`) |
+| `E-02`, `## Proposed changes` #2, `V-02` | Vague "authoritative-reconciliation cleanup semantics"; omitted `pubrun show --json` additive fields and `h3m06z` `--preflight` / `--info` doc sync | Stated `scycky` E-03's exact `high`-confidence + matching-`run_id` remote-lock cleanup rule (`ll3flk` OQ-01 Option 1), `scycky` E-04's `--json` `"effective_status"` and 7-key `"reconciliation"` fields, and `h3m06z`'s `exec` `--preflight` (`entrypoint_executable`, `entrypoint_container_image`) and `pubrun --info` `force_console` updates | Align doc sync with post-review sibling plans `scycky` and `h3m06z` (`PR-201`) |
+| `E-04`, `## Proposed changes` #4, `V-01`, `V-04` | Unspecified `default.toml` key-audit method | Specified section-scoped Markdown table audit (parsing `### \`[<section>]\`` headings and ``| `<key>` |`` rows, not bare whole-file substring matching) | Prevent false passes where `[core].group` matches `PUBRUN_GROUP`/`group_arrays` (`PR-202`) |
+| `## Approval and execution gate` | Omitted explicit open-questions clearance | Added `all blocking open questions are resolved (zero open questions)` | Satisfy Plan Review S7 execution contract (`PR-203`) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: `.aw/records/plans/pending/20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md` front matter, `E-01`..`E-04`, and `- Scope-Paths:`.
+1. Yes — updates `docs/functional_spec.md` and public CLI, JSON, configuration, API, and cleanup contract documentation across six user-facing docs to synchronize with sibling plans `scycky` and `h3m06z`.
+2. No — documentation-only (`Work-Kind: chore`); touches no security, commit, worktree, or sandbox code.
+3. No — four focused execution items across six documentation files.
+4. Yes — `- Scope-Paths:` explicitly lists `docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md`.
+5. No — documentation-only edits are trivially reversible and cannot lose data or break code.
+
+Tier: `standard`
+
+### Step R1
+
+- Checked: `src/pubrun/resources/default.toml`, `src/pubrun/config.py::_CORE_SHORTCUTS`, `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, `README.md`, Set orchestrator `zhx4y0`, and sibling plans `scycky` and `h3m06z` (post-Round-2).
+- Verified:
+  - Section-scoped audit of `src/pubrun/resources/default.toml` (91 leaf keys) against `docs/configuration.md` confirmed exactly two missing units: `core.group` (missing row in `### \`[core]\``, lines 48-58) and `capture.exec.{max_executable_hash_bytes, probe_version}` (missing section). Also confirmed bare whole-file substring search would falsely pass `core.group` because `group` appears in `PUBRUN_GROUP`/`group_arrays` (`PR-202`).
+  - Verified `docs/configuration.md:254-255` and `docs/api.md:95` still state four flat shortcuts while `src/pubrun/config.py::_CORE_SHORTCUTS` has five (`profile`, `output_dir`, `auto_start`, `meta_ref`, `group`).
+  - Verified `PUBRUN_ALLOW_NESTED` and `PUBRUN_PARENT_RUN_ID` appear in `src/pubrun/resources/default.toml:16-17` and are absent from `docs/configuration.md:395-418`.
+  - Verified zero existing em/en dashes across all six target documentation files, and verified `README.md:532` (Roadmap #1 Sphinx/MkDocs) and `README.md:536` (`Recently shipped`).
+  - Verified `scycky` (E-03 `high`-confidence + matching `run_id` remote-lock cleanup rule; E-04 `show --json` `"effective_status"` and 7-key `"reconciliation"`) and `h3m06z` (E-01 `sample_hash` + `--info` `force_console`; E-02 `exec` `--preflight` `entrypoint_executable`/`entrypoint_container_image`) (`PR-201`).
+
+### Step R2
+
+- Checked: `E-01`..`E-04` <-> `V-01`..`V-04` 1:1 bijection, `- Scope-Paths:` (all 6 doc files), `- Item-Dependencies: executed:scycky, executed:h3m06z` (matching `zhx4y0` row 03 and `V-04`'s reference to `tests/test_reconcile_consumers.py` created by `scycky`), concrete non-tautological evidence in `V-01`..`V-04` (strengthened to section-scoped key audit in `PR-202`), and complete execution contract in `## Approval and execution gate` (`PR-203`).
+
+### Step R3
+
+- Checked: documentation accurately preserves `scycky` E-03's fail-closed security boundary for `pubrun clean` (only `high`-confidence + matching-`run_id` sidecars bypass `--force-remote-locks`; `"medium"`/`"low"`, mismatched/missing `run_id`, malformed/symlinked sidecars, active local PIDs, unreadable/symlinked locks, and symlink/confinement escapes remain strictly refused) (`PR-201`), and `h3m06z` E-02's read-only offline `--preflight` boundary (never executing wrapped binaries).
+
+### Step R4
+
+- Checked: right-sizing (4 focused E-items, 6 Scope-Paths), cross-plan alignment with `scycky`, `h3m06z`, and `zhx4y0`, honest documentation per `docs/architecture.md` and `CONTRIBUTING.md`, zero em/en dashes enforcement in user-facing docs, and deferred Sphinx/MkDocs item with valid `- Carrier-Declined:`.
+
+### Step S5
+
+- Checked: `## Open questions` (`None.`), `## Deferred / out of scope (with reason)` (Sphinx/MkDocs with `- Carrier-Declined:`), and all Round 2 findings `PR-201`..`PR-203` (all FIXED in place at Low Remediation Risk). Zero open questions remain.
+
+### Step S6
+
+- Checked: No `E-*`/`V-*` items were added or removed and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed; re-read the complete revised plan and confirmed consistency across all sections (`AW-REVIEW: DONE`).
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | Review tier for `cs3zg3` | `standard` (Q1 = Yes) | Keep `simple` from Round 1 | `cs3zg3` edits `docs/functional_spec.md` and public CLI/JSON/cleanup contract docs across 6 files; `standard` runs R1..R4 and surfaced `PR-201` and `PR-202`. | yes |
+| D-2 | How should `E-04`/`V-01`/`V-04` check `default.toml` parity in `docs/configuration.md`? | Require a section-scoped parser checking every leaf key under `[<section>]` against ``\| `<key>` \|`` rows under `### \`[<section>]\`` | Allow bare whole-file substring matching | Verified on current repo that whole-file substring search misses missing `[core].group` row because `"group"` appears under `PUBRUN_GROUP`/`group_arrays` (`docs/configuration.md:48-58, 337, 416`). | yes |
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | HIGH | UNDER-SCOPE | Plan Review R1 / R4 / R7 (doc sync fidelity with `scycky` & `h3m06z`) | `.aw/records/plans/pending/20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.ipd.md:93-101`, `.aw/records/plans/pending/20261128-a1128-func-02-h3m06z-close-exec-cli-preflight-info-and-tui-feature-parity-gaps.ipd.md:52-66`, `.aw/records/plans/pending/20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md:56-59` | `E-02` and `V-02` used vague "authoritative-reconciliation cleanup semantics" instead of `scycky` E-03's maintainer-decided `high`-confidence + matching-`run_id` remote-lock rule (`ll3flk` OQ-01 Option 1), omitted `scycky` E-04's additive `pubrun show --json` fields (`"effective_status"`, 7-key `"reconciliation"`), and omitted `h3m06z`'s user-facing `exec` `--preflight` checks (`entrypoint_executable`, `entrypoint_container_image`) and `pubrun --info` `force_console` output in `docs/cli.md` and `docs/functional_spec.md`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated `E-02`, `## Proposed changes` #2, and `V-02` with exact `scycky` E-03/E-04 and `h3m06z` E-01/E-02 user-facing documentation contracts (recommendation strength: `very strong`). |
+| PR-202 | MEDIUM | IN-SCOPE | Plan Review R2 / R4 (tautological `default.toml` key check) | `src/pubrun/resources/default.toml:45`, `docs/configuration.md:48-58,337,416`, `.aw/records/plans/pending/20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md:70-73,122,134` | `E-04`, `V-01`, and `V-04` did not specify section-scoped key auditing; a bare whole-file substring check falsely passes `[core].group` because `"group"` appears in `PUBRUN_GROUP` and `group_arrays` even though `group` is absent from the `### \`[core]\`` table. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Required section-scoped `### \`[<section>]\`` and ``\| `<key>` \|`` row verification in `E-04`, `## Proposed changes` #4, `V-01`, and `V-04` (recommendation strength: `very strong`). |
+| PR-203 | LOW | UNDER-SCOPE | Plan Review S7 & Technical Writing Standard Reqs 1, 4 | `.aw/records/plans/pending/20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md:29,79,143` | `## Approval and execution gate` omitted explicit open-questions clearance; `API` and `HPC` were unexpanded on first use in body prose; and `Project conventions` line 79 used `module.function` instead of canonical `path::Symbol` (`steps/p-proofread.md` Section 11.1). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added open-questions clearance to the gate, expanded `API` and `HPC` in `## Goal`, and updated line 79 to `path::Symbol` (recommendation strength: `strong`). |
