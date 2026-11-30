@@ -51,36 +51,36 @@ Sibling overlap rule (applies to every item): other pending plans edit some of t
 
 ### Task group 1: CLI typo suggestions and non-TTY prompt consistency (`UX-11`, `UX-12`)
 
-- [ ] E-01 Sort `_PRIMARY_COMMANDS` alphabetically with `difflib` close-match suggestions in `_SubcommandAwareArgumentParser.error()`, and fail closed with actionable guidance on non-TTY interactive prompts in `_run_clean`, `_run_combined`, and `--create-config` in `src/pubrun/__main__.py`.
+- [x] E-01 Sort `_PRIMARY_COMMANDS` alphabetically with `difflib` close-match suggestions in `_SubcommandAwareArgumentParser.error()`, and fail closed with actionable guidance on non-TTY interactive prompts in `_run_clean`, `_run_combined`, and `--create-config` in `src/pubrun/__main__.py`.
   - Depends on: none
   - Expected outcome: Mistyping a command (such as `pubrun stats`) prints `"Did you mean: status?"` and an alphabetical primary-command list; running `pubrun clean` (without `--yes`/`--dry-run`), `pubrun combined` (>250 MB without `-y`), or `pubrun --create-config` (without a destination) on non-TTY stdin with unpatched `builtins.input` prints a clear `[ERROR]` message naming the non-interactive flag (retaining `"Configuration abandoned."` in the `--create-config` message so `tests/test_cli.py::TestCliCreateConfig.test_create_config_prompt_eof_abandons` stays green) and exits `1` (matching `pubrun roots prune`). Direct Python calls to `clean_runs()` retain existing `EOFError` handling, and in-process tests that monkeypatch `builtins.input` (such as `tests/test_combined.py::test_combined_size_checks_warning_prompt_accept` and `test_combined_size_checks_warning_prompt_reject`) continue to reach their mocked `input()` calls.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Filter conflict rejection, `--file-level sample_hash`, and canonical warning/table consistency (`UX-10`, `UX-13`, `UX-15`)
 
-- [ ] E-02 Reject conflicting filter flags with an error message and exit code `2` when an explicit positional `RUN` selector is passed (`status`, `show`/`report`, `inspect`, `rerun`, `methods`, `res`/`resources`/`cpu`/`mem`), add `"sample_hash"` to `pubrun exec --file-level` choices, route `--show-config` and all three raw `_run_combined` warnings through `_out.warn()`, and align `clean_runs` confirmation table formatting in `src/pubrun/__main__.py` and `src/pubrun/status.py`.
+- [x] E-02 Reject conflicting filter flags with an error message and exit code `2` when an explicit positional `RUN` selector is passed (`status`, `show`/`report`, `inspect`, `rerun`, `methods`, `res`/`resources`/`cpu`/`mem`), add `"sample_hash"` to `pubrun exec --file-level` choices, route `--show-config` and all three raw `_run_combined` warnings through `_out.warn()`, and align `clean_runs` confirmation table formatting in `src/pubrun/__main__.py` and `src/pubrun/status.py`.
   - Depends on: E-01
   - Expected outcome: Passing both an explicit `RUN` and any run-filter flag (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`; never `--dir`) prints an `[ERROR]` line to `stderr` explaining the conflict and exits with code `2` before doing work (matching `pubrun bundle`, `status --job`, and `status --all-roots`); for `show`/`report`, the check runs ONLY after `SHOW_SECTIONS` normalization (`logs`, `env`, `packages`) so commands like `pubrun show env --filter foo` continue to work; `pubrun exec --file-level sample_hash -- ...` is accepted and records sampled hashes; `--show-config` (line 6233) and all three raw `"Warning: ..."` prints in `_run_combined` (lines 4144, 4161, 4170) emit canonical `[WARN ]` prefixes via `_out.warn()`; and `clean_runs` confirmation output uses the same right-aligned columns as its candidate table.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Duration whitespace/help parity, Python API `pubrun.diff()` ergonomics, and doc sync (`UX-14`, `UX-16`)
 
-- [ ] E-03 Accept optional whitespace between value and unit in `parse_duration` (`src/pubrun/report/diagnostics.py`), clarify bare-number units in `--last` help text (`src/pubrun/__main__.py`), and sync `docs/cli.md` (`--last` units and exit-`2` positional `RUN` + filter flag conflict).
+- [x] E-03 Accept optional whitespace between value and unit in `parse_duration` (`src/pubrun/report/diagnostics.py`), clarify bare-number units in `--last` help text (`src/pubrun/__main__.py`), and sync `docs/cli.md` (`--last` units and exit-`2` positional `RUN` + filter flag conflict).
   - Depends on: E-02
   - Expected outcome: `parse_duration("10 m")` parses identically to `parse_duration("10m")` via explicit `.strip()` normalization (matching `_parse_older_than_days`), bare numbers preserve their existing seconds/days contracts, `--last` help on `res`, `cpu`, and `mem` explicitly notes that bare numbers mean seconds and `'d'` is supported, and `docs/cli.md` documents `--last` bare-number seconds/`'d'` and the exit-`2` positional `RUN` + filter conflict with zero em or en dashes (`U+2013`/`U+2014`) in added lines.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Update `pubrun.diff()` in `src/pubrun/core.py` to accept `Union[str, "os.PathLike[str]"]` paths (Python 3.8 runtime-safe and strict-`mypy`-clean) and accept either a run directory or a direct `manifest.json` file path, and sync `docs/api.md`.
+- [x] E-04 Update `pubrun.diff()` in `src/pubrun/core.py` to accept `Union[str, "os.PathLike[str]"]` paths (Python 3.8 runtime-safe and strict-`mypy`-clean) and accept either a run directory or a direct `manifest.json` file path, and sync `docs/api.md`.
   - Depends on: none
   - Expected outcome: `pubrun.diff(run_a.run_dir, run_b.run_dir)` and `pubrun.diff(run_a.run_dir / "manifest.json", run_b.run_dir / "manifest.json")` succeed at runtime, a missing direct `.../manifest.json` path raises `FileNotFoundError` naming `.../manifest.json` (not `.../manifest.json/manifest.json`), `diff()`'s docstring `Args:` and `docs/api.md` document `os.PathLike` and direct `manifest.json` paths (with zero em or en dashes in added `docs/api.md` lines), and `mypy` passes cleanly without altering the returned diff dict schema.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Behavioral tests and whole-Set validation
 
-- [ ] E-05 Update affected assertions and add behavioral tests in `tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_combined.py`, and `tests/test_explicit_api.py`, then execute the randomized full `pytest` suite (`python -m pytest tests/ -p randomly`) and all three `mypy` platform checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`).
+- [x] E-05 Update affected assertions and add behavioral tests in `tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_combined.py`, and `tests/test_explicit_api.py`, then execute the randomized full `pytest` suite (`python -m pytest tests/ -p randomly`) and all three `mypy` platform checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`).
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: After confirming `dri5dn` and `ycln5u` reside in `.aw/records/plans/executed/`, all new and updated behavioral tests pass alongside `python -m pytest tests/ -p randomly` (skips reported honestly) and multi-platform `mypy`, confirming zero regressions across the entire `a1128-uiux` Set; record explicitly that the post-push 3-OS by Python 3.8 to 3.14 continuous integration (CI) matrix check (`AGENTS.md` Matrix-validation discipline) remains outstanding until a maintainer pushes.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -169,30 +169,115 @@ Sibling overlap rule (applies to every item): other pending plans edit some of t
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output from `python -m pytest tests/test_cli_negative_paths.py tests/test_cli_seams.py tests/test_cli.py tests/test_combined.py -v` verifying alphabetical primary commands, `"Did you mean"` typo suggestion, non-TTY exit `1` + flag hint on `clean`, `combined`, and `--create-config`, and that `test_create_config_prompt_eof_abandons` plus the monkeypatched `input()` tests in `test_combined.py` still pass.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_cli_negative_paths.py tests/test_cli_seams.py tests/test_cli.py tests/test_combined.py -v` exited `0` (`238 passed in 46.05s`), confirming alphabetical primary commands, `"Did you mean: status?"` suggestions, non-TTY exit `1` guidance on `clean`, `combined`, and `--create-config`, and backward compatibility for `test_create_config_prompt_eof_abandons` and monkeypatched `builtins.input` tests.
+    ```text
+    tests/test_cli_negative_paths.py::TestTopLevelCliInProcess::test_unknown_command_lists_primary_commands_only PASSED
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_unknown_command_suggests_close_match PASSED
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_clean_non_tty_refuses_with_exit_1 PASSED
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_create_config_non_tty_refuses_with_guidance PASSED
+    tests/test_cli_seams.py::TestCliMainArgvSeam::test_main_argv_unknown_command_exits_2 PASSED
+    tests/test_cli_seams.py::TestCliMainArgvSeam::test_main_argv_unknown_command_suggests_typo_match PASSED
+    tests/test_cli.py::TestCliCreateConfig::test_create_config_prompt_eof_abandons PASSED
+    tests/test_combined.py::test_combined_size_checks_warning_prompt_accept PASSED
+    tests/test_combined.py::test_combined_size_checks_warning_prompt_reject PASSED
+    tests/test_combined.py::test_combined_size_checks_non_tty_exits_1_with_flag_hint PASSED
+    ============================= 238 passed in 46.05s =============================
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted output from `python -m pytest tests/test_cli_negative_paths.py tests/test_combined.py tests/test_exec_cli.py tests/test_status.py tests/test_status_clean_table.py -v` confirming positional `RUN` + filter flags exit `2` with an error message on `stderr` while `pubrun show <section> --filter ...` still succeeds, `pubrun exec --file-level sample_hash` acceptance, canonical `[WARN ]` prefixes across `--show-config` and `_run_combined`, and aligned `clean_runs` confirmation table.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_cli_negative_paths.py tests/test_combined.py tests/test_exec_cli.py tests/test_status.py tests/test_status_clean_table.py -v` exited `0` (`256 passed in 28.77s`); `"sample_hash"` was already present in `exec_parser`'s `--file-level` choices from a landed sibling plan, preserved without duplication, and verified end-to-end.
+    ```text
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_positional_run_with_filter_flags_exits_2[cmd0..cmd10] PASSED (11/11)
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_show_section_with_filter_flags_still_succeeds PASSED
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_show_config_deprecated_uses_canonical_warn PASSED
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_exec_file_level_sample_hash_accepted PASSED
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_clean_runs_confirmation_table_matches_candidate_alignment PASSED
+    tests/test_combined.py::test_combined_fallback_basic PASSED
+    tests/test_combined.py::test_combined_read_error_uses_canonical_warn PASSED
+    tests/test_exec_cli.py::TestExecCliEndToEnd::test_exec_file_level_sample_hash PASSED
+    tests/test_status_clean_table.py::test_clean_dry_run_table_shows_each_run_exit_code PASSED
+    ============================= 256 passed in 28.77s =============================
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output from `python -m pytest tests/test_cli_negative_paths.py -k "duration or last" -v` confirming `parse_duration("10 m") == 600.0` and `--last` help mentions bare-number seconds and `'d'`, plus `git diff -- docs/cli.md` and a portable Python check confirming zero `U+2013` or `U+2014` characters in added lines of `docs/cli.md`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_cli_negative_paths.py -k "duration or last" -v` exited `0` (`7 passed, 63 deselected in 1.21s`), and `docs/cli.md` diff passed the portable dash check (`added_lines=2 bad_dashes=0`, `DASH_CHECK_OK`).
+    - Command: `python3 -m pytest tests/test_cli_negative_paths.py -k "duration or last" -v` (exit code `0`):
+      ```text
+      tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_res_invalid_last_duration[bogus] PASSED [ 14%]
+      tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_res_invalid_last_duration[empty] PASSED [ 28%]
+      tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_res_invalid_last_duration[zero] PASSED [ 42%]
+      tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_res_invalid_last_duration[negative] PASSED [ 57%]
+      tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_res_invalid_last_duration[nan] PASSED [ 71%]
+      tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_res_invalid_last_duration[inf] PASSED [ 85%]
+      tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_parse_duration_whitespace_and_last_help PASSED [100%]
+      ======================= 7 passed, 63 deselected in 1.21s =======================
+      ```
+    - `git diff -- docs/cli.md` (committed in `42208873`):
+      ```diff
+      -| `-l`, `--last DURATION` | Only chart or include samples from the last window of the run (e.g. `10m`, `2h`, `30s`). Under `--json`, `summary` still covers the full run while `samples` and `sample_count` reflect the `--last` window. An invalid duration exits `1`. |
+      +| `-l`, `--last DURATION` | Only chart or include samples from the last window of the run (for example `30s`, `10m`, `2h`, `1d`; bare numbers are seconds). Under `--json`, `summary` still covers the full run while `samples` and `sample_count` reflect the `--last` window. An invalid duration exits `1`. |
+      -| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+      +| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+      ```
+    - Portable Python dash check output: `docs/cli.md: added_lines=2 bad_dashes=0` (`DASH_CHECK_OK`).
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted output from `python -m pytest tests/test_explicit_api.py -k "diff" -v` confirming `pubrun.diff()` accepts `Path` objects and direct `manifest.json` file paths (and reports `Missing: .../manifest.json` for a nonexistent direct manifest path), `git diff -- docs/api.md` with zero `U+2013`/`U+2014` characters in added lines, plus `mypy` passing cleanly.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_explicit_api.py -k "diff" -v` exited `0` (`2 passed, 23 deselected in 1.47s`), `docs/api.md` passed the portable dash check (`added_lines=2 bad_dashes=0`), and `mypy` plus downstream PEP 561 strict checks passed cleanly.
+    - Command: `python3 -m pytest tests/test_explicit_api.py -k "diff" -v` (exit code `0`):
+      ```text
+      tests/test_explicit_api.py::test_core_api_ergonomics_callable_module_tracked_run_start_kwargs_and_diff PASSED [ 50%]
+      tests/test_explicit_api.py::test_diff_accepts_pathlike_and_direct_manifest_paths PASSED [100%]
+      ======================= 2 passed, 23 deselected in 1.47s =======================
+      ```
+    - `git diff -- docs/api.md` (committed in `42208873`):
+      ```diff
+      -Compare two run directories programmatically. Returns a dictionary with `added`, `removed`, `modified`, and `same` keys.
+      +Compare two runs programmatically. Returns a dictionary with `added`, `removed`, `modified`, and `same` keys.
+      +*   `run_dir_a`, `run_dir_b`: Paths (`str` or `os.PathLike`, such as `pathlib.Path`) pointing either to a run directory or directly to its `manifest.json` file.
+      ```
+    - Portable Python dash check output: `docs/api.md: added_lines=2 bad_dashes=0` (`DASH_CHECK_OK`).
+    - `mypy` and downstream PEP 561 strict typing check (`MYPYPATH=src python3 -m mypy --config-file /dev/null --strict --no-implicit-reexport --follow-imports=silent -c ...` passing `Path` and direct `manifest.json` paths): `Success: no issues found in 94 source files` and `Success: no issues found in 1 source file` (exit code `0`).
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted: (1) `ls .aw/records/plans/executed/ | grep -E "dri5dn|ycln5u"` confirming both prerequisite siblings reached `executed`; (2) output from targeted unit suites (`tests/test_cli_negative_paths.py`, `tests/test_cli_seams.py`, `tests/test_cli.py`, `tests/test_combined.py`, `tests/test_explicit_api.py`, `tests/test_exec_cli.py`, `tests/test_status.py`, `tests/test_status_clean_table.py`); (3) summary output of whole-Set `python -m pytest tests/ -p randomly` (zero failures or errors; skips reported honestly) and `mypy && mypy --platform win32 && mypy --platform darwin` all exiting `0`; and (4) an explicit statement that the post-push 3-OS by Python 3.8 to 3.14 CI matrix check remains outstanding until a maintainer pushes.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Both prerequisite siblings (`dri5dn`, `ycln5u`) reside in `.aw/records/plans/executed/`, targeted 8-file suite passed (`435 passed in 65.00s`), full thorough suite and randomized whole-Set pytest passed (`4098 passed, 2 skipped` native-Windows-only on Linux), and all platform `mypy` and leak/path sanitizer checks exited `0`.
+    - (1) Prerequisite siblings in `.aw/records/plans/executed/` (`ls .aw/records/plans/executed/ | grep -E "dri5dn|ycln5u"`, exit code `0`):
+      ```text
+      20261128-a1128-uiux-01-dri5dn-fix-tui-responsive-layout-modal-shortcuts-and-destructive-ac.ipd.md
+      20261128-a1128-uiux-02-ycln5u-improve-tui-empty-states-search-shortcuts-crash-diff-parity.ipd.md
+      ```
+    - (2) Targeted 8-file suite (`python3 -m pytest tests/test_cli_negative_paths.py tests/test_cli_seams.py tests/test_cli.py tests/test_combined.py tests/test_explicit_api.py tests/test_status.py tests/test_status_clean_table.py tests/test_exec_cli.py -v`, exit code `0`):
+      ```text
+      ======================== 435 passed in 65.00s (0:01:05) ========================
+      ```
+    - (3) Whole-Set full suite (`aw suite --thorough` exit code `0`, plus randomized whole-Set `python3 -m pytest tests/ -p randomly -n 6 -rs` exit code `0` with `--randomly-seed=1376336980`, plus `mypy && mypy --platform win32 && mypy --platform darwin` and `mypy --python-version 3.10` all exit code `0`, plus `python3 scripts/sanitize_paths.py --check --all` and `aw sanitize --agent` exit code `0`):
+      ```text
+      === aw suite --thorough ===
+      ================= 4098 passed, 2 skipped in 187.33s (0:03:07) ==================
+      === python3 -m pytest tests/ -p randomly -n 6 -rs (--randomly-seed=1376336980) ===
+      SKIPPED [1] tests/test_reconcile_core.py:1800: Native Windows normcase verification
+      SKIPPED [1] tests/test_exec_identity.py:142: Native Windows PATHEXT resolution test
+      ================= 4098 passed, 2 skipped in 162.96s (0:02:42) ==================
+      === mypy && mypy --platform win32 && mypy --platform darwin ===
+      Success: no issues found in 94 source files
+      Success: no issues found in 94 source files
+      Success: no issues found in 94 source files
+      === mypy --python-version 3.10 ===
+      Success: no issues found in 94 source files
+      === aw sanitize --agent ===
+      {"schema":"aw.agent/v1","kind":"result","cmd":"check-local-leaks","outcome":"clean","exit":0,"verified":true,"complete":true,"checked":1333,"findings":0,"evidence":["leak-scan"],"next":null}
+      ```
+    - (4) Post-push CI matrix follow-up: The full 3-OS (`ubuntu-latest`/`ubuntu-24.04`, `windows-latest`, `macos-latest`) by Python 3.8 to 3.14 GitHub Actions CI matrix check (`AGENTS.md` Matrix-validation discipline) has not run yet and remains outstanding until a maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 
