@@ -1784,3 +1784,207 @@ class TestFileProvenanceNulFifoAndCloseErrors:
         assert rec["evidence_strength"] == "unavailable"
         assert manifest["data_files"]["hashing_summary"]["files_failed"] == 1
         TestMaxTrackedFilesCapAndSchema()._validate_manifest_schema(manifest)
+
+
+class TestWindowsCaseInsensitiveFileIoKeys:
+    """Regression tests for Windows case-folded file_io lookup indexes."""
+
+    @staticmethod
+    def _make_dummy_run():
+        class _DummyRun:
+            def __init__(self):
+                self.data_files = {"inputs": [], "outputs": [], "mixed": []}
+                self._pending_file_registrations = []
+                self.config = {"capture": {"file_io": {"level": "hash"}}}
+
+        return _DummyRun()
+
+    def test_pending_registration_dedups_case_variants_under_simulated_windows(
+        self, tmp_path, monkeypatch
+    ):
+        import ntpath
+        from pubrun.capture.file_io import register_file_provenance
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+        run = self._make_dummy_run()
+        first_path = str(tmp_path / "ReportOutput.CSV")
+        second_path = str(tmp_path / "reportoutput.csv")
+
+        rec1 = register_file_provenance(run, first_path, role="output", defer=True)
+        rec2 = register_file_provenance(run, second_path, role="output", defer=True)
+
+        assert rec1 is rec2
+        assert len(run._pending_file_registrations) == 1
+        pending_item = run._pending_file_registrations[0]
+        assert pending_item.path_str == first_path
+        assert pending_item.record_ref["registration_count"] == 2
+        assert pending_item.record_ref["path"] == os.path.normpath(os.path.abspath(first_path))
+
+    def test_remote_uri_case_variants_stay_distinct_under_simulated_windows(
+        self, monkeypatch
+    ):
+        import ntpath
+        from pubrun.capture.file_io import append_or_deduplicate_record
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+        run = self._make_dummy_run()
+        base = {
+            "role": "input",
+            "label": None,
+            "hash_status": "unavailable",
+            "digest": None,
+            "registration_count": 1,
+            "last_observed_at_utc": 1.0,
+        }
+        r1 = append_or_deduplicate_record(run, {**base, "path": "s3://bucket/Key.csv"})
+        r2 = append_or_deduplicate_record(run, {**base, "path": "s3://bucket/key.csv"})
+
+        assert r1 is not r2
+        assert len(run.data_files["inputs"]) == 2
+        assert [r["path"] for r in run.data_files["inputs"]] == [
+            "s3://bucket/Key.csv",
+            "s3://bucket/key.csv",
+        ]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX case-sensitive path behavior")
+    def test_pending_registration_keeps_case_variants_distinct_on_posix(self, tmp_path):
+        from pubrun.capture.file_io import register_file_provenance
+
+        run = self._make_dummy_run()
+        first_path = str(tmp_path / "ReportOutput.CSV")
+        second_path = str(tmp_path / "reportoutput.csv")
+
+        rec1 = register_file_provenance(run, first_path, role="output", defer=True)
+        rec2 = register_file_provenance(run, second_path, role="output", defer=True)
+
+        assert rec1 is not rec2
+        assert len(run._pending_file_registrations) == 2
+
+    def test_upgrade_pending_swap_pop_reindexes_folded_key_under_simulated_windows(
+        self, tmp_path, monkeypatch
+    ):
+        import ntpath
+        from pubrun.capture.file_io import (
+            _upgrade_pending_or_append,
+            register_file_provenance,
+        )
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+        run = self._make_dummy_run()
+        p1 = str(tmp_path / "FirstOut.BIN")
+        p2 = str(tmp_path / "SecondOut.BIN")
+        norm1 = os.path.normpath(os.path.abspath(p1))
+        norm2 = os.path.normpath(os.path.abspath(p2))
+
+        rec1 = register_file_provenance(run, p1, role="output", defer=True)
+        rec2 = register_file_provenance(run, p2, role="output", defer=True)
+        assert len(run._pending_file_registrations) == 2
+
+        upgraded1 = _upgrade_pending_or_append(
+            run,
+            {
+                "path": norm1,
+                "role": "output",
+                "label": None,
+                "hash_status": "disabled",
+                "digest": None,
+                "registration_count": 1,
+                "last_observed_at_utc": 2.0,
+            },
+            normalized_path=norm1.lower(),
+            role="output",
+            label=None,
+            metadata_copy=None,
+        )
+        upgraded2 = _upgrade_pending_or_append(
+            run,
+            {
+                "path": norm2,
+                "role": "output",
+                "label": None,
+                "hash_status": "disabled",
+                "digest": None,
+                "registration_count": 1,
+                "last_observed_at_utc": 3.0,
+            },
+            normalized_path=norm2.lower(),
+            role="output",
+            label=None,
+            metadata_copy=None,
+        )
+
+        assert upgraded1 is rec1
+        assert upgraded2 is rec2
+        assert len(run._pending_file_registrations) == 0
+        assert len(run.data_files["outputs"]) == 2
+        assert all(r["registration_count"] == 2 for r in run.data_files["outputs"])
+
+    def test_find_unchanged_completed_record_matches_case_variant_under_simulated_windows(
+        self, tmp_path, monkeypatch
+    ):
+        import ntpath
+        from pubrun.capture.file_io import (
+            FileIdentity,
+            _find_unchanged_completed_record,
+            append_or_deduplicate_record,
+        )
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+        run = self._make_dummy_run()
+        mixed_path = os.path.normpath(os.path.abspath(str(tmp_path / "ModelWeights.PT")))
+        lower_path = mixed_path.lower()
+        identity = FileIdentity(
+            device=7,
+            inode=99,
+            size_bytes=512,
+            mtime=1000.0,
+            ctime=1000.0,
+            mtime_ns=1_000_000_000_000,
+            mode=0o100644,
+        )
+        seeded = append_or_deduplicate_record(
+            run,
+            {
+                "path": mixed_path,
+                "role": "input",
+                "label": None,
+                "entry_type": "file",
+                "device": 7,
+                "inode": 99,
+                "size_bytes": 512,
+                "mtime_ns": 1_000_000_000_000,
+                "hash_status": "completed",
+                "hash_algorithm": "sha256",
+                "evidence_source": "observed",
+                "evidence_strength": "verified_content",
+                "caller_digest": None,
+                "digest": {"algorithm": "sha256", "value": "abc123"},
+                "registration_count": 1,
+                "last_observed_at_utc": 1.0,
+            },
+        )
+        assert seeded is not None
+
+        found = _find_unchanged_completed_record(
+            run,
+            path=lower_path,
+            normalized_path=lower_path,
+            role="input",
+            label=None,
+            identity=identity,
+            target_alg="sha256",
+            now=2.0,
+            metadata_copy=None,
+        )
+
+        assert found is seeded
+        assert found["registration_count"] == 2
+        assert found["path"] == mixed_path

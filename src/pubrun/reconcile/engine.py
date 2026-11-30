@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -89,7 +90,8 @@ class ReconciliationSummary:
 
 
 def _norm_nonresolving(path: Path) -> str:
-    return os.path.normpath(os.path.abspath(str(path)))
+    norm = os.path.normpath(os.path.abspath(str(path)))
+    return os.path.normcase(norm) if sys.platform == "win32" else norm
 
 
 def _as_optional_int(value: Any) -> Optional[int]:

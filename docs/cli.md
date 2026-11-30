@@ -782,7 +782,7 @@ pubrun show [logs|env|packages] [RUN_DIR] [--dir PATH] [--utc] [--json | --jsonl
 pubrun show config [--all] [--json | --jsonl] | show run config [<id>] [--dir PATH] [--all] [--json | --jsonl] | show default config [--json | --jsonl]
 ```
 
-**Alias:** `report` (hidden backward-compatible alias). `report` accepts `--dir PATH`, the same depth flags (`--basic`, `--standard`, `--deep`), `--utc`, `--json` / `--jsonl`, [Standard run filters](#standard-run-filters), and `-n`/`--limit`, as well as `logs`/`env`/`packages` section extracts. It does not accept `--all` and has no third positional argument, so `pubrun report run config <id>` is not accepted.
+**Alias:** `report` (hidden backward-compatible alias). `report` accepts the same arguments and flags as `show`, including `--dir PATH`, the depth flags (`--basic`, `--standard`, `--deep`), `--utc`, `--all`, `--json` / `--jsonl`, [Standard run filters](#standard-run-filters), `-n`/`--limit`, `logs`/`env`/`packages` section extracts, and the `config` forms (`report config`, `report default config`, and `report run config [<id>]`).
 
 - With no `RUN_DIR`, run filter, or `-n`/`--limit`, `pubrun show` reports the single most recent run.
   When `RUN_DIR` is omitted, passing any run filter (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`)

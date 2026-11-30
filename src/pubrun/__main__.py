@@ -134,7 +134,8 @@ def _format_reconciliation_summary_line(summary: Any) -> str:
 
 def _norm_run_dir_key(path: Any) -> str:
     """Normalize a run directory path without resolving symlinks."""
-    return os.path.normpath(os.path.abspath(str(path)))
+    norm = os.path.normpath(os.path.abspath(str(path)))
+    return os.path.normcase(norm) if sys.platform == "win32" else norm
 
 
 def _refresh_reconciled_runs(
@@ -5727,6 +5728,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     )
     report_parser.add_argument("run_dir", type=str, nargs="?", metavar="RUN", help=_RUN_HELP)
     report_parser.add_argument("section", type=str, nargs="?", help="Optional section to view (e.g. 'logs', 'env', 'packages').")
+    report_parser.add_argument("config_extra", type=str, nargs="?", metavar="CONFIG_RUN", help="Optional run selector for `pubrun show run config <CONFIG_RUN>` (recency index #1/#2 as 1/2, run ID/prefix, or directory path). Defaults to the most recent run.")
     report_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
 
     depth_group_report = report_parser.add_mutually_exclusive_group()
@@ -5735,6 +5737,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     depth_group_report.add_argument("--deep", action="store_const", dest="depth", const="deep", help="Full environment variables and complete package list.")
     report_parser.set_defaults(depth="standard")
     report_parser.add_argument("--utc", action="store_true", help="Display timestamps in UTC instead of local time.")
+    report_parser.add_argument("--all", action="store_true", help="With `show config`: annotate every key with its source config layer (default: only overridden keys).")
     report_parser.add_argument("--json", action="store_true", dest="as_json", help="Emit diagnostic report or section as strict JSON to stdout.")
     report_parser.add_argument("--jsonl", action="store_true", dest="as_jsonl", help="Emit diagnostic report or section records as strict JSON Lines to stdout.")
     _add_run_filter_args(report_parser)

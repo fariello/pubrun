@@ -782,3 +782,107 @@ def test_workflows_pyyaml_crosscheck_when_available() -> None:
     assert _has_pip_audit_with_arg(audit_runs, ".")
     assert _has_pip_install_with_extras(audit_runs, {"tui"}, editable=True)
     assert _has_pip_audit_with_arg(audit_runs, "-r", "--requirement")
+
+
+def test_refresh_reconciled_runs_matches_case_variant_under_simulated_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under simulated Windows, _refresh_reconciled_runs reloads a case-variant run_dir."""
+    import ntpath
+    import os
+    from pubrun.__main__ import _refresh_reconciled_runs
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+    listed_dir = tmp_path / "Runs" / "Pubrun_Run01"
+    outcome_dir = tmp_path / "runs" / "pubrun_run01"
+
+    class _FakeRunInfo:
+        def __init__(self, run_dir: Path, keep_manifest: bool = False) -> None:
+            self.run_dir = run_dir
+            self.keep_manifest = keep_manifest
+            self.reloaded = True
+
+    class _InitialRun:
+        def __init__(self, run_dir: Path) -> None:
+            self.run_dir = run_dir
+            self.reloaded = False
+
+    class _FakeOutcome:
+        def __init__(self, run_dir: Path, action: str) -> None:
+            self.run_dir = run_dir
+            self.action = action
+
+    class _FakeSummary:
+        def __init__(self, outcomes: Sequence[Any]) -> None:
+            self.outcomes = tuple(outcomes)
+
+    all_runs: List[Any] = [_InitialRun(listed_dir)]
+    summary = _FakeSummary([_FakeOutcome(outcome_dir, "reconciled")])
+
+    _refresh_reconciled_runs(all_runs, summary, _FakeRunInfo)
+
+    assert isinstance(all_runs[0], _FakeRunInfo)
+    assert all_runs[0].reloaded is True
+    assert all_runs[0].run_dir == listed_dir
+
+
+def test_report_alias_config_parity_with_show(tmp_path: Path) -> None:
+    """`pubrun report` matches `pubrun show` for `run config <RUN>` and `--all`."""
+    create = subprocess.run(
+        [sys.executable, "-c", "import pubrun.noauto as p\np.start()\np.stop()\n"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert create.returncode == 0, create.stderr
+    runs = sorted((tmp_path / "runs").iterdir())
+    assert runs
+    run_name = runs[-1].name
+
+    def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "pubrun", *args],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    pairs = [
+        (("show", "run", "config", run_name), ("report", "run", "config", run_name)),
+        (("show", "config", "--all"), ("report", "config", "--all")),
+        (
+            ("show", "run", "config", run_name, "--all"),
+            ("report", "run", "config", run_name, "--all"),
+        ),
+    ]
+    for show_args, report_args in pairs:
+        show_proc = _run_cli(*show_args)
+        report_proc = _run_cli(*report_args)
+        assert show_proc.returncode == 0, show_proc.stderr
+        assert report_proc.returncode == 0, report_proc.stderr
+        assert report_proc.stdout == show_proc.stdout
+
+
+def test_ci_typecheck_job_runs_project_wide_mypy_python_310() -> None:
+    """Verify CI typecheck job includes a project-wide `mypy --python-version 3.10` step."""
+    if not _CI_WORKFLOW.is_file():
+        pytest.skip("checkout-only .github/workflows/ci.yml not present")
+    text = _CI_WORKFLOW.read_text(encoding="utf-8")
+    typecheck = _extract_job_block(text, "typecheck")
+    tc_runs = _extract_run_blocks(typecheck)
+
+    found = False
+    for tokens in _iter_shell_commands(tc_runs):
+        tool, args = _python_module_invocation(tokens)
+        if tool != "mypy":
+            continue
+        if _find_flag_value(args, "-c") is not None or "-c" in args:
+            continue
+        if _find_flag_value(args, "--python-version") == "3.10":
+            found = True
+            break
+    assert found, "typecheck job must run project-wide mypy with --python-version 3.10"

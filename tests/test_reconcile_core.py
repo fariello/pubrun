@@ -1736,3 +1736,67 @@ class TestHostPathImportIsolation:
             "write_reconciliation",
         }
         assert expected.issubset(set(reconcile_pkg.__all__))
+
+
+class TestWindowsCaseInsensitiveRunDirKeys:
+    """Regression tests for Windows case-insensitive path keys in reconcile.engine."""
+
+    def test_reconcile_runs_dedupes_case_variants_under_simulated_windows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import ntpath
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+        first = tmp_path / "MissingRun_Alpha"
+        second = tmp_path / "missingrun_alpha"
+        summary = reconcile_runs([first, second], registry=AdapterRegistry())
+
+        assert len(summary.outcomes) == 1
+        assert summary.outcomes[0].run_dir == first
+        assert summary.outcomes[0].action == "error"
+
+    def test_lookup_observation_matches_case_variant_under_simulated_windows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import ntpath
+        from pubrun.reconcile.engine import _lookup_observation, _norm_nonresolving
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os.path, "normcase", ntpath.normcase)
+
+        stored_dir = tmp_path / "Runs" / "Pubrun_CaseTest"
+        candidate_dir = tmp_path / "runs" / "pubrun_casetest"
+        obs = ReconciliationObservation(
+            adapter="local",
+            terminal=True,
+            status="crashed",
+            reason="process_missing",
+            confidence="high",
+            detail="observed under mixed case",
+        )
+        observations: Dict[Path, ReconciliationObservation] = {stored_dir: obs}
+        norm_obs: Dict[str, ReconciliationObservation] = {
+            _norm_nonresolving(stored_dir): obs
+        }
+
+        found = _lookup_observation(observations, candidate_dir, norm_obs)
+        assert found is obs
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX case-sensitive path behavior")
+    def test_reconcile_runs_keeps_case_variants_distinct_on_posix(
+        self, tmp_path: Path
+    ) -> None:
+        first = tmp_path / "MissingRun_Alpha"
+        second = tmp_path / "missingrun_alpha"
+        summary = reconcile_runs([first, second], registry=AdapterRegistry())
+
+        assert len(summary.outcomes) == 2
+        assert [o.run_dir for o in summary.outcomes] == [first, second]
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows normcase verification")
+    def test_norm_nonresolving_native_windows_case_and_separators(self) -> None:
+        from pubrun.reconcile.engine import _norm_nonresolving
+
+        assert _norm_nonresolving(Path("C:/Runs/X")) == _norm_nonresolving(Path(r"c:\runs\x"))

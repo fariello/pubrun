@@ -98,12 +98,14 @@ def _read_pyproject_project_meta(
     toml_mod: _Any = None
     if sys.version_info >= (3, 11):
         try:
-            import tomllib as toml_mod
+            import tomllib as _tomllib
+            toml_mod = _tomllib
         except ImportError:
             toml_mod = None
     else:
         try:
-            import tomli as toml_mod
+            import tomli as _tomli
+            toml_mod = _tomli
         except ImportError:
             toml_mod = None
 

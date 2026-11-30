@@ -11,6 +11,7 @@ import math
 import os
 import re
 import stat
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1451,6 +1452,13 @@ def _is_remote_uri(path_str: str) -> bool:
     return bool(_REMOTE_URI_RE.match(path_str))
 
 
+def _path_lookup_key(value: Any) -> Any:
+    """Return a Windows case-folded lookup key for local string paths only."""
+    if sys.platform == "win32" and isinstance(value, str) and not _is_remote_uri(value):
+        return os.path.normcase(value)
+    return value
+
+
 def _validate_registration_args(
     path: Any,
     role: Any,
@@ -1591,7 +1599,7 @@ def _record_dedup_key(record: Dict[str, Any]) -> Tuple[Any, ...]:
         record.get("mtime_ns"),
     )
     return (
-        record.get("path"),
+        _path_lookup_key(record.get("path")),
         record.get("role"),
         record.get("label"),
         identity_key,
@@ -1694,7 +1702,7 @@ def _is_completed_hash_record(record: Dict[str, Any]) -> bool:
 def _completed_hash_key(record: Dict[str, Any]) -> Tuple[Any, ...]:
     """Return the lookup key for ``_completed_hash_index``."""
     return (
-        record.get("path"),
+        _path_lookup_key(record.get("path")),
         record.get("role"),
         record.get("label"),
         record.get("hash_algorithm"),
@@ -1824,7 +1832,7 @@ def _get_synced_pending_index(
     if not isinstance(pending_index, dict) or meta != expected_meta:
         pending_index = {}
         for idx, item in enumerate(pending_list):
-            p_key = (item.normalized_path, item.role, item.label)
+            p_key = (_path_lookup_key(item.normalized_path), item.role, item.label)
             if p_key not in pending_index:
                 pending_index[p_key] = idx
         try:
@@ -1921,8 +1929,8 @@ def _find_unchanged_completed_record(
     """Deduplicate an unchanged already-hashed file without re-reading disk bytes."""
     lock = getattr(run_instance, "_data_files_lock", _fallback_data_files_lock)
     bucket_name = _bucket_for_role(role)
-    p_key = (normalized_path, role, label)
-    c_key = (path, role, label, target_alg)
+    p_key = (_path_lookup_key(normalized_path), role, label)
+    c_key = (_path_lookup_key(path), role, label, target_alg)
     expected_status = "sampled" if target_alg == SAMPLE_HASH_ALGORITHM else "completed"
     expected_strength = (
         "sampled_content" if target_alg == SAMPLE_HASH_ALGORITHM else "verified_content"
@@ -1949,7 +1957,7 @@ def _find_unchanged_completed_record(
             if not isinstance(existing, dict):
                 continue
             if (
-                existing.get("path") == path
+                _path_lookup_key(existing.get("path")) == _path_lookup_key(path)
                 and existing.get("role") == role
                 and existing.get("label") == label
                 and existing.get("entry_type") != "directory"
@@ -1989,7 +1997,7 @@ def _upgrade_pending_or_append(
     """Upgrade a matching pending output record in place, or append/deduplicate."""
     lock = getattr(run_instance, "_data_files_lock", _fallback_data_files_lock)
     bucket_name = _bucket_for_role(role)
-    p_key = (normalized_path, role, label)
+    p_key = (_path_lookup_key(normalized_path), role, label)
     with lock:
         pending_list = getattr(run_instance, "_pending_file_registrations", None)
         if isinstance(pending_list, list) and pending_list:
@@ -2002,7 +2010,11 @@ def _upgrade_pending_or_append(
                     last_item = pending_list[last_idx]
                     pending_list[idx] = last_item
                     pending_index[
-                        (last_item.normalized_path, last_item.role, last_item.label)
+                        (
+                            _path_lookup_key(last_item.normalized_path),
+                            last_item.role,
+                            last_item.label,
+                        )
                     ] = idx
                 pending_list.pop()
                 pending_index.pop(p_key, None)
@@ -2904,7 +2916,7 @@ def register_file_provenance(
         if is_pending:
             lock = getattr(run_instance, "_data_files_lock", _fallback_data_files_lock)
             bucket_name = _bucket_for_role(role_val)
-            p_key = (normalized_path, role_val, label)
+            p_key = (_path_lookup_key(normalized_path), role_val, label)
             with lock:
                 pending_list = getattr(run_instance, "_pending_file_registrations", None)
                 if not isinstance(pending_list, list):

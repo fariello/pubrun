@@ -503,7 +503,7 @@ pubrun show run config [RUN_ID] [--dir PATH] [--all] [--json | --jsonl]
 - Config subforms display the current resolved config (`show config`), shipped defaults (`show default config`), or a recorded run's resolved config (`show run config [RUN_ID]`); `--all` annotates every key with its source layer instead of only overridden keys.
 - Supports parent-child manifest hydration (Section 18) and detects script drift against the parent snapshot timestamp.
 - For failed, crashed, or interrupted full reports (both finalized manifests and lock-only crashed runs without a `manifest.json`), renders a compact `[CRASH ]` root-cause banner pointing to `pubrun inspect <run> -v` (above `--- Basic Information ---` for finalized runs; on stderr after `Status: CRASHED` and before auto-closeout and log tail for lock-only crashes). The banner is omitted on completed runs and on `logs`, `env`, and `packages` section extracts.
-- `report` remains a hidden compatibility alias for `show`, supporting `--json` and `--jsonl` while omitting `--all` and the optional third positional `RUN_ID` in `show run config <id>`.
+- `report` remains a hidden compatibility alias for `show` and accepts the same arguments and flags, including `--all`, `--json`, `--jsonl`, and the optional third positional `RUN_ID` in `report run config [<id>]`.
 
 ### 11.7 Academic Methodology Exporter (`methods`)
 
