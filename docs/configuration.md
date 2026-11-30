@@ -53,6 +53,8 @@ Core behaviors governing run initialization and storage.
 |---|---|---|---|
 | `profile` | string | `"default"` | **Deprecated and inert.** Accepts `"minimal"`/`"default"`/`"deep"` but has **no effect** - `profile` never controlled capture depth and is not wired to any capture engine. Setting it to a non-default value records a deprecation notice in the run manifest (surfaced by `pubrun status`/`inspect`/`show`). To control capture depth, set the specific `capture.*` keys (e.g. `[capture.hardware].depth`, `[capture.packages].mode`). |
 | `output_dir` | string | `""` | Base directory for run output. An empty or whitespace-only value defaults to `./runs/` in the current working directory. Supports `$VAR`, `${VAR}`, `${VAR:-default}` fallback, and `~` home expansion (logging a warning if an unexpanded `$VAR` remains). A relative path declared in a local project config (`.pubrun.toml` or `.config/pubrun/config.toml`) anchors to that project's root directory; relative paths from user config, `PUBRUN_OUTPUT_DIR`, or API `pubrun.start(output_dir=...)` remain CWD-relative. Overridden by `PUBRUN_OUTPUT_DIR` (above `.pubrun.toml`) or by explicit `pubrun.start(output_dir=...)` / CLI `--dir`. |
+| `group` | string | `""` | Optional user-supplied run group identifier (for example a sweep or study name) recorded in `manifest["run"]["group_id"]` and collapsed into a rollup row in `pubrun status`. Overridden by `PUBRUN_GROUP` or `pubrun.start(group="...")`. |
+| `label` | string | *(none)* | Optional user-supplied human-readable run label recorded in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (trimmed and sanitized; blank values are omitted). Overridden by `PUBRUN_LABEL` or `pubrun.start(label="...")`. |
 | `auto_start` | bool | `true` | If `true`, `import pubrun` automatically starts a trace. If `false`, you must call `pubrun.start()` explicitly. Equivalent to `[imports].mode = "noauto"` when set to `false`. |
 | `artifact_durability` | string | `"fsync"` | Explicit disk-synchronization policy for `manifest.json` and `config.resolved.json`, separate from atomic visibility. Valid values: `"fsync"` (default), `"finalize"`, `"atomic"`, `"strict"`. Invalid values log one warning per distinct value and fall back to `"fsync"`. See [Artifact durability policy](#artifact-durability-policy) below. |
 | `meta_ref` | string | *(none)* | Path to a parent `meta.json` snapshot for HPC hydration. Also set by `PUBRUN_META_REF` or `pubrun.start(meta_ref=...)`. |
@@ -228,7 +230,8 @@ When `mode` is not `"off"`, `pubrun` captures packages twice: a startup snapshot
 
 `scope` is a nested key, so set it in a config file or pass it as a nested dict to the
 API (there is no environment-variable shortcut for nested `capture.*` keys - only
-`PUBRUN_OUTPUT_DIR`, `PUBRUN_PROFILE`, `PUBRUN_META_REF`, and the import-mode variables are wired to env). On Windows, process memory capture uses `ctypes` (`K32GetProcessMemoryInfo` / `psapi.GetProcessMemoryInfo`) as primary with a legacy `wmic` fallback only if the Win32 call fails.
+`PUBRUN_OUTPUT_DIR`, `PUBRUN_PROFILE`, `PUBRUN_META_REF`, `PUBRUN_GROUP`, `PUBRUN_LABEL`,
+the `[display]`/`[registry]` variables, and the import-mode variables are wired to env). On Windows, process memory capture uses `ctypes` (`K32GetProcessMemoryInfo` / `psapi.GetProcessMemoryInfo`) as primary with a legacy `wmic` fallback only if the Win32 call fails.
 
 **For a whole project** - add to the project's `.pubrun.toml` (or
 `.config/pubrun/config.toml`):
@@ -251,10 +254,10 @@ pubrun.start(capture={"resources": {"scope": "tree"}})
 pubrun.stop()
 ```
 
-`pubrun.start()` flattens only four `[core]` shortcut keys: `profile`, `output_dir`,
-`auto_start`, and `meta_ref`. Other `[core]` keys such as `artifact_durability` must be
-passed as `core={"artifact_durability": ...}`, and every `[capture.*]` setting must be
-passed as the nested dict shown above.
+`pubrun.start()` flattens six `[core]` shortcut keys: `profile`, `output_dir`,
+`auto_start`, `meta_ref`, `group`, and `label`. Other `[core]` keys such as
+`artifact_durability` must be passed as `core={"artifact_durability": ...}`, and every
+`[capture.*]` setting must be passed as the nested dict shown above.
 
 ### `[capture.file_io]`
 
@@ -305,6 +308,15 @@ When enabled, each `pubrun.phase("name")` block saves a `profile-<name>.prof` fi
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | bool | `true` | Install non-intrusive signal handlers (`SIGINT`, `SIGTERM`, `SIGHUP`, `SIGPIPE`, `SIGUSR1`, `SIGUSR2`, `SIGBREAK` where available) that record received signals and the process exit code. Handlers chain to any pre-existing handlers without disrupting the importing script. Disable to skip the `"signals"` manifest section entirely. |
+
+### `[capture.exec]`
+
+Controls executable and local container-image inspection defaults for `pubrun exec`.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `max_executable_hash_bytes` | int | `67108864` | Maximum executable or local container-image size in bytes hashed with Secure Hash Algorithm 256-bit (SHA-256) during `pubrun exec` identity inspection. Larger files record `sha256_skipped` instead of hashing. Default is `64 MiB` (`67108864` bytes); `0` disables the size cap. |
+| `probe_version` | bool | `true` | Whether `pubrun exec` may run `<executable> --version` for executables on the static allowlist of known read-only runtimes (`Rscript`, `duckdb`, `julia`, `docker`, and similar). Arbitrary user binaries are never executed during inspection. Overridden per invocation by `pubrun exec --no-version-probe`. |
 
 ### `[capture.determinism]`
 
@@ -414,6 +426,9 @@ Controls the lock-free user-level run-root registry (`pubrun roots` and `pubrun 
 | `PUBRUN_ELAPSED_FORMAT` | Override `[display].elapsed_format` (`"hms"`, `"units"`, or `"compact"`) for elapsed durations in `pubrun status`. |
 | `PUBRUN_GROUP_ARRAYS` | Override `[display].group_arrays` (`"auto"`, `"always"`, or `"never"`) for scheduler array and `group_id` rollup grouping in `pubrun status`. Invalid values log a warning and fall back cleanly. |
 | `PUBRUN_GROUP` | Set optional user-supplied `run.group_id` (`[core].group`) to group non-Slurm sweeps or parameter grids in `pubrun status`. Overridden by `pubrun.start(group="...")`. |
+| `PUBRUN_LABEL` | Set optional user-supplied `run.run_label` (`[core].label`) for human-readable run labeling. Overridden by `pubrun.start(label="...")`. |
+| `PUBRUN_PARENT_RUN_ID` | Set automatically by `pubrun exec` in the child process environment to the parent run's `run_id`. Prevents double-tracking: a child Python script calling `import pubrun` skips auto-starting a duplicate run, and a nested `pubrun exec` prints a warning and runs in passthrough mode unless `--nested` or `PUBRUN_ALLOW_NESTED=1` is active (in which case the child records `run.parent_run_id`). |
+| `PUBRUN_ALLOW_NESTED` | When set to `"1"`, `"true"`, `"yes"`, or `"on"` (case-insensitive), overrides the `PUBRUN_PARENT_RUN_ID` double-tracking guard so a nested `pubrun exec` or child `import pubrun` run records a linked child run with `run.parent_run_id` set. |
 | `PUBRUN_RESULTS_DIR` | Override the default output directory for `pubrun bench` and packaged HPC benchmark scripts (takes precedence over `benchmarks/results/` inside a checkout and `./pubrun-bench-results/` outside one). |
 
 ---

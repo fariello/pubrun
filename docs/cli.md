@@ -251,11 +251,11 @@ pubrun inspect [RUN_DIR] [--dir PATH] [--last-failed] [--show-suggestions|-v] [-
 | `network_iowait` | Network filesystem stalls (`ESTALE`, network `EIO`) or elevated `system_iowait_pct` (explicitly marked as a node-wide counter, indicative only). |
 | `python_exception` / `unknown_crash` | Fallbacks for an unhandled Python exception or an inconclusive crash with explicit missing-evidence notes. |
 
-In text mode, terse output prints the top ranked cause and next step before the reproducibility summary, while `-v`/`--show-suggestions` prints all ranked candidates with itemized evidence and suggestions. Healthy `completed` runs (including unfinalized runs reconciled as `completed`) produce unchanged text output and `"applicable": false` in `--json`.
+In text mode, terse output prints the top ranked cause and next step before the reproducibility summary, while `-v`/`--show-suggestions` prints all ranked candidates with itemized evidence and suggestions. Healthy `completed` runs (including unfinalized runs reconciled as `completed`) produce unchanged text output and `"applicable": false` in `--json`. `inspect` reads valid `reconciliation.json` sidecars read-only without mutating `manifest.json` or `.pubrun.lock`, and ignores sidecars when `manifest.json` already records a finalized outcome (`completed`, `failed`, `interrupted`, or `ghost`).
 
-**Lock-only crashed runs:** if a run died before finalizing `manifest.json` (dead local Process Identifier (PID) or corrupt lock), `inspect` still diagnoses the crash from `.pubrun.lock`, logs, and `events.jsonl`, emits a degraded reproducibility payload carrying a `run_not_finalized` material warning (which triggers `--strict` and `--fail-on mismatch`), and preserves all twelve top-level `--json`/`--jsonl` keys (`schema_version`, `pubrun_version`, the nine remaining reproducibility keys, and `crash_diagnosis`). Live `running` runs without a manifest still exit `1` cleanly without being misdiagnosed as crashed.
+**Lock-only crashed runs:** if a run died before finalizing `manifest.json` (dead local Process Identifier (PID) or corrupt lock), `inspect` still diagnoses the crash from `.pubrun.lock`, logs, `events.jsonl`, and any valid `reconciliation.json` sidecar, emits a degraded reproducibility payload carrying a `run_not_finalized` material warning (which triggers `--strict` and `--fail-on mismatch`), and preserves all twelve top-level `--json`/`--jsonl` keys (`schema_version`, `pubrun_version`, the nine remaining reproducibility keys, and `crash_diagnosis`). Lock-only runs reconciled as `completed` return `crash_diagnosis.applicable: false` instead of being mislabeled as crashed. Live `running` runs without a manifest still exit `1` cleanly without being misdiagnosed as crashed.
 
-**`--last-failed`:** scans the runs directory (applying `-f`, `-F`, `--older-than`, and `--exit-code` when provided) and picks the most recent failed, crashed, interrupted, broken-pipe, or non-zero-exit run (finalized or lock-only dead PID). Exits `1` if no matching failed run exists or `--dir` does not exist; exits `2` if combined with a positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`. Auto-detection notices are written to `stderr` so `--json` and `--jsonl` `stdout` stays pure JSON.
+**`--last-failed`:** scans the runs directory (applying `-f`, `-F`, `--older-than`, and `--exit-code` when provided) and picks the most recent failed, crashed, interrupted, broken-pipe, or non-zero-exit run (finalized, lock-only dead PID, or unfinalized with a valid non-`completed` `reconciliation.json` sidecar; runs reconciled as `completed` are skipped). Exits `1` if no matching failed run exists or `--dir` does not exist; exits `2` if combined with a positional `RUN_DIR`, `-s`/`--status`, or `-S`/`--not-status`. Auto-detection notices are written to `stderr` so `--json` and `--jsonl` `stdout` stays pure JSON.
 
 **Evidence statuses:** every category, finding, and preflight check says where its evidence
 came from:
@@ -274,8 +274,12 @@ verified.
 
 **Preflight (`--preflight`):** compares what the run recorded with the machine you are on now.
 It checks Python version and implementation, platform, recorded package versions, source
-state (Git commit, dirty tree, script digest, and for `pubrun exec` runs the recorded
-executable path, execute permission on POSIX, and SHA-256 digest or file size), accessible
+state (Git commit, dirty tree, script digest, and for `pubrun exec` runs the
+`entrypoint_executable` check verifying recorded `invocation.executable` path, POSIX execute
+permission, and `max_hash_bytes`-bounded SHA-256 digest or file size, plus the
+`entrypoint_container_image` check verifying local `invocation.executable.container.image_path`
+files by SHA-256 digest or size while leaving remote registry references with
+`image_path: null` untouched), accessible
 input files and directories (existence, size, and digest when one was recorded), the working
 directory, and command redaction. Both `pubrun inspect --preflight` and `pubrun rerun --preflight` share this
 comparison and verify `sampled_3x1mib_v1` files (even when larger than `max_hash_bytes`,
@@ -562,7 +566,7 @@ pubrun clean [--dir PATH] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older
 | `--dry-run` | Show what would be deleted without actually deleting |
 | `--force-remote-locks` | Allow deleting runs locked by a different host even when no valid `high`-confidence `reconciliation.json` sidecar with a matching `run_id` confirms the job ended (never bypasses active local PID, unreadable lock, or symlink confinement checks) |
 
-Running processes are never deleted, even if explicitly included in `--status`. Runs holding a remote-host lock are skipped unless `--force-remote-locks` is passed or a valid `high`-confidence `reconciliation.json` sidecar has a `run_id` matching `.pubrun.lock` (or `manifest.json` when the lock omits `run_id`). Runs with `medium`-confidence or `low`-confidence sidecars, missing or mismatched `run_id` values, or unreconciled remote locks still require `--force-remote-locks`.
+Running processes are never deleted, even if explicitly included in `--status`. Runs holding a remote-host lock are skipped unless `--force-remote-locks` is passed or a valid `high`-confidence `reconciliation.json` sidecar has a non-empty `run_id` matching `.pubrun.lock` (or `manifest.json` when the lock omits `run_id`), in which case `clean` prints a note that those remote-locked runs were included via `reconciliation.json`. Runs with `medium`-confidence or `low`-confidence sidecars, missing or mismatched `run_id` values, or unverified remote locks still require `--force-remote-locks`. Non-bypassable safety guards remain strictly enforced even when `--force-remote-locks` is passed: symlinked run directories, path escapes, symlinked locks, unreadable or corrupt locks, and active local Process Identifiers (PIDs) are always refused.
 
 **Interactive mode** (default): displays a numbered list with exit codes, args, age, and size. The user must explicitly select runs by number, range (e.g. `1-3,5`), or type `all`. The selected runs are then displayed in a confirmation table before a final `y/N` prompt. Nothing is deleted without explicit confirmation.
 
@@ -694,7 +698,7 @@ pubrun exec [OPTIONS] -- COMMAND [ARGS...]
 | `--console {off,basic,standard,deep}` | Override `[console].capture_mode`. When omitted, inherits resolved config (`"off"` by default for transparent Teletypewriter (TTY) passthrough). |
 | `--resource-scope {tree,process}` | Monitor the target process tree (`"tree"`, default) or only the direct child process (`"process"`). |
 | `--sample-interval SECONDS` | Override `[capture.resources].sample_interval_seconds` (must be a finite positive number; otherwise exits `2`). |
-| `--file-level {none,name,stat,realpath,sample_hash,hash}` | Override `[capture.file_io].level` for `--input` and `--output` registrations. Levels add detail in this order: `none`, `name`, `stat`, `realpath`, `sample_hash` (bounded sampled digest: three 1 MiB windows, or the whole file when it is 3 MiB or smaller), `hash` (full SHA-256). |
+| `--file-level {none,name,stat,realpath,sample_hash,hash}` | Override `[capture.file_io].level` for `--input` and `--output` registrations. Levels add detail in this order: `none`, `name`, `stat`, `realpath`, `sample_hash` (bounded `sampled_3x1mib_v1` digest reading three 1 MiB windows or the whole file up to 3 MiB, plus `dir_fingerprint_v1` for directory targets), `hash` (full SHA-256 for regular files plus `dir_fingerprint_v1` for directory targets). |
 | `--nested` | Record a linked child run (setting `run.parent_run_id`) even when `PUBRUN_PARENT_RUN_ID` is already set. |
 | `--no-version-probe` | Disable allowlisted read-only `--version` probing of the target executable. |
 | `-q`, `--quiet` | Suppress non-error `pubrun exec` stderr notices (such as nested passthrough warnings). |
@@ -793,7 +797,7 @@ pubrun show config [--all] [--json | --jsonl] | show run config [<id>] [--dir PA
   section name in the `RUN_DIR` position (for example `pubrun show env`) selects the most recent matching
   run and prints that section. Passing an unknown section or two section keywords exits `2`.
 - **Machine-readable output (`--json` and `--jsonl`):** `--json` and `--jsonl` cannot be combined (exits `2`), and all hydration, config, and missing-log warnings go to `stderr`:
-  - **Single-run report:** `--json` emits `mode: "run"` with `schema_version`, `pubrun_version`, `depth`, `run_id`, `run_dir`, `manifest_path`, `effective_status`, `reconciliation` (`null` when no valid sidecar applies to an unfinalized manifest, or a 7-key summary matching `pubrun status --json`: `adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, and `sidecar`), `manifest`, `parent_metadata`, `failed_sections`, `warnings`, `events_summary`, `reproducibility` (`null` at `--basic`), and `resolved_config` (populated at `--deep`). `--jsonl` emits one compact record per run.
+  - **Single-run report:** `--json` emits `mode: "run"` with `schema_version`, `pubrun_version`, `depth`, `run_id`, `run_dir`, `manifest_path`, `effective_status` (the reconciled sidecar status when applied to an unfinalized manifest, otherwise `manifest.status.outcome` or `null`), `reconciliation` (`null` when no valid sidecar applies to an unfinalized manifest, or a 7-key summary matching `pubrun status --json`: `adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, and `sidecar`), `manifest` (always untouched, matching on-disk `manifest.json`), `parent_metadata`, `failed_sections`, `warnings`, `events_summary`, `reproducibility` (`null` at `--basic`), and `resolved_config` (populated at `--deep`). `--jsonl` emits one compact record per run.
   - **Multi-run report (filters or `-n` without `RUN_DIR`):** `--json` emits `mode: "runs"` (`schema_version`, `pubrun_version`, `mode`, `depth`, `section`, `matched_runs`, `runs`). `--jsonl` emits one record per matching run (or per section item when combined with `logs`, `env`, or `packages`).
   - **Section extracts (`logs`, `env`, `packages`):** `--json` emits `mode: "section"` for `logs` (including active or crashed lock-only runs without `manifest.json`), `env`, and `packages`. In `show logs --json`, each stream (`stdout` and `stderr`) is capped at 10 mebibytes (MiB, `MAX_JSON_LOG_BYTES = 10485760`), setting `truncated: true` and warning on `stderr` when exceeded. In `show logs --jsonl`, lines stream unbounded in O(1) memory (`stream`, `line_number`, `line`). `show env --jsonl` streams variable records (`name`, `value`), and `show packages --jsonl` streams package and unresolved records (`record_type` of `"package"` or `"unresolved"`).
 - If the manifest references a `meta_ref`, the parent context is hydrated automatically.
@@ -818,12 +822,13 @@ dependencies), the next step, and the non-guarantee note. `show` never runs a pr
 comparison; the block points to `pubrun inspect --preflight` for that. The block is omitted
 from `--basic` and from section extracts (`logs`, `env`, `packages`).
 
-**Compact crash banner:** on failed, crashed, or interrupted full reports (both finalized manifests
-and lock-only crashed runs without a `manifest.json`), `pubrun show` renders a compact 2-to-3-line
+**Reconciliation visibility:** when an unfinalized manifest has a valid `reconciliation.json` sidecar, `pubrun show` reads the sidecar read-only without mutating `manifest.json` (finalized manifests ignore any stray sidecar). In text mode, it displays the status as `<status> (reconciled)`, surfaces the reconciled exit code when the manifest lacks one, and prints a sanitized `Reconciled` summary line (`adapter`, `reason`, `confidence`, timestamp, and `detail`). On lock-only reconciled runs without `manifest.json`, `pubrun show` prints the actual reconciled status (instead of unconditionally printing `Status: CRASHED`) along with sanitized reconciliation details. In `--json` (`mode: "run"`), `"effective_status"` and the 7-key `"reconciliation"` object expose the same sidecar summary while keeping `"manifest"` and on-disk `manifest.json` untouched.
+
+**Compact crash banner:** on failed, crashed, or interrupted full reports (finalized manifests, unfinalized manifests reconciled as failed, crashed, or interrupted, and lock-only crashed runs without a `manifest.json`), `pubrun show` renders a compact 2-to-3-line
 `[CRASH ]` banner showing the top ranked cause, active phase (when recorded), and a pointer to
-`pubrun inspect <run> -v`. On finalized runs the banner appears above `--- Basic Information ---`;
-on lock-only crashed runs it is printed to stderr after `Status: CRASHED` and before the log tail.
-The banner honors `NO_COLOR`, never emits ANSI dim styling, and is omitted on healthy completed runs
+`pubrun inspect <run> -v`. On manifest-bearing runs the banner appears above `--- Basic Information ---`;
+on lock-only runs it is printed to stderr after the status line (`Status: CRASHED` or the reconciled status) and before the log tail.
+The banner honors `NO_COLOR`, never emits ANSI dim styling, and is omitted on healthy completed runs (including unfinalized runs reconciled as `completed`)
 and on `logs`, `env`, and `packages` section extracts.
 
 #### `show config`: inspect resolved configuration
@@ -1209,7 +1214,7 @@ pubrun --show-config
 
 ### `--info`
 
-Prints an import-mode diagnostic block (the active mode, its behavior flags `auto_start`, `global_hooks`, `patch_subprocesses`, `patch_console`, the configured `[console].capture_mode` line with an explanatory note, `signal_hooks`, and any `PUBRUN_IMPORT_MODE` environment override), followed by a `Live Probe Invocation` block (labeled as the `pubrun --info` process itself, not a recorded run) with invocation details and hardware probe output as JSON. Use `pubrun --version` for the installed version and `pubrun show config` for the resolved configuration.
+Prints an import-mode diagnostic block (the active mode, its behavior flags `auto_start`, `global_hooks`, `patch_subprocesses`, `patch_console`, `force_console` (`True` in `full` mode and `False` otherwise), the configured `[console].capture_mode` line with an explanatory note, `signal_hooks`, and any `PUBRUN_IMPORT_MODE` environment override), followed by a `Live Probe Invocation` block (labeled as the `pubrun --info` process itself, not a recorded run) with invocation details and hardware probe output as JSON. Use `pubrun --version` for the installed version and `pubrun show config` for the resolved configuration.
 
 ```bash
 pubrun --info

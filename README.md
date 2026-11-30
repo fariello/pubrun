@@ -305,10 +305,11 @@ pubrun diff A B --json                               # versioned JSON report (--
 ```
 
 ### `pubrun exec`
-Wrap any arbitrary non-Python or external executable (Rust, C++, R, DuckDB, shell scripts, or container runtimes) with schema-valid manifest recording, executable identity (path, magic-byte format, bounded SHA-256, container image, and allowlisted runtime version), process-tree RSS/CPU monitoring, explicit `--input`/`--output` file provenance, `PUBRUN_PARENT_RUN_ID` double-tracking protection, and TTY-safe signal forwarding. (Use `pubrun run --mode ...` only to override the import mode of a Python script that already runs `import pubrun`.)
+Wrap any arbitrary non-Python or external executable (Rust, C++, R, DuckDB, shell scripts, or container runtimes) with schema-valid manifest recording, executable identity (path, magic-byte format, bounded SHA-256, container image, and allowlisted runtime version), process-tree RSS/CPU monitoring, explicit `--input`/`--output` file provenance across all six `--file-level` levels (`none`, `name`, `stat`, `realpath`, `sample_hash` for bounded 3x1 mebibytes (MiB) `sampled_3x1mib_v1` digests and `mtime`-free `dir_fingerprint_v1` directory fingerprinting, and `hash` for full SHA-256), `PUBRUN_PARENT_RUN_ID` double-tracking protection, and TTY-safe signal forwarding. (Use `pubrun run --mode ...` only to override the import mode of a Python script that already runs `import pubrun`.)
 ```bash
 pubrun exec -- ./target/release/solver --threads 8
 pubrun exec -i data/in.csv -o out/model.rds --file-level hash -- Rscript fit.R data/in.csv out/model.rds
+pubrun exec -i data/dataset_dir -o out/summary.parquet --file-level sample_hash -- duckdb -c "COPY (SELECT * FROM 'data/dataset_dir/*.parquet') TO 'out/summary.parquet'"
 pubrun exec -- docker run --rm alpine:3.20 /bin/sh -c 'echo ok'
 ```
 
@@ -363,16 +364,29 @@ pubrun run --mode minimal -- python script.py
 pubrun run --mode nopatch -- python train.py
 ```
 
-### `pubrun status`
-Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, supports `--json` / `--jsonl` for versioned machine-readable output, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local or Slurm runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`.
+### `pubrun roots`
+Inspect and curate the lock-free user-level run-root registry (per-root markers stored under `$XDG_STATE_HOME/pubrun/roots` or `~/.local/state/pubrun/roots`, overridable via `PUBRUN_STATE_DIR`). Non-ephemeral run output directories are registered automatically on first run startup; `pubrun roots` manages registry markers only and never deletes run directories on disk.
 ```bash
-pubrun status              # Compact table of all runs (with a leading # recency index)
-pubrun status -v           # Verbose listing with PID, RSS, CPU, events
-pubrun status 1            # Inspect the most recent run (recency index)
-pubrun status a3f9         # Inspect a specific run by ID prefix
-pubrun status --dir /path  # Scan a non-default output directory
-pubrun status --reconcile  # Reconcile unfinalized local/Slurm runs into reconciliation.json
-pubrun status --json       # Versioned JSON listing (--jsonl for one run per line)
+pubrun roots                  # List registered run roots (ok, empty, unreadable, missing)
+pubrun roots --json           # Versioned JSON listing (--jsonl for one root per line)
+pubrun roots add /scratch/runs
+pubrun roots remove /scratch/runs
+pubrun roots prune --dry-run  # Preview stale markers for missing directories (--yes to remove)
+```
+
+### `pubrun status`
+Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, supports multi-root scanning (`--all-roots`), scheduler array and `group_id` rollup grouping (`--group` / `--no-group`) with per-job task drill-down (`--job JOB_ID`), supports `--json` / `--jsonl` for versioned machine-readable output, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local or Slurm runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`.
+```bash
+pubrun status                  # Compact table of local runs (with # index and array rollups)
+pubrun status --all-roots      # Scan all registered run roots grouped by directory
+pubrun status --job 42000      # Drill down into tasks of a Slurm array or named group
+pubrun status --no-group       # Flat ungrouped listing (--group forces array/group rollups)
+pubrun status -v               # Verbose listing with PID, RSS, CPU, events
+pubrun status 1                # Inspect the most recent run (recency index)
+pubrun status a3f9             # Inspect a specific run by ID prefix
+pubrun status --dir /path      # Scan a non-default output directory
+pubrun status --reconcile      # Reconcile unfinalized local/Slurm runs into reconciliation.json
+pubrun status --json           # Versioned JSON listing (--jsonl for one run per line)
 ```
 
 ### `pubrun ui`
@@ -534,7 +548,7 @@ See [Configuration Reference](https://github.com/fariello/pubrun/blob/main/docs/
 2. **Plugin / extension model**: Formal extension points for custom capture engines.
 3. **Custom metadata API**: `register_metadata()` for injecting structured data into the manifest (shipped alternatives that do not write into the manifest itself are `pubrun.annotate()` for events in `events.jsonl`, `pubrun.report()` for a separate JSON or text file, and `register_file(..., metadata=...)` for metadata on one file record).
 
-Recently shipped (see the [Changelog](https://github.com/fariello/pubrun/blob/main/CHANGELOG.md)): GitHub Actions CI, timestamped console capture, the `pubrun combined` log interleaver, `self-check`/`inspect` diagnostics, the `pubrun bench` benchmark suite, and the file registration API (`pubrun.register_input()`, `pubrun.register_output()`, `pubrun.register_file()`, and `pubrun.artifact()`).
+Recently shipped (see the [Changelog](https://github.com/fariello/pubrun/blob/main/CHANGELOG.md)): GitHub Actions CI, timestamped console capture, the `pubrun combined` log interleaver, `self-check`/`inspect` diagnostics, the `pubrun bench` benchmark suite, the file registration API (`pubrun.register_input()`, `pubrun.register_output()`, `pubrun.register_file()`, and `pubrun.artifact()`) with `sample_hash` bounded digests and `dir_fingerprint_v1` directory fingerprinting, `pubrun exec` non-Python executable wrapping, `pubrun bundle` share-safe provenance archives, the `pubrun roots` user-level run-root registry, and `pubrun status --reconcile` out-of-band reconciliation.
 
 ---
 

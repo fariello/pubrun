@@ -83,6 +83,7 @@ pubrun.stop()
 
 ```python
 pubrun.start(output_dir="./runs")                      # Equivalent to core={"output_dir": "./runs"}
+pubrun.start(group="sweep-1")                          # Equivalent to core={"group": "sweep-1"}
 pubrun.start(label="baseline-lr1e-3")                  # Equivalent to core={"label": "baseline-lr1e-3"}
 pubrun.start(core={"output_dir": "./runs"})            # Explicit nested form also works
 pubrun.start(capture={"file_io": {"level": "hash"}})   # Any other section uses a nested dict
@@ -93,7 +94,7 @@ pubrun.start(capture={"file_io": {"level": "hash"}})   # Any other section uses 
 > [!IMPORTANT]
 > `pubrun` measures the **tracked interval**, not the whole process lifetime. If you import `pubrun` (auto mode) or call `start()` partway through a script, any work done before that point, including interpreter startup and earlier imports, is not included in any `timing` duration. Each manifest records this as `timing.interval_scope = "tracked_interval"`.
 
-Flat shortcuts: `output_dir`, `auto_start`, `meta_ref`, `group`, `label`, and `profile`. `label` records a trimmed, sanitized non-empty human-readable label in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (also configurable via the `PUBRUN_LABEL` environment variable or `[core].label`, with API overrides taking precedence over `PUBRUN_LABEL`, local config, and user config). `profile` is accepted only for compatibility, changes nothing, and records a `profile_deprecated` entry in the manifest's `config.notices` when set to a non-default value (it is never raised). All other overrides use nested dicts matching the TOML structure (for example `console={"capture_mode": "off"}`).
+Flat shortcuts: `profile`, `output_dir`, `auto_start`, `meta_ref`, `group`, and `label` (matching `src/pubrun/config.py::_CORE_SHORTCUTS`). `group` records an optional user-supplied group identifier in `manifest["run"]["group_id"]` for rollup grouping in `pubrun status` (also configurable via the `PUBRUN_GROUP` environment variable or `[core].group`). `label` records a trimmed, sanitized non-empty human-readable label in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (also configurable via the `PUBRUN_LABEL` environment variable or `[core].label`, with API overrides taking precedence over `PUBRUN_LABEL`, local config, and user config). `profile` is accepted only for compatibility, changes nothing, and records a `profile_deprecated` entry in the manifest's `config.notices` when set to a non-default value (it is never raised). All other overrides use nested dicts matching the TOML structure (for example `console={"capture_mode": "off"}`).
 
 If you pass an unrecognized top-level keyword argument to `start()`, `pubrun` logs a warning on the `pubrun` logger (including a close-match suggestion when one exists) and passes the key through unchanged without raising, so custom metadata keys remain backward-compatible.
 
