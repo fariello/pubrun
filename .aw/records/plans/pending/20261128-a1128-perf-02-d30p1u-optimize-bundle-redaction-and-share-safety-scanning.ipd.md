@@ -185,6 +185,7 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
   - Carrier-Declined: PERF-10 is a deferral decision of the Set assessment, recorded in the `9ptewu` Deferred section; this child plan never owned it, and a plan review may not create the backlog item that would carry it.
 - Startup and runtime hot paths (PERF-01, PERF-03, PERF-05, PERF-07) are owned by sibling `8uh9hj`.
   - Carrier: 8uh9hj
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-perf-01-8uh9hj-accelerate-startup-package-indexing-and-runtime-hot-paths.ipd.md
 - CLI scanning, reconciliation, and TUI (PERF-04, PERF-06, PERF-08), plus the combined Set validation sweep, are owned by sibling `6i97se`.
   - Carrier: 6i97se
 - Multi-line PEM private-key block redaction in `_scrub_string` is owned by `gjtlc8` (E-04); this plan only keeps such a step in place if it already exists.

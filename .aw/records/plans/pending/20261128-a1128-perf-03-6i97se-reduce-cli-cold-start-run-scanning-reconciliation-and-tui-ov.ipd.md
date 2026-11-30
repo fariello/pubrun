@@ -142,6 +142,7 @@ Sibling overlap rule (applies to every item): pending plans outside Set `a1128-p
   - Carrier: 9ptewu
 - Startup package indexing and runtime hot paths (PERF-01, PERF-03, PERF-05, PERF-07): handled in sibling child IPD `8uh9hj`.
   - Carrier: 8uh9hj
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-perf-01-8uh9hj-accelerate-startup-package-indexing-and-runtime-hot-paths.ipd.md
 - Bundle redaction and share-safety scanning (PERF-02, PERF-09): handled in sibling child IPD `d30p1u`.
   - Carrier: d30p1u
 - Faster `_extract_legacy_slurm_env` scanning (part of PERF-04 as assessed). The list format that `capture/environment.py` writes needs a full scan to prove that no Slurm variable is present, and manifests carry no marker that shows whether a `scheduler` section would have been written. A review probe of a micro-optimized loop with identical results was 21% slower than the current function (10.5 versus 8.7 microseconds per 80-variable manifest), and the whole scan is 7.2% of `scan_runs` time without a profiler.
