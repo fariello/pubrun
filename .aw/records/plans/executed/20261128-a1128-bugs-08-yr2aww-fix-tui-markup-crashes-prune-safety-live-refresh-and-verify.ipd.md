@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/app.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/widgets/resources.py, tests/test_tui_bugs.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:t2hiym, executed:ohej4n, executed:gjtlc8, executed:hm25wu, executed:4bmoz0, executed:jgjmr4, executed:d4fpad
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: bug
@@ -16,12 +16,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: yr2aww
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: yr2aww verified (set a1128-bugs, attempt 1). [Scope reconciliation - in-scope-unmodified src/pubrun/tui/widgets/diff.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-207
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
