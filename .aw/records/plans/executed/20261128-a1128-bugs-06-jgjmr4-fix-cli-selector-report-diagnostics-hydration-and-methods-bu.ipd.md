@@ -5,8 +5,9 @@
 - Concern: bugs
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, src/pubrun/report/utils.py, src/pubrun/report/reproducibility.py, tests/test_report_checks_bugs.py, tests/test_structured_read_builders.py
+- Scope-Exceeded: src/pubrun/exec_wrapper/runner.py (Add inline sys.platform != 'win32' narrowing guards on os.killpg calls lines 685, 716 backlog 3tym2t from commit 2eae772 required for V-05 mypy --platform win32 exit 0)
 - Item-Dependencies: executed:hm25wu
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: bug
@@ -16,12 +17,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: jgjmr4
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: jgjmr4 verified (set a1128-bugs, attempt 1). [Scope reconciliation - out-of-scope src/pubrun/exec_wrapper/runner.py: Add inline sys.platform != 'win32' narrowing guards on os.killpg calls (lines 685, 716; backlog 3tym2t from commit 2eae772) required for V-05 mypy --platform win32 exit 0; in-scope-unmodified src/pubrun/report/crash_diag.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
