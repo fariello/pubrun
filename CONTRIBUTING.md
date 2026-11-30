@@ -26,24 +26,25 @@ GitHub Actions CI runs every test suite in random order with `pytest-randomly`, 
 python -m pytest -p randomly --randomly-seed=<N>
 ```
 
-To measure test coverage locally, pass the coverage flags explicitly (the GitHub Actions CI `ubuntu-latest` Python 3.12 job fails if total coverage drops below 78%):
+To measure test coverage locally, pass the coverage flags explicitly (the GitHub Actions CI `ubuntu-latest` Python 3.12 job fails if total coverage drops below 82%):
 
 ```bash
 python -m pytest --cov=src --cov-report=term-missing
 ```
 
-To run the intake-script and benchmark contract suites that live outside `tests/`:
+To run the intake-script, benchmark, and compatibility contract suites (matching the CI `extra-suites` job and `tox -e extra`):
 
 ```bash
-python -m pytest .github/scripts/ benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py benchmarks/test_benchmarks.py
+python -m pytest .github/scripts/ benchmarks/test_*.py tests/test_compatibility.py
 ```
 
 Installing `pyyaml` (as the `extra-suites` job in `.github/workflows/ci.yml` does) enables the optional YAML cross-check tests, which skip when `pyyaml` is absent.
 
-Run static type checks locally before opening a pull request. The GitHub Actions CI `typecheck` job runs all three platform checks (`mypy`, `mypy --platform win32`, and `mypy --platform darwin`) and fails on a type error in any module of the package:
+Run static type checks locally before opening a pull request. The GitHub Actions CI `typecheck` job checks `src/pubrun` and `hatch_build.py` across the default, Python 3.10 floor, Windows, and macOS configurations (`mypy`, `mypy --python-version 3.10`, `mypy --platform win32`, and `mypy --platform darwin`), and runs a strict downstream Python Enhancement Proposal (PEP) 561 check. The job fails on a type error in any checked module:
 
 ```bash
 mypy
+mypy --python-version 3.10
 mypy --platform win32
 mypy --platform darwin
 ```

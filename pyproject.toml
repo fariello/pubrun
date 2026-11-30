@@ -125,7 +125,7 @@ exclude_lines = [
 [tool.mypy]
 mypy_path = "src"
 explicit_package_bases = true
-files = ["src/pubrun"]
+files = ["src/pubrun", "hatch_build.py"]
 
 [[tool.mypy.overrides]]
 module = ["IPython", "IPython.*", "yappi", "tomli"]

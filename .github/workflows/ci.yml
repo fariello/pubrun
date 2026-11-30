@@ -45,7 +45,7 @@ jobs:
         run: pytest tests/ -v -p randomly
       - name: Run tests with coverage gate
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' }}
-        run: pytest tests/ -v -p randomly --cov=src --cov-report=term-missing --cov-fail-under=78
+        run: pytest tests/ -v -p randomly --cov=src --cov-report=term-missing --cov-fail-under=82
 
   extra-suites:
     runs-on: ubuntu-latest
