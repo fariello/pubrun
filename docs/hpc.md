@@ -194,14 +194,16 @@ repository directories. `pubrun` maintains a lock-free user-level run-root regis
   `pubrun roots prune --dry-run`, then `pubrun roots prune --yes`.
 - Opt out of auto-registration per job with `PUBRUN_REGISTER_ROOT=0` or `[registry].enabled = false`.
 
-## Monitoring Slurm job arrays and sweeps (`pubrun status`)
+## Monitoring scheduler job arrays and sweeps (`pubrun status`)
 
-When Python runs inside a Slurm job, `pubrun` records compact scheduler metadata directly from
-`os.environ` (`SLURM_JOB_ID`, `SLURM_ARRAY_JOB_ID`, `SLURM_ARRAY_TASK_ID`,
-`SLURM_ARRAY_TASK_COUNT`, `SLURM_JOB_NAME`, `SLURM_JOB_PARTITION`) with zero subprocess calls
-into both `.pubrun.lock` and `manifest.json` (`scheduler` section), and preserves it across
-crashed-run closeout. Historical manifests without a `scheduler` section are grouped
-retroactively from recorded `environment.variables` when `SLURM_*` variables were captured.
+When a tracked run starts inside a supported High-Performance Computing (HPC) batch allocation, `pubrun` records compact scheduler metadata directly from `os.environ` with zero subprocess calls into both `.pubrun.lock` and `manifest.json` (`scheduler` section), and preserves it across crashed-run closeout. Zero-subprocess metadata capture covers four schedulers in deterministic precedence order (**Slurm, Portable Batch System (PBS, including Torque), Load Sharing Facility (LSF), and Sun Grid Engine (SGE)**):
+
+- **Slurm** (`SLURM_JOB_ID` or `SLURM_ARRAY_JOB_ID` set): `array_job_id` comes directly from `SLURM_ARRAY_JOB_ID` (`array_task_id` from `SLURM_ARRAY_TASK_ID`, `array_task_count` from `SLURM_ARRAY_TASK_COUNT`, `job_name` from `SLURM_JOB_NAME`, `partition` from `SLURM_JOB_PARTITION`). Historical manifests without a `scheduler` section are grouped retroactively from recorded `environment.variables` when `SLURM_*` variables were captured.
+- **PBS / Torque** (`PBS_JOBID` set): `array_task_id` uses the first non-empty value of `PBS_ARRAY_INDEX`, `PBS_ARRAYID`, or digits inside brackets in `PBS_JOBID` (for example `3` in `12345[3].pbs-server`). When an array task index is present, `array_job_id` is the prefix before `[` in `PBS_JOBID` (or the full trimmed `PBS_JOBID` if no `[` is present); otherwise both array fields are omitted (`job_name` from `PBS_JOBNAME`, `partition` from `PBS_QUEUE`).
+- **LSF** (`LSB_JOBID` set): when `LSB_JOBINDEX` parses as a positive integer (`> 0`; `0` indicates a non-array job), `array_job_id` is set to `LSB_JOBID` and `array_task_id` to the integer string; otherwise both array fields are omitted (`job_name` from `LSB_JOBNAME`, `partition` from `LSB_QUEUE`).
+- **SGE** (`JOB_ID` set together with at least one SGE marker: `SGE_TASK_ID`, `SGE_ROOT`, or `SGE_O_HOST`, so a bare generic `JOB_ID` is never misclassified): when `SGE_TASK_ID` is non-empty and not `"undefined"` (case-insensitive), `array_job_id` is set to `JOB_ID` and `array_task_id` to `SGE_TASK_ID`; otherwise both array fields are omitted (`job_name` from `JOB_NAME`, `partition` from `QUEUE`).
+
+All four schedulers group and drill down identically in `pubrun status`:
 
 - By default (`[display].group_arrays = "auto"`), `pubrun status` collapses multi-task arrays
   into a single rollup row (`#` = `arr`) showing task status counts, non-zero exit counts (`<N>!`),
@@ -210,12 +212,12 @@ retroactively from recorded `environment.variables` when `SLURM_*` variables wer
   `pubrun status --job <ARRAY_JOB_ID>` (compose with `-s failed,crashed` to inspect only failures).
 - Toggle flat vs grouped views on demand with `--no-group` / `--group` (last flag wins) or
   `PUBRUN_GROUP_ARRAYS=never|auto|always`.
-- Group non-Slurm parameter sweeps or multi-stage batches with `PUBRUN_GROUP=<name>` or
+- Group non-array parameter sweeps or multi-stage batches with `PUBRUN_GROUP=<name>` or
   `pubrun.start(group="<name>")`, then drill down with `pubrun status --job <name>`.
 
 ### Out-of-band reconciliation (`pubrun status --reconcile`)
 
-Compute-node jobs killed by an Out of Memory (OOM) event, walltime timeout, preemption, node failure, or host reboot often exit without running Python finalization hooks, leaving `.pubrun.lock` behind on shared storage. Plain `pubrun status` refuses to guess about locks created on another host, so those runs appear stuck in `running`. Run `pubrun status --reconcile` from a login or compute node to resolve unfinalized runs out of band:
+Compute-node jobs killed by an Out of Memory (OOM) event, walltime timeout, preemption, node failure, or host reboot often exit without running Python finalization hooks, leaving `.pubrun.lock` behind on shared storage. Plain `pubrun status` refuses to guess about locks created on another host, so those runs appear stuck in `running`. While zero-subprocess metadata capture covers Slurm, PBS, LSF, and SGE, out-of-band `pubrun status --reconcile` ships only the built-in Slurm and local adapters plus the `pubrun.reconcile_adapters` plugin interface for site-specific scheduler adapters. Run `pubrun status --reconcile` from a login or compute node to resolve unfinalized runs out of band:
 
 - **Batched Slurm queries (`<= 200` IDs per call):** The built-in Slurm adapter validates job and array task IDs strictly and executes two-phase batched `squeue` then `sacct` queries capped at 200 IDs per subprocess call (`TZ=UTC`, `LC_ALL=C`, `SLURM_TIME_FORMAT=%Y-%m-%dT%H:%M:%S` for ISO 8601 timestamps, with inherited `SQUEUE_*` and `SACCT_*` environment variables removed so shell settings cannot hide jobs or change timestamps), converting timestamps to Portable Operating System Interface (POSIX) epoch floats. Command output is decoded as UTF-8, and bytes that are not valid UTF-8 are replaced so one unusual job name or reason does not stop reconciliation. Active jobs confirmed in `squeue` skip `sacct`. Multi-row `sacct` records elevate step-level `OUT_OF_MEMORY` (excluding `.extern` steps) over generic `FAILED` or non-zero `COMPLETED` allocation rows and aggregate peak `MaxRSS`. When `sacct` is unavailable, returns no row, or returns no usable allocation or `batch` row (for example only `.extern` rows), terminal `squeue` states act as a medium-confidence fallback. Trailing `by <uid|username>` suffixes on `CANCELLED` states are stripped before writing evidence. If `squeue` or `sacct` is absent, exits non-zero, or times out, reconciliation degrades non-fatally with a bounded warning on Standard Error (`stderr`) and leaves unresolved runs untouched.
 - **Local PID, `boot_id`, and Linux control group (cgroup) OOM detection:** For unfinalized runs on the current host (and never guessing for remote hostnames), the built-in local adapter checks Linux host reboot signals (`boot_id` from `.pubrun.lock` and `/proc/stat` `btime`) before Process Identifier (PID) liveness to defeat post-reboot PID recycling, then inspects path-confined Linux cgroup v1 (`memory.oom_control` exact `oom_kill` key) and v2 (`memory.events` `oom_kill` and `oom_group_kill` counters, with `/proc/self/mountinfo` fallback) against startup baselines captured in `.pubrun.lock`. Raw host Universally Unique Identifiers (UUIDs) and User Identifier (UID)-bearing cgroup paths are omitted from emitted sidecars.

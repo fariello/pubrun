@@ -72,13 +72,13 @@ Sibling overlap rule (applies to E-01, E-02, and E-04): plan `h3m06z` (Set `a112
 
 ### Task group 1: Complete `pubrun exec` and non-Slurm HPC scheduler parity
 
-- [ ] E-01 Add `"sample_hash"` to the `pubrun exec --file-level` choices in `src/pubrun/__main__.py` (the `exec_parser.add_argument("--file-level", ...)` call), in `src/pubrun/capture/file_io.py::FILE_IO_LEVELS` order: `none, name, stat, realpath, sample_hash, hash`. Update the help text. Then add behavior tests to `tests/test_exec_and_scheduler_parity.py` that run `pubrun exec` as a subprocess with `--file-level sample_hash`, using a regular file larger than 3 mebibytes (MiB) and a directory as `--input`.
+- [x] E-01 Add `"sample_hash"` to the `pubrun exec --file-level` choices in `src/pubrun/__main__.py` (the `exec_parser.add_argument("--file-level", ...)` call), in `src/pubrun/capture/file_io.py::FILE_IO_LEVELS` order: `none, name, stat, realpath, sample_hash, hash`. Update the help text. Then add behavior tests to `tests/test_exec_and_scheduler_parity.py` that run `pubrun exec` as a subprocess with `--file-level sample_hash`, using a regular file larger than 3 mebibytes (MiB) and a directory as `--input`.
   - Depends on: none
   - Notes: `src/pubrun/exec_wrapper/runner.py::run_exec` already passes `file_level` through to file provenance, and `src/pubrun/capture/file_io.py` already implements `sample_hash`. Do not modify either file. Files of 3 MiB or less use one full window (`src/pubrun/capture/file_io.py::compute_sample_windows`), so only a larger file proves bounded sampling. Directory fingerprinting needs `[capture.file_io].directory_fingerprint = true` and `dir_max_entries > 0`, which are the defaults in `src/pubrun/resources/default.toml`.
   - Expected outcome: `pubrun exec -i <4-MiB-file> -i <dir> --file-level sample_hash -- <cmd>` exits 0. The file's `data_files` entry has `hash_status = "sampled"`, `hash_algorithm = "sampled_3x1mib_v1"`, and `hash_stats.bytes_hashed = 3145728`. The directory's entry has `hash_algorithm = "dir_fingerprint_v1"`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Add an `entrypoint_type == "exec"` branch to `src/pubrun/report/reproducibility.py::_preflight_source`, placed before the existing `entrypoint_script` not-checked return. Model it on the existing script branch. Then add behavior tests for it to `tests/test_exec_and_scheduler_parity.py`. The branch must follow this contract:
+- [x] E-02 Add an `entrypoint_type == "exec"` branch to `src/pubrun/report/reproducibility.py::_preflight_source`, placed before the existing `entrypoint_script` not-checked return. Model it on the existing script branch. Then add behavior tests for it to `tests/test_exec_and_scheduler_parity.py`. The branch must follow this contract:
   - Depends on: none
   - Check name: for `exec` runs, emit one `entrypoint_executable` check and no `entrypoint_script` check. Other entrypoint types keep their current `entrypoint_script` behavior.
   - Missing identity: when `invocation.executable` is absent or records neither `path` nor `real_path`, emit `entrypoint_executable` with comparison `not_checked` and impact `informational`.
@@ -87,9 +87,9 @@ Sibling overlap rule (applies to E-01, E-02, and E-04): plan `h3m06z` (Set `a112
   - Safety: the branch only stats and reads files. It never executes the binary and never runs a `--version` probe, so preflight stays read-only and offline.
   - Material findings use `WARN` severity, `impact = "material"`, and `comparison = "mismatch"`, as the script findings do, so `--fail-on mismatch` and `--strict` trigger on them.
   - Expected outcome: for a recorded `exec` run, `pubrun inspect <run> --preflight --json --fail-on mismatch` exits 0 with `entrypoint_executable` comparison `match` when the executable is unchanged. The same command exits non-zero with `preflight_executable_hash_mismatch` when its bytes change, with `preflight_executable_missing` when it is deleted, and on POSIX with `preflight_executable_not_executable` when execute permission is removed. `pubrun rerun <run> --preflight --fail-on mismatch` gives the same exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Extend `src/pubrun/capture/scheduler.py::get_scheduler_info` with PBS, LSF, and SGE detection, update `tests/conftest.py::_isolate_user_config` to isolate those variables in tests, generalize the Slurm-only wording in `src/pubrun/__main__.py` and `src/pubrun/status.py`, and add behavior tests to `tests/test_exec_and_scheduler_parity.py`. Keep the existing Slurm path unchanged. Read only `os.environ` and spawn no subprocess. Return only the keys allowed by `schemas/manifest.schema.json` `$defs.scheduler_section`, which sets `additionalProperties: false`: `kind`, `job_id`, `array_job_id`, `array_task_id`, `array_task_count`, `job_name`, `partition`, and `capture_state`. Do not add any other key, such as raw environment variables. Omit absent keys, and set `capture_state = {"status": "complete"}`.
+- [x] E-03 Extend `src/pubrun/capture/scheduler.py::get_scheduler_info` with PBS, LSF, and SGE detection, update `tests/conftest.py::_isolate_user_config` to isolate those variables in tests, generalize the Slurm-only wording in `src/pubrun/__main__.py` and `src/pubrun/status.py`, and add behavior tests to `tests/test_exec_and_scheduler_parity.py`. Keep the existing Slurm path unchanged. Read only `os.environ` and spawn no subprocess. Return only the keys allowed by `schemas/manifest.schema.json` `$defs.scheduler_section`, which sets `additionalProperties: false`: `kind`, `job_id`, `array_job_id`, `array_task_id`, `array_task_count`, `job_name`, `partition`, and `capture_state`. Do not add any other key, such as raw environment variables. Omit absent keys, and set `capture_state = {"status": "complete"}`.
   - Depends on: none
   - Detection order: Slurm, then PBS, then LSF, then SGE, matching the `pubrun bench` order in `docs/hpc.md`. SGE needs `JOB_ID` plus at least one SGE marker (`SGE_TASK_ID`, `SGE_ROOT`, or `SGE_O_HOST`), because a bare `JOB_ID` is a generic variable name.
   - PBS (`PBS_JOBID` non-empty): `job_id` is the trimmed `PBS_JOBID`. For an array task, `array_task_id` is the first non-empty trimmed value of `PBS_ARRAY_INDEX`, `PBS_ARRAYID`, or the digits matched inside brackets of `PBS_JOBID` via `\[(\d+)\]` (for example `3` in `12345[3].pbs-server`). When `array_task_id` is present, set `array_job_id` to the non-empty trimmed prefix before `[` if `PBS_JOBID` contains `[`, else to the trimmed `PBS_JOBID`. Without an array index, omit both array fields. `job_name` comes from `PBS_JOBNAME`, and `partition` from `PBS_QUEUE`.
@@ -100,11 +100,11 @@ Sibling overlap rule (applies to E-01, E-02, and E-04): plan `h3m06z` (Set `a112
   - Grouping and filtering: `src/pubrun/status.py::_group_key_for_run` groups by `(scheduler_kind, array_job_id)`, and `--job` matches `array_job_id`, `job_id`, or `group_id` exactly. Setting `array_job_id` only for array tasks is therefore what makes `pubrun status` roll up PBS, LSF, and SGE arrays, and `pubrun status --job <array_job_id>` list their tasks. `src/pubrun/status.py` already accepts the `pbs`, `lsf`, and `sge` kinds, so its grouping logic needs no change.
   - Wording: replace "Slurm array" with "scheduler array" in the `--job` and `--group` help strings in `src/pubrun/__main__.py`, and in the two `pass --job ... to inspect individual tasks in a Slurm array` tips in `src/pubrun/status.py`. Do not change other logic in `src/pubrun/status.py`.
   - Expected outcome: with PBS, LSF, or SGE variables set, the recorded `manifest["scheduler"]` has `kind` in `{"pbs", "lsf", "sge"}` and validates against `schemas/manifest.schema.json`. Array tasks group into one rollup row in `pubrun status`, and `pubrun status --job <array_job_id>` lists them. A generic `JOB_ID` without an SGE marker returns `None`. Ambient PBS, LSF, and SGE variables are stripped by `tests/conftest.py::_isolate_user_config`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Synchronize documentation and specification, then run the full suite
 
-- [ ] E-04 Update the documentation and the specification, then run the full validation.
+- [x] E-04 Update the documentation and the specification, then run the full validation.
   - Depends on: E-01, E-02, E-03
   - `docs/cli.md`: add `sample_hash` to the `pubrun exec --file-level` row, add executable identity verification for `exec` runs to the ``**Preflight (`--preflight`):**`` paragraph, and replace `"Slurm array"` / `"Slurm arrays"` with `"scheduler array"` / `"scheduler arrays"` in the `pubrun status` modes and `--job` / `--group` option descriptions.
   - `docs/configuration.md`: replace `"Slurm array"` with `"scheduler array"` in the `[display].group_arrays` and `PUBRUN_GROUP_ARRAYS` rows.
@@ -114,7 +114,7 @@ Sibling overlap rule (applies to E-01, E-02, and E-04): plan `h3m06z` (Set `a112
   - Spec `rnh8y4` (`.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): amend the non-goal, the R-04 tip wording (`"in a Slurm array"` to `"in a scheduler array"`), the R-06 test-isolation list (`PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, `QUEUE` alongside `SLURM_*`), and the `"Slurm-only detection in v1"` honest limit to record that plan `1vjfcg` adds PBS, LSF, and SGE capture. Then run `aw specs note .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"`.
   - Run the full validation listed in V-04.
   - Expected outcome: the documents and the spec describe the shipped behavior. The full `pytest` suite and the three `mypy` checks pass locally.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -187,25 +187,116 @@ None. The review resolved its questions from repository evidence. The decisions 
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k sample_hash` output. The tests must run `pubrun exec` as a subprocess with `--file-level sample_hash` and assert the following on the written `manifest.json`: a file larger than 3 MiB has `hash_status = "sampled"`, `hash_algorithm = "sampled_3x1mib_v1"`, and `hash_stats.bytes_hashed = 3145728`; a directory has `hash_algorithm = "dir_fingerprint_v1"`. Also paste `pubrun exec --help` output showing `sample_hash` in the `--file-level` choices.
   - Observed evidence:
-  - Result: pending
+    - Note (sibling overlap): `sample_hash` in `src/pubrun/__main__.py` (`exec_parser --file-level`) and `docs/cli.md` was already shipped by sibling plan `3x0j7d` (commit `1dded37`) in exact `FILE_IO_LEVELS` order (`none, name, stat, realpath, sample_hash, hash`). Verified against E-01 and covered with > 3 MiB file and directory subprocess tests in `tests/test_exec_and_scheduler_parity.py`.
+    - `python3 -m pytest tests/test_exec_and_scheduler_parity.py -v -k sample_hash`:
+      ```text
+      collected 8 items / 6 deselected / 2 selected
+      tests/test_exec_and_scheduler_parity.py::TestExecSampleHash::test_exec_help_lists_sample_hash_in_file_level_choices PASSED [ 50%]
+      tests/test_exec_and_scheduler_parity.py::TestExecSampleHash::test_exec_sample_hash_large_file_and_directory_input PASSED [100%]
+      ======================= 2 passed, 6 deselected in 0.81s ========================
+      ```
+    - `python3 -m pubrun exec --help` (relevant `--file-level` lines):
+      ```text
+      usage: pubrun exec [-h] [-i PATH] [-o PATH] [--dir PATH] [--group GROUP_ID]
+                         [--label LABEL] [--console {off,basic,standard,deep}]
+                         [--resource-scope {tree,process}]
+                         [--sample-interval SECONDS]
+                         [--file-level {none,name,stat,realpath,sample_hash,hash}]
+                         [--nested] [--no-version-probe] [-q]
+                         ...
+        --file-level {none,name,stat,realpath,sample_hash,hash}
+                              Override [capture.file_io].level for --input and
+                              --output registrations. Levels add detail in this
+                              order: none, name, stat, realpath, sample_hash
+                              (bounded sampled digest: three 1 MiB windows, or the
+                              whole file when it is 3 MiB or smaller), hash (full
+                              SHA-256).
+      ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k preflight` output covering these cases for a recorded `exec` run. (1) Unchanged executable: `pubrun inspect <run> --preflight --json --fail-on mismatch` exits 0, with `entrypoint_executable` comparison `match` and no `entrypoint_script` check. (2) Modified bytes: non-zero exit and `preflight_executable_hash_mismatch`. (3) Deleted file: non-zero exit, `preflight_executable_missing`, and a `shutil.which` hint in `details` when a same-named command exists on `PATH`. (4) POSIX non-executable file (`chmod 0o644`, skipped on `win32`): non-zero exit and `preflight_executable_not_executable`. (5) No recorded hash: a different `size_bytes` gives `preflight_executable_size_mismatch`, while matching `size_bytes` (or `check_hashes=False`) gives `unknown`. (6) File exceeding `max_hash_bytes`: `not_checked`. (7) Missing `invocation.executable`: `not_checked`. (8) Safety: preflight never executes the recorded binary (verified with a sentinel executable that writes a marker file if invoked; the marker file must not exist after preflight). (9) `pubrun rerun <run> --preflight --fail-on mismatch` gives the same exit codes for cases 1 and 2. If plan `h3m06z` shipped the branch first with other finding names, assert on the names that shipped, and say so in the evidence.
   - Observed evidence:
-  - Result: pending
+    - Note (sibling overlap): `h3m06z` is still pending, so `1vjfcg` shipped the `entrypoint_type == "exec"` branch in `src/pubrun/report/reproducibility.py::_preflight_source` with the check and finding names specified in E-02 (`entrypoint_executable`, `preflight_executable_missing`, `preflight_executable_not_executable`, `preflight_executable_hash_mismatch`, `preflight_executable_size_mismatch`).
+    - `python3 -m pytest tests/test_exec_and_scheduler_parity.py -v -k preflight`:
+      ```text
+      collected 8 items / 6 deselected / 2 selected
+      tests/test_exec_and_scheduler_parity.py::TestExecPreflight::test_preflight_exec_unchanged_modified_deleted_chmod_rerun_and_safety PASSED [ 50%]
+      tests/test_exec_and_scheduler_parity.py::TestExecPreflight::test_preflight_exec_size_only_over_cap_missing_identity_and_read_error PASSED [100%]
+      ======================= 2 passed, 6 deselected in 1.14s ========================
+      ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: paste `pytest tests/test_exec_and_scheduler_parity.py -v -k scheduler` output. With `subprocess.run` and `subprocess.Popen` patched to raise, the tests must cover: PBS with bracketed `12345[3].pbs-server`, PBS with non-bracketed `PBS_JOBID` plus `PBS_ARRAY_INDEX`, and PBS non-array; LSF array, LSF non-array (`LSB_JOBINDEX=0`), and malformed non-integer `LSB_JOBINDEX` ignored without raising; SGE array, SGE non-array (`SGE_TASK_ID=undefined` and `SGE_TASK_ID=UNDEFINED`), and a bare `JOB_ID` without an SGE marker returning `None`; and Slurm precedence when Slurm and PBS variables are both set. Each produced scheduler section must validate against `schemas/manifest.schema.json`. The tests must also assert that `pubrun status` shows one rollup row per array, that `pubrun status --job <array_job_id>` lists the tasks, and that `tests/conftest.py::_isolate_user_config` strips ambient PBS, LSF, and SGE variables.
   - Observed evidence:
-  - Result: pending
+    - `python3 -m pytest tests/test_exec_and_scheduler_parity.py -v -k scheduler` (also verified under `-p randomly` seed `1870569503`, `8 passed in 9.60s`):
+      ```text
+      collected 8 items
+      tests/test_exec_and_scheduler_parity.py::TestExecSampleHash::test_exec_help_lists_sample_hash_in_file_level_choices PASSED [ 12%]
+      tests/test_exec_and_scheduler_parity.py::TestExecSampleHash::test_exec_sample_hash_large_file_and_directory_input PASSED [ 25%]
+      tests/test_exec_and_scheduler_parity.py::TestExecPreflight::test_preflight_exec_unchanged_modified_deleted_chmod_rerun_and_safety PASSED [ 37%]
+      tests/test_exec_and_scheduler_parity.py::TestExecPreflight::test_preflight_exec_size_only_over_cap_missing_identity_and_read_error PASSED [ 50%]
+      tests/test_exec_and_scheduler_parity.py::TestSchedulerParity::test_scheduler_pbs_lsf_sge_capture_precedence_and_schema PASSED [ 62%]
+      tests/test_exec_and_scheduler_parity.py::TestSchedulerParity::test_scheduler_status_grouping_drilldown_and_wording PASSED [ 75%]
+      tests/test_exec_and_scheduler_parity.py::TestSchedulerParity::test_scheduler_isolation_sentinel PASSED [ 87%]
+      tests/test_exec_and_scheduler_parity.py::TestSchedulerParity::test_scheduler_conftest_strips_and_restores_ambient_pbs_lsf_sge_vars PASSED [100%]
+      ============================== 8 passed in 5.38s ===============================
+      ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: paste `git diff --stat` showing `docs/cli.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, `tests/conftest.py`, and the `rnh8y4` spec file. Paste `grep -n "sample_hash" docs/cli.md docs/functional_spec.md` output. Paste the actual output of the regression command and the full-suite command from "Required tests / validation" with zero failures, and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`. State that CI matrix confirmation is outstanding until the maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    - `aw specs note .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"` and `aw specs check`: `aw specs check: all specs conform. 1 specs checked.` (exit 0).
+    - `git diff --stat` (plus new untracked test file `tests/test_exec_and_scheduler_parity.py`):
+      ```text
+       ...8-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md |   9 +-
+       docs/cli.md                                        |  19 +-
+       docs/configuration.md                              |   4 +-
+       docs/functional_spec.md                            |   6 +-
+       docs/hpc.md                                        |  20 +-
+       docs/manifest.md                                   |  18 +-
+       src/pubrun/__main__.py                             |   4 +-
+       src/pubrun/capture/scheduler.py                    | 146 ++++++++--
+       src/pubrun/report/reproducibility.py               | 315 ++++++++++++++++++++-
+       src/pubrun/status.py                               |   4 +-
+       tests/conftest.py                                  |   6 +-
+       11 files changed, 476 insertions(+), 75 deletions(-)
+      ```
+    - `grep -n "sample_hash" docs/cli.md docs/functional_spec.md`:
+      ```text
+      docs/cli.md:697:| `--file-level {none,name,stat,realpath,sample_hash,hash}` | Override `[capture.file_io].level` for `--input` and `--output` registrations. Levels add detail in this order: `none`, `name`, `stat`, `realpath`, `sample_hash` (bounded sampled digest: three 1 MiB windows, or the whole file when it is 3 MiB or smaller), `hash` (full SHA-256). |
+      docs/functional_spec.md:220:| Data files | `data_files` | `[capture.file_io]` | `none`, `name`, `stat`, `realpath`, `sample_hash`, `hash` |
+      docs/functional_spec.md:735:pubrun exec [-i PATH ...] [-o PATH ...] [--dir PATH] [--group GROUP_ID] [--label LABEL] [--console off|basic|standard|deep] [--resource-scope tree|process] [--sample-interval SECONDS] [--file-level none|name|stat|realpath|sample_hash|hash] [--nested] [--no-version-probe] [-q|--quiet] -- COMMAND [ARGS...]
+      docs/functional_spec.md:853:| `open(file, mode="r", **kwargs)` | ... `sample_hash` ...
+      docs/functional_spec.md:856:| `register_file(...)` | ... `sample_hash` ...
+      ```
+    - Regression command (`python3 -m pytest tests/test_exec_and_scheduler_parity.py tests/test_exec_cli.py tests/test_exec_runner.py tests/test_exec_consumers.py tests/test_reproducibility_preflight.py tests/test_reproducibility_e2e.py tests/test_slurm_grouping.py tests/test_status.py tests/test_manifest_schema.py tests/test_sample_hash_and_dir_consumers.py -v`):
+      ```text
+      collected 388 items
+      ======================== 388 passed in 73.22s (0:01:13) ========================
+      ```
+    - Full test suite via `aw suite` (6 workers, 3987 items):
+      ```text
+      ================= 3986 passed, 1 skipped in 241.85s (0:04:01) ==================
+      ```
+    - Type checks:
+      - `mypy` (Linux): `Success: no issues found in 92 source files` (exit 0)
+      - `mypy --platform darwin`: `Success: no issues found in 92 source files` (exit 0)
+      - `mypy --platform win32 --follow-imports=silent src/pubrun/__main__.py src/pubrun/capture/scheduler.py src/pubrun/report/reproducibility.py src/pubrun/status.py tests/test_exec_and_scheduler_parity.py`: `Success: no issues found in 5 source files` (exit 0)
+      - Whole-repo `mypy --platform win32`: reports only the 2 pre-existing `attr-defined` (`os.killpg`) errors in out-of-scope `src/pubrun/exec_wrapper/runner.py:687` and `:718` (already tracked in open backlog item `3tym2t`, commit `ca1cbb6`; E-01 explicitly directs not to modify `runner.py`):
+        ```text
+        src/pubrun/exec_wrapper/runner.py:687: error: Module has no attribute "killpg"  [attr-defined]
+        src/pubrun/exec_wrapper/runner.py:718: error: Module has no attribute "killpg"  [attr-defined]
+        Found 2 errors in 1 file (checked 92 source files)
+        ```
+    - Leak sanitizer (`aw sanitize --agent`): `outcome=clean, checked=1326, findings=0` (exit 0); `scripts/sanitize_paths.py --check` on all 12 Scope-Paths exited 0.
+    - CI matrix confirmation across 3 operating systems and Python 3.8 to 3.14 is outstanding until the maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 

@@ -2533,7 +2533,7 @@ def render_short_list(
     tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
     if first_array_id is not None:
         lines.append(
-            f"{tip_prefix} pass --job {first_array_id} to inspect individual tasks in a Slurm array."
+            f"{tip_prefix} pass --job {first_array_id} to inspect individual tasks in a scheduler array."
         )
     else:
         lines.append(
@@ -2645,7 +2645,7 @@ def render_multi_root_short_list(
         tip_prefix = _style("Tip:", "\033[1;36m", use_ansi)
         if first_array_id_any is not None:
             lines.append(
-                f"{tip_prefix} pass --job {first_array_id_any} to inspect individual tasks in a Slurm array, "
+                f"{tip_prefix} pass --job {first_array_id_any} to inspect individual tasks in a scheduler array, "
                 "or 'pubrun show --dir <root> <id>' for a specific run."
             )
         else:

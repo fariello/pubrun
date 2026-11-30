@@ -702,7 +702,7 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 | `sys_argv` | list[string] | Full `sys.argv` list (including `sys.argv[0]`). Sensitive values are redacted. Used when reconstructing invocation commands from a lock file (for example during crashed-run closeout or `pubrun rerun`). |
 | `import_mode` | string \| null | The active import mode (`"auto"`, `"noauto"`, `"nopatch"`, `"noconsole"`, `"minimal"`, or `"full"`). |
 | `import_selected_by` | string \| null | Who selected the mode (e.g., `"pubrun"`, `"pubrun.noauto"`). |
-| `scheduler` | object | Optional compact scheduler subset (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, omitting absent keys) captured from `os.environ` before writing `.pubrun.lock` so live and crashed Slurm tasks group in `pubrun status`. Omitted outside a detected scheduler allocation. |
+| `scheduler` | object | Optional compact scheduler subset (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, omitting absent keys) captured from `os.environ` before writing `.pubrun.lock` so live and crashed scheduler tasks group in `pubrun status`. Omitted outside a detected scheduler allocation. |
 | `group_id` | string | Optional user-supplied run group identifier (`PUBRUN_GROUP` / `pubrun.start(group=...)`), preserved on crash closeout. Omitted when unset. |
 | `boot_id` | string | Optional Linux-only kernel boot Universally Unique Identifier (UUID) read from `/proc/sys/kernel/random/boot_id` with zero subprocesses. Stored solely in ephemeral `.pubrun.lock` (never written into `manifest.json` or `reconciliation.json`) so local reconciliation can detect host reboots before checking Process Identifier (PID) liveness. |
 | `cgroup_version` | int | Optional Linux-only control group (cgroup) hierarchy version (`1` or `2`) read from `/proc/self/cgroup` with zero subprocesses. Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
@@ -731,17 +731,17 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 
 ## `scheduler` (optional)
 
-Present only when a supported batch scheduler environment (currently Slurm, when `SLURM_JOB_ID` or `SLURM_ARRAY_JOB_ID` is non-empty) is detected from `os.environ` with zero subprocess calls. Omitted completely on non-HPC runs.
+Present only when a supported batch scheduler environment is detected from `os.environ` with zero subprocess calls, checked in precedence order: Slurm (`SLURM_JOB_ID` or `SLURM_ARRAY_JOB_ID`), Portable Batch System (PBS, including Torque: `PBS_JOBID`), Load Sharing Facility (LSF: `LSB_JOBID`), and Sun Grid Engine (SGE: `JOB_ID` together with at least one SGE marker `SGE_TASK_ID`, `SGE_ROOT`, or `SGE_O_HOST`). Omitted completely on non-HPC runs.
 
 | Field | Type | Description |
 |---|---|---|
-| `kind` | string | Scheduler kind: `"slurm"` (schema also reserves `"pbs"`, `"lsf"`, `"sge"`, `"unknown"`). |
-| `job_id` | string \| null | `SLURM_JOB_ID` (optional). |
-| `array_job_id` | string \| null | `SLURM_ARRAY_JOB_ID` (optional). |
-| `array_task_id` | string \| null | `SLURM_ARRAY_TASK_ID` (optional). |
-| `array_task_count` | integer \| null | Non-negative integer parsed from `SLURM_ARRAY_TASK_COUNT` (omitted when malformed or negative). |
-| `job_name` | string \| null | `SLURM_JOB_NAME` (passed through secret heuristics redaction when `[redaction].env_enabled` is `true`). |
-| `partition` | string \| null | `SLURM_JOB_PARTITION` (optional). |
+| `kind` | string | Scheduler kind: `"slurm"`, `"pbs"`, `"lsf"`, or `"sge"` (schema also permits `"unknown"`). |
+| `job_id` | string \| null | Trimmed job identifier: `SLURM_JOB_ID` (Slurm), `PBS_JOBID` (PBS), `LSB_JOBID` (LSF), or `JOB_ID` (SGE). |
+| `array_job_id` | string \| null | Array parent identifier when the run is an array task: `SLURM_ARRAY_JOB_ID` (Slurm); prefix before `[` in `PBS_JOBID` or full `PBS_JOBID` when an array index is present (PBS); `LSB_JOBID` when `LSB_JOBINDEX > 0` (LSF); or `JOB_ID` when `SGE_TASK_ID` is non-empty and not `"undefined"` (SGE). Omitted for non-array jobs. |
+| `array_task_id` | string \| null | Array task index when the run is an array task: `SLURM_ARRAY_TASK_ID` (Slurm); first non-empty of `PBS_ARRAY_INDEX`, `PBS_ARRAYID`, or bracketed digits in `PBS_JOBID` (PBS); positive integer string from `LSB_JOBINDEX` (LSF); or non-`"undefined"` `SGE_TASK_ID` (SGE). Omitted for non-array jobs. |
+| `array_task_count` | integer \| null | Non-negative integer parsed from `SLURM_ARRAY_TASK_COUNT` (Slurm only; omitted when malformed, negative, or for PBS, LSF, and SGE). |
+| `job_name` | string \| null | Trimmed job name from `SLURM_JOB_NAME` (Slurm), `PBS_JOBNAME` (PBS), `LSB_JOBNAME` (LSF), or `JOB_NAME` (SGE), passed through secret heuristics redaction when `[redaction].env_enabled` is `true`. |
+| `partition` | string \| null | Trimmed partition or queue name from `SLURM_JOB_PARTITION` (Slurm), `PBS_QUEUE` (PBS), `LSB_QUEUE` (LSF), or `QUEUE` (SGE). |
 | `capture_state` | object | `{"status": "complete"}` for live capture, or `{"status": "partial"}` when preserved by crashed-run closeout from `.pubrun.lock`. |
 
 **Example:**

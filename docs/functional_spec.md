@@ -401,7 +401,7 @@ An empty or whitespace-only `XDG_CONFIG_HOME` or `APPDATA` is treated as unset. 
 | `PUBRUN_REGISTER_ROOT` | Overrides `[registry].enabled` in `resolve_config()` (`1`/`true`/`yes`/`on` -> `true`; `0`/`false`/`no`/`off` -> `false`). Unrecognized non-empty values log a warning and fall back to the lower layer. |
 | `PUBRUN_STATE_DIR` | Overrides `[registry].state_dir` (expanded with `~` and `$VAR`) for user-level run-root markers under `<state_dir>/roots`. |
 | `PUBRUN_GROUP` | Sets optional `[core].group` (`run.group_id`) for grouping sweeps in `pubrun status`. Overridden by `pubrun.start(group="...")`. |
-| `PUBRUN_GROUP_ARRAYS` | Overrides `[display].group_arrays` (`"auto"`, `"always"`, or `"never"`) for Slurm array and `group_id` rollup grouping in `pubrun status`. |
+| `PUBRUN_GROUP_ARRAYS` | Overrides `[display].group_arrays` (`"auto"`, `"always"`, or `"never"`) for scheduler array and `group_id` rollup grouping in `pubrun status`. |
 | `XDG_STATE_HOME` | POSIX default parent for the user-level run-root registry (`$XDG_STATE_HOME/pubrun/roots`, else `~/.local/state/pubrun/roots`). |
 | `LOCALAPPDATA` | Windows default parent for the user-level run-root registry (`%LOCALAPPDATA%\pubrun\roots`, else `~/.local/state/pubrun/roots`). |
 | `PUBRUN_META_REF` | Sets `[core].meta_ref`. Consumed in `resolve_config()` between local config and API overrides. |
@@ -577,7 +577,7 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no
 
 - Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file Process Identifier (PID) liveness checks, signal analysis, and any existing `reconciliation.json` sidecar.
 - Shows script name with command-line arguments when terminal width permits.
-- Supports Slurm array and `run.group_id` rollup grouping (`--group`/`--no-group`), per-job drilldown (`--job JOB_ID`), and cross-root scanning (`--all-roots`).
+- Supports scheduler array and `run.group_id` rollup grouping (`--group`/`--no-group`), per-job drilldown (`--job JOB_ID`), and cross-root scanning (`--all-roots`).
 - Verbose mode (`-v`) includes PID, hostname, scheduler details, RSS, CPU, events, signals, and reconciliation summary when reconciled.
 - `--utc` displays timestamps in Coordinated Universal Time (UTC) instead of local time.
 - `--json` and `--jsonl` (mutually exclusive; exit `2`) emit strict RFC 8259 versioned output with `schema_version` (`"1.0"`) and `pubrun_version` on `stdout`: `--json` emits `{"schema_version", "pubrun_version", "total_runs", "matched_runs", "runs", ["array_groups"], ["reconciliation_summary"]}` for single-root listings, adds `"roots"` and per-run `"root"` under `--all-roots`, or emits `{"schema_version", "pubrun_version", "run": {...}, ["reconciliation_summary"]}` for a single run; `--jsonl` emits one per-run record (`"record_type": "run"`, preserving `"index"` on single-run lookups and `"root"` under `--all-roots`, writing empty `stdout` when zero runs match). Reconciled runs include an additive `"reconciliation"` object (`adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, `sidecar`). Bare `pubrun status --json` and `pubrun status --jsonl` stay strictly local without cross-root fallback.
@@ -732,7 +732,7 @@ pubrun feedback [--no-browser]
 Wraps an arbitrary non-Python or external executable (Rust, C++, R, DuckDB, shell scripts, or container runtimes) and records a schema-valid manifest without modifying the target binary or injecting `pubrun` into Python imports (`pubrun run` remains the Python import-mode override wrapper).
 
 ```
-pubrun exec [-i PATH ...] [-o PATH ...] [--dir PATH] [--group GROUP_ID] [--label LABEL] [--console off|basic|standard|deep] [--resource-scope tree|process] [--sample-interval SECONDS] [--file-level none|name|stat|realpath|hash] [--nested] [--no-version-probe] [-q|--quiet] -- COMMAND [ARGS...]
+pubrun exec [-i PATH ...] [-o PATH ...] [--dir PATH] [--group GROUP_ID] [--label LABEL] [--console off|basic|standard|deep] [--resource-scope tree|process] [--sample-interval SECONDS] [--file-level none|name|stat|realpath|sample_hash|hash] [--nested] [--no-version-probe] [-q|--quiet] -- COMMAND [ARGS...]
 ```
 
 - Resolves the target executable before creating any run directory, exiting `127` when missing and `126` when a directory or non-executable file. Exits `2` on missing command, blank `--input`/`--output`, or non-finite/non-positive `--sample-interval`.

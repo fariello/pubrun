@@ -274,17 +274,18 @@ verified.
 
 **Preflight (`--preflight`):** compares what the run recorded with the machine you are on now.
 It checks Python version and implementation, platform, recorded package versions, source
-state (Git commit, dirty tree, script digest), accessible input files and directories
-(existence, size, and digest when one was recorded), the working directory, and command
-redaction. Both `pubrun inspect --preflight` and `pubrun rerun --preflight` share this
+state (Git commit, dirty tree, script digest, and for `pubrun exec` runs the recorded
+executable path, execute permission on POSIX, and SHA-256 digest or file size), accessible
+input files and directories (existence, size, and digest when one was recorded), the working
+directory, and command redaction. Both `pubrun inspect --preflight` and `pubrun rerun --preflight` share this
 comparison and verify `sampled_3x1mib_v1` files (even when larger than `max_hash_bytes`,
 because sampling reads at most 3 MiB) and `dir_fingerprint_v1` directory copies locally
 using their recorded `directory_fingerprint.bounds`. Each check is `match`, `mismatch`,
 `portability_diff` (an expected difference such as a different hostname or a newer Python
 patch release), `unknown`, or `not_checked`. Preflight is read-only and offline: it never
-runs the recorded command, never installs or fetches anything, never contacts the network,
-and never changes files, environment variables, or random seeds. It only reads files and
-runs local `git` queries.
+runs the recorded command or executable (including no `--version` probe), never installs or
+fetches anything, never contacts the network, and never changes files, environment variables,
+or random seeds. It only stats and reads files and runs local `git` queries.
 
 **Strict thresholds (`--strict` / `--fail-on`):** without either flag, `inspect` exits `0`
 after a successful assessment, whatever it found.
@@ -1068,7 +1069,7 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no
 
 | Usage | Description |
 |---|---|
-| `pubrun status` | Compact table listing local runs, automatically collapsing multi-task Slurm arrays (and runs sharing `run.group_id`) into one rollup row (`#` = `arr`, task status counts, `<N>!` non-zero exit count). In text mode with no `--dir`, no `--reconcile`, and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
+| `pubrun status` | Compact table listing local runs, automatically collapsing multi-task scheduler arrays (and runs sharing `run.group_id`) into one rollup row (`#` = `arr`, task status counts, `<N>!` non-zero exit count). In text mode with no `--dir`, no `--reconcile`, and no `PUBRUN_OUTPUT_DIR`, falls back to registered roots with an informational banner when no local runs exist and `[registry].fallback_on_empty = true`. |
 | `pubrun status --reconcile` | Command-Line Interface (CLI)-only out-of-band reconciliation for unfinalized runs using local PID/`boot_id`/Linux control group (cgroup) OOM checks and batched Slurm `squeue`/`sacct` queries (`<= 200` job IDs per call), writing immutable write-once `reconciliation.json` sidecars without mutating `manifest.json`. |
 | `pubrun status --job <ID>` | Drill down into individual tasks matching `array_job_id`, `job_id`, or `run.group_id`, sorted numerically by `TASK` ID ascending. Composes with `--reconcile`, `-s`, `-f`, `-n`, `-v`, `--json`, and `--jsonl`. Rejects a positional `RUN_ID` with exit `2`. |
 | `pubrun status --all-roots` | Scan all existing registered roots (plus the local root if present, deduplicated canonically) and display runs grouped by root directory. Applies `-n N` globally across all roots combined. Composes with `--reconcile` (batching across all scanned roots). Rejects `--dir` or positional `RUN_ID` with exit `2`. |
@@ -1081,8 +1082,8 @@ pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no
 |---|---|
 | `--dir PATH` | Override the output directory to scan (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). Cannot be combined with `--all-roots`. |
 | `--all-roots` | List runs across all registered run roots grouped by canonical directory. Under `--json`, emits `{"schema_version", "pubrun_version", "total_runs", "matched_runs", "roots", "runs", ["array_groups"], ["reconciliation_summary"]}` with a `"root"` field on each run object. Bare `pubrun status --json` and `pubrun status --jsonl` without `--all-roots` always stay strictly local (no cross-root fallback). |
-| `--job JOB_ID` | Filter and drill down into individual runs matching Slurm `array_job_id`, `job_id`, or `run.group_id` (always ungrouped with a right-aligned `TASK` column). Cannot be combined with a positional `RUN_ID` (exits `2`). |
-| `--group`, `--no-group` | Force or disable Slurm array and `group_id` rollup grouping (last flag wins; overrides `PUBRUN_GROUP_ARRAYS` and `[display].group_arrays`). When grouping is active, `-n N` caps top-level grouped items (`array_groups` + standalone runs) in both text and `--json` mode, including all constituent tasks of selected groups in `runs`; pass `--no-group -n N` to cap individual runs strictly to `N`. |
+| `--job JOB_ID` | Filter and drill down into individual runs matching scheduler `array_job_id`, `job_id`, or `run.group_id` (always ungrouped with a right-aligned `TASK` column). Cannot be combined with a positional `RUN_ID` (exits `2`). |
+| `--group`, `--no-group` | Force or disable scheduler array and `group_id` rollup grouping (last flag wins; overrides `PUBRUN_GROUP_ARRAYS` and `[display].group_arrays`). When grouping is active, `-n N` caps top-level grouped items (`array_groups` + standalone runs) in both text and `--json` mode, including all constituent tasks of selected groups in `runs`; pass `--no-group -n N` to cap individual runs strictly to `N`. |
 | `--reconcile` | Reconcile unfinalized runs out of band via pluggable adapters (built-in Slurm and local PID/`boot_id`/cgroup adapters) and persist immutable write-once `reconciliation.json` sidecars (Portable Operating System Interface (POSIX) epoch floats) without mutating `manifest.json`. CLI-only: never runs during `import pubrun` or plain `pubrun status`. Validates CLI filter and limit arguments fail-closed before running adapters or writing any sidecar, suppresses implicit empty-local `fallback_on_empty` (use `--all-roots` explicitly to reconcile across registered roots), routes adapter warnings to Standard Error (`stderr`), and composes with `<RUN_ID>`, `--dir`, `--all-roots`, `--job`, `--group`/`--no-group`, `-s`/`-S`, `-v`, `--json`, and `--jsonl`. |
 | `-v`, `--verbose` | Show detailed information for each run in the listing |
 | `--utc` | Display timestamps in UTC (`YYYY-MM-DD HH:MM` with a trailing `Z` suffix) instead of local time. Timestamps are always stored as UTC epochs; this only affects display. Also available on `pubrun show` (which omits the `Z` suffix), `pubrun roots`, and `pubrun res`/`cpu`/`mem`. |

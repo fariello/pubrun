@@ -8,6 +8,7 @@
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-11-30 note (aw specs): amended by plan 1vjfcg: PBS/LSF/SGE capture
 - 2026-11-28 approved (aw set, --by-human): Human approved specs in chat ('3. Review, approve, exec')
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; Round 3 resolved SR-004 (OQ-01) and SR-011
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): REVIEWED - OPEN QUESTIONS; SR-004 (Round 2 UX analysis; OQ-01 recommendation updated to Option 2, strong)
@@ -41,7 +42,7 @@ On High-Performance Computing (HPC) clusters, a single Slurm array job routinely
 - Querying `squeue`, `sacct`, or any scheduler daemon during run startup or `pubrun status` (all metadata comes from environment variables recorded at runtime and local run artifacts).
 - Adding `--job` Command-Line Interface (CLI) flags to `pubrun clean`, `show`, `diff`, `methods`, `inspect`, `res`, `rerun`, or `combined`, or introducing array-deletion flags in `pubrun clean` (`src/pubrun/status.py::filter_runs(..., job_id=...)` provides the shared filter engine, while CLI wiring in this specification is scoped to `pubrun status` and `pubrun clean`'s existing confirmation workflow stays unchanged).
 - Adding a `"scheduler"` section to parent `pubrun meta` snapshots (`src/pubrun/report/meta_snapshot.py`, because parent snapshots are shared across tasks and must not carry per-task array IDs) or adding a new `pubrun show <section>` selector.
-- Supporting non-Slurm array environment variables in this first iteration (the `scheduler.kind` schema enum reserves Portable Batch System (PBS), Load Sharing Facility (LSF), Sun Grid Engine (SGE), and `"unknown"` for future extension).
+- Supporting non-Slurm array environment variables in the initial v1 delivery (amended by plan `1vjfcg`: `src/pubrun/capture/scheduler.py::get_scheduler_info` now also detects Portable Batch System (PBS, including Torque), Load Sharing Facility (LSF), and Sun Grid Engine (SGE) from `os.environ` with zero subprocesses in precedence order Slurm > PBS > LSF > SGE, using the same `scheduler_section` schema keys).
 
 ## Architecture and data flow
 
@@ -148,7 +149,7 @@ In `src/pubrun/status.py::RunInfo`:
 - **Ordering, limiting, and discovery hint:**
   - Order rollup rows alongside standalone runs by most recent `started_at_utc` descending (Coordinated Universal Time (UTC) epoch float, `None` last).
   - When `-n N` (`--limit N`) is passed with grouping active, limit the top-level items (rollups + standalone runs) to `N` (`N == 0` yields zero items, failing closed) in both text table mode (reporting the total run count in the summary footer) and `--json` mode (per `R-06` and `OQ-01`).
-  - When at least one array rollup row is displayed, append a discovery hint citing an actual displayed array ID: `Tip: pass --job <array_id> to inspect individual tasks in a Slurm array.`
+  - When at least one array rollup row is displayed, append a discovery hint citing an actual displayed array ID: `Tip: pass --job <array_id> to inspect individual tasks in a scheduler array.` (amended from `"in a Slurm array"` by plan `1vjfcg`).
 
 ### R-05: Drill-down with `--job <JOB_ID>`
 - Add `--job JOB_ID` to `pubrun status` and `job_id: Optional[str] = None` to `src/pubrun/status.py::filter_runs`:
@@ -174,14 +175,14 @@ In `src/pubrun/status.py::RunInfo`:
   - `commits` (`list[str]`, sorted unique non-null commit hashes)
 - Omit `"array_groups"` when grouping is inactive (`--no-group`, `group_arrays = "never"`, or `--job`) or when zero groups are formed.
 - **Grouped `-n N` (`--limit N`) semantics in `--json` (per `OQ-01`):** When array grouping is active (`"auto"` or `"always"`, and NOT `--no-group` or `--job`) and `-n N` is supplied, `-n N` caps the combined top-level items (`array_groups` plus standalone runs, ordered by most recent `started_at_utc` descending) to at most `N` items (`N == 0` yields zero groups and zero runs, failing closed), matching text table mode. Every constituent task run of each selected array group is included in `payload["runs"]`, `array_groups` entries carry untruncated counts and statuses across all matching tasks of each selected group, and `matched_runs == len(payload["runs"])` (which may exceed `N` when selected items include multi-task arrays). Passing `--no-group -n N --json` or `--job <ID> -n N --json` disables grouping and caps `payload["runs"]` strictly to at most `N` individual runs (`matched_runs <= N`); `pubrun status 1 --json` continues to inspect the single most recent run. CLI help and `docs/cli.md` must document that `-n N` caps top-level grouped items when grouping is active and `--no-group -n N` caps individual runs.
-- **Test-suite isolation (`tests/conftest.py`):** Update `tests/conftest.py::_isolate_user_config` to strip ambient `SLURM_*` environment variables for the test session (restoring them on teardown, alongside `PUBRUN_*`) so running `pytest` inside a Slurm interactive allocation never injects live cluster job IDs into non-Slurm tests.
+- **Test-suite isolation (`tests/conftest.py`):** Update `tests/conftest.py::_isolate_user_config` to strip ambient `SLURM_*`, `PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, and `QUEUE` environment variables for the test session (restoring them on teardown, alongside `PUBRUN_*`; PBS/LSF/SGE variables added by plan `1vjfcg`) so running `pytest` inside a cluster allocation never injects live cluster job IDs into non-scheduler tests.
 
 ## Honest limits
 
 - **No scheduler daemon queries:** Because `pubrun` never runs `squeue` or `sacct`, live vs dead status for tasks on remote compute nodes relies on `pubrun`'s existing `.pubrun.lock` Process Identifier (PID) and 48-hour remote-lock heuristic (`src/pubrun/status.py:686-701`), not real-time Slurm queue state.
 - **Observed vs submitted tasks:** `pubrun status` only sees tasks that started and created run directories in the scanned output directory; pending or cancelled Slurm array tasks that never started Python are not shown (though `manifest["scheduler"]["array_task_count"]` records Slurm's reported task count for tasks that did start).
 - **Legacy manifests without captured Slurm variables:** Retroactive grouping cannot recover Slurm IDs for historical runs recorded with `[capture.environment].mode = "off"`, a narrow allowlist excluding `SLURM_*`, or custom redaction rules that masked `SLURM_*` variables.
-- **Slurm-only detection in v1:** Other batch schedulers (`pbs`, `lsf`, `sge`) are reserved in `schemas/manifest.schema.json` only and are not auto-detected in this iteration.
+- **Scheduler detection scope (amended by plan `1vjfcg`):** Initially Slurm-only in v1; plan `1vjfcg` extended `src/pubrun/capture/scheduler.py::get_scheduler_info` to detect PBS/Torque (`PBS_JOBID`), LSF (`LSB_JOBID`), and SGE (`JOB_ID` plus an SGE marker `SGE_TASK_ID`, `SGE_ROOT`, or `SGE_O_HOST`) with zero subprocess calls, omitting `array_task_count` for PBS, LSF, and SGE. Retroactive legacy fallback from `environment.variables` remains Slurm-only.
 - **Single-directory `(kind, array_job_id)` key:** If two distinct Slurm clusters reused the same numeric `SLURM_ARRAY_JOB_ID` inside the exact same output directory, their runs would group together.
 - **Non-array Slurm jobs:** Single Slurm jobs (`SLURM_JOB_ID` set, `SLURM_ARRAY_JOB_ID` unset) record `manifest["scheduler"]` and match `--job <JOB_ID>`, but remain standalone rows because they have no `array_job_id`.
 
