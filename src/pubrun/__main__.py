@@ -261,9 +261,12 @@ def _get_manifest_path(
             return str(manifest_path)
 
         # If manifest doesn't exist, check if there is a lock file in that folder
-        lock_path = run_path / ".pubrun.lock" if run_path.is_dir() else (run_path.parent / ".pubrun.lock")
-        if lock_path.exists():
-            raise RunInProgressOrCrashedError(run_path if run_path.is_dir() else run_path.parent)
+        if run_path.is_dir():
+            if (run_path / ".pubrun.lock").exists():
+                raise RunInProgressOrCrashedError(run_path)
+        elif run_path.name == "manifest.json" and run_path.parent.is_dir():
+            if (run_path.parent / ".pubrun.lock").exists():
+                raise RunInProgressOrCrashedError(run_path.parent)
 
         raise FileNotFoundError(f"Run directory '{run_dir}' does not exist or does not contain a manifest.json.")
     else:
@@ -986,9 +989,12 @@ def _resolve_direct_manifest_path(raw_path: str) -> str:
     )
     if manifest_path.exists():
         return str(manifest_path)
-    lock_path = run_path / ".pubrun.lock" if run_path.is_dir() else (run_path.parent / ".pubrun.lock")
-    if lock_path.exists():
-        raise RunInProgressOrCrashedError(run_path if run_path.is_dir() else run_path.parent)
+    if run_path.is_dir():
+        if (run_path / ".pubrun.lock").exists():
+            raise RunInProgressOrCrashedError(run_path)
+    elif run_path.name == "manifest.json" and run_path.parent.is_dir():
+        if (run_path.parent / ".pubrun.lock").exists():
+            raise RunInProgressOrCrashedError(run_path.parent)
     raise FileNotFoundError(
         f"Run directory '{raw_path}' does not exist or does not contain a manifest.json."
     )
@@ -2177,6 +2183,7 @@ def _run_inspect(
             sys.exit(2)
 
     manifest_path: Optional[str] = None
+    selected_run_status: Optional[str] = None
     crashed_run_dir: Optional[Path] = None
     crashed_run_info: Optional[Any] = None
 
@@ -2233,6 +2240,8 @@ def _run_inspect(
         cand_manifest = selected_run.run_dir / "manifest.json"
         if cand_manifest.exists():
             manifest_path = str(cand_manifest)
+            if selected_run.status in failed_statuses:
+                selected_run_status = selected_run.status
         else:
             crashed_run_dir = selected_run.run_dir
             crashed_run_info = selected_run
@@ -2438,7 +2447,11 @@ def _run_inspect(
             current_hostname=current_hostname,
             preflight=preflight,
         )
-        crash_diagnosis = diagnose_run(Path(manifest_path).parent, hydrated)
+        crash_diagnosis = diagnose_run(
+            Path(manifest_path).parent,
+            hydrated,
+            run_status=selected_run_status,
+        )
         assessment["crash_diagnosis"] = crash_diagnosis
 
     if out_fmt in ("json", "jsonl"):

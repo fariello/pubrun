@@ -5573,6 +5573,23 @@ def should_fail_strict(assessment: Any, *, fail_on: str = "warn") -> bool:
     return False
 
 
+def _effective_color(use_color: bool) -> bool:
+    """Resolve effective ANSI color state honoring explicit CLI color mode over NO_COLOR."""
+    if not use_color:
+        return False
+    try:
+        from pubrun.report.output import get_color_mode
+
+        mode = get_color_mode()
+    except Exception:
+        mode = None
+    if mode == "never":
+        return False
+    if mode == "always":
+        return True
+    return not bool(os.environ.get("NO_COLOR", ""))
+
+
 def _colorize(text: str, ansi_code: str, use_color: bool) -> str:
     """Wrap ``text`` with an ANSI SGR color code when enabled (never uses DIM code 2)."""
     if not use_color or not ansi_code or ansi_code == "2":
@@ -5648,10 +5665,11 @@ def format_reproducibility_detail(
 ) -> str:
     """Format a category table and per-finding detail view for CLI and TUI surfaces.
 
-    Honors ``NO_COLOR`` and never emits ANSI DIM (code 2). Textual status labels
-    are always authoritative.
+    Honors explicit CLI ``--color``/``--no-color`` mode over ``NO_COLOR`` when
+    ``use_color`` is True, keeps color disabled when ``use_color`` is False, and
+    never emits ANSI DIM (code 2). Textual status labels are always authoritative.
     """
-    color_active = bool(use_color) and not bool(os.environ.get("NO_COLOR", ""))
+    color_active = _effective_color(bool(use_color))
     if not isinstance(assessment, dict):
         return f"Summary: Unavailable.\nNote: {NON_GUARANTEE_DISCLAIMER}"
 

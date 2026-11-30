@@ -438,9 +438,22 @@ def hydrate_manifest_with_report(
         identity_mismatches = _compare_parent_child_identity(meta, manifest)
 
         # 7. Merge missing or incomplete hydrable sections without mutating inputs.
+        # For `pubrun exec` runs, `python` and `packages` are intentionally suppressed
+        # and must not be overwritten by a parent Python meta snapshot.
+        is_exec = (
+            isinstance(invocation, dict)
+            and invocation.get("entrypoint_type") == "exec"
+        )
         inherited_sections: List[str] = []
         for sec in HYDRABLE_SECTIONS:
-            if not _is_direct_section(manifest.get(sec)):
+            child_sec = manifest.get(sec)
+            if (
+                is_exec
+                and sec in ("python", "packages")
+                and _section_capture_status(child_sec) == "suppressed"
+            ):
+                continue
+            if not _is_direct_section(child_sec):
                 parent_section = meta.get(sec)
                 if isinstance(parent_section, dict):
                     copied_section = copy.deepcopy(parent_section)

@@ -645,11 +645,112 @@ class TestBuildResourcesPayloadAndJsonl:
         mp = _write_run(tmp_path, events=events)
         payload, _ = build_resources_payload(str(mp), metric="all")
         assert payload["sample_count"] == 2
-        for sample in payload["samples"]:
-            assert "tree_rss_bytes" not in sample
-            assert "tree_cpu_percent" not in sample
+        # Sample #1 retains its exact tree_rss_bytes; sample #2 omits tree_rss_bytes without shifting.
+        assert payload["samples"][0]["tree_rss_bytes"] == 200.0
+        assert "tree_cpu_percent" not in payload["samples"][0]
+        assert "tree_rss_bytes" not in payload["samples"][1]
+        assert "tree_cpu_percent" not in payload["samples"][1]
         # Summary still reports stats over the recorded tree_rss sample(s)
         assert payload["summary"]["rss_tree_bytes"] == {"peak": 200.0, "avg": 200.0, "min": 200.0}
+
+    def test_sample_one_omits_tree_cpu_percent_preserves_subsequent_samples(self, tmp_path):
+        import io
+        from pubrun.report.diagnostics import print_resources_report, read_resource_series
+
+        m = _sample_manifest(
+            resources={
+                "scope": "tree",
+                "peak_rss_bytes": 300.0,
+                "peak_cpu_percent": 50.0,
+                "peak_tree_rss_bytes": 600.0,
+                "peak_tree_cpu_percent": 125.5,
+            }
+        )
+        events = [
+            {
+                "type": "resource_sample",
+                "timestamp_utc": 1000.0,
+                "payload": {
+                    "rss_bytes": 100.0,
+                    "cpu_percent": 10.0,
+                    "tree_rss_bytes": 200.0,
+                    # Linux ResourceWatcher omits tree_cpu_percent on sample #1.
+                },
+            },
+            {
+                "type": "resource_sample",
+                "timestamp_utc": 1010.0,
+                "payload": {
+                    "rss_bytes": 200.0,
+                    "cpu_percent": 30.0,
+                    "tree_rss_bytes": 400.0,
+                    "tree_cpu_percent": 125.5,
+                },
+            },
+            {
+                "type": "resource_sample",
+                "timestamp_utc": 1020.0,
+                "payload": {
+                    "rss_bytes": 300.0,
+                    "cpu_percent": 50.0,
+                    "tree_rss_bytes": 600.0,
+                    "tree_cpu_percent": 87.25,
+                },
+            },
+        ]
+        mp = _write_run(tmp_path, manifest=m, events=events)
+
+        # Compact legacy lists remain unchanged while aligned lists preserve sample indices.
+        series = read_resource_series(mp.parent / "events.jsonl")
+        assert series["tree_rss"] == [200.0, 400.0, 600.0]
+        assert series["tree_cpu"] == [125.5, 87.25]
+        assert series["tree_rss_aligned"] == [200.0, 400.0, 600.0]
+        assert series["tree_cpu_aligned"] == [None, 125.5, 87.25]
+
+        payload, warnings = build_resources_payload(str(mp), metric="all")
+        assert warnings == []
+        assert payload["sample_count"] == 3
+        assert payload["samples"] == [
+            {
+                "timestamp_utc": 1000.0,
+                "rss_bytes": 100.0,
+                "tree_rss_bytes": 200.0,
+                "cpu_percent": 10.0,
+            },
+            {
+                "timestamp_utc": 1010.0,
+                "rss_bytes": 200.0,
+                "tree_rss_bytes": 400.0,
+                "cpu_percent": 30.0,
+                "tree_cpu_percent": 125.5,
+            },
+            {
+                "timestamp_utc": 1020.0,
+                "rss_bytes": 300.0,
+                "tree_rss_bytes": 600.0,
+                "cpu_percent": 50.0,
+                "tree_cpu_percent": 87.25,
+            },
+        ]
+        assert payload["summary"]["cpu_tree_percent"] == {
+            "peak": 125.5,
+            "avg": (125.5 + 87.25) / 2.0,
+            "min": 87.25,
+        }
+
+        jsonl_rows = list(iter_resources_jsonl(payload))
+        assert len(jsonl_rows) == 3
+        assert "tree_cpu_percent" not in jsonl_rows[0]
+        assert jsonl_rows[0]["tree_rss_bytes"] == 200.0
+        assert jsonl_rows[1]["tree_cpu_percent"] == 125.5
+        assert jsonl_rows[2]["tree_cpu_percent"] == 87.25
+
+        # print_resources_report continues to plot cleanly on this run.
+        buf = io.StringIO()
+        print_resources_report(str(mp), metric="all", width=40, out=buf)
+        rendered = buf.getvalue()
+        assert "Memory (RSS) History" in rendered
+        assert "CPU Utilization History" in rendered
 
     def test_manifest_peak_fallback_and_missing_or_empty_events(self, tmp_path):
         m = _sample_manifest(

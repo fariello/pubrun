@@ -682,7 +682,7 @@ def _terminate_and_reap_unawaited_child(
     sigkill = getattr(signal, "SIGKILL", None)
 
     sent_term = False
-    if use_pg and pgid is not None and sigterm is not None:
+    if sys.platform != "win32" and use_pg and pgid is not None and sigterm is not None:
         try:
             os.killpg(pgid, sigterm)
             sent_term = True
@@ -713,7 +713,7 @@ def _terminate_and_reap_unawaited_child(
         return
 
     sent_kill = False
-    if use_pg and pgid is not None and sigkill is not None:
+    if sys.platform != "win32" and use_pg and pgid is not None and sigkill is not None:
         try:
             os.killpg(pgid, sigkill)
             sent_kill = True

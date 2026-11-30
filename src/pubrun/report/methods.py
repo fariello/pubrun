@@ -512,7 +512,11 @@ def generate_report(manifest: Dict[str, Any], format_type: str = "markdown") -> 
     else:
         pubrun_version_text = "pubrun (version unknown)"
 
-    short_commit = git_commit[:8] if len(git_commit) >= 8 else git_commit
+    short_commit = (
+        git_commit
+        if git_commit in ("unknown", "unavailable")
+        else (git_commit[:8] if len(git_commit) >= 8 else git_commit)
+    )
     python_impl_display = python_impl.capitalize()
 
     if format_type == "latex":
@@ -624,6 +628,8 @@ def _commit_of(m: Dict[str, Any]) -> str:
     c = _as_dict(_as_dict(m).get("git")).get("commit")
     if not isinstance(c, str) or not c:
         return "unavailable"
+    if c in ("unknown", "unavailable"):
+        return c
     return c[:8] if len(c) >= 8 else c
 
 

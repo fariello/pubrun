@@ -529,10 +529,21 @@ def read_resource_series(events_path) -> Dict[str, Any]:
     """Read per-sample resource series from an events.jsonl.
 
     Returns a dict with time-ordered lists: ``timestamps``, ``rss`` (main), ``cpu`` (main),
-    ``tree_rss``, ``tree_cpu`` (present only when captured). Shared by the ``res``/``report``
-    summary, the ASCII charts, and the TUI. Never raises; returns empty lists on any error.
+    ``tree_rss``, ``tree_cpu`` (compact finite float lists, present only when captured),
+    and ``tree_rss_aligned``, ``tree_cpu_aligned`` (per-sample ``Optional[float]`` lists
+    aligned to ``timestamps``, storing ``None`` when absent or non-finite). Shared by the
+    ``res``/``report`` summary, the ASCII charts, and the TUI. Never raises; returns empty
+    lists on any error.
     """
-    out: Dict[str, List[Any]] = {"timestamps": [], "rss": [], "cpu": [], "tree_rss": [], "tree_cpu": []}
+    out: Dict[str, List[Any]] = {
+        "timestamps": [],
+        "rss": [],
+        "cpu": [],
+        "tree_rss": [],
+        "tree_cpu": [],
+        "tree_rss_aligned": [],
+        "tree_cpu_aligned": [],
+    }
     if not _is_regular_file(events_path):
         return out
     try:
@@ -557,9 +568,11 @@ def read_resource_series(events_path) -> Dict[str, Any]:
                 out["rss"].append(rss)
                 out["cpu"].append(cpu)
                 tree_rss = _as_finite_float(p.get("tree_rss_bytes"))
+                out["tree_rss_aligned"].append(tree_rss)
                 if tree_rss is not None:
                     out["tree_rss"].append(tree_rss)
                 tree_cpu = _as_finite_float(p.get("tree_cpu_percent"))
+                out["tree_cpu_aligned"].append(tree_cpu)
                 if tree_cpu is not None:
                     out["tree_cpu"].append(tree_cpu)
             except Exception:
@@ -2778,7 +2791,15 @@ def build_resources_payload(
     series: Dict[str, Any] = (
         read_resource_series(events_path)
         if events_file_present
-        else {"timestamps": [], "rss": [], "cpu": [], "tree_rss": [], "tree_cpu": []}
+        else {
+            "timestamps": [],
+            "rss": [],
+            "cpu": [],
+            "tree_rss": [],
+            "tree_cpu": [],
+            "tree_rss_aligned": [],
+            "tree_cpu_aligned": [],
+        }
     )
 
     summary: Dict[str, Any] = {}
@@ -2823,19 +2844,24 @@ def build_resources_payload(
     timestamps = list(series.get("timestamps") or [])
     rss_values = list(series.get("rss") or [])
     cpu_values = list(series.get("cpu") or [])
+    raw_tree_rss_aligned = series.get("tree_rss_aligned")
+    raw_tree_cpu_aligned = series.get("tree_cpu_aligned")
     tree_rss_values = list(series.get("tree_rss") or [])
     tree_cpu_values = list(series.get("tree_cpu") or [])
 
-    align_tree_rss = (
-        bool(tree_rss_values)
-        and len(tree_rss_values) == len(timestamps)
-        and metric in ("mem", "all")
-    )
-    align_tree_cpu = (
-        bool(tree_cpu_values)
-        and len(tree_cpu_values) == len(timestamps)
-        and metric in ("cpu", "all")
-    )
+    sample_tree_rss: Optional[List[Any]] = None
+    if metric in ("mem", "all"):
+        if isinstance(raw_tree_rss_aligned, list) and len(raw_tree_rss_aligned) == len(timestamps):
+            sample_tree_rss = list(raw_tree_rss_aligned)
+        elif bool(tree_rss_values) and len(tree_rss_values) == len(timestamps):
+            sample_tree_rss = tree_rss_values
+
+    sample_tree_cpu: Optional[List[Any]] = None
+    if metric in ("cpu", "all"):
+        if isinstance(raw_tree_cpu_aligned, list) and len(raw_tree_cpu_aligned) == len(timestamps):
+            sample_tree_cpu = list(raw_tree_cpu_aligned)
+        elif bool(tree_cpu_values) and len(tree_cpu_values) == len(timestamps):
+            sample_tree_cpu = tree_cpu_values
 
     finite_rows: List[Tuple[float, float, float, Optional[float], Optional[float]]] = []
     row_count = min(len(timestamps), len(rss_values), len(cpu_values))
@@ -2850,11 +2876,11 @@ def build_resources_payload(
         ):
             continue
         tr_opt: Optional[float] = None
-        if align_tree_rss and _is_finite_number(tree_rss_values[idx]):
-            tr_opt = float(tree_rss_values[idx])
+        if sample_tree_rss is not None and _is_finite_number(sample_tree_rss[idx]):
+            tr_opt = float(sample_tree_rss[idx])
         tc_opt: Optional[float] = None
-        if align_tree_cpu and _is_finite_number(tree_cpu_values[idx]):
-            tc_opt = float(tree_cpu_values[idx])
+        if sample_tree_cpu is not None and _is_finite_number(sample_tree_cpu[idx]):
+            tc_opt = float(sample_tree_cpu[idx])
         finite_rows.append((float(ts_val), float(rss_val), float(cpu_val), tr_opt, tc_opt))
 
     if last_seconds is not None and finite_rows:

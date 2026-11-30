@@ -1151,3 +1151,425 @@ class TestCliEdgeCaseHardening:
         assert rec["state_dir"] == str(real_state_dir)
         assert rec["schema_version"] == CLI_JSON_SCHEMA_VERSION
         assert rec["pubrun_version"] != "0.0.0-spoofed"
+
+
+# --------------------------------------------------------------------------- IPD jgjmr4 (BUG-36..BUG-41)
+
+
+class TestSelectorParentLockFallback:
+    """Regression tests for BUG-36: restrict parent .pubrun.lock fallback on nonexistent selectors."""
+
+    def _write_lock(self, directory: Path, run_id: str = "lockrun01") -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "pid": 99999999,
+                    "started_at_utc": 1700000000.0,
+                    "hostname": "remote-node.invalid",
+                    "script": "train.py",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def test_nonexistent_bare_selector_with_cwd_lock_raises_file_not_found(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun import __main__ as cli
+
+        locked_cwd = tmp_path / "locked_cwd"
+        self._write_lock(locked_cwd)
+        monkeypatch.chdir(locked_cwd)
+        monkeypatch.setattr("pathlib.Path.cwd", lambda: locked_cwd)
+
+        empty_runs = tmp_path / "runs"
+        empty_runs.mkdir()
+
+        with pytest.raises(FileNotFoundError):
+            cli._get_manifest_path("nonexistent-run-id", output_dir=str(empty_runs))
+
+        with pytest.raises(FileNotFoundError):
+            cli._resolve_direct_manifest_path("nonexistent-run-id")
+
+    def test_nonexistent_nested_path_with_parent_lock_raises_file_not_found(
+        self, tmp_path
+    ):
+        from pubrun import __main__ as cli
+
+        locked_parent = tmp_path / "pubrun-locked"
+        self._write_lock(locked_parent)
+        empty_runs = tmp_path / "runs"
+        empty_runs.mkdir()
+
+        for bad_selector in (
+            str(locked_parent / "typo-subdir"),
+            str(locked_parent / "other.json"),
+        ):
+            with pytest.raises(FileNotFoundError):
+                cli._get_manifest_path(bad_selector, output_dir=str(empty_runs))
+            with pytest.raises(FileNotFoundError):
+                cli._resolve_direct_manifest_path(bad_selector)
+
+    def test_explicit_manifest_json_and_existing_dir_still_raise_run_in_progress(
+        self, tmp_path
+    ):
+        from pubrun import __main__ as cli
+
+        locked_run = tmp_path / "pubrun-active"
+        self._write_lock(locked_run)
+        empty_runs = tmp_path / "runs"
+        empty_runs.mkdir()
+
+        explicit_manifest = str(locked_run / "manifest.json")
+        with pytest.raises(cli.RunInProgressOrCrashedError) as exc1:
+            cli._get_manifest_path(explicit_manifest, output_dir=str(empty_runs))
+        assert exc1.value.run_dir == locked_run
+
+        with pytest.raises(cli.RunInProgressOrCrashedError) as exc2:
+            cli._resolve_direct_manifest_path(explicit_manifest)
+        assert exc2.value.run_dir == locked_run
+
+        with pytest.raises(cli.RunInProgressOrCrashedError) as exc3:
+            cli._get_manifest_path(str(locked_run), output_dir=str(empty_runs))
+        assert exc3.value.run_dir == locked_run
+
+        with pytest.raises(cli.RunInProgressOrCrashedError) as exc4:
+            cli._resolve_direct_manifest_path(str(locked_run))
+        assert exc4.value.run_dir == locked_run
+
+
+class TestReconciledCrashDiagnosis:
+    """Regression tests for BUG-38: reconciled-run awareness across diagnose_run, inspect, and show."""
+
+    def _make_reconciled_slurm_run(
+        self,
+        runs_dir: Path,
+        *,
+        run_id: str = "slurm001",
+        with_startup_manifest: bool = True,
+        sidecar_status: str = "crashed",
+        sidecar_reason: str = "oom_killed",
+        exit_code: int = 137,
+        signal_num: int = 9,
+        signal_name: str = "SIGKILL",
+    ) -> Path:
+        run_dir = runs_dir / f"pubrun-train-20261128T120000Z-99999999-{run_id}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        remote_host = "compute-node-99.cluster.invalid"
+        lock = {
+            "run_id": run_id,
+            "pid": 99999999,
+            "started_at_utc": 1780250000.0,
+            "hostname": remote_host,
+            "script": "train.py",
+            "argv": ["train.py"],
+            "scheduler": {"kind": "slurm", "job_id": "424242"},
+        }
+        (run_dir / ".pubrun.lock").write_text(json.dumps(lock), encoding="utf-8")
+        if with_startup_manifest:
+            manifest = {
+                "schema_version": "1.0",
+                "manifest_type": "pubrun-manifest",
+                "run": {"run_id": run_id},
+                "timing": {"started_at_utc": 1780250000.0},
+                "invocation": {"script": {"basename": "train.py"}, "argv": ["train.py"]},
+                "process": {"pid": 99999999},
+                "host": {
+                    "hostname": remote_host,
+                    "os_name": "Linux",
+                    "capture_state": {"status": "complete"},
+                },
+                "status": {"outcome": "running", "capture_state": {"status": "complete"}},
+                "scheduler": {"kind": "slurm", "job_id": "424242"},
+            }
+            (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        sidecar = {
+            "schema_version": "1.0",
+            "record_type": "pubrun-reconciliation",
+            "run_id": run_id,
+            "reconciled_at_utc": 1780250120.0,
+            "adapter": "slurm",
+            "status": sidecar_status,
+            "reason": sidecar_reason,
+            "confidence": "high",
+            "final": True,
+            "detail": "Slurm job 424242 killed due to out of memory.",
+            "exit_code": exit_code,
+            "signal": signal_num,
+            "signal_name": signal_name,
+            "started_at_utc": 1780250000.0,
+            "ended_at_utc": 1780250100.0,
+            "elapsed_seconds": 100.0,
+            "evidence": {"slurm_state": "OUT_OF_MEMORY"},
+        }
+        (run_dir / "reconciliation.json").write_text(json.dumps(sidecar), encoding="utf-8")
+        return run_dir
+
+    def test_reconciled_slurm_run_diagnosed_from_different_host_across_inspect_and_show(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from pubrun import __main__ as cli
+        from pubrun.report.crash_diag import diagnose_run
+        from pubrun.report.diagnostics import print_report
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        runs_dir = tmp_path / "runs"
+        run_dir = self._make_reconciled_slurm_run(runs_dir, run_id="slurm001")
+        manifest_path = run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+        # 1. Direct diagnose_run from a different host (login node).
+        diag = diagnose_run(run_dir, manifest)
+        assert diag["applicable"] is True
+        assert "reconciliation.json" in diag["evidence_sources_checked"]
+        assert diag["top_cause"]["rule_id"] == "host_oom"
+
+        # 2. pubrun inspect --last-failed --json
+        cli.main(["pubrun", "inspect", "--dir", str(runs_dir), "--last-failed", "--json"])
+        lf_payload = json.loads(capsys.readouterr().out)
+        assert lf_payload["crash_diagnosis"]["applicable"] is True
+        assert "reconciliation.json" in lf_payload["crash_diagnosis"]["evidence_sources_checked"]
+        assert lf_payload["crash_diagnosis"]["top_cause"]["rule_id"] == "host_oom"
+
+        # 3. pubrun inspect <run_dir> --json
+        cli.main(["pubrun", "inspect", str(run_dir), "--json"])
+        direct_payload = json.loads(capsys.readouterr().out)
+        assert direct_payload["crash_diagnosis"]["applicable"] is True
+        assert "reconciliation.json" in direct_payload["crash_diagnosis"]["evidence_sources_checked"]
+
+        # 4. pubrun show (print_report) renders the crash banner automatically.
+        print_report(str(manifest_path), "standard")
+        show_out = capsys.readouterr().out
+        assert "[CRASH ]" in show_out
+        assert "Host Out of Memory" in show_out
+
+    def test_lock_only_reconciled_completed_run_is_not_forced_to_crashed(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from pubrun import __main__ as cli
+        from pubrun.report.crash_diag import diagnose_run
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        runs_dir = tmp_path / "runs"
+        run_dir = self._make_reconciled_slurm_run(
+            runs_dir,
+            run_id="slurmok1",
+            with_startup_manifest=False,
+            sidecar_status="completed",
+            sidecar_reason="completed",
+            exit_code=0,
+            signal_num=None,
+            signal_name=None,
+        )
+        lock_data = json.loads((run_dir / ".pubrun.lock").read_text(encoding="utf-8"))
+
+        # Even if caller passes run_status="crashed", sidecar status="completed" overrides it.
+        diag = diagnose_run(run_dir, manifest=None, lock_data=lock_data, run_status="crashed")
+        assert diag["applicable"] is False
+        assert diag["status"] == "not_applicable"
+
+        # pubrun inspect <lock_only_completed_dir> --json reports applicable == False.
+        cli.main(["pubrun", "inspect", str(run_dir), "--json"])
+        insp = json.loads(capsys.readouterr().out)
+        assert insp["crash_diagnosis"]["applicable"] is False
+
+        # pubrun show <lock_only_completed_dir> (_emit_lock_only_crash_banner) emits no [CRASH ] banner.
+        with pytest.raises(SystemExit) as exc_info:
+            cli._run_report(str(run_dir), "standard")
+        assert exc_info.value.code == 1
+        err_text = capsys.readouterr().err
+        assert "[CRASH ]" not in err_text
+
+    def test_last_failed_manifest_forwards_run_status_and_preserves_nonzero_exit_completed(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from pubrun import __main__ as cli
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        runs_dir = tmp_path / "runs"
+        d = runs_dir / "pubrun-nz-20261128T120000Z-1234-nz000001"
+        d.mkdir(parents=True)
+        manifest = {
+            "schema_version": "1.0",
+            "manifest_type": "pubrun-manifest",
+            "run": {"run_id": "nz000001"},
+            "timing": {"started_at_utc": 1780250000.0, "ended_at_utc": 1780250005.0, "elapsed_seconds": 5.0},
+            "invocation": {"script": {"basename": "nz.py"}, "argv": ["nz.py"]},
+            "status": {"outcome": "completed", "capture_state": {"status": "complete"}},
+            "signals": {"exit_code": 2},
+            "host": {"hostname": "node-1", "os_name": "Linux", "capture_state": {"status": "complete"}},
+        }
+        (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        cli.main(["pubrun", "inspect", "--dir", str(runs_dir), "--last-failed", "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["crash_diagnosis"]["applicable"] is True
+
+
+class TestExecManifestHydrationPreservation:
+    """Regression tests for BUG-39: preserve suppressed python/packages on exec manifests."""
+
+    def test_exec_manifest_keeps_python_and_packages_suppressed_while_hydrating_hw_and_host(
+        self, tmp_path
+    ):
+        meta = {
+            "manifest_type": "pubrun-meta-snapshot",
+            "timing": {"started_at_utc": 1780250000.0},
+            "python": {
+                "version": "3.11.8",
+                "implementation": "CPython",
+                "capture_state": {"status": "complete"},
+            },
+            "packages": {
+                "records": [{"name": "numpy", "version": "1.26.4"}],
+                "capture_state": {"status": "complete"},
+            },
+            "hardware": {
+                "cpu": {"model": "AMD EPYC 9654"},
+                "memory_total_bytes": 64 * 1024**3,
+                "capture_state": {"status": "complete"},
+            },
+            "host": {
+                "hostname": "parent-node",
+                "os_name": "Linux",
+                "capture_state": {"status": "complete"},
+            },
+        }
+        (tmp_path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+        exec_child = {
+            "meta_ref": "meta.json",
+            "timing": {"started_at_utc": 1780250060.0},
+            "invocation": {
+                "entrypoint_type": "exec",
+                "executable": {"basename": "bwa"},
+                "argv": ["bwa", "mem"],
+            },
+            "python": {
+                "capture_state": {"status": "suppressed", "detail": "non-Python exec run"}
+            },
+            "packages": {
+                "capture_state": {"status": "suppressed", "detail": "non-Python exec run"}
+            },
+            "hardware": {"capture_state": {"status": "suppressed"}},
+            "host": {"capture_state": {"status": "suppressed"}},
+        }
+        hydrated, _, report = hydrate_manifest_with_report(
+            str(tmp_path / "manifest.json"), exec_child
+        )
+        assert report.status == "hydrated"
+        assert hydrated["python"]["capture_state"]["status"] == "suppressed"
+        assert "is_hydrated" not in hydrated["python"]
+        assert "version" not in hydrated["python"]
+        assert hydrated["packages"]["capture_state"]["status"] == "suppressed"
+        assert "is_hydrated" not in hydrated["packages"]
+        assert "records" not in hydrated["packages"]
+        assert "python" not in report.inherited_sections
+        assert "packages" not in report.inherited_sections
+
+        assert hydrated["hardware"]["is_hydrated"] is True
+        assert hydrated["hardware"]["cpu"]["model"] == "AMD EPYC 9654"
+        assert hydrated["host"]["is_hydrated"] is True
+        assert hydrated["host"]["hostname"] == "parent-node"
+        assert "hardware" in report.inherited_sections
+        assert "host" in report.inherited_sections
+
+        # Non-exec manifests continue to hydrate suppressed python and packages as before.
+        py_child = {
+            "meta_ref": "meta.json",
+            "timing": {"started_at_utc": 1780250060.0},
+            "invocation": {"entrypoint_type": "script", "script": {"basename": "train.py"}},
+            "python": {"capture_state": {"status": "suppressed"}},
+            "packages": {"capture_state": {"status": "suppressed"}},
+        }
+        py_hydrated, _, py_report = hydrate_manifest_with_report(
+            str(tmp_path / "manifest.json"), py_child
+        )
+        assert py_hydrated["python"]["is_hydrated"] is True
+        assert py_hydrated["python"]["version"] == "3.11.8"
+        assert py_hydrated["packages"]["is_hydrated"] is True
+        assert "python" in py_report.inherited_sections
+        assert "packages" in py_report.inherited_sections
+
+
+class TestMethodsUnavailableCommitSentinel:
+    """Regression tests for BUG-40: never slice 'unavailable' git commit sentinel to 'unavaila'."""
+
+    def test_generate_report_preserves_unavailable_in_markdown_and_latex(self):
+        from pubrun.report.methods import generate_report
+
+        py_manifest = {
+            "host": {"os_name": "Linux"},
+            "hardware": {"cpu": {"model": "Xeon"}, "memory_total_bytes": 16 * 1024**3},
+            "python": {"version": "3.11.8", "implementation": "CPython"},
+            "packages": {"records": [], "capture_state": {"status": "complete"}},
+            "git": {"commit": None, "capture_state": {"status": "unavailable"}},
+            "run": {"library_version": "0.1.0"},
+        }
+        md = generate_report(py_manifest, "markdown")
+        assert "`unavailable`" in md
+        assert "unavaila`" not in md
+        assert "unavaila" not in md.replace("unavailable", "")
+
+        tex = generate_report(py_manifest, "latex")
+        assert r"\texttt{unavailable}" in tex
+        assert "unavaila" not in tex.replace("unavailable", "")
+
+        exec_manifest = {
+            **py_manifest,
+            "invocation": {
+                "entrypoint_type": "exec",
+                "executable": {"basename": "samtools"},
+                "argv": ["samtools", "sort"],
+            },
+        }
+        for fmt in ("markdown", "latex"):
+            rendered = generate_report(exec_manifest, fmt)
+            assert "unavaila" not in rendered.replace("unavailable", "")
+            assert "No Git source commit was recorded" in rendered
+
+
+class TestReproducibilityDetailColorPrecedence:
+    """Regression tests for BUG-41: format_reproducibility_detail honors --color over NO_COLOR."""
+
+    def test_color_mode_always_overrides_no_color_only_when_use_color_is_true(
+        self, monkeypatch
+    ):
+        from pubrun.report.output import set_color_mode
+        from pubrun.report.reproducibility import (
+            assess_manifest_reproducibility,
+            format_reproducibility_detail,
+        )
+
+        assessment = assess_manifest_reproducibility(
+            {
+                "run": {"run_id": "clr001"},
+                "status": {"outcome": "completed", "capture_state": {"status": "complete"}},
+                "git": {"commit": "abcdef12", "dirty": True, "capture_state": {"status": "complete"}},
+            }
+        )
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        try:
+            set_color_mode("always")
+            colored = format_reproducibility_detail(assessment, use_color=True)
+            assert "\033[" in colored
+
+            # Explicit use_color=False stays colorless even when color_mode == "always".
+            colorless = format_reproducibility_detail(assessment, use_color=False)
+            assert "\033[" not in colorless
+
+            # color_mode == None defers to NO_COLOR=1.
+            set_color_mode(None)
+            deferred = format_reproducibility_detail(assessment, use_color=True)
+            assert "\033[" not in deferred
+
+            # color_mode == "never" disables color even without NO_COLOR.
+            monkeypatch.delenv("NO_COLOR", raising=False)
+            set_color_mode("never")
+            never_colored = format_reproducibility_detail(assessment, use_color=True)
+            assert "\033[" not in never_colored
+        finally:
+            set_color_mode(None)
