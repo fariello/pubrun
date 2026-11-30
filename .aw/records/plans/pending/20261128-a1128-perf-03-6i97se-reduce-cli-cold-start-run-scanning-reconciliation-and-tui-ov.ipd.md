@@ -56,7 +56,7 @@ Sibling overlap rule (applies to every item): pending plans outside Set `a1128-p
 
 ### Task group 1: Run scanning and reconciliation I/O reduction (PERF-04)
 
-- [ ] E-01 Make `RunInfo` artifact sizes lazy and record manifest presence in `src/pubrun/status.py`, with behavioral tests in `tests/test_status.py`
+- [x] E-01 Make `RunInfo` artifact sizes lazy and record manifest presence in `src/pubrun/status.py`, with behavioral tests in `tests/test_status.py`
   - Depends on: none
   - Expected outcome:
     1. **Baseline first.** Before editing, run the scan timing script described in V-01 on the unchanged tree and keep its output for V-01.
@@ -64,16 +64,16 @@ Sibling overlap rule (applies to every item): pending plans outside Set `a1128-p
     3. **Manifest presence flag.** `RunInfo.__init__` sets a public `has_manifest: bool = False`. `RunInfo._classify` replaces `manifest_path.exists()` with `manifest_path.is_file()` and stores the result in `self.has_manifest`; the classification branches and their order stay unchanged. `RunInfo._make_degraded` sets `has_manifest` from one `(run_dir / "manifest.json").is_file()` probe wrapped in its own inner `try ... except OSError: info.has_manifest = False` (matching the existing `info.run_id` guard) so an unreadable directory still returns the degraded `RunInfo` instead of `None`, while keeping today's diff dropdown behavior for readable degraded runs.
     4. **Tests in `tests/test_status.py`:** (a) constructing `RunInfo` and calling `scan_runs(..., keep_manifest=False)` makes no `os.stat` call on `events.jsonl`, `stdout.log`, `stderr.log`, or `console.log` until a caller reads `event_count` or `console_log_size`, and reading both properties a second time (including on a run with no artifact files) makes zero additional `os.stat` calls (count calls by wrapping `pubrun.status.os.stat` and filtering on those file names); (b) the existing `TestScalableScanningAndSelectors.test_completed_run_populates_event_count_and_console_log_size` values still hold on first access; (c) a run directory with neither manifest nor lock, and a `RunInfo._make_degraded` result (including when `is_file()` raises `OSError`), report `None` for both properties and return a non-`None` degraded `RunInfo` with `has_manifest is False`; (d) `has_manifest` is `True` for a run with a regular `manifest.json` (completed run, and lock plus manifest) and `False` for a lock-only run and for a run whose `manifest.json` is a directory (that run's `status` stays `crashed`, as today).
     5. Do not change `_extract_legacy_slurm_env`, `_load_reconciliation_sidecar`, or the lock and manifest classification order. See Deferred for the reasons.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Eliminate the duplicate `manifest.json` read in `src/pubrun/reconcile/engine.py::reconcile_runs`, with a behavioral test in `tests/test_reconcile_core.py`
+- [x] E-02 Eliminate the duplicate `manifest.json` read in `src/pubrun/reconcile/engine.py::reconcile_runs`, with a behavioral test in `tests/test_reconcile_core.py`
   - Depends on: none
   - Expected outcome: `candidate_from_run_dir(run_dir, manifest_data: Optional[Dict[str, Any]] = None)` gains an optional keyword argument. The function keeps its existing `has_lock` and `has_manifest` filesystem probes unchanged. When `has_manifest` is `True` and the caller supplied a dict, the function uses that dict instead of calling `_read_json_dict_readonly(manifest_path)`; in every other case it behaves exactly as today. In `reconcile_runs`, initialize `prefetched_manifest: Optional[Dict[str, Any]] = None` at the start of every `for run_dir` iteration before `if not has_any_lock:` so a previous iteration's dict can never leak into a subsequent locked run; in the lockless branch, assign `prefetched_manifest = manifest_data` only when `_read_json_dict_readonly` returned a dict (that helper refuses symlinks and non-regular files, so the passed data has the same trust as a fresh read) and pass `manifest_data=prefetched_manifest` to `candidate_from_run_dir`. A new test in `tests/test_reconcile_core.py` wraps `pubrun.reconcile.engine._read_json_dict_readonly` with a call counter, runs `reconcile_runs` on a batch containing an unfinalized lockless run directory with `manifest.json` followed by a locked run directory with its own distinct `manifest.json`, and asserts that the lockless run's manifest path was read exactly once, that the lockless candidate has the same field values as `candidate_from_run_dir(run_dir)` called without `manifest_data`, and that the following locked run's candidate carries its own manifest fields rather than the preceding run's.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: CLI cold-start overhead (PERF-06)
 
-- [ ] E-03 Keep `pubrun.status`, `pubrun.tracker`, and version resolution off the CLI startup path (`src/pubrun/__main__.py`, `src/pubrun/status.py`, new `src/pubrun/_status_labels.py`)
+- [x] E-03 Keep `pubrun.status`, `pubrun.tracker`, and version resolution off the CLI startup path (`src/pubrun/__main__.py`, `src/pubrun/status.py`, new `src/pubrun/_status_labels.py`)
   - Depends on: E-01
   - Expected outcome:
     1. **Baseline first.** Before editing, capture on the unchanged tree: the stdout and exit code of `python3 -m pubrun --version`, `python3 -m pubrun --help`, and `python3 -m pubrun status --help`, and the median of 5 wall-clock runs of `python3 -m pubrun --help`. Keep them for V-03.
@@ -81,19 +81,19 @@ Sibling overlap rule (applies to every item): pending plans outside Set `a1128-p
     3. **Lock name constant.** `src/pubrun/status.py` removes `from pubrun.tracker import Run` and uses a module constant `_LOCK_FILENAME = ".pubrun.lock"` at all four former `Run.LOCK_FILENAME` sites (`RunInfo._classify`, `can_safely_auto_close_crashed_run`, `close_out_crashed_run`, and `_inspect_run_lock`). `src/pubrun/reconcile/engine.py::_LOCK_FILENAME` is the existing precedent.
     4. **Lazy version.** `__main__.py` removes the module-level `from pubrun import __version__`. The `--version` option uses a custom `argparse.Action` subclass with `nargs=0`, `default=argparse.SUPPRESS`, and `help="show program's version number and exit"` (preserving `argparse._VersionAction` help text, namespace omission, and Python 3.8+ / `mypy` `__call__` typing). Its `__call__` resolves `pubrun.__version__` and `pubrun.__commit__` only when `--version` is given, writes the exact same three-line text with a single trailing newline to `sys.stdout` (via `parser._print_message(..., sys.stdout)` or `sys.stdout.write`), and calls `parser.exit()`. The two `"pubrun_version": __version__` payload fields in `__main__.py::_run_bundle` read the version through a local import inside that function. `main()` no longer reads `pubrun.__commit__` while building the parser.
     5. **Tests in `tests/test_status.py`:** assert `pubrun.status.VALID_STATUSES is pubrun._status_labels.VALID_STATUSES` and `pubrun.status._LOCK_FILENAME == pubrun.tracker.Run.LOCK_FILENAME`. Existing `tests/test_cli.py` version tests cover the `--version` text.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: TUI responsiveness and whole-Set verification (PERF-08)
 
-- [ ] E-04 Use `RunInfo.has_manifest` in `src/pubrun/tui/widgets/diff.py::DiffView.populate_dropdowns` and debounce search in `src/pubrun/tui/widgets/sidebar.py::RunsSidebar.on_input_changed`, with tests in `tests/test_tui_widgets.py`
+- [x] E-04 Use `RunInfo.has_manifest` in `src/pubrun/tui/widgets/diff.py::DiffView.populate_dropdowns` and debounce search in `src/pubrun/tui/widgets/sidebar.py::RunsSidebar.on_input_changed`, with tests in `tests/test_tui_widgets.py`
   - Depends on: E-01
   - Expected outcome:
     1. `populate_dropdowns` selects comparable runs with `getattr(r, "has_manifest", False)` instead of `(Path(r.run_dir) / "manifest.json").is_file()`, so it makes no filesystem call per run. The option labels, values, and selection rules stay unchanged (preserving any sibling markup-safety coercion if `9y3v5i` has landed).
     2. `on_input_changed` for `#runs-search` cancels any pending search timer and starts a new one with `self.set_timer(_SEARCH_DEBOUNCE_SECONDS, ...)`, where `_SEARCH_DEBOUNCE_SECONDS` is a module constant (for example 0.15 seconds). When the timer fires, it clears its handle, checks `self.is_mounted`, and calls `_render_tree` with the current `#runs-search` value read at that moment, so the last value typed always wins and unmounted teardowns never raise. `load_runs(filter_text)` cancels any pending search timer and renders immediately, so a stale timer can never overwrite a fresh scan or error leaf. If sibling `ycln5u`'s `Input.Submitted` handler is present on `#runs-search`, flush any pending debounce timer before selecting the first match.
     3. Tests: existing sidebar search tests (`TestRunsSidebar.test_search_filters_by_script_and_run_id_case_insensitively` and the search test that counts `scan_runs` calls) change only how long they wait after setting `search.value` (for example `await pilot.pause(_SEARCH_DEBOUNCE_SECONDS * 2)`); their assertions stay unchanged. New tests: (a) three rapid `search.value` changes followed by one wait produce exactly one tree rebuild, showing the final filter (count rebuilds by wrapping `RunsSidebar._render_tree`), and calling `load_runs()` while a search timer is pending cancels that timer so no second rebuild fires; (b) `populate_dropdowns` makes zero `Path.is_file` calls on `manifest.json` paths (count by wrapping `pathlib.Path.is_file`) and excludes a run whose `has_manifest` is `False`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-06 Move the live-run probe in `src/pubrun/tui/widgets/details.py::RunDetailsView.refresh_live_metrics` off the UI event-loop thread, with tests in `tests/test_tui_widgets.py`
+- [x] E-06 Move the live-run probe in `src/pubrun/tui/widgets/details.py::RunDetailsView.refresh_live_metrics` off the UI event-loop thread, with tests in `tests/test_tui_widgets.py`
   - Depends on: none
   - Expected outcome:
     1. `refresh_live_metrics` stays the 1.0-second interval callback. It returns at once when `self.run_info` is `None`, the selected run is not running, or a probe started earlier has not finished.
@@ -101,12 +101,12 @@ Sibling overlap rule (applies to every item): pending plans outside Set `a1128-p
     3. The probe hands the result to the UI thread (for example with `self.app.call_from_thread`), wrapping `call_from_thread` in `try ... except Exception` so an app shutdown or unmounted widget while the probe is running never surfaces an unhandled worker exception. On the UI thread, the result is applied only if `self.is_mounted`, `self.run_info is not None`, and `self.run_info.run_dir == probed_run_dir` (stale-selection and teardown guard). Applying keeps today's branches: a run that is no longer running goes to `self.display_run(refreshed)`; a running run replaces `self.run_info` and calls `self.update_general_pane()`. Any notification added to the finished branch (sibling plan `yr2aww` E-04 adds one) therefore still runs on the UI thread; if `yr2aww` has already landed, preserve its message post inside this branch.
     4. The worker clears the in-flight marker in a `finally:` block after `call_from_thread` finishes or fails, so the marker is always cleared whether the probe succeeded, failed, was discarded by the guard, or hit teardown.
     5. Tests: the two existing `refresh_live_metrics` tests in `tests/test_tui_widgets.py` change only by waiting for the worker (for example `await app.workers.wait_for_complete()` followed by `await pilot.pause()`) before each assertion; their assertions stay unchanged (if `yr2aww` E-04's test in `tests/test_tui_bugs.py` has landed and calls `refresh_live_metrics()`, add the same wait there and record it with `--scope-reason`). New tests: (a) a wrapped `pubrun.tui.widgets.details.RunInfo` records `threading.get_ident()` and the test asserts that it differs from the event-loop thread; (b) selecting a different run while a probe is blocked (the wrapper waits on a `threading.Event`) leaves the newly selected run displayed after the probe completes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Run whole-Set validation for `a1128-perf`
+- [x] E-05 Run whole-Set validation for `a1128-perf`
   - Depends on: E-01, E-02, E-03, E-04, E-06
   - Expected outcome: after `8uh9hj` and `d30p1u` are in `.aw/records/plans/executed/` and E-01 to E-04 and E-06 are performed, the full randomized test suite (`python3 -m pytest tests/ -p randomly`), benchmark and compatibility tests (`python3 -m pytest benchmarks/test_*.py tests/test_compatibility.py -p randomly`), cross-platform static type checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`), and `python3 benchmarks/scaling_bench.py --quick` run on the combined tree and complete with zero failures and zero errors.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -177,35 +177,216 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: (1) Pasted output of `python3 -m pytest tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py -v` with every test passing, including the four E-01 test groups (artifact files not stat-ed before access and not re-stat-ed on repeat reads even when missing; values on first access; `None` for ineligible and degraded runs including when `is_file()` raises `OSError`; `has_manifest` cases). (2) Pasted output of a throwaway timing script kept outside the repository (not committed) that builds 500 completed run directories, each with `manifest.json`, `events.jsonl`, `stdout.log`, and `stderr.log`, and prints the median of 7 `pubrun.status.scan_runs(<dir>, keep_manifest=False)` timings plus the number of `os.stat` calls on the four artifact file names during one scan. Paste the run on the unchanged tree (captured before editing, E-01 step 1) and the run after E-01 on the same machine: the after artifact-file `stat` count must be 0 (before: 3 or 4 per run), and the after median must be lower than the before median (code path: `scan_runs` -> `RunInfo._classify` -> `RunInfo._load_from_manifest`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    # (1) python3 -m pytest tests/test_status.py tests/test_status_bugs.py tests/test_status_clean_table.py -v
+    tests/test_status.py::TestScalableScanningAndSelectors::test_completed_run_populates_event_count_and_console_log_size PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_keep_manifest_false_and_load_manifest_on_demand PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_find_run_with_runs_arg_fast_path_and_recency_1000 PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_lazy_artifact_sizes_defer_and_cache_stat_calls PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_ineligible_and_degraded_runs_skip_artifact_stats_and_set_has_manifest PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_has_manifest_cases PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_status_labels_identity_and_lock_filename_parity PASSED
+    ============================= 220 passed in 7.46s ==============================
 
-- [ ] V-02 validates E-02
+    # (2) Throwaway 500-run scan benchmark (before E-01 vs after E-01 on same machine, PYTHONPATH=src)
+    # Before E-01 (unchanged tree d80ce30):
+    runs=500 artifact_stat_calls=1500 timings_ms=[120.05, 144.0, 137.74, 126.27, 116.92, 122.92, 115.18] median_ms=122.92
+    # After E-01:
+    runs=500 artifact_stat_calls=0 timings_ms=[108.42, 114.09, 102.06, 83.48, 86.13, 97.41, 91.15] median_ms=97.41
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted output of `python3 -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py -v` with every test passing, including the E-02 test that asserts exactly one `_read_json_dict_readonly` call on the `manifest.json` path of an unfinalized lockless run during `reconcile_runs`, field equality with `candidate_from_run_dir(run_dir)` called without `manifest_data`, and no cross-run `manifest_data` leakage into a subsequent locked run in the same batch.
   - Observed evidence:
-  - Result: pending
+    ```text
+    # python3 -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py -v
+    tests/test_reconcile_core.py::TestManifestPrefetchDeduplication::test_reconcile_runs_reads_unfinalized_manifest_once_and_isolates_subsequent_locked_run PASSED
+    ======================== 167 passed, 1 skipped in 8.58s ========================
+    # Skipped (1): TestWindowsCaseInsensitiveRunDirKeys::test_norm_nonresolving_native_windows_case_and_separators (native Windows only; running on Linux).
+    ```
+    Note: sibling plan `hm25wu` already removed the `if not has_any_lock:` guard in `reconcile_runs` so `manifest.json` is read once up front for every run directory; `reconcile_runs` now initializes `prefetched_manifest = None` on each loop iteration and passes the validated dict to `candidate_from_run_dir(run_dir, manifest_data=prefetched_manifest)`, eliminating the duplicate read for both lockless and locked runs while preserving `hm25wu`'s post-adapter terminal TOCTOU re-check.
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: (1) Pasted output of `python3 -X importtime -m pubrun --help 2>&1 >/dev/null | grep -E "pubrun\.(status|tracker)$|importlib\.metadata$"` and of the same command for `status --help`, both printing nothing. (2) Pasted output of `python3 -X importtime -m pubrun --version 2>&1 >/dev/null | grep -E "pubrun\.(status|tracker)$"` printing nothing. (3) A pasted `diff` of the before (E-03 step 1) and after stdout of `python3 -m pubrun --version`, `python3 -m pubrun --help`, and `python3 -m pubrun status --help`, showing no difference, with exit code 0 for each. (4) The before and after medians of 5 runs of `python3 -m pubrun --help`; the after median must be lower. (5) Pasted output of `python3 -m pytest tests/test_cli.py tests/test_cli_negative_paths.py tests/test_status.py -v` with every test passing, including the E-03 identity and lock-name parity tests (code path: `__main__.main` -> `_add_run_filter_args`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    # (1)-(4) Cold-start importtime, stdout diff, and wall-clock median (PYTHONPATH=src)
+    === importtime --help ===
+    (no matches)
+    === importtime status --help ===
+    (no matches)
+    === importtime --version ===
+    (no matches)
+    === stdout & exit code diffs ===
+    before_version_rc=0  after_version_rc=0  version_diff=clean
+    before_help_rc=0     after_help_rc=0     help_diff=clean
+    before_status_help_rc=0  after_status_help_rc=0  status_help_diff=clean
+    === timing before vs after (5 runs of python3 -m pubrun --help) ===
+    before_help_ms=[129.9, 127.52, 139.63, 129.8, 135.81] median_ms=129.90
+    after_help_ms=[108.45, 103.33, 105.95, 120.16, 105.44] median_ms=105.95
 
-- [ ] V-04 validates E-04
+    # (5) python3 -m pytest tests/test_cli.py tests/test_cli_negative_paths.py tests/test_status.py -v
+    tests/test_cli.py::TestCliHelp::test_version_exits_zero PASSED
+    tests/test_cli.py::TestCliHelp::test_version_prints_version_string PASSED
+    tests/test_cli.py::TestCliHelp::test_version_includes_commit_when_available PASSED
+    tests/test_status.py::TestScalableScanningAndSelectors::test_status_labels_identity_and_lock_filename_parity PASSED
+    ============================= 313 passed in 52.00s =============================
+    ```
+    Note: `src/pubrun/status.py` replaced all 5 `Run.LOCK_FILENAME` occurrences with `_LOCK_FILENAME` (including `_remote_lock_reconciled`, added by a landed sibling plan).
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted output of `python3 -m pytest tests/test_tui.py tests/test_tui_widgets.py tests/test_tui_bugs.py -v` with every test passing (skips reported as skips), including the E-04 tests: one tree rebuild showing the final filter after rapid typing, pending search timer cancellation when `load_runs()` runs, and zero `Path.is_file` calls on `manifest.json` paths in `populate_dropdowns`. Also paste the diff of the changed existing sidebar tests, showing that only their wait calls changed.
   - Observed evidence:
-  - Result: pending
+    ```text
+    # python3 -m pytest tests/test_tui.py tests/test_tui_widgets.py tests/test_tui_bugs.py -v
+    tests/test_tui_widgets.py::TestRunsSidebar::test_search_filters_by_script_and_run_id_case_insensitively PASSED
+    tests/test_tui_widgets.py::TestRunsSidebar::test_rapid_search_typing_debounces_to_single_tree_rebuild_and_load_runs_cancels_timer PASSED
+    tests/test_tui_widgets.py::TestDiffViewStates::test_populate_dropdowns_uses_has_manifest_without_filesystem_stat PASSED
+    ======================= 197 passed in 177.08s (0:02:57) ========================
+    # Skipped: 0
 
-- [ ] V-06 validates E-06
+    # Diff of the two changed existing sidebar tests (wait calls only):
+    @@ -335,25 +335,25 @@ class TestRunsSidebar:
+                 search = app.query_one("#runs-search", Input)
+
+                 search.value = "TRAIN"
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert _tree_labels(app) == ["train.py [aaaa1111] • COMPLETED"]
+
+                 search.value = "bbbb"
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert _tree_labels(app) == ["eval.py [bbbb2222] • COMPLETED"]
+
+                 search.value = "zzz"
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert _tree_labels(app) == ["No runs found"]
+                 tree = app.query_one("#runs-tree", Tree)
+                 assert tree.root.children[0].data is None
+
+                 search.value = ""
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert len(_tree_labels(app)) == 2
+
+    @@ -2045,15 +2136,15 @@ class TestHydrationSidebarLazyAndKeybindings:
+                 search = app.query_one("#runs-search", Input)
+                 search.value = "resnet"
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert _tree_labels(app) == ["train.py [srch0001] • COMPLETED"]
+
+                 search.value = "FAILED"
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert _tree_labels(app) == ["eval.py [srch0002] • FAILED"]
+
+                 search.value = ""
+    -            await pilot.pause()
+    +            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+                 assert len(_tree_labels(app)) == 2
+    ```
+  - Result: pass
+
+- [x] V-06 validates E-06
   - Required evidence: Pasted output of `python3 -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -k "refresh_live_metrics or live_probe"` (or the names the executor gives the new tests) with every test passing, including the E-06 tests: the probe ran on a thread other than the event-loop thread, and a selection change during a blocked probe left the newly selected run displayed. Also paste the diff of the two changed existing `refresh_live_metrics` tests, showing that only their wait calls changed.
   - Observed evidence:
-  - Result: pending
+    ```text
+    # python3 -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -k "refresh_live_metrics or live_probe"
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_reloads_running_run_only PASSED [ 25%]
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_hydrates_finalized_manifest_on_running_to_completed_transition PASSED [ 50%]
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_live_probe_runs_off_event_loop_thread PASSED [ 75%]
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_live_probe_stale_selection_keeps_new_run PASSED [100%]
+    ====================== 4 passed, 172 deselected in 3.35s =======================
 
-- [ ] V-05 validates E-05
+    # Diff of the two changed existing refresh_live_metrics tests (wait calls only):
+    @@ -1396,6 +1487,7 @@ class TestRunDetailsStates:
+                 lock_payload["argv"] = ["--step", "2"]
+                 lock_path.write_text(json.dumps(lock_payload), encoding="utf-8")
+                 details.refresh_live_metrics()
+    +            await app.workers.wait_for_complete()
+                 await pilot.pause()
+                 assert "  Arguments:     --step 2" in _general_text(app).splitlines()
+
+    @@ -1407,6 +1499,7 @@ class TestRunDetailsStates:
+                 monkeypatch.setattr(details_mod, "RunInfo", _fail_run_info)
+                 details.refresh_live_metrics()
+    +            await app.workers.wait_for_complete()
+                 await pilot.pause()
+                 assert seen == [(live_dir, {"keep_manifest": False})]
+                 assert "  Arguments:     --step 2" in _general_text(app).splitlines()
+    @@ -1414,6 +1507,7 @@ class TestRunDetailsStates:
+                 seen.clear()
+                 details.run_info = RunInfo(done_dir)
+                 details.refresh_live_metrics()
+    +            await app.workers.wait_for_complete()
+                 await pilot.pause()
+                 assert seen == []
+
+    @@ -1519,6 +1613,7 @@ class TestRunDetailsStates:
+                 details.refresh_live_metrics()
+    +            await app.workers.wait_for_complete()
+                 await pilot.pause()
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: (1) Pasted `ls .aw/records/plans/executed/ | grep -E "8uh9hj|d30p1u"` output showing both siblings executed. (2) The pasted summary lines of `python3 -m pytest tests/ -p randomly` and `python3 -m pytest benchmarks/test_*.py tests/test_compatibility.py -p randomly` on the combined tree with zero failures and zero errors (skips listed as skips). (3) Pasted output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with zero errors. (4) Pasted `python3 benchmarks/scaling_bench.py --quick` output with exit code 0 and every scenario row present, including `run_scan_lookup` and the `bundle_redact_and_verify` row that `d30p1u` adds. (5) State explicitly that the 3-OS by Python 3.8 to 3.14 CI matrix check is outstanding until the maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    ```text
+    # (1) ls .aw/records/plans/executed/ | grep -E "8uh9hj|d30p1u"
+    20261128-a1128-perf-01-8uh9hj-accelerate-startup-package-indexing-and-runtime-hot-paths.ipd.md
+    20261128-a1128-perf-02-d30p1u-optimize-bundle-redaction-and-share-safety-scanning.ipd.md
+
+    # (2) Randomized test suites on combined tree
+    # python3 -m pytest tests/ -p randomly -n 4
+    Using --randomly-seed=3114216646
+    ================= 4038 passed, 2 skipped in 214.19s (0:03:34) ==================
+    # python3 -m pytest benchmarks/test_*.py tests/test_compatibility.py -p randomly
+    Using --randomly-seed=311634907
+    ================== 98 passed, 3 skipped, 1 warning in 35.23s ===================
+
+    # (3) Cross-platform mypy
+    === mypy ===
+    Success: no issues found in 93 source files
+    === mypy --platform win32 ===
+    Success: no issues found in 93 source files
+    === mypy --platform darwin ===
+    Success: no issues found in 93 source files
+
+    # (4) PYTHONPATH=src python3 benchmarks/scaling_bench.py --quick (exit 0)
+    | scenario | scale | median (ms) | throughput / detail |
+    |---|---|---|---|
+    | file_io (open) | 200 files (stat) | 18.230 | 91.150 ms / 1,000 files |
+    | file_io (register_input) | 200 files (stat) | 9.759 | 48.795 ms / 1,000 files |
+    | run_scan_lookup (scan_runs) | 100 runs | 10.064 | 100.640 ms / 1,000 runs (parses: 100) |
+    | run_scan_lookup (find_run) | 100 runs | 0.042 | recency=0.010 ms, direct=0.257 ms (parses: cached=0, direct=1) |
+    | inactive_hot_path (annotate) | 1000 calls | 52.529 | 52.529 us / call |
+    | inactive_hot_path (print) | 1000 calls | 1.681 | 1.681 us / call |
+    | large_manifest_diff (standard) | 100 pkgs, 100 env, 200 array | 1.278 | changes=21 |
+    | large_manifest_diff (deep) | 100 pkgs, 100 env, 200 array | 0.957 | changes=24 |
+    | large_manifest_diff (_format_array_diff) | 200 elems | 0.576 | 2.880 us / elem |
+    | bundle_redact_and_verify (few_needles, redact_manifest) | 1 manifest | 16.193 | digest=6578ea9d42de |
+    | bundle_redact_and_verify (few_needles, redact_events) | 100 events | 11.981 | digest=1cc95a8301b3 |
+    | bundle_redact_and_verify (few_needles, redact_text) | 500 lines | 31.318 | digest=409ecb33f358 |
+    | bundle_redact_and_verify (few_needles, check_manifest) | 1 manifest | 13.199 | safe=True, digest=fd15d6375ef7 |
+    | bundle_redact_and_verify (few_needles, check_text) | 500 lines | 15.697 | safe=True, digest=fd15d6375ef7 |
+    | bundle_redact_and_verify (many_needles, redact_manifest) | 1 manifest | 19.254 | digest=6578ea9d42de |
+    | bundle_redact_and_verify (many_needles, redact_events) | 100 events | 13.235 | digest=1cc95a8301b3 |
+    | bundle_redact_and_verify (many_needles, redact_text) | 500 lines | 33.801 | digest=409ecb33f358 |
+    | bundle_redact_and_verify (many_needles, check_manifest) | 1 manifest | 14.914 | safe=True, digest=fd15d6375ef7 |
+    | bundle_redact_and_verify (many_needles, check_text) | 500 lines | 16.811 | safe=True, digest=fd15d6375ef7 |
+    ```
+    (5) Outstanding check: the full 3-OS by Python 3.8 to 3.14 CI matrix check remains outstanding until a maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 

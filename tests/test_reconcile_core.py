@@ -1800,3 +1800,98 @@ class TestWindowsCaseInsensitiveRunDirKeys:
         from pubrun.reconcile.engine import _norm_nonresolving
 
         assert _norm_nonresolving(Path("C:/Runs/X")) == _norm_nonresolving(Path(r"c:\runs\x"))
+
+
+class TestManifestPrefetchDeduplication:
+    """Verify reconcile_runs avoids duplicate manifest.json reads without cross-run leakage."""
+
+    def test_reconcile_runs_reads_unfinalized_manifest_once_and_isolates_subsequent_locked_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pubrun.reconcile.engine as engine_mod
+
+        # 1. Unfinalized lockless run with manifest.json
+        lockless_dir = tmp_path / "pubrun-lockless-1"
+        _write_json(
+            lockless_dir / "manifest.json",
+            {
+                "run": {"run_id": "lockless-id-1"},
+                "status": {"outcome": "running"},
+                "process": {"pid": 41001},
+                "host": {"hostname": "node-lockless"},
+                "timing": {"started_at_utc": 1732800100.0},
+                "invocation": {"script": {"basename": "train_lockless.py"}},
+                "scheduler": {"kind": "slurm", "job_id": "77001"},
+            },
+        )
+
+        # 2. Subsequent locked run with its own distinct manifest.json
+        locked_dir = tmp_path / "pubrun-locked-2"
+        _write_json(
+            locked_dir / ".pubrun.lock",
+            {
+                "run_id": "locked-id-2",
+                "pid": 42002,
+                "started_at_utc": 1732800200.0,
+            },
+        )
+        _write_json(
+            locked_dir / "manifest.json",
+            {
+                "run": {"run_id": "locked-id-2"},
+                "status": {"outcome": "running"},
+                "host": {"hostname": "node-locked"},
+                "invocation": {"script": {"basename": "eval_locked.py"}},
+                "scheduler": {"kind": "slurm", "job_id": "88002"},
+            },
+        )
+
+        # Expected reference candidates computed directly without prefetched manifest_data
+        expected_lockless = candidate_from_run_dir(lockless_dir)
+        expected_locked = candidate_from_run_dir(locked_dir)
+        assert expected_lockless is not None
+        assert expected_locked is not None
+
+        # Count _read_json_dict_readonly calls during reconcile_runs
+        read_paths: List[Path] = []
+        orig_read = engine_mod._read_json_dict_readonly
+
+        def counting_read(path: Path) -> Optional[Dict[str, Any]]:
+            read_paths.append(Path(path))
+            return orig_read(path)
+
+        monkeypatch.setattr(engine_mod, "_read_json_dict_readonly", counting_read)
+
+        captured_candidates: List[ReconciliationCandidate] = []
+
+        def capture_batch(cands: Sequence[ReconciliationCandidate]) -> AdapterBatchResult:
+            captured_candidates.extend(cands)
+            return AdapterBatchResult(observations={})
+
+        adapter = _StubAdapter("spy", 10, batch_fn=capture_batch)
+        reg = AdapterRegistry()
+        reg.register(adapter)
+
+        summary = reconcile_runs([lockless_dir, locked_dir], registry=reg)
+        assert summary.inspected == 2
+        assert len(captured_candidates) == 2
+
+        # Unfinalized lockless run's manifest.json was read exactly once
+        lockless_manifest_reads = [
+            p for p in read_paths if p == lockless_dir / "manifest.json"
+        ]
+        assert len(lockless_manifest_reads) == 1
+
+        # Locked run's manifest.json was also read exactly once (no duplicate read)
+        locked_manifest_reads = [
+            p for p in read_paths if p == locked_dir / "manifest.json"
+        ]
+        assert len(locked_manifest_reads) == 1
+
+        # Candidate field parity and no cross-run leakage
+        cand_lockless, cand_locked = captured_candidates
+        assert cand_lockless == expected_lockless
+        assert cand_locked == expected_locked
+        assert cand_locked.hostname == "node-locked"
+        assert cand_locked.raw_script == "eval_locked.py"
+        assert cand_locked.scheduler == {"kind": "slurm", "job_id": "88002"}

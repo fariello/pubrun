@@ -14,11 +14,47 @@ import tempfile
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, NoReturn, Optional, Set, Tuple
-
-from pubrun import __version__
+from typing import Any, Dict, Iterator, List, NoReturn, Optional, Sequence, Set, Tuple
 
 from pubrun.report import output as _out
+
+
+class _LazyVersionAction(argparse.Action):
+    """Resolve ``pubrun.__version__`` and ``__commit__`` only when ``--version`` is passed."""
+
+    def __init__(
+        self,
+        option_strings: Sequence[str],
+        dest: str = argparse.SUPPRESS,
+        default: Any = argparse.SUPPRESS,
+        help: str = "show program's version number and exit",
+    ) -> None:
+        super().__init__(
+            option_strings=option_strings,
+            dest=dest,
+            default=default,
+            nargs=0,
+            help=help,
+        )
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: Any,
+        option_string: Optional[str] = None,
+    ) -> None:
+        from pubrun import __commit__ as _commit, __version__ as _version
+
+        _commit_line = f" (commit {_commit})" if _commit else ""
+        text = (
+            f"pubrun {_version}{_commit_line}\n"
+            "Based on the original pubrun by Gabriele Fariello "
+            "(https://github.com/fariello/pubrun).\n"
+            "Licensed under Apache-2.0; see the NOTICE file for the required attribution.\n"
+        )
+        sys.stdout.write(text)
+        parser.exit()
 
 
 def _print_error(message: str) -> None:
@@ -4541,6 +4577,8 @@ def _run_bundle(
 
         vresult = verify_bundle(Path(expanded_verify))
         if as_json:
+            from pubrun import __version__
+
             payload: Dict[str, Any] = {
                 "schema_version": "1.0",
                 "pubrun_version": __version__,
@@ -4756,6 +4794,8 @@ def _run_bundle(
         _print_warn(warning)
 
     if as_json:
+        from pubrun import __version__
+
         export_payload: Dict[str, Any] = {
             "schema_version": "1.0",
             "pubrun_version": __version__,
@@ -4971,7 +5011,7 @@ def _run_bug_report(no_browser: bool = False) -> None:
 
 def _add_run_filter_args(parser: argparse.ArgumentParser, include_limit: bool = True) -> None:
     """Helper to add standard run filter arguments to a subparser."""
-    from pubrun.status import VALID_STATUSES
+    from pubrun._status_labels import VALID_STATUSES
 
     status_choices_text = ", ".join(VALID_STATUSES)
     has_f = any("-f" in getattr(action, "option_strings", []) for action in parser._actions)
@@ -5229,17 +5269,9 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
             f"Use '{prog_name} <command> --help' for detailed information on a specific command."
         ),
     )
-    from pubrun import __commit__ as _commit
-    _commit_line = f" (commit {_commit})" if _commit else ""
     parser.add_argument(
         "--version",
-        action="version",
-        version=(
-            f"pubrun {__version__}{_commit_line}\n"
-            "Based on the original pubrun by Gabriele Fariello "
-            "(https://github.com/fariello/pubrun).\n"
-            "Licensed under Apache-2.0; see the NOTICE file for the required attribution."
-        ),
+        action=_LazyVersionAction,
     )
     parser.add_argument("--no-color", action="store_true", help="Suppress ANSI color output globally.")
     parser.add_argument("--color", action="store_true", help="Force ANSI color output globally (even when piped).")

@@ -277,7 +277,10 @@ def _extract_raw_script(
     return None
 
 
-def candidate_from_run_dir(run_dir: Path) -> Optional[ReconciliationCandidate]:
+def candidate_from_run_dir(
+    run_dir: Path,
+    manifest_data: Optional[Dict[str, Any]] = None,
+) -> Optional[ReconciliationCandidate]:
     """Build a read-only ``ReconciliationCandidate`` from ``run_dir``, or return ``None``."""
     base_dir = Path(run_dir)
     if base_dir.is_symlink() or not base_dir.exists() or not base_dir.is_dir():
@@ -292,7 +295,14 @@ def candidate_from_run_dir(run_dir: Path) -> Optional[ReconciliationCandidate]:
         return None
 
     lock_data = _read_json_dict_readonly(lock_path) if has_lock else None
-    manifest_data = _read_json_dict_readonly(manifest_path) if has_manifest else None
+    if has_manifest:
+        manifest_data = (
+            manifest_data
+            if isinstance(manifest_data, dict)
+            else _read_json_dict_readonly(manifest_path)
+        )
+    else:
+        manifest_data = None
 
     run_id = _extract_run_id(lock_data, manifest_data)
     manifest_outcome = _extract_manifest_outcome(manifest_data)
@@ -392,6 +402,7 @@ def reconcile_runs(
     eligible: List[Tuple[str, ReconciliationCandidate]] = []
 
     for run_dir in deduped_dirs:
+        prefetched_manifest: Optional[Dict[str, Any]] = None
         key = _norm_nonresolving(run_dir)
         if run_dir.is_symlink() or not run_dir.exists() or not run_dir.is_dir():
             msg = f"Skipping {run_dir}: run directory is a symlink or does not exist as a directory."
@@ -457,7 +468,9 @@ def reconcile_runs(
             )
             continue
 
-        candidate = candidate_from_run_dir(run_dir)
+        if isinstance(manifest_data, dict):
+            prefetched_manifest = manifest_data
+        candidate = candidate_from_run_dir(run_dir, manifest_data=prefetched_manifest)
         if candidate is None:
             outcomes_by_key[key] = RunReconciliationOutcome(
                 run_dir=run_dir,

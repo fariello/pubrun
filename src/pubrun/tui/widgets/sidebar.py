@@ -22,6 +22,8 @@ from pubrun.status import (
     scan_runs,
 )
 
+_SEARCH_DEBOUNCE_SECONDS = 0.15
+
 _STATUS_COLORS = {
     STATUS_COMPLETED: "#a6e3a1",    # green
     STATUS_FAILED: "#f38ba8",       # red
@@ -40,6 +42,17 @@ class RunsSidebar(Vertical):
         super().__init__(**kwargs)
         self.output_dir = output_dir
         self.all_runs: List[RunInfo] = []
+        self._search_timer: Optional[Any] = None
+
+    def _cancel_search_timer(self) -> None:
+        """Cancel any pending debounced search timer."""
+        timer = self._search_timer
+        self._search_timer = None
+        if timer is not None:
+            try:
+                timer.stop()
+            except Exception:
+                pass
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Search script/ID/args/status...", id="runs-search")
@@ -52,6 +65,7 @@ class RunsSidebar(Vertical):
 
     def load_runs(self, filter_text: Optional[str] = None) -> None:
         """Scan the runs folder on disk and render the tree view."""
+        self._cancel_search_timer()
         tree = self.query_one("#runs-tree", Tree)
         tree.clear()
 
@@ -113,4 +127,18 @@ class RunsSidebar(Vertical):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "runs-search":
-            self._render_tree(event.value.strip())
+            self._cancel_search_timer()
+            self._search_timer = self.set_timer(
+                _SEARCH_DEBOUNCE_SECONDS,
+                self._on_search_debounce_timer,
+            )
+
+    def _on_search_debounce_timer(self) -> None:
+        self._search_timer = None
+        if not self.is_mounted:
+            return
+        try:
+            current_filter = self.query_one("#runs-search", Input).value.strip()
+        except Exception:
+            current_filter = ""
+        self._render_tree(current_filter)

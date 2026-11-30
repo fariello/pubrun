@@ -1635,6 +1635,182 @@ class TestScalableScanningAndSelectors:
         assert run_1005 is not None and run_1005.run_id == many_runs[1004].run_id
         assert find_run("1006", runs=many_runs) is None
 
+    def test_lazy_artifact_sizes_defer_and_cache_stat_calls(self, tmp_path, monkeypatch):
+        import os
+        import pubrun.status as status_mod
+        from pubrun.status import RunInfo, scan_runs
+
+        artifact_names = {"events.jsonl", "stdout.log", "stderr.log", "console.log"}
+        runs_dir = tmp_path / "runs"
+
+        # Run with artifacts
+        d1 = _write_manifest(runs_dir, "pubrun-with-art", "art00001", 2000.0)
+        (d1 / "events.jsonl").write_bytes(b"x" * 240)
+        (d1 / "stdout.log").write_bytes(b"a" * 40)
+        (d1 / "stderr.log").write_bytes(b"b" * 20)
+
+        # Run with no artifact files at all
+        d2 = _write_manifest(runs_dir, "pubrun-no-art", "art00002", 1000.0)
+
+        stat_calls = []
+        orig_stat = status_mod.os.stat
+
+        def counting_stat(path, *args, **kwargs):
+            name = os.path.basename(os.fspath(path))
+            if name in artifact_names:
+                stat_calls.append(name)
+            return orig_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(status_mod.os, "stat", counting_stat)
+
+        # Constructing RunInfo and calling scan_runs(..., keep_manifest=False) makes zero artifact stat calls
+        direct = RunInfo(d1, keep_manifest=False)
+        scanned = scan_runs(str(runs_dir), keep_manifest=False)
+        assert len(scanned) == 2
+        assert stat_calls == []
+
+        # First read populates both properties; repeat reads make zero additional stat calls
+        assert direct.event_count == 2
+        first_read_count = len(stat_calls)
+        assert first_read_count > 0
+        assert direct.console_log_size == 60
+        assert direct.event_count == 2
+        assert direct.console_log_size == 60
+        assert len(stat_calls) == first_read_count
+
+        # Run with missing artifact files (both values remain None) never re-stats on repeat reads
+        stat_calls.clear()
+        no_art_run = next(r for r in scanned if r.run_id == "art00002")
+        assert no_art_run.event_count is None
+        missing_first_count = len(stat_calls)
+        assert missing_first_count > 0
+        assert no_art_run.console_log_size is None
+        assert no_art_run.event_count is None
+        assert no_art_run.console_log_size is None
+        assert len(stat_calls) == missing_first_count
+
+        # Setter suppresses lazy lookup without calling os.stat
+        stat_calls.clear()
+        with_art_run = next(r for r in scanned if r.run_id == "art00001")
+        with_art_run.event_count = 99
+        assert with_art_run.event_count == 99
+        assert with_art_run.console_log_size is None
+        assert stat_calls == []
+
+    def test_ineligible_and_degraded_runs_skip_artifact_stats_and_set_has_manifest(self, tmp_path, monkeypatch):
+        import os
+        from pathlib import Path
+        import pubrun.status as status_mod
+        from pubrun.status import RunInfo, STATUS_CRASHED
+
+        artifact_names = {"events.jsonl", "stdout.log", "stderr.log", "console.log"}
+        stat_calls = []
+        orig_stat = status_mod.os.stat
+
+        def counting_stat(path, *args, **kwargs):
+            name = os.path.basename(os.fspath(path))
+            if name in artifact_names:
+                stat_calls.append(name)
+            return orig_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(status_mod.os, "stat", counting_stat)
+
+        # Empty run directory (neither manifest nor lock), even if artifact files sit beside it
+        empty_dir = tmp_path / "pubrun-empty-20260101T000000Z-123-emp00001"
+        empty_dir.mkdir()
+        (empty_dir / "events.jsonl").write_bytes(b"x" * 240)
+        (empty_dir / "stdout.log").write_bytes(b"abc")
+        empty_info = RunInfo(empty_dir)
+        assert empty_info.status == STATUS_CRASHED
+        assert empty_info.has_manifest is False
+        assert empty_info.event_count is None
+        assert empty_info.console_log_size is None
+        assert stat_calls == []
+
+        # Readable degraded run without manifest
+        degraded_no_man = RunInfo._make_degraded(empty_dir)
+        assert degraded_no_man is not None
+        assert degraded_no_man.has_manifest is False
+        assert degraded_no_man.event_count is None
+        assert degraded_no_man.console_log_size is None
+        assert stat_calls == []
+
+        # Readable degraded run with regular manifest.json
+        with_man_dir = _write_manifest(tmp_path / "runs", "pubrun-deg-man", "deg00001", 1000.0)
+        degraded_with_man = RunInfo._make_degraded(with_man_dir)
+        assert degraded_with_man is not None
+        assert degraded_with_man.has_manifest is True
+        assert degraded_with_man.event_count is None
+        assert degraded_with_man.console_log_size is None
+
+        # Degraded run when manifest.json is_file() raises OSError
+        orig_is_file = Path.is_file
+
+        def raising_is_file(self_path):
+            if self_path.name == "manifest.json" and self_path.parent == with_man_dir:
+                raise PermissionError("simulated unreadable directory")
+            return orig_is_file(self_path)
+
+        monkeypatch.setattr(Path, "is_file", raising_is_file)
+        degraded_err = RunInfo._make_degraded(with_man_dir)
+        assert degraded_err is not None
+        assert degraded_err.has_manifest is False
+        assert degraded_err.event_count is None
+        assert degraded_err.console_log_size is None
+        assert stat_calls == []
+
+    def test_has_manifest_cases(self, tmp_path):
+        import json
+        from pubrun.status import RunInfo, STATUS_CRASHED
+
+        runs_dir = tmp_path / "runs"
+
+        # 1. Completed run with regular manifest.json
+        completed_dir = _write_manifest(runs_dir, "pubrun-comp", "cmp00001", 1000.0)
+        assert RunInfo(completed_dir).has_manifest is True
+
+        # 2. Lock plus regular manifest.json
+        lock_and_man_dir = _write_manifest(runs_dir, "pubrun-lockman", "lkm00001", 2000.0)
+        (lock_and_man_dir / ".pubrun.lock").write_text(
+            json.dumps({"pid": 99999999, "started_at_utc": 2000.0, "run_id": "lkm00001", "script": "train.py"}),
+            encoding="utf-8",
+        )
+        assert RunInfo(lock_and_man_dir).has_manifest is True
+
+        # 3. Lock-only run (no manifest.json)
+        lock_only_dir = runs_dir / "pubrun-lockonly-20260101T000000Z-123-lko00001"
+        lock_only_dir.mkdir(parents=True)
+        (lock_only_dir / ".pubrun.lock").write_text(
+            json.dumps({"pid": 99999999, "started_at_utc": 2000.0, "run_id": "lko00001", "script": "train.py"}),
+            encoding="utf-8",
+        )
+        assert RunInfo(lock_only_dir).has_manifest is False
+
+        # 4. Directory named manifest.json -> has_manifest is False and status stays crashed
+        dir_manifest_run = runs_dir / "pubrun-dirman-20260101T000000Z-123-drm00001"
+        (dir_manifest_run / "manifest.json").mkdir(parents=True)
+        dir_man_info = RunInfo(dir_manifest_run)
+        assert dir_man_info.has_manifest is False
+        assert dir_man_info.status == STATUS_CRASHED
+
+    def test_status_labels_identity_and_lock_filename_parity(self):
+        import pubrun._status_labels as status_labels
+        import pubrun.status as status_mod
+        import pubrun.tracker as tracker_mod
+
+        assert status_mod.VALID_STATUSES is status_labels.VALID_STATUSES
+        for name in (
+            "STATUS_COMPLETED",
+            "STATUS_FAILED",
+            "STATUS_INTERRUPTED",
+            "STATUS_BROKEN_PIPE",
+            "STATUS_RUNNING",
+            "STATUS_CRASHED",
+            "STATUS_GHOST",
+        ):
+            assert getattr(status_mod, name) is getattr(status_labels, name)
+        assert status_mod._LOCK_FILENAME == tracker_mod.Run.LOCK_FILENAME
+
 
 class TestTerminalRenderingAndLayout:
     """Regression tests for color/DIM, ASCII ellipsis, onboarding, filtered-empty, and responsive width."""

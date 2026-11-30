@@ -335,22 +335,68 @@ class TestRunsSidebar:
             search = app.query_one("#runs-search", Input)
 
             search.value = "TRAIN"
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert _tree_labels(app) == ["train.py [aaaa1111] • COMPLETED"]
 
             search.value = "bbbb"
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert _tree_labels(app) == ["eval.py [bbbb2222] • COMPLETED"]
 
             search.value = "zzz"
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert _tree_labels(app) == ["No runs found"]
             tree = app.query_one("#runs-tree", Tree)
             assert tree.root.children[0].data is None
 
             search.value = ""
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert len(_tree_labels(app)) == 2
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_rapid_search_typing_debounces_to_single_tree_rebuild_and_load_runs_cancels_timer(
+        self, tmp_path, monkeypatch
+    ):
+        runs = tmp_path / "runs"
+        _write_run(runs, "aaaa1111", script="train.py", age=10)
+        _write_run(runs, "bbbb2222", script="eval.py", age=20)
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            sidebar = app.query_one("#sidebar", RunsSidebar)
+            search = app.query_one("#runs-search", Input)
+
+            render_calls = []
+            orig_render = sidebar._render_tree
+
+            def spy_render(filter_text: str = "") -> None:
+                render_calls.append(filter_text)
+                orig_render(filter_text)
+
+            monkeypatch.setattr(sidebar, "_render_tree", spy_render)
+
+            # Three rapid changes followed by one wait produce exactly one tree rebuild
+            # showing the final filter.
+            search.value = "t"
+            search.value = "tr"
+            search.value = "eval"
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+            assert len(render_calls) == 1
+            assert render_calls[0] == "eval"
+            assert _tree_labels(app) == ["eval.py [bbbb2222] • COMPLETED"]
+
+            # Calling load_runs() while a search timer is pending cancels that timer
+            # so no second rebuild fires after the debounce interval elapses.
+            render_calls.clear()
+            search.value = "train"
+            await pilot.pause()
+            assert sidebar._search_timer is not None
+            sidebar.load_runs()
+            assert sidebar._search_timer is None
+            assert len(render_calls) == 1
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+            assert len(render_calls) == 1
+            assert _tree_labels(app) == ["train.py [aaaa1111] • COMPLETED"]
 
         _run_app(runs, _body, monkeypatch)
 
@@ -1043,6 +1089,51 @@ class TestDiffViewStates:
 
         _run_app(runs, _body, monkeypatch)
 
+    def test_populate_dropdowns_uses_has_manifest_without_filesystem_stat(self, tmp_path, monkeypatch):
+        from pathlib import Path
+
+        runs, a, b = self._make_runs(tmp_path)
+        lock_only = runs / "pubrun-lockonly"
+        lock_only.mkdir(parents=True)
+        (lock_only / ".pubrun.lock").write_text(
+            json.dumps({"run_id": "lock0001", "pid": 999999, "started_at_utc": time.time() - 5}),
+            encoding="utf-8",
+        )
+
+        run_a = RunInfo(a)
+        run_b = RunInfo(b)
+        run_no_man = RunInfo(lock_only)
+        assert run_a.has_manifest is True
+        assert run_b.has_manifest is True
+        assert run_no_man.has_manifest is False
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            view = app.query_one("#diff-view", DiffView)
+
+            manifest_is_file_calls = []
+            orig_is_file = Path.is_file
+
+            def spy_is_file(self_path: Path) -> bool:
+                if self_path.name == "manifest.json":
+                    manifest_is_file_calls.append(self_path)
+                return orig_is_file(self_path)
+
+            monkeypatch.setattr(Path, "is_file", spy_is_file)
+            view.populate_dropdowns([run_a, run_b, run_no_man])
+            await pilot.pause()
+
+            assert manifest_is_file_calls == []
+            sel_a = view.query_one("#select-diff-a", Select)
+            raw_legal = getattr(sel_a, "_legal_values", None)
+            if raw_legal is None:
+                raw_legal = [val for _, val in getattr(sel_a, "_options", [])]
+            legal = {opt for opt in raw_legal if opt != _SELECT_EMPTY_VALUE}
+            assert str(run_no_man.run_dir) not in legal
+            assert legal == {str(a), str(b)}
+
+        _run_app(runs, _body, monkeypatch)
+
 
 # --------------------------------------------------------------------------- #
 # E-15: LogViewer states
@@ -1396,6 +1487,7 @@ class TestRunDetailsStates:
             lock_payload["argv"] = ["--step", "2"]
             lock_path.write_text(json.dumps(lock_payload), encoding="utf-8")
             details.refresh_live_metrics()
+            await app.workers.wait_for_complete()
             await pilot.pause()
             assert "  Arguments:     --step 2" in _general_text(app).splitlines()
 
@@ -1407,6 +1499,7 @@ class TestRunDetailsStates:
 
             monkeypatch.setattr(details_mod, "RunInfo", _fail_run_info)
             details.refresh_live_metrics()
+            await app.workers.wait_for_complete()
             await pilot.pause()
             assert seen == [(live_dir, {"keep_manifest": False})]
             assert "  Arguments:     --step 2" in _general_text(app).splitlines()
@@ -1414,6 +1507,7 @@ class TestRunDetailsStates:
             seen.clear()
             details.run_info = RunInfo(done_dir)
             details.refresh_live_metrics()
+            await app.workers.wait_for_complete()
             await pilot.pause()
             assert seen == []
 
@@ -1519,6 +1613,7 @@ class TestRunDetailsStates:
             )
 
             details.refresh_live_metrics()
+            await app.workers.wait_for_complete()
             await pilot.pause()
 
             assert details.run_info is not None
@@ -1533,6 +1628,119 @@ class TestRunDetailsStates:
             sub_table = app.query_one("#subprocesses-table", DataTable)
             assert pkg_table.row_count == 2
             assert sub_table.row_count == 1
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_refresh_live_metrics_live_probe_runs_off_event_loop_thread(self, tmp_path, monkeypatch):
+        import threading
+
+        runs = tmp_path / "runs"
+        live_dir = runs / "pubrun-livewkr1"
+        live_dir.mkdir(parents=True)
+        lock_path = live_dir / ".pubrun.lock"
+        lock_payload = {
+            "pid": 999999,
+            "run_id": "livewkr1",
+            "script": "train.py",
+            "argv": ["--step", "10"],
+            "hostname": "elsewhere-host",
+            "started_at_utc": time.time(),
+        }
+        lock_path.write_text(json.dumps(lock_payload), encoding="utf-8")
+
+        probe_threads = []
+        orig_run_info = details_mod.RunInfo
+
+        def _spy_run_info(path, **kwargs):
+            probe_threads.append(threading.get_ident())
+            return orig_run_info(path, **kwargs)
+
+        async def _body(app, pilot, notes):
+            details = app.query_one("#details-view", RunDetailsView)
+            details.display_run(RunInfo(live_dir))
+            await pilot.pause()
+
+            loop_thread = threading.get_ident()
+            lock_payload["argv"] = ["--step", "20"]
+            lock_path.write_text(json.dumps(lock_payload), encoding="utf-8")
+            monkeypatch.setattr(details_mod, "RunInfo", _spy_run_info)
+
+            details.refresh_live_metrics()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+
+            assert len(probe_threads) >= 1
+            assert all(tid != loop_thread for tid in probe_threads)
+            assert "  Arguments:     --step 20" in _general_text(app).splitlines()
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_refresh_live_metrics_live_probe_stale_selection_keeps_new_run(self, tmp_path, monkeypatch):
+        import threading
+
+        runs = tmp_path / "runs"
+        live_dir = runs / "pubrun-livestl1"
+        live_dir.mkdir(parents=True)
+        lock_path = live_dir / ".pubrun.lock"
+        lock_path.write_text(
+            json.dumps(
+                {
+                    "pid": 999999,
+                    "run_id": "livestl1",
+                    "script": "slow_live.py",
+                    "argv": ["--epoch", "1"],
+                    "hostname": "elsewhere-host",
+                    "started_at_utc": time.time(),
+                }
+            ),
+            encoding="utf-8",
+        )
+        other_dir = _write_run(runs, "other999", script="other_done.py", age=30)
+
+        probe_started = threading.Event()
+        allow_finish = threading.Event()
+        orig_run_info = details_mod.RunInfo
+
+        def _blocking_run_info(path, **kwargs):
+            probe_started.set()
+            assert allow_finish.wait(timeout=5.0)
+            return orig_run_info(path, **kwargs)
+
+        async def _body(app, pilot, notes):
+            details = app.query_one("#details-view", RunDetailsView)
+            details.display_run(RunInfo(live_dir))
+            await pilot.pause()
+            assert "  Run ID:        livestl1" in _general_text(app).splitlines()
+
+            monkeypatch.setattr(details_mod, "RunInfo", _blocking_run_info)
+            details.refresh_live_metrics()
+
+            # Wait until the background worker has entered the blocking probe.
+            for _ in range(100):
+                if probe_started.is_set():
+                    break
+                await pilot.pause(0.01)
+            assert probe_started.is_set()
+
+            # Switch selection while the live probe is still blocked.
+            details.display_run(orig_run_info(other_dir))
+            await pilot.pause()
+            assert details.run_info is not None
+            assert details.run_info.run_dir == other_dir
+
+            # Unblock the stale probe and wait for worker completion.
+            allow_finish.set()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+
+            # Newly selected run remains displayed; stale probe result was discarded.
+            assert details.run_info is not None
+            assert details.run_info.run_dir == other_dir
+            assert details.run_info.run_id == "other999"
+            gen_lines = _general_text(app).splitlines()
+            assert "  Run ID:        other999" in gen_lines
+            assert "  Script:        other_done.py" in gen_lines
+            assert details._live_probe_in_flight is False
 
         _run_app(runs, _body, monkeypatch)
 
@@ -2045,15 +2253,15 @@ class TestHydrationSidebarLazyAndKeybindings:
 
             search = app.query_one("#runs-search", Input)
             search.value = "resnet"
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert _tree_labels(app) == ["train.py [srch0001] • COMPLETED"]
 
             search.value = "FAILED"
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert _tree_labels(app) == ["eval.py [srch0002] • FAILED"]
 
             search.value = ""
-            await pilot.pause()
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
             assert len(_tree_labels(app)) == 2
 
             # Zero additional scan_runs() calls during typing!

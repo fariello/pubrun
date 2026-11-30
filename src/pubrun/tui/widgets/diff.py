@@ -355,7 +355,7 @@ class DiffView(Vertical):
         select_b = self.query_one("#select-diff-b", Select)
 
         # Only include runs that have a manifest.json file to compare.
-        comparable = [r for r in runs if (Path(r.run_dir) / "manifest.json").is_file()]
+        comparable = [r for r in runs if getattr(r, "has_manifest", False)]
         options = []
         for r in comparable:
             script_label = str(r.script) if r.script not in (None, "") else "unknown"

@@ -412,6 +412,7 @@ class RunDetailsView(Vertical):
         self._hydrated_manifest: Optional[Dict[str, Any]] = None
         self._hydration_report: Optional[Any] = None
         self.timer_id: Optional[Any] = None
+        self._live_probe_in_flight: bool = False
 
     def compose(self) -> ComposeResult:
         with TabbedContent(id="details-tabs"):
@@ -503,16 +504,56 @@ class RunDetailsView(Vertical):
 
     def refresh_live_metrics(self) -> None:
         """Periodic callback to update live metrics and hydrate once a running run finishes."""
-        if self.run_info and self.run_info.status == STATUS_RUNNING:
+        if (
+            self._live_probe_in_flight
+            or self.run_info is None
+            or self.run_info.status != STATUS_RUNNING
+        ):
+            return
+
+        probed_run_dir = self.run_info.run_dir
+        self._live_probe_in_flight = True
+
+        def _probe() -> None:
             try:
-                refreshed = RunInfo(self.run_info.run_dir, keep_manifest=False)
-                if refreshed.status != STATUS_RUNNING:
-                    self.display_run(refreshed)
-                else:
-                    self.run_info = refreshed
-                    self.update_general_pane()
-            except Exception:
-                pass
+                try:
+                    refreshed = RunInfo(probed_run_dir, keep_manifest=False)
+                except Exception:
+                    return
+                try:
+                    self.app.call_from_thread(
+                        self._apply_live_probe_result,
+                        probed_run_dir,
+                        refreshed,
+                    )
+                except Exception:
+                    pass
+            finally:
+                self._live_probe_in_flight = False
+
+        try:
+            self.run_worker(
+                _probe,
+                thread=True,
+                exclusive=True,
+                group="live-metrics",
+            )
+        except Exception:
+            self._live_probe_in_flight = False
+
+    def _apply_live_probe_result(self, probed_run_dir: Path, refreshed: RunInfo) -> None:
+        """Apply a completed live-metrics probe on the UI thread if the same run is still selected."""
+        if (
+            not self.is_mounted
+            or self.run_info is None
+            or self.run_info.run_dir != probed_run_dir
+        ):
+            return
+        if refreshed.status != STATUS_RUNNING:
+            self.display_run(refreshed)
+        else:
+            self.run_info = refreshed
+            self.update_general_pane()
 
     def update_general_pane(self) -> None:
         """Re-render the core run stats on the General Info tab."""

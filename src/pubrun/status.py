@@ -21,33 +21,26 @@ from pubrun.capture.liveness import (
     get_rss_bytes,
     is_same_process,
 )
+from pubrun._status_labels import (
+    STATUS_BROKEN_PIPE,
+    STATUS_COMPLETED,
+    STATUS_CRASHED,
+    STATUS_FAILED,
+    STATUS_GHOST,
+    STATUS_INTERRUPTED,
+    STATUS_RUNNING,
+    VALID_STATUSES,
+)
 from pubrun.config import _section, resolve_config
 from pubrun.report.output import get_elapsed_format, get_group_arrays_mode, use_color, use_icons
-from pubrun.tracker import Run
 
 
 # --------------------------------------------------------------------------
 # Run classification
 # --------------------------------------------------------------------------
 
-# Status labels
-STATUS_COMPLETED = "completed"
-STATUS_FAILED = "failed"
-STATUS_INTERRUPTED = "interrupted"
-STATUS_BROKEN_PIPE = "broken pipe"
-STATUS_RUNNING = "running"
-STATUS_CRASHED = "crashed"
-STATUS_GHOST = "ghost"
+_LOCK_FILENAME = ".pubrun.lock"
 
-VALID_STATUSES: Tuple[str, ...] = (
-    STATUS_COMPLETED,
-    STATUS_FAILED,
-    STATUS_INTERRUPTED,
-    STATUS_BROKEN_PIPE,
-    STATUS_RUNNING,
-    STATUS_CRASHED,
-    STATUS_GHOST,
-)
 _VALID_STATUS_SET = frozenset(VALID_STATUSES)
 _RECONCILIATION_TERMINAL_STATUSES = frozenset(
     (STATUS_COMPLETED, STATUS_FAILED, STATUS_INTERRUPTED, STATUS_CRASHED)
@@ -507,8 +500,10 @@ class RunInfo:
         # Extra detail from manifest (for verbose/inspect)
         self.manifest: Optional[Dict[str, Any]] = None
         self.lock_data: Optional[Dict[str, Any]] = None
-        self.event_count: Optional[int] = None
-        self.console_log_size: Optional[int] = None
+        self.has_manifest: bool = False
+        self._event_count: Optional[int] = None
+        self._console_log_size: Optional[int] = None
+        self._artifact_sizes_pending: bool = False
         self.signals_received: Optional[List[Dict[str, Any]]] = None
         self.config_notices: List[Dict[str, Any]] = []
 
@@ -535,13 +530,40 @@ class RunInfo:
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return None
 
+    @property
+    def event_count(self) -> Optional[int]:
+        """Estimated event count from ``events.jsonl``, populated lazily on first read."""
+        if self._artifact_sizes_pending:
+            self._populate_artifact_sizes()
+        return self._event_count
+
+    @event_count.setter
+    def event_count(self, value: Optional[int]) -> None:
+        self._artifact_sizes_pending = False
+        self._event_count = value
+
+    @property
+    def console_log_size(self) -> Optional[int]:
+        """Total byte size of console log files, populated lazily on first read."""
+        if self._artifact_sizes_pending:
+            self._populate_artifact_sizes()
+        return self._console_log_size
+
+    @console_log_size.setter
+    def console_log_size(self, value: Optional[int]) -> None:
+        self._artifact_sizes_pending = False
+        self._console_log_size = value
+
     def _populate_artifact_sizes(self) -> None:
         """Populate event_count and console_log_size via O(1) os.stat() calls."""
+        self._artifact_sizes_pending = False
+        if self.run_dir is None:
+            return
         events_path = self.run_dir / "events.jsonl"
         try:
             file_size = os.stat(events_path).st_size
             # Use 120 bytes per line as a fast O(1) estimate for JSONL event records.
-            self.event_count = max(1, file_size // 120) if file_size > 0 else 0
+            self._event_count = max(1, file_size // 120) if file_size > 0 else 0
         except OSError:
             pass
 
@@ -555,10 +577,10 @@ class RunInfo:
                 pass
 
         if found_split:
-            self.console_log_size = split_total
+            self._console_log_size = split_total
         else:
             try:
-                self.console_log_size = os.stat(self.run_dir / "console.log").st_size
+                self._console_log_size = os.stat(self.run_dir / "console.log").st_size
             except OSError:
                 pass
 
@@ -576,6 +598,10 @@ class RunInfo:
                 info.run_id = run_dir.name.split("-")[-1]
             except Exception:
                 pass
+            try:
+                info.has_manifest = (run_dir / "manifest.json").is_file()
+            except OSError:
+                info.has_manifest = False
             return info
         except Exception:
             return None
@@ -656,9 +682,10 @@ class RunInfo:
     def _classify(self) -> None:
         """Determine run status from artifacts on disk."""
         manifest_path = self.run_dir / "manifest.json"
-        lock_path = self.run_dir / Run.LOCK_FILENAME
+        lock_path = self.run_dir / _LOCK_FILENAME
 
-        has_manifest = manifest_path.exists()
+        has_manifest = manifest_path.is_file()
+        self.has_manifest = has_manifest
         has_lock = lock_path.exists()
 
         if has_lock:
@@ -898,7 +925,7 @@ class RunInfo:
                 self.status = STATUS_COMPLETED
 
             self.timing_semantics = classify_timing_semantics(timing, status=self.status)
-            self._populate_artifact_sizes()
+            self._artifact_sizes_pending = True
 
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             self._parse_dir_name()
@@ -982,7 +1009,7 @@ class RunInfo:
                 self.status = STATUS_CRASHED
 
             self.timing_semantics = classify_timing_semantics({}, status=self.status)
-            self._populate_artifact_sizes()
+            self._artifact_sizes_pending = True
 
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             self._parse_dir_name()
@@ -1202,7 +1229,7 @@ def can_safely_auto_close_crashed_run(
     if reconciliation_path.is_symlink() or reconciliation_path.exists():
         return False
 
-    lock_path = run_dir / Run.LOCK_FILENAME
+    lock_path = run_dir / _LOCK_FILENAME
     if not lock_path.exists() or lock_path.is_symlink():
         return False
 
@@ -1240,7 +1267,7 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
         return
 
     manifest_path = run_dir / "manifest.json"
-    lock_path = run_dir / Run.LOCK_FILENAME
+    lock_path = run_dir / _LOCK_FILENAME
 
     # TOCTOU re-check: if a live local process still owns the lock, never touch
     # its lock or manifest.
@@ -3041,7 +3068,7 @@ def _inspect_run_lock(run_dir: Path) -> Tuple[str, Optional[str]]:
     - ``"active_local"``: local PID is still alive for this run
     - ``"stale_local"``: local PID is verified dead
     """
-    lock_path = run_dir / Run.LOCK_FILENAME
+    lock_path = run_dir / _LOCK_FILENAME
     if lock_path.is_symlink():
         return "symlink", None
     if not lock_path.exists():
@@ -3096,7 +3123,7 @@ def _remote_lock_reconciled(run_dir: Path) -> bool:
 
     expected_run_id: Optional[str] = None
     try:
-        lock_path = run_dir / Run.LOCK_FILENAME
+        lock_path = run_dir / _LOCK_FILENAME
         if lock_path.is_symlink():
             return False
         if lock_path.is_file():
