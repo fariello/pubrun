@@ -6,7 +6,8 @@
 - Scope: TUI responsive layout, modal keyboard ergonomics, and destructive-action safeguards (`src/pubrun/tui/`)
 - Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, tests/test_tui_widgets.py, tests/test_tui_bugs.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: bug
 - Priority: high
@@ -18,6 +19,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 4 changes (`UX-01` through `UX-04`).
@@ -45,33 +47,37 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-01 Fix `ActionsPanel` bulk-cleanup horizontal overflow and narrow-terminal card layout in `src/pubrun/tui/css/style.css` and `src/pubrun/tui/widgets/actions.py`.
   - Depends on: none
-  - Expected outcome: At `80x24`, `100x30`, and `120x40`, both `#input-clean-older` and `#input-clean-status` stay completely inside `#cleanup-inputs` with zero horizontal clipping, and the top cards plus `#btn-copy-md` / `#btn-copy-latex` do not clip horizontally on an 80-column terminal.
+  - Expected outcome: `#cleanup-inputs` stacks its two label+input fields vertically (`Vertical(id="cleanup-inputs")`) so both `#input-clean-older` and `#input-clean-status` stay completely inside `#cleanup-inputs` and screen width with zero horizontal clipping at `80x24`, `100x30`, and `120x40`. `ActionsPanel` toggles a `.narrow-layout` class in both `on_mount` and `on_resize` when `self.app.size.width < 100` so `.narrow-layout .grid-container` switches to 1 column (`grid-size: 1; grid-columns: 1fr`) and compact `.button-row Button` spacing keeps `#btn-copy-md` and `#btn-copy-latex` inside card and screen bounds at `80x24` while keeping 2 columns at `>= 100` columns.
   - Execution state: pending
 
 - [ ] E-02 Compact `DiffView` controls and ensure `#diff-output-area` stays visible and reachable across `80x24`, `100x30`, and `120x40` viewports in `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/css/style.css`.
   - Depends on: none
-  - Expected outcome: `#select-diff-depth` uses concise single-line option labels with a compact one-line description caption, `#diff-controls-card` takes compact vertical space, and `#diff-output-area` is visible inside the viewport (height >= 4 rows) at `80x24`, `100x30`, and `120x40` (with scrollability on very short terminals).
+  - Expected outcome: `#select-diff-depth` uses concise single-line option labels (`"Basic"`, `"Standard (default)"`, `"Deep"`) paired with a compact 1-line description caption (`#lbl-diff-depth-hint`) updated on `Select.Changed`; `#diff-dropdowns Select` and `#diff-settings Select` use `width: 1fr` (with `#check-show-same { width: auto; }`) so neither horizontal row pushes controls off-screen; `#diff-controls-card Select { border: none; }` removes the double border on Textual `Select` widgets (reducing each `Select` from 5 rows to 3 rows); compact card padding/margins (`#diff-controls-card` without vertical padding/outer border, zero bottom margin on its title, `margin: 0 1 0 0` on `#diff-actions-row Button`) keep controls `<= 12` rows tall; `#diff-view` allows vertical scrolling (`overflow-y: auto`) for ultra-short terminals; and `#diff-output-area` (`min-height: 4`) is visible above the Footer (`region.y + 4 < screen.size.height` and `region.height >= 4`) at `80x24`, `100x30`, and `120x40`.
   - Execution state: pending
 
 ### Task group 2: Modal keyboard shortcuts and destructive-action safety (`UX-03`, `UX-04`)
 
-- [ ] E-03 Add `Escape` dismissal to `ConfirmDeleteModal` and `ConfirmBulkPruneModal`, add `Enter` submission after typing `yes` in `ConfirmDeleteModal`, and align destructive safeguards plus honest unredacted-archive labeling in `src/pubrun/tui/widgets/actions.py`.
+- [ ] E-03 Add `Escape` dismissal to `ConfirmDeleteModal` and `ConfirmBulkPruneModal`, add `Enter` submission after typing `yes` in both modals, and align destructive safeguards plus honest unredacted-archive labeling in `src/pubrun/tui/widgets/actions.py`.
   - Depends on: E-01
-  - Expected outcome: Pressing `Escape` dismisses `ConfirmDeleteModal` and `ConfirmBulkPruneModal` with `False`; typing `yes` and pressing `Enter` submits confirmation; `ConfirmBulkPruneModal` requires typing `yes` before enabling `#btn-confirm-bulk-prune`; `#lbl-archive-dest` clearly states the ZIP is a local unredacted backup and points to `pubrun bundle` for share-safe export; and enabling `#check-delete-raw` asks for confirmation before deleting the original run directory after archiving.
+  - Expected outcome: `actions.py` imports `Binding` from `textual.binding`; pressing `Escape` dismisses `ConfirmDeleteModal` and `ConfirmBulkPruneModal` with `False`; typing `"yes"` (case-insensitive, stripped) and pressing `Enter` submits confirmation (`True`) in both modals while pressing `Enter` on any other value leaves the modal open; `ConfirmBulkPruneModal` adds `Input(placeholder="Type 'yes' to confirm", id="input-confirm-bulk-yes")` and keeps `#btn-confirm-bulk-prune` disabled until `"yes"` is typed; dynamic labels in both modals wrap dynamic text in `rich.text.Text(...)` so brackets never trigger markup errors; `#lbl-archive-dest` states the ZIP is a local unredacted backup at `<output_dir>/archive/<run_id>.zip` and points to `'pubrun bundle'` for share-safe export (with no `[` markup chars); and when `#check-delete-raw` is enabled in `ActionsPanel.archive_selected_run`, the ZIP is created first and then `ConfirmDeleteModal` is presented with a callback bound to the archived `r.run_dir` and `base_dir` (not mutable `self.run_info`), calling `safe_delete_run_dir`, notifying `"Deleted original uncompressed directory."`, clearing selection only if still selected, and refreshing the sidebar only on confirmation while leaving the raw directory intact on cancel or `Escape`.
   - Execution state: pending
 
 ### Task group 3: Behavioral regression tests
 
 - [ ] E-04 Add and update behavioral TUI tests in `tests/test_tui_widgets.py` and `tests/test_tui_bugs.py` covering responsive geometry (`80x24`, `100x30`, `120x40`), modal `Escape`/`Enter` flows, typed bulk-prune confirmation, and archive-plus-delete confirmation.
   - Depends on: E-01, E-02, E-03
-  - Expected outcome: All TUI tests exercise real Textual `app.run_test(size=...)` interactions and assert observable widget regions, modal dismissal, and filesystem outcomes, with zero code-pinning assertions.
+  - Expected outcome: Existing `tests/test_tui_widgets.py` tests affected by the new confirmation guards are updated (`test_execute_prune_opens_modal_cancel_preserves_confirm_deletes_and_captures_stderr`, `test_prune_preview_and_execute_exclude_active_running_and_old_remote_locked_runs`, `test_archive_with_delete_raw_removes_dir_and_refreshes_sidebar`, and `test_handle_deletion_and_archive_delete_raw_refuse_symlink_escape_and_remote_lock`), and new `app.run_test(size=...)` behavioral tests assert `ActionsPanel` and `DiffView` geometry at `80x24`/`100x30`/`120x40`, `#lbl-diff-depth-hint` updates, modal `Escape`/`Enter` (including non-`"yes"` rejection) and typed bulk-prune flows, unredacted backup label wording, and `#check-delete-raw` cancel-preserves / confirm-deletes behavior, with zero code-pinning assertions.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
 - Core `pubrun` stays zero-dependency on Python 3.11+; `textual` and `rich` are optional `[tui]` extras, and TUI tests call `pytest.importorskip("textual")`.
 - Behavioral tests only: assert on widget regions, rendered content, notifications, and disk state using `app.run_test(size=...)`, never source-code inspection.
-- Validation commands: `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py` and `mypy`.
+- `pyproject.toml` sets `addopts = "-p no:randomly"`, while `.github/workflows/ci.yml` passes `-p randomly` and runs `mypy` across Linux, `win32`, and `darwin`. Validation commands pass `-p randomly` and `-o cache_dir=/tmp/pytest_cache_dri5dn` (keeping `.pytest_cache` out of the repo root) and run all three `mypy` platform checks.
+- Cross-plan coordination:
+  - `499yzi` (Set `a1128-sdoc`, Order 03, `reviewed`) E-02 also updates `#lbl-archive-dest` with the unredacted-backup warning. If `499yzi` lands first, keep its text as long as it contains `<output_dir>/archive/<run_id>.zip`, `unredacted`, and `pubrun bundle` (with no `[` markup chars).
+  - `yr2aww` (Set `a1128-bugs`, Order 08) and `9y3v5i` (Set `a1128-edge`, Order 08) add markup-safe `Text(...)` rendering, atomic archive writes, and confirmed-candidate binding in `src/pubrun/tui/widgets/actions.py`. Preserve any already-landed markup escaping, atomic archive writing, or candidate binding when editing `actions.py`.
+  - `ycln5u` (Set `a1128-uiux`, Order 02, depends on `executed:dri5dn`) adds a third button (`#btn-toggle-diff-wrap`) to `#diff-actions-row`; compact horizontal margins in `#diff-actions-row` keep space for it.
 
 ## Findings
 
@@ -85,23 +91,24 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Proposed changes (ordered, validatable)
 
 1. **`src/pubrun/tui/css/style.css` and `src/pubrun/tui/widgets/actions.py` (`UX-01`):**
-   - Replace the overflowing horizontal `#cleanup-inputs` layout with a clean stacked or `1fr`-column form layout (each field in a `Vertical` with `width: 1fr`, or stacked vertically so `#input-clean-older` and `#input-clean-status` both fit cleanly within the viewport at 80, 100, and 120 columns).
-   - Add a narrow-width CSS class (or responsive `on_resize` toggle when terminal width < 100) so `.grid-container` switches from 2 columns to 1 column on narrow terminals, keeping `#btn-copy-md` and `#btn-copy-latex` inside the card bounds.
+   - Replace `Horizontal(id="cleanup-inputs")` with `Vertical(id="cleanup-inputs")` so `#input-clean-older` and `#input-clean-status` stack vertically with full card width and zero horizontal clipping at 80, 100, and 120 columns.
+   - Toggle `.narrow-layout` on `ActionsPanel` in both `on_mount` and `on_resize` when `self.app.size.width < 100`, with CSS `.narrow-layout .grid-container { grid-size: 1; grid-columns: 1fr; }` and compact `.button-row Button` spacing so `#btn-copy-md` and `#btn-copy-latex` stay inside card and screen bounds at `80x24`.
    - Remediation Risk: Low.
 2. **`src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/css/style.css` (`UX-02`):**
-   - Shorten `#select-diff-depth` option labels to single-line titles (`"Basic"`, `"Standard (default)"`, `"Deep"`) and show a single concise helper caption describing the selected depth below or beside the control.
-   - Tighten vertical margins/padding inside `#diff-controls-card` (for example compact button margin inside `#diff-actions-row` and compact `Select` layout) and allow scrolling or compact stacking so `#diff-output-area` always begins well above the bottom of an `80x24` and `100x30` screen with visible output rows.
+   - Shorten `#select-diff-depth` option labels to single-line titles (`"Basic"`, `"Standard (default)"`, `"Deep"`) and show a single concise helper caption (`#lbl-diff-depth-hint`) updated on `Select.Changed`.
+   - Set `#diff-dropdowns Select { width: 1fr; }`, `#diff-settings Select { width: 1fr; }`, and `#check-show-same { width: auto; }` so horizontal control rows do not push `#select-diff-b` or `#check-show-same` off-screen.
+   - Set `#diff-controls-card Select { border: none; }` (removing the double border around Textual's `SelectCurrent` so each `Select` shrinks from 5 rows to 3 rows), remove excess vertical padding/border/margins in `#diff-controls-card` and `#diff-actions-row Button` (`margin: 0 1 0 0`), set `#diff-view { overflow-y: auto; }` and `#diff-output-area { min-height: 4; }` so `#diff-output-area` always has `>= 4` visible rows above the Footer at `80x24` and `100x30`.
    - Remediation Risk: Low.
 3. **`src/pubrun/tui/widgets/actions.py` (`UX-03`, `UX-04`):**
-   - Add `BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]` with `action_cancel(self) -> None: self.dismiss(False)` to `ConfirmDeleteModal` and `ConfirmBulkPruneModal`.
-   - Add `on_input_submitted` to `ConfirmDeleteModal` (and `ConfirmBulkPruneModal`) so pressing `Enter` when the confirmation input equals `"yes"` (case-insensitive) dismisses with `True`.
-   - Add `Input(placeholder="Type 'yes' to confirm", id="input-confirm-bulk-yes")` to `ConfirmBulkPruneModal` and keep `#btn-confirm-bulk-prune` disabled until `"yes"` is typed, matching `ConfirmDeleteModal`.
-   - Update `#lbl-archive-dest` text to state explicitly: `"Creates a local unredacted backup at <output_dir>/archive/<run_id>.zip (not share-safe; use 'pubrun bundle' for share-safe export)."`
-   - When `#check-delete-raw` is checked in `ActionsPanel.archive_selected_run`, create the ZIP archive first, then present `ConfirmDeleteModal` (or a dedicated confirmation modal with `Escape` support) before calling `safe_delete_run_dir`, so raw run deletion is never silent.
+   - Import `Binding` from `textual.binding` and add `BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]` with `action_cancel(self) -> None: self.dismiss(False)` to `ConfirmDeleteModal` and `ConfirmBulkPruneModal`.
+   - Add `on_input_submitted` to both `ConfirmDeleteModal` and `ConfirmBulkPruneModal` so pressing `Enter` when `event.value.strip().lower() == "yes"` dismisses with `True` and leaves the modal open otherwise.
+   - Add `Input(placeholder="Type 'yes' to confirm", id="input-confirm-bulk-yes")` and `on_input_changed` to `ConfirmBulkPruneModal`, keeping `#btn-confirm-bulk-prune` initialized `disabled=True` until `"yes"` is typed, matching `ConfirmDeleteModal`. Wrap dynamic label text in both modals with `rich.text.Text(...)` for markup safety.
+   - Update `#lbl-archive-dest` text to state explicitly: `"Creates a local unredacted backup at <output_dir>/archive/<run_id>.zip (not share-safe; use 'pubrun bundle' for share-safe export)."` (preserving compatibility with `499yzi` E-02 if already landed).
+   - When `#check-delete-raw` is checked in `ActionsPanel.archive_selected_run`, create the ZIP archive first, then present `ConfirmDeleteModal(r.run_id or r.run_dir.name, is_running=(r.status == STATUS_RUNNING))` with a callback bound to the archived `r.run_dir` and `base_dir` (never reading mutable `self.run_info`) before calling `safe_delete_run_dir`, so raw run deletion is never silent and cannot target a newly selected run.
    - Remediation Risk: Low.
 4. **`tests/test_tui_widgets.py` and `tests/test_tui_bugs.py`:**
-   - Update existing `ConfirmBulkPruneModal` tests in `tests/test_tui_widgets.py` to type `"yes"` into `#input-confirm-bulk-yes` before clicking `#btn-confirm-bulk-prune`.
-   - Add behavioral tests verifying: (a) `#input-clean-older` and `#input-clean-status` regions lie within `#cleanup-inputs` and screen width at `80x24`, `100x30`, and `120x40`; (b) `#diff-output-area` is visible inside screen height at `80x24` and `100x30`; (c) `Escape` dismisses both confirmation modals with `False` and `Enter` after typing `"yes"` confirms; and (d) `#check-delete-raw` prompts before removing the raw directory and preserves it on cancel.
+   - Update the four existing `tests/test_tui_widgets.py` tests affected by the stricter confirmation guards: type `"yes"` into `#input-confirm-bulk-yes` in `test_execute_prune_opens_modal_cancel_preserves_confirm_deletes_and_captures_stderr` and `test_prune_preview_and_execute_exclude_active_running_and_old_remote_locked_runs`, and confirm `ConfirmDeleteModal` after archiving with `#check-delete-raw` in `test_archive_with_delete_raw_removes_dir_and_refreshes_sidebar` and `test_handle_deletion_and_archive_delete_raw_refuse_symlink_escape_and_remote_lock`.
+   - Add behavioral tests verifying: (a) `#input-clean-older`, `#input-clean-status`, `#btn-copy-md`, and `#btn-copy-latex` regions lie within their containers and screen width at `80x24`, `100x30`, and `120x40`; (b) `#diff-dropdowns`/`#diff-settings` controls fit within screen width, `#lbl-diff-depth-hint` updates on depth change, and `#diff-output-area` is visible above the Footer (`region.y + 4 < screen.size.height` and `region.height >= 4`) at `80x24`, `100x30`, and `120x40`; (c) `Escape` dismisses both confirmation modals with `False`, `Enter` without `"yes"` keeps the modal open, and `Enter` after typing `"yes"` confirms with `True`; and (d) `#check-delete-raw` prompts before removing the raw directory, preserves both ZIP and raw directory on cancel/`Escape`, and removes the raw directory on confirm.
    - Remediation Risk: Low.
 
 ## Deferred / out of scope (with reason)
@@ -116,8 +123,8 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Required tests / validation
 
-- Run `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py` and paste actual output.
-- Run `mypy` on `src/pubrun/tui/` and paste actual output.
+- Run `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py -v -p randomly -o cache_dir=/tmp/pytest_cache_dri5dn` and paste actual output.
+- Run `python -m mypy src/pubrun/tui/`, `python -m mypy --platform win32 src/pubrun/tui/`, and `python -m mypy --platform darwin src/pubrun/tui/` and paste actual output.
 
 ## Spec / documentation sync
 
@@ -132,22 +139,22 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -k "cleanup or narrow or responsive"` (or the new responsive-layout test) demonstrating `#input-clean-older` and `#input-clean-status` lie inside screen bounds at `80x24`, `100x30`, and `120x40` with exit code `0`.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -v -p randomly -o cache_dir=/tmp/pytest_cache_dri5dn -k "cleanup or narrow or responsive"` demonstrating `#input-clean-older`, `#input-clean-status`, `#btn-copy-md`, and `#btn-copy-latex` lie inside their containers and screen bounds at `80x24`, `100x30`, and `120x40` with exit code `0`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -k "diff"` showing `#diff-output-area` is positioned inside the viewport (`region.y + 4 < screen.size.height` and `region.height >= 4`) at `80x24` and `100x30` with exit code `0`.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -v -p randomly -o cache_dir=/tmp/pytest_cache_dri5dn -k "diff"` showing `#diff-dropdowns`/`#diff-settings` controls fit within screen width, `#lbl-diff-depth-hint` updates on depth selection, and `#diff-output-area` is positioned inside the viewport above the Footer (`region.y + 4 < screen.size.height` and `region.height >= 4`) at `80x24`, `100x30`, and `120x40` with exit code `0`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -k "modal or prune or delete or archive"` verifying `Escape` dismissal, `Enter` submit after typing `"yes"`, typed bulk-prune confirmation, honest unredacted-backup label, and archive-plus-delete confirmation with exit code `0`.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -o cache_dir=/tmp/pytest_cache_dri5dn -k "modal or prune or delete or archive"` verifying `Escape` dismissal, `Enter` rejection before `"yes"` and submission after typing `"yes"` in both modals, typed bulk-prune confirmation, honest unredacted-backup label, and archive-plus-delete confirmation (cancel preserves raw dir, confirm deletes bound `run_dir`) with exit code `0`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py` (showing new/updated tests covering `ActionsPanel` 80x24/100x30/120x40 bounds, `DiffView` output visibility, `ConfirmDeleteModal` and `ConfirmBulkPruneModal` `Escape`/`Enter` + typed `yes`, and `#check-delete-raw` confirmation) and `mypy` on `src/pubrun/tui/` both exiting `0` with zero failures or errors.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py -v -p randomly -o cache_dir=/tmp/pytest_cache_dri5dn` (showing all existing updated tests and new tests covering `ActionsPanel` 80x24/100x30/120x40 bounds, `DiffView` control and output visibility, `ConfirmDeleteModal` and `ConfirmBulkPruneModal` `Escape`/`Enter` + typed `"yes"`, and `#check-delete-raw` confirmation) and all three `mypy` platform checks (`python -m mypy src/pubrun/tui/`, `python -m mypy --platform win32 src/pubrun/tui/`, `python -m mypy --platform darwin src/pubrun/tui/`) exiting `0` with zero failures or errors.
   - Observed evidence:
   - Result: pending
 
