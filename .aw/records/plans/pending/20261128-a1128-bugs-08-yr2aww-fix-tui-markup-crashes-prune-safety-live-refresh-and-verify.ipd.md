@@ -55,7 +55,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Eliminate Rich/Textual `MarkupError` crashes and stripped TUI text
 
-- [ ] E-01 Escape or wrap dynamic and bracket-bearing strings in `rich.text.Text(...)` or `markup=False` across `src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/actions.py`, `src/pubrun/tui/widgets/config.py`, `src/pubrun/tui/widgets/diff.py`, `src/pubrun/tui/widgets/viewer.py`, and `src/pubrun/tui/widgets/resources.py` (`BUG-47`), with regression tests in `tests/test_tui_bugs.py`.
+- [x] E-01 Escape or wrap dynamic and bracket-bearing strings in `rich.text.Text(...)` or `markup=False` across `src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/actions.py`, `src/pubrun/tui/widgets/config.py`, `src/pubrun/tui/widgets/diff.py`, `src/pubrun/tui/widgets/viewer.py`, and `src/pubrun/tui/widgets/resources.py` (`BUG-47`), with regression tests in `tests/test_tui_bugs.py`.
   - Depends on: none
   - Contract:
     - `src/pubrun/tui/widgets/details.py`: import `rich.text.Text` inside the existing `try/except ImportError` guard (`details.py:10-27`) so zero-dependency imports without `textual`/`rich` stay intact; wrap cell strings in `Text(...)` in `RunDetailsView.update_packages_pane` and `RunDetailsView.update_subprocesses_pane`.
@@ -65,11 +65,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `src/pubrun/tui/widgets/viewer.py`: wrap each log filename option prompt in `Text(f.name)` in `LogViewer.display_run_logs` (and in `#btn-refresh-log` rescan).
     - `src/pubrun/tui/widgets/resources.py`: construct `#resources-body` with `markup=False` or wrap error-fallback and status updates in `Text(...)` in `RunResourcesView.display_run` so bracketed exception text (such as `[/bad]`) never raises `MarkupError`.
   - Expected outcome: Subprocess commands, package locations, script names, log filenames, exception messages, prune criteria, and run IDs containing `[/...]` never raise `MarkupError`, and `[REDACTED]`, `[imports].mode`, and `[core].auto_start` render verbatim in notifications and the Config tab.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Fix bulk-prune/delete TOCTOU, atomic archive confinement, and `exec` rerun command
 
-- [ ] E-02 Snapshot confirmed candidate `run_dir` paths for bulk prune and single-run delete, write archives atomically via temporary file plus `os.replace()` with symlink and parent confinement, honor `lock_data["exec_wrapper"] is True` in `_build_rerun_command` and lock fallback in `ActionsPanel.display_run` in `src/pubrun/tui/widgets/actions.py` (`BUG-48`, `BUG-49`), update affected expectations in `tests/test_tui_widgets.py`, and add regression tests in `tests/test_tui_bugs.py`.
+- [x] E-02 Snapshot confirmed candidate `run_dir` paths for bulk prune and single-run delete, write archives atomically via temporary file plus `os.replace()` with symlink and parent confinement, honor `lock_data["exec_wrapper"] is True` in `_build_rerun_command` and lock fallback in `ActionsPanel.display_run` in `src/pubrun/tui/widgets/actions.py` (`BUG-48`, `BUG-49`), update affected expectations in `tests/test_tui_widgets.py`, and add regression tests in `tests/test_tui_bugs.py`.
   - Depends on: E-01
   - Contract:
     - Bulk prune TOCTOU (`ActionsPanel.on_button_pressed`, `ActionsPanel.handle_bulk_prune_confirm`): bind the exact previewed `candidates` snapshot into the `ConfirmBulkPruneModal` callback (keeping `handle_bulk_prune_confirm(self, confirmed: Optional[bool], candidates: Optional[List[RunInfo]] = None)` compatible). On confirmation, delete only those snapshotted `r.run_dir` entries via `safe_delete_run_dir(r.run_dir, base_dir)` (never re-scanning via `clean_runs`), log per-run deleted/skipped outcomes to `#cleanup-log-output`, clear `self.display_run(None)` if `self.run_info` was among the deleted directories, notify completion (`markup=False`), and post `_refresh_sidebar_message(self.app)`. Keep `#btn-prune-dry` / `run_bulk_prune(dry_run=True)` calling `clean_runs(..., dry_run=True)` under `redirect_stdout`/`redirect_stderr`.
@@ -78,36 +78,36 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `exec` rerun command (`_build_rerun_command`, `ActionsPanel.display_run`): when `lock_data.get("exec_wrapper") is True`, omit the `"python"` prefix and return `"-"` if `tokens` is empty (never emitting `"cd <cwd> && "` or `""`). In `ActionsPanel.display_run`, fall back to `_build_rerun_command(run_info.lock_data)` whenever `rerun_cmd == "-"` and `run_info.lock_data` is present (not only when `manifest` is absent).
     - Existing test alignment (`tests/test_tui_widgets.py`): update `TestBulkPruneConfirmationAndStderr.test_execute_prune_opens_modal_cancel_preserves_confirm_deletes_and_captures_stderr` so `clean_runs` stderr capture is asserted via `#btn-prune-dry` while `#btn-confirm-bulk-prune` verifies exact confirmed-candidate deletion, and update `TestSafeDeleteGuardsAndLabels.test_handle_deletion_and_archive_delete_raw_refuse_symlink_escape_and_remote_lock` so `sym_info` and `outside_info` assert upfront `"Archive failed: ..."` (with no `.zip` created) while `remote_info` and `active_info` continue asserting `"Deletion failed: ..."`.
   - Expected outcome: Bulk prune deletes only the exact runs counted in `ConfirmBulkPruneModal`; single-run delete removes only the confirmed run; failed zip writes preserve any existing archive and leave no partial `.zip`; symlinked or out-of-root `run_dir` paths are rejected before archiving; and `pubrun exec` lock rerun commands omit `"python"` and fall back from empty manifest `rerun_command` values.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Guard malformed config/metrics and `events.jsonl` symlink/size bounds
 
-- [ ] E-03 Harden config regex parsing in `src/pubrun/tui/widgets/config.py`, numeric metric formatting in `src/pubrun/tui/widgets/details.py`, and symlink/read-bound checks for `events.jsonl` in `src/pubrun/tui/widgets/resources.py` (`BUG-50`, `BUG-52`), with regression tests in `tests/test_tui_bugs.py`.
+- [x] E-03 Harden config regex parsing in `src/pubrun/tui/widgets/config.py`, numeric metric formatting in `src/pubrun/tui/widgets/details.py`, and symlink/read-bound checks for `events.jsonl` in `src/pubrun/tui/widgets/resources.py` (`BUG-50`, `BUG-52`), with regression tests in `tests/test_tui_bugs.py`.
   - Depends on: E-01
   - Contract:
     - `src/pubrun/tui/widgets/config.py::ConfigPanel.load_settings`: check `isinstance(raw_rx, str)` before assigning `#cfg-sensitive-regex`; when non-string and non-`None` (for example a Tom's Obvious, Minimal Language (TOML) list or integer), set the input to `""` and emit a `markup=False` warning notification.
     - `src/pubrun/tui/widgets/details.py::RunDetailsView.update_general_pane`: route `peak_rss_bytes`, `peak_cpu_percent`, `memory_total_bytes`, and live `r.rss_bytes` / `r.cpu_percent` through `_as_float(...)`; convert finite non-negative byte values to `Optional[int]` (`int(val) if val is not None and val >= 0 else None`) before passing to `pubrun.status._format_bytes` so runtime formatting never raises `TypeError`/`ValueError` and `mypy` passes against `_format_bytes(nbytes: Optional[int]) -> str`.
     - `src/pubrun/tui/widgets/resources.py::RunResourcesView.display_run`: check `events.is_symlink()` BEFORE `events.exists()` (so both valid and dangling symlinks are caught), verify regular-file status and parent confinement (`events.resolve().parent == Path(run_info.run_dir).resolve()`), and refuse symlinks or escaping paths with an explicit plain-text refusal notice without opening the target. Define explicit bounds (`MAX_EVENTS_BYTES = 2 * 1024 * 1024`, matching `src/pubrun/tui/widgets/viewer.py::MAX_LOG_BYTES`, and `_MAX_EVENT_LINE_BYTES = 262_144`, matching `src/pubrun/analysis/regression.py::_MAX_EVENT_LINE_BYTES`). When `events.stat().st_size <= MAX_EVENTS_BYTES`, continue calling `pubrun.report.diagnostics.read_resource_series(events)` (preserving `pubrun res` parity and `tests/test_tui_widgets.py::TestRunResourcesStates.test_reader_exception_is_rendered_not_raised`); when `st_size > MAX_EVENTS_BYTES`, read only the bounded binary tail within `MAX_EVENTS_BYTES`, skip oversized lines over `_MAX_EVENT_LINE_BYTES`, parse `resource_sample` JSON Lines (JSONL) records into the same series dict shape, and prepend an honest truncation notice to the rendered digest.
   - Expected outcome: Non-string `sensitive_keys_regex` and malformed resource/hardware numbers render safely without crashing or failing `mypy`; `RunResourcesView` refuses valid and dangling symlinked `events.jsonl` files without reading targets and bounds reads of oversized `events.jsonl` files to `MAX_EVENTS_BYTES`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Sync cross-tab state on live-run completion and rescan `run_dir` on LogViewer refresh
 
-- [ ] E-04 Notify `PubrunTUIApp` (`src/pubrun/tui/app.py`) when `RunDetailsView.refresh_live_metrics` (`src/pubrun/tui/widgets/details.py`) detects a running run has finished, and rescan `self.run_dir` on `#btn-refresh-log` in `LogViewer.on_button_pressed` (`src/pubrun/tui/widgets/viewer.py`) (`BUG-51`), with regression tests in `tests/test_tui_bugs.py`.
+- [x] E-04 Notify `PubrunTUIApp` (`src/pubrun/tui/app.py`) when `RunDetailsView.refresh_live_metrics` (`src/pubrun/tui/widgets/details.py`) detects a running run has finished, and rescan `self.run_dir` on `#btn-refresh-log` in `LogViewer.on_button_pressed` (`src/pubrun/tui/widgets/viewer.py`) (`BUG-51`), with regression tests in `tests/test_tui_bugs.py`.
   - Depends on: E-01
   - Contract:
     - `src/pubrun/tui/widgets/details.py`: import `textual.message.Message` inside the existing `try/except ImportError` guard (`details.py:10-27`); define `RunDetailsView.RunFinalized(Message)` carrying `run_info: RunInfo`; post `self.RunFinalized(refreshed)` in `refresh_live_metrics` right after `self.display_run(refreshed)` when `refreshed.status != STATUS_RUNNING`.
     - `src/pubrun/tui/app.py`: handle `@on(RunDetailsView.RunFinalized)` in `PubrunTUIApp.on_run_finalized`. Ignore stale messages if `self.selected_run_info is not None and self.selected_run_info.run_dir != event.run_info.run_dir`. Otherwise, reload `RunsSidebar.load_runs()` and `DiffView.populate_dropdowns(sidebar.all_runs)` silently (no manual-refresh toast), update `self.selected_run_info` to the finalized `RunInfo`, mark `_LAZY_RUN_TABS - {"tab-details"}` dirty (avoiding double-hydrating `RunDetailsView`), and immediately call `self._render_tab(active_tab)` if the currently active tab is in `self._dirty_tabs`.
     - `src/pubrun/tui/widgets/viewer.py`: extract a shared symlink-safe, confinement-checked `_scan_log_files(run_dir: Path) -> List[Path]` helper used by both `display_run_logs` and `#btn-refresh-log`. On `#btn-refresh-log`, return if `self.run_dir is None`; record `had_logs = bool(self.log_files)`, `prev_val = select_widget.value`, and `prev_empty = _is_select_empty(prev_val)` before rescanning. Update dropdown options using `Text(f.name)` inside `select_widget.prevent(Select.Changed)`: (1) if no log files exist, clear options, set `_SELECT_EMPTY_VALUE`, and render the no-logs message; (2) if `not prev_empty` and `str(prev_val)` is still present, keep `prev_val` and call `self.load_log_file(str(prev_val))`; (3) if `prev_empty` and `had_logs` is `True`, keep `_SELECT_EMPTY_VALUE` and do NOT call `load_log_file` (preserving `tests/test_tui_bugs.py::test_blank_selection_ignored_on_change_and_refresh`); (4) otherwise (newly discovered logs when `had_logs` was `False`, or the previously selected log vanished), select and load `str(self.log_files[0])`.
   - Expected outcome: When an active run finishes while selected, `selected_run_info`, `RunsSidebar`, `DiffView` dropdowns, currently active non-details tabs, and lazily opened `Actions`/`Resources`/`Logs` tabs immediately reflect the finalized state without double-hydrating `RunDetailsView`; and clicking Refresh in `LogViewer` discovers newly created `stdout.log` / `stderr.log` / `events.jsonl` files while preserving explicit blank selection when logs already existed.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 5: Whole-Set verification for Set `a1128-bugs`
 
-- [ ] E-05 Run TUI tests, full repository test suite (`python -m pytest`), and three-platform static type checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) to verify the entire `a1128-bugs` Set.
+- [x] E-05 Run TUI tests, full repository test suite (`python -m pytest`), and three-platform static type checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) to verify the entire `a1128-bugs` Set.
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: `python -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py`, full `python -m pytest`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin` all exit 0 with zero failures.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -165,30 +165,90 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste `python -m pytest tests/test_tui_bugs.py -v` output showing passing behavioral tests covering `DataTable` `[/]` rows, `run_test(notifications=True)` toast markup safety plus literal `[REDACTED]`, `ConfirmDeleteModal` and `ConfirmBulkPruneModal` bracketed labels, `ConfigPanel` `[imports].mode` / `[core].auto_start` / `[REDACTED]` rendering, `DiffView` `[/bar].py`, `LogViewer` `[/bad].log`, and `RunResourcesView` `[/bad]` exception fallback.
   - Observed evidence:
-  - Result: pending
+    `python3 -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py -v` (exit 0; 217 passed in 220.31s):
+    ```text
+    tests/test_tui_bugs.py::TestDetailsMarkupAndTypeSafety::test_packages_and_subprocesses_cells_render_markup_literally PASSED [ 23%]
+    tests/test_tui_bugs.py::TestWidgetMarkupAndNonStringRunInfo::test_diff_view_handles_bracketed_script_and_non_string_fields PASSED [ 25%]
+    tests/test_tui_bugs.py::TestWidgetMarkupAndNonStringRunInfo::test_log_viewer_handles_bracketed_log_filenames PASSED [ 25%]
+    tests/test_tui_bugs.py::TestWidgetMarkupAndNonStringRunInfo::test_resources_view_renders_bracketed_exception_text_literally PASSED [ 26%]
+    tests/test_tui_bugs.py::TestActionsDeleteAndAtomicArchive::test_confirm_delete_modal_and_handler_bracketed_and_non_string_run_id PASSED [ 29%]
+    tests/test_tui_bugs.py::TestModalAndArchiveDestructiveRegressions::test_confirm_bulk_prune_modal_markup_safety_escape_and_enter PASSED [ 31%]
+    tests/test_tui_bugs.py::TestYr2awwMarkupSafety::test_notifications_preserve_redacted_and_survive_bracketed_prune_criteria PASSED [ 32%]
+    tests/test_tui_bugs.py::TestYr2awwMarkupSafety::test_config_panel_renders_bracketed_section_names_and_redacted_literally PASSED [ 33%]
+    tests/test_tui_bugs.py::TestYr2awwMarkupSafety::test_diff_view_and_log_viewer_survive_closing_tag_names PASSED [ 33%]
+    ```
+    Note: `src/pubrun/tui/widgets/diff.py` already wrapped `populate_dropdowns` prompts in `Text(...)` (from prior commit `d95615b` / `9y3v5i`), so no edit to `diff.py` was required.
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste `python -m pytest tests/test_tui_bugs.py tests/test_tui_widgets.py -v` output showing passing tests for bulk-prune TOCTOU isolation, single-run delete snapshot isolation, atomic archive rollback, upfront symlink/outside-root `run_dir` archive rejection, `_build_rerun_command` with `exec_wrapper=True`, `ActionsPanel.display_run` lock fallback, and the aligned `tests/test_tui_widgets.py` bulk-prune and archive-confinement tests.
   - Observed evidence:
-  - Result: pending
+    `python3 -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py -v` (exit 0; 217 passed in 220.31s):
+    ```text
+    tests/test_tui_bugs.py::TestActionsDeleteAndAtomicArchive::test_archive_atomic_cleanup_on_write_error_and_base_exception PASSED [ 29%]
+    tests/test_tui_bugs.py::TestActionsDeleteAndAtomicArchive::test_archive_rejects_symlinked_run_dir_and_survives_symlink_loops PASSED [ 30%]
+    tests/test_tui_bugs.py::TestActionsDeleteAndAtomicArchive::test_archive_collision_disambiguates_and_preserves_existing_archive PASSED [ 30%]
+    tests/test_tui_bugs.py::TestYr2awwPruneDeleteArchiveAndRerun::test_bulk_prune_toctou_deletes_only_confirmed_snapshot_not_new_run PASSED [ 34%]
+    tests/test_tui_bugs.py::TestYr2awwPruneDeleteArchiveAndRerun::test_single_run_delete_snapshot_deletes_confirmed_run_after_selection_changes PASSED [ 34%]
+    tests/test_tui_bugs.py::TestYr2awwPruneDeleteArchiveAndRerun::test_archive_failure_preserves_existing_archive_and_refuses_escape_and_symlinks PASSED [ 35%]
+    tests/test_tui_bugs.py::TestYr2awwPruneDeleteArchiveAndRerun::test_actions_display_run_falls_back_to_exec_lock_when_manifest_rerun_empty PASSED [ 35%]
+    tests/test_tui.py::TestTuiParityPureHelpers::test_build_rerun_command_exec_wrapper_posix_windows_empty_and_python PASSED [ 46%]
+    tests/test_tui_widgets.py::TestBulkPruneConfirmationAndStderr::test_execute_prune_opens_modal_cancel_preserves_confirm_deletes_and_captures_stderr PASSED [ 84%]
+    tests/test_tui_widgets.py::TestSafeDeleteGuardsAndLabels::test_handle_deletion_and_archive_delete_raw_refuse_symlink_escape_and_remote_lock PASSED [ 85%]
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste `python -m pytest tests/test_tui_bugs.py tests/test_tui_widgets.py -v` output showing passing tests for list `sensitive_keys_regex`, malformed resource/hardware/live numbers, valid and dangling symlinked `events.jsonl` rejection, oversized `events.jsonl` bounded tail reading (`MAX_EVENTS_BYTES`), and reader-exception fallback rendering (for example, `TestRunResourcesStates.test_reader_exception_is_rendered_not_raised`).
   - Observed evidence:
-  - Result: pending
+    `python3 -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py -v` (exit 0; 217 passed in 220.31s):
+    ```text
+    tests/test_tui_bugs.py::TestDetailsMarkupAndTypeSafety::test_general_pane_guards_non_numeric_metrics_and_non_string_lock_fields PASSED [ 24%]
+    tests/test_tui_bugs.py::TestConfigPanelPreservationAndSafety::test_non_string_sensitive_keys_regex_loads_with_warning_and_no_crash PASSED [ 27%]
+    tests/test_tui_bugs.py::TestYr2awwResourcesSecurityAndBounds::test_resources_view_refuses_valid_and_dangling_symlink_events_jsonl PASSED [ 35%]
+    tests/test_tui_bugs.py::TestYr2awwResourcesSecurityAndBounds::test_resources_view_bounds_oversized_events_jsonl_and_shows_truncation_notice PASSED [ 36%]
+    tests/test_tui_widgets.py::TestRunResourcesStates::test_corrupt_events_file_shows_no_samples PASSED [ 83%]
+    tests/test_tui_widgets.py::TestRunResourcesStates::test_reader_exception_is_rendered_not_raised PASSED [ 84%]
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste `python -m pytest tests/test_tui_bugs.py tests/test_tui_widgets.py -v` output showing passing tests for live-run completion updating `selected_run_info`, `tab-actions`, `RunsSidebar`, and `DiffView` dropdowns, `LogViewer` Refresh discovering a newly created `stdout.log`, and explicit blank selection remaining unloaded on refresh when logs already existed (for example, `test_blank_selection_ignored_on_change_and_refresh`).
   - Observed evidence:
-  - Result: pending
+    `python3 -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py -v` (exit 0; 217 passed in 220.31s):
+    ```text
+    tests/test_tui_bugs.py::TestLogViewer::test_blank_selection_ignored_on_change_and_refresh PASSED [ 21%]
+    tests/test_tui_bugs.py::TestYr2awwLiveRefreshAndLogViewerRescan::test_live_run_completion_syncs_selected_run_sidebar_diff_and_tabs_without_double_hydrate PASSED [ 36%]
+    tests/test_tui_bugs.py::TestYr2awwLiveRefreshAndLogViewerRescan::test_log_viewer_refresh_discovers_newly_created_stdout_log PASSED [ 37%]
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_hydrates_finalized_manifest_on_running_to_completed_transition PASSED [ 82%]
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_live_probe_runs_off_event_loop_thread PASSED [ 82%]
+    tests/test_tui_widgets.py::TestRunDetailsStates::test_refresh_live_metrics_live_probe_stale_selection_keeps_new_run PASSED [ 83%]
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Paste full output of `python -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py`, `python -m pytest`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin` showing exit code 0 across the entire repository.
   - Observed evidence:
-  - Result: pending
+    - `python3 -m pytest tests/test_tui_bugs.py tests/test_tui.py tests/test_tui_widgets.py -v` (exit 0):
+      ```text
+      collected 217 items
+      ======================= 217 passed in 220.31s (0:03:40) ========================
+      ```
+    - `aw suite` (full repository `pytest` suite via 6 xdist workers, exit 0):
+      ```text
+      6 workers [4074 items]
+      ================= 4072 passed, 2 skipped in 275.77s (0:04:35) ==================
+      ```
+    - `mypy && mypy --platform win32 && mypy --platform darwin` (exit 0):
+      ```text
+      Success: no issues found in 93 source files
+      Success: no issues found in 93 source files
+      Success: no issues found in 93 source files
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 

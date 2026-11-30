@@ -80,7 +80,7 @@ _SELECT_OPTIONS: Dict[str, List[Any]] = {
         ("Deep (same as Standard for now)", "deep"),
     ],
     "cfg-redact-repr": [
-        ("Redacted [REDACTED]", "redacted"),
+        (Text("Redacted [REDACTED]"), "redacted"),
         ("Hashed (SHA-256)", "hashed"),
     ],
 }
@@ -230,7 +230,7 @@ class ConfigPanel(Vertical):
             yield Label("Base Output Directory (e.g. ./runs/):", classes="info-label")
             yield Input(id="cfg-output-dir", placeholder="Default: ./runs/")
 
-            yield Label("Import Mode ([imports].mode):", classes="info-label")
+            yield Label(Text("Import Mode ([imports].mode):"), classes="info-label")
             yield Select(_SELECT_OPTIONS["cfg-imports-mode"], id="cfg-imports-mode")
             yield Static(
                 Text(

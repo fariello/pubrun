@@ -132,7 +132,7 @@ def _build_rerun_command(lock_data: Dict[str, Any]) -> str:
         else:
             tokens = argv
 
-    is_exec_wrapper = bool(lock_data.get("exec_wrapper"))
+    is_exec_wrapper = lock_data.get("exec_wrapper") is True
     if is_exec_wrapper:
         if not tokens:
             return "-"
@@ -433,7 +433,7 @@ class ActionsPanel(Vertical):
             inv = manifest.get("invocation")
             raw_cmd = inv.get("rerun_command") if isinstance(inv, dict) else None
             rerun_cmd = raw_cmd if isinstance(raw_cmd, str) and raw_cmd else "-"
-        elif run_info.lock_data:
+        if rerun_cmd == "-" and run_info.lock_data:
             rerun_cmd = _build_rerun_command(run_info.lock_data)
 
         self.rerun_command = None if rerun_cmd == "-" else rerun_cmd
@@ -498,6 +498,7 @@ class ActionsPanel(Vertical):
                         self.app.notify(
                             "Rerun command copied to clipboard. Supply [REDACTED] arguments manually before running.",
                             severity="warning",
+                            markup=False,
                         )
                     else:
                         self.app.notify("Rerun command copied to clipboard.", severity="information")
@@ -505,7 +506,7 @@ class ActionsPanel(Vertical):
                     msg = "Failed to copy automatically. Please copy text manually."
                     if is_redacted:
                         msg += " Remember to supply [REDACTED] arguments before running."
-                    self.app.notify(msg, severity="warning")
+                    self.app.notify(msg, severity="warning", markup=False)
             else:
                 self.app.notify(
                     "No rerun command is recorded for this run.",
@@ -527,11 +528,15 @@ class ActionsPanel(Vertical):
                 fmt = "markdown" if event.button.id == "btn-copy-md" else "latex"
                 text = generate_report(hydrated, fmt)
                 if copy_to_clipboard(text):
-                    self.app.notify(f"Methods ({fmt}) copied to clipboard.", severity="information")
+                    self.app.notify(
+                        f"Methods ({fmt}) copied to clipboard.",
+                        severity="information",
+                        markup=False,
+                    )
                 else:
                     self.app.notify("Failed to copy. Copy text manually.", severity="warning")
             except Exception as e:
-                self.app.notify(f"Failed: {e}", severity="error")
+                self.app.notify(f"Failed: {e}", severity="error", markup=False)
 
         elif event.button.id == "btn-archive-run":
             self.archive_selected_run()
@@ -542,16 +547,19 @@ class ActionsPanel(Vertical):
         elif event.button.id == "btn-delete-selected":
             if self.run_info is None:
                 return
-            is_active = (self.run_info.status == STATUS_RUNNING)
-            raw_run_id = self.run_info.run_id
+            target_run = self.run_info
+            is_active = (target_run.status == STATUS_RUNNING)
+            raw_run_id = target_run.run_id
             run_id_str = (
                 str(raw_run_id)
                 if raw_run_id not in (None, "")
-                else self.run_info.run_dir.name
+                else target_run.run_dir.name
             )
             self.app.push_screen(
                 ConfirmDeleteModal(run_id_str, is_active),
-                self.handle_deletion_result,
+                lambda confirmed, _target=target_run: self.handle_deletion_result(
+                    confirmed, _target
+                ),
             )
 
         elif event.button.id == "btn-prune-dry":
@@ -566,12 +574,12 @@ class ActionsPanel(Vertical):
             except ValueError as e:
                 log.clear()
                 log.write(f"Pruning failed: {e}")
-                self.app.notify(f"Invalid prune criteria: {e}", severity="error")
+                self.app.notify(f"Invalid prune criteria: {e}", severity="error", markup=False)
                 return
             except Exception as e:
                 log.clear()
                 log.write(f"Pruning failed: {e}")
-                self.app.notify(f"Prune failed: {e}", severity="error")
+                self.app.notify(f"Prune failed: {e}", severity="error", markup=False)
                 return
 
             if not candidates:
@@ -580,27 +588,68 @@ class ActionsPanel(Vertical):
                 self.app.notify("No runs match the cleanup criteria.", severity="information")
                 return
 
-            total_bytes = sum(_dir_size(r.run_dir) for r in candidates)
+            candidates_snapshot = list(candidates)
+            total_bytes = sum(_dir_size(r.run_dir) for r in candidates_snapshot)
             self.app.push_screen(
                 ConfirmBulkPruneModal(
-                    matched_count=len(candidates),
+                    matched_count=len(candidates_snapshot),
                     total_size_bytes=total_bytes,
                     older_than=older_val,
                     status_filter=status_val,
                 ),
-                self.handle_bulk_prune_confirm,
+                lambda confirmed, _snap=candidates_snapshot: self.handle_bulk_prune_confirm(
+                    confirmed, _snap
+                ),
             )
 
-    def handle_bulk_prune_confirm(self, confirmed: Optional[bool]) -> None:
+    def handle_bulk_prune_confirm(
+        self,
+        confirmed: Optional[bool],
+        candidates: Optional[List[RunInfo]] = None,
+    ) -> None:
         """Execute bulk prune only after explicit modal confirmation."""
-        if confirmed:
+        if not confirmed:
+            return
+        if candidates is None:
             self.run_bulk_prune(dry_run=False)
+            return
+
+        log = self.query_one("#cleanup-log-output", RichLog)
+        log.clear()
+        base_dir = _resolve_output_dir(self.output_dir)
+        deleted_dirs = set()
+        deleted_count = 0
+        skipped_count = 0
+
+        for run in candidates:
+            ok, reason = safe_delete_run_dir(run.run_dir, base_dir)
+            if ok:
+                deleted_dirs.add(run.run_dir)
+                deleted_count += 1
+                log.write(Text(f"Deleted: {run.run_dir.name}"))
+            else:
+                skipped_count += 1
+                detail = _format_delete_reason(run.run_dir, reason)
+                log.write(Text(f"Skipped {run.run_dir.name}: {detail}"))
+
+        if self.run_info is not None and self.run_info.run_dir in deleted_dirs:
+            self.display_run(None)
+
+        summary = (
+            f"Pruning complete: deleted {deleted_count} run(s), skipped {skipped_count}."
+            if skipped_count
+            else f"Pruning complete: deleted {deleted_count} run(s)."
+        )
+        log.write(Text(summary))
+        self.app.notify(summary, severity="information", markup=False)
+        self.app.post_message(_refresh_sidebar_message(self.app))
 
     def archive_selected_run(self) -> None:
         """Create zip archive in <output_dir>/archive/ and optionally delete original folder."""
         r = self.run_info
         if not r:
             return
+        base_dir = _resolve_output_dir(self.output_dir)
         try:
             if r.run_dir.is_symlink():
                 self.app.notify(
@@ -616,16 +665,25 @@ class ActionsPanel(Vertical):
                     markup=False,
                 )
                 return
+            resolved_run_dir = r.run_dir.resolve()
+            if resolved_run_dir.parent != base_dir.resolve():
+                self.app.notify(
+                    f"Archive failed: refusing to archive run directory outside output root ({r.run_dir.name}).",
+                    severity="error",
+                    markup=False,
+                )
+                return
         except OSError as e:
             self.app.notify(f"Archive failed: {e}", severity="error", markup=False)
             return
 
-        base_dir = _resolve_output_dir(self.output_dir)
         archive_dir = base_dir / "archive"
         raw_stem = str(r.run_id) if r.run_id not in (None, "") else r.run_dir.name
         safe_stem = re.sub(r"[^A-Za-z0-9._-]", "_", raw_stem).strip("._") or "run"
 
         try:
+            if archive_dir.is_symlink():
+                raise OSError("Archive directory must not be a symlink.")
             archive_dir.mkdir(parents=True, exist_ok=True)
             resolved_archive = archive_dir.resolve()
 
@@ -639,7 +697,11 @@ class ActionsPanel(Vertical):
                     else f"{safe_stem}-{suffix_idx}.zip"
                 )
                 candidate = archive_dir / candidate_name
-                if candidate.is_symlink() or candidate.exists():
+                if candidate.is_symlink():
+                    raise OSError(
+                        f"Refusing to overwrite symlinked archive path: {candidate.name}"
+                    )
+                if candidate.exists():
                     continue
                 resolved_candidate = candidate.resolve()
                 if resolved_candidate.parent != resolved_archive:
@@ -654,7 +716,6 @@ class ActionsPanel(Vertical):
                     f"Archive filename collision limit exceeded for {safe_stem!r}."
                 )
 
-            resolved_run_dir = r.run_dir.resolve()
             tmp_path = (
                 archive_dir
                 / f".{zip_path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
@@ -841,12 +902,17 @@ class ActionsPanel(Vertical):
                 markup=False,
             )
 
-    def handle_deletion_result(self, confirmed: Optional[bool]) -> None:
-        if not confirmed or not self.run_info:
+    def handle_deletion_result(
+        self,
+        confirmed: Optional[bool],
+        target_run: Optional[RunInfo] = None,
+    ) -> None:
+        run = target_run if target_run is not None else self.run_info
+        if not confirmed or not run:
             return
 
-        run_dir = self.run_info.run_dir
-        raw_run_id = self.run_info.run_id
+        run_dir = run.run_dir
+        raw_run_id = run.run_id
         label = (str(raw_run_id) if raw_run_id not in (None, "") else run_dir.name)[:8]
         base_dir = _resolve_output_dir(self.output_dir)
         ok, reason = safe_delete_run_dir(run_dir, base_dir)
@@ -856,7 +922,8 @@ class ActionsPanel(Vertical):
                 severity="information",
                 markup=False,
             )
-            self.display_run(None)
+            if self.run_info is not None and self.run_info.run_dir == run_dir:
+                self.display_run(None)
             self.app.post_message(_refresh_sidebar_message(self.app))
         else:
             detail = _format_delete_reason(run_dir, reason)
@@ -933,8 +1000,8 @@ class ActionsPanel(Vertical):
         except ValueError as e:
             if self.is_mounted and req_id == self._prune_request_id:
                 log.write(f"Pruning failed: {e}")
-                self.app.notify(f"Invalid prune criteria: {e}", severity="error")
+                self.app.notify(f"Invalid prune criteria: {e}", severity="error", markup=False)
         except Exception as e:
             if self.is_mounted and req_id == self._prune_request_id:
                 log.write(f"Pruning failed: {e}")
-                self.app.notify(f"Prune failed: {e}", severity="error")
+                self.app.notify(f"Prune failed: {e}", severity="error", markup=False)

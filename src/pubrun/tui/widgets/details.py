@@ -11,6 +11,7 @@ try:
     from textual.app import ComposeResult
     from textual.containers import ScrollableContainer, Vertical
     from textual.events import Key
+    from textual.message import Message
     from textual.widgets import DataTable, Input, Static, TabbedContent, TabPane
     from rich.markup import escape as rich_escape
     from rich.text import Text
@@ -19,6 +20,7 @@ except ImportError:
     Vertical = object  # type: ignore[assignment,misc]
     ScrollableContainer = object  # type: ignore[assignment,misc]
     Key = Any  # type: ignore[assignment,misc]
+    Message = object  # type: ignore[assignment,misc]
     Static = object  # type: ignore[assignment,misc]
     DataTable = object  # type: ignore[assignment,misc]
     TabbedContent = object  # type: ignore[assignment,misc]
@@ -423,6 +425,13 @@ def _format_data_files_lines(manifest: Any) -> List[str]:
 class RunDetailsView(Vertical):
     """Component to display all metadata groups for a single selected run."""
 
+    class RunFinalized(Message):
+        """Posted when a polled running run transitions to a non-running state."""
+
+        def __init__(self, run_info: RunInfo) -> None:
+            super().__init__()
+            self.run_info = run_info
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.run_info: Optional[RunInfo] = None
@@ -568,6 +577,7 @@ class RunDetailsView(Vertical):
             return
         if refreshed.status != STATUS_RUNNING:
             self.display_run(refreshed)
+            self.post_message(self.RunFinalized(refreshed))
         else:
             self.run_info = refreshed
             self.update_general_pane()

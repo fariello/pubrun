@@ -6,7 +6,10 @@ renders on the CLI, so the numbers are identical, and also surfaces populated
 ``events.jsonl`` has no samples.
 """
 from __future__ import annotations
+import json
 import math
+import os
+import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -16,6 +19,9 @@ from textual.widgets import Static
 from rich.text import Text
 
 from pubrun.status import RunInfo, _format_bytes
+
+MAX_EVENTS_BYTES = 2 * 1024 * 1024  # 2 MiB tail window (matches viewer.MAX_LOG_BYTES)
+_MAX_EVENT_LINE_BYTES = 262_144  # 256 KiB line cap (matches regression._MAX_EVENT_LINE_BYTES)
 
 
 def _as_finite_float(val: Any) -> Optional[float]:
@@ -106,6 +112,92 @@ def _format_manifest_resources_summary(resources: Any) -> List[str]:
     return lines
 
 
+def _read_bounded_resource_series(
+    events_path: Path,
+    max_bytes: int = MAX_EVENTS_BYTES,
+    max_line_bytes: int = _MAX_EVENT_LINE_BYTES,
+) -> Dict[str, List[Any]]:
+    """Read ``resource_sample`` records from at most the final ``max_bytes`` of ``events_path``.
+
+    Skips any single line exceeding ``max_line_bytes`` without buffering it into memory and
+    returns the same dictionary shape as ``pubrun.report.diagnostics.read_resource_series``.
+    """
+    out: Dict[str, List[Any]] = {
+        "timestamps": [],
+        "rss": [],
+        "cpu": [],
+        "tree_rss": [],
+        "tree_cpu": [],
+        "tree_rss_aligned": [],
+        "tree_cpu_aligned": [],
+    }
+    cap_bytes = max(1, int(max_bytes))
+    cap_line = max(1, int(max_line_bytes))
+    with open(events_path, "rb") as ef:
+        ef.seek(0, os.SEEK_END)
+        file_size = ef.tell()
+        start_pos = max(0, file_size - cap_bytes)
+        ef.seek(start_pos)
+        remaining = file_size - start_pos
+
+        if start_pos > 0:
+            # Discard the potentially partial leading line within the remaining byte budget.
+            while remaining > 0:
+                chunk = ef.readline(min(cap_line + 1, remaining))
+                if not chunk:
+                    remaining = 0
+                    break
+                remaining -= len(chunk)
+                if chunk.endswith(b"\n"):
+                    break
+
+        while remaining > 0:
+            raw = ef.readline(min(cap_line + 1, remaining))
+            if not raw:
+                break
+            remaining -= len(raw)
+            if len(raw) > cap_line:
+                if not raw.endswith(b"\n"):
+                    while remaining > 0:
+                        more = ef.readline(min(cap_line, remaining))
+                        if not more:
+                            remaining = 0
+                            break
+                        remaining -= len(more)
+                        if more.endswith(b"\n"):
+                            break
+                continue
+            line = raw.decode("utf-8", errors="replace")
+            if '"resource_sample"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+                if not isinstance(event, dict) or event.get("type") != "resource_sample":
+                    continue
+                payload = event.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                ts = _as_finite_float(event.get("timestamp_utc"))
+                rss = _as_finite_float(payload.get("rss_bytes"))
+                cpu = _as_finite_float(payload.get("cpu_percent"))
+                if ts is None or rss is None or cpu is None:
+                    continue
+                out["timestamps"].append(ts)
+                out["rss"].append(rss)
+                out["cpu"].append(cpu)
+                tree_rss = _as_finite_float(payload.get("tree_rss_bytes"))
+                out["tree_rss_aligned"].append(tree_rss)
+                if tree_rss is not None:
+                    out["tree_rss"].append(tree_rss)
+                tree_cpu = _as_finite_float(payload.get("tree_cpu_percent"))
+                out["tree_cpu_aligned"].append(tree_cpu)
+                if tree_cpu is not None:
+                    out["tree_cpu"].append(tree_cpu)
+            except Exception:
+                continue
+    return out
+
+
 class RunResourcesView(Vertical):
     """Displays CPU/memory usage (summary + sparklines) for the selected run."""
 
@@ -115,7 +207,11 @@ class RunResourcesView(Vertical):
 
     def compose(self) -> ComposeResult:
         yield ScrollableContainer(
-            Static(Text("Select a run to view its CPU and memory usage."), id="resources-body")
+            Static(
+                Text("Select a run to view its CPU and memory usage."),
+                id="resources-body",
+                markup=False,
+            )
         )
 
     def clear(self) -> None:
@@ -135,41 +231,79 @@ class RunResourcesView(Vertical):
         try:
             from pubrun.report.diagnostics import format_resource_digest, read_resource_series
 
-            events = Path(run_info.run_dir) / "events.jsonl"
+            run_dir = Path(run_info.run_dir)
+            events = run_dir / "events.jsonl"
             series: Optional[Dict[str, Any]] = None
             has_samples = False
-            if events.exists():
-                series = read_resource_series(events)
+            truncated = False
+            file_size = 0
+
+            # Check symlink BEFORE exists() so both valid and dangling symlinks are caught.
+            if events.is_symlink():
+                body.update(Text("Refusing to read symlinked events.jsonl."))
+                return
+
+            events_present = events.exists()
+            if events_present:
+                st = events.lstat()
+                if not stat.S_ISREG(st.st_mode):
+                    body.update(Text("Refusing to read non-regular events.jsonl."))
+                    return
+                if events.resolve().parent != run_dir.resolve():
+                    body.update(
+                        Text("Refusing to read events.jsonl outside the run directory.")
+                    )
+                    return
+
+                file_size = st.st_size
+                if file_size <= MAX_EVENTS_BYTES:
+                    series = read_resource_series(events)
+                else:
+                    series = _read_bounded_resource_series(
+                        events,
+                        max_bytes=MAX_EVENTS_BYTES,
+                        max_line_bytes=_MAX_EVENT_LINE_BYTES,
+                    )
+                    truncated = True
                 has_samples = bool(series and series.get("timestamps"))
 
             manifest = run_info.manifest if run_info.manifest is not None else run_info.load_manifest()
             resources = manifest.get("resources") if isinstance(manifest, dict) else None
             summary_lines = _format_manifest_resources_summary(resources)
 
+            truncation_prefix = (
+                f"[Truncated: showing resource samples from final {_format_bytes(MAX_EVENTS_BYTES)} "
+                f"of {_format_bytes(file_size)} events.jsonl]\n"
+                if truncated
+                else ""
+            )
+
             if has_samples and series is not None:
                 digest = format_resource_digest(series)
                 if summary_lines:
                     body.update(
                         Text(
-                            digest
+                            truncation_prefix
+                            + digest
                             + "\n\nManifest Resource Summary:\n"
                             + "\n".join(summary_lines)
                         )
                     )
                 else:
-                    body.update(Text(digest))
+                    body.update(Text(truncation_prefix + digest))
                 return
 
             if summary_lines:
                 body.update(
                     Text(
-                        "Manifest Resource Summary (no per-sample timeline in events.jsonl):\n"
+                        truncation_prefix
+                        + "Manifest Resource Summary (no per-sample timeline in events.jsonl):\n"
                         + "\n".join(summary_lines)
                     )
                 )
                 return
 
-            if not events.exists():
+            if not events_present:
                 body.update(
                     Text(
                         "No resource samples recorded for this run "
@@ -177,6 +311,8 @@ class RunResourcesView(Vertical):
                     )
                 )
             else:
-                body.update(Text(format_resource_digest(series or {"timestamps": []})))
+                body.update(
+                    Text(truncation_prefix + format_resource_digest(series or {"timestamps": []}))
+                )
         except Exception as e:  # a rendering hiccup must never crash the TUI
             body.update(Text(f"Could not render resource usage: {type(e).__name__}: {e}"))

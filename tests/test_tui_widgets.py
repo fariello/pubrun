@@ -1846,9 +1846,17 @@ class TestBulkPruneConfirmationAndStderr:
             assert not isinstance(app.screen, ConfirmBulkPruneModal)
             assert any("No runs match" in msg for msg, _ in notes)
 
-            # 3. Valid criteria opens modal with exact count & disk size; cancel deletes nothing.
+            # 3. Valid criteria: dry-run preview captures clean_runs stderr cleanly without bleeding out.
             panel.query_one("#input-clean-older", Input).value = "7d"
             await pilot.pause()
+            panel.query_one("#btn-prune-dry", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            dry_log_text = "\n".join(_log_lines(panel.query_one("#cleanup-log-output", RichLog)))
+            assert "Simulated stderr warning from clean_runs" in dry_log_text
+            assert old1.exists() and old2.exists() and recent.exists()
+
+            # 4. Execute prune opens modal with exact count & disk size; cancel deletes nothing.
             panel.query_one("#btn-prune-execute", Button).press()
             modal = await _wait_for_modal(
                 app, pilot, ConfirmBulkPruneModal, "#btn-cancel-bulk-prune"
@@ -1863,7 +1871,7 @@ class TestBulkPruneConfirmationAndStderr:
             assert not isinstance(app.screen, ConfirmBulkPruneModal)
             assert old1.exists() and old2.exists() and recent.exists()
 
-            # 4. Re-open and confirm -> requires typing 'yes', deletes old1/old2, keeps recent, captures stderr cleanly.
+            # 5. Re-open and confirm -> requires typing 'yes', deletes only the confirmed candidates (old1/old2), keeps recent.
             panel.query_one("#btn-prune-execute", Button).press()
             confirm_modal = await _wait_for_modal(
                 app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
@@ -1881,7 +1889,9 @@ class TestBulkPruneConfirmationAndStderr:
             assert not old2.exists()
             assert recent.exists()
             log_text = "\n".join(_log_lines(panel.query_one("#cleanup-log-output", RichLog)))
-            assert "Simulated stderr warning from clean_runs" in log_text
+            assert "Deleted: pubrun-prun0001" in log_text
+            assert "Deleted: pubrun-prun0002" in log_text
+            assert "Pruning complete: deleted 2 run(s)." in log_text
 
         _run_app(runs, _body, monkeypatch)
         # No raw stderr bled outside the TUI.
@@ -2050,9 +2060,23 @@ class TestSafeDeleteGuardsAndLabels:
                 assert panel.run_info is unsafe_info
                 assert unsafe_info.run_dir.exists()
 
-            # Verify archive_selected_run(delete_raw=True) also enforces safe_delete_run_dir after confirmation.
+            # Verify archive_selected_run(delete_raw=True) refuses symlink and out-of-root
+            # directories upfront without creating any archive, while remote/active locks
+            # fail at safe_delete_run_dir after confirmation.
             panel.query_one("#check-delete-raw", Checkbox).value = True
-            for unsafe_info in (outside_info, remote_info, active_info):
+            for upfront_unsafe in (sym_info, outside_info):
+                panel.display_run(upfront_unsafe)
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                assert not isinstance(app.screen, ConfirmDeleteModal)
+                assert any(sev == "error" and msg.startswith("Archive failed: ") for msg, sev in notes)
+                assert upfront_unsafe.run_dir.exists()
+            archive_dir = runs / "archive"
+            assert not archive_dir.exists() or list(archive_dir.glob("*.zip")) == []
+
+            for unsafe_info in (remote_info, active_info):
                 panel.display_run(unsafe_info)
                 await pilot.pause()
                 notes.clear()

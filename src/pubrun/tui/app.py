@@ -235,6 +235,25 @@ class PubrunTUIApp(App):
         """Handle custom RefreshSidebar messages sent from widgets."""
         self.action_refresh_all()
 
+    @on(RunDetailsView.RunFinalized)
+    def on_run_finalized(self, event: RunDetailsView.RunFinalized) -> None:
+        """Synchronize sidebar, diff dropdowns, and other tabs when a running run finishes."""
+        if (
+            self.selected_run_info is not None
+            and self.selected_run_info.run_dir != event.run_info.run_dir
+        ):
+            return
+
+        sidebar = self.query_one("#sidebar", RunsSidebar)
+        sidebar.load_runs()
+        self.query_one("#diff-view", DiffView).populate_dropdowns(sidebar.all_runs)
+
+        self.selected_run_info = event.run_info
+        self._dirty_tabs = set(_LAZY_RUN_TABS - {"tab-details"})
+        active_tab = self.query_one("#workspace-tabs", TabbedContent).active
+        if active_tab in self._dirty_tabs:
+            self._render_tab(active_tab)
+
     @on(TabbedContent.TabActivated)
     def on_workspace_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         """Lazily render a workspace tab when the user activates it."""

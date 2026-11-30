@@ -30,6 +30,29 @@ def _log_sort_key(path: Path) -> Tuple[int, str, str]:
     return (_LOG_PRIORITY.get(path.name, 3), path.name.lower(), path.name)
 
 
+def _scan_log_files(run_dir: Path) -> List[Path]:
+    """Scan ``run_dir`` for regular log files (.log, .jsonl, .txt), rejecting symlinks/escapes."""
+    found: List[Path] = []
+    if not run_dir.exists():
+        return found
+    try:
+        resolved_run_dir = run_dir.resolve()
+        for entry in run_dir.iterdir():
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if entry.suffix not in (".log", ".jsonl", ".txt"):
+                continue
+            try:
+                entry.resolve().relative_to(resolved_run_dir)
+            except (OSError, ValueError):
+                continue
+            found.append(entry)
+    except OSError:
+        pass
+    found.sort(key=_log_sort_key)
+    return found
+
+
 def _read_bounded_tail(
     path: Path,
     max_bytes: int = MAX_LOG_BYTES,
@@ -115,24 +138,7 @@ class LogViewer(Vertical):
                 select_widget.value = _SELECT_EMPTY_VALUE
             return
 
-        # Scan for log files (.log, .jsonl, .txt) and sort deterministically.
-        # Reject symlinks and any target resolving outside run_dir.
-        try:
-            resolved_run_dir = run_dir.resolve()
-            for entry in run_dir.iterdir():
-                if entry.is_symlink() or not entry.is_file():
-                    continue
-                if entry.suffix not in (".log", ".jsonl", ".txt"):
-                    continue
-                try:
-                    entry.resolve().relative_to(resolved_run_dir)
-                except (OSError, ValueError):
-                    continue
-                self.log_files.append(entry)
-        except OSError:
-            pass
-
-        self.log_files.sort(key=_log_sort_key)
+        self.log_files = _scan_log_files(run_dir)
 
         if not self.log_files:
             with select_widget.prevent(Select.Changed):
@@ -197,6 +203,45 @@ class LogViewer(Vertical):
             if not _is_select_empty(select_widget.value) and select_widget.value:
                 self.load_log_file(str(select_widget.value))
         elif event.button.id == "btn-refresh-log":
+            if self.run_dir is None:
+                return
             select_widget = self.query_one("#select-log-file", Select)
-            if not _is_select_empty(select_widget.value) and select_widget.value:
-                self.load_log_file(str(select_widget.value))
+            log_content = self.query_one("#log-content-area", RichLog)
+            had_logs = bool(self.log_files)
+            prev_val = select_widget.value
+            prev_empty = _is_select_empty(prev_val)
+
+            self.log_files = _scan_log_files(self.run_dir)
+
+            if not self.log_files:
+                with select_widget.prevent(Select.Changed):
+                    select_widget.set_options([])
+                    select_widget.value = _SELECT_EMPTY_VALUE
+                log_content.clear()
+                log_content.write("No log files found in this run directory.")
+                log_content.write(
+                    'Tip: Enable console capture via [console].capture_mode = "standard" '
+                    "in .pubrun.toml or `import pubrun.full`."
+                )
+                return
+
+            options = [(Text(f.name), str(f)) for f in self.log_files]
+            available_vals = {opt[1] for opt in options}
+            prev_str = None if prev_empty else str(prev_val)
+
+            if prev_str is not None and prev_str in available_vals:
+                target_val: Any = prev_str
+                should_load = True
+            elif prev_empty and had_logs:
+                target_val = _SELECT_EMPTY_VALUE
+                should_load = False
+            else:
+                target_val = str(self.log_files[0])
+                should_load = True
+
+            with select_widget.prevent(Select.Changed):
+                select_widget.set_options(options)
+                select_widget.value = target_val
+
+            if should_load:
+                self.load_log_file(str(target_val))
