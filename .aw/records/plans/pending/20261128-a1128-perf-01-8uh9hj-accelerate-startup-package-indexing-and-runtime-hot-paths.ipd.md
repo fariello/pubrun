@@ -153,6 +153,7 @@ The assessment measured these at commit `43ca5b7f503e` on the author's machine. 
   - Carrier: 6i97se
 - Dropping deep event payloads with a warning instead of raising `RecursionError` to host code is owned by sibling `8g5pa9` E-03. E-03 here only keeps today's behavior for deep payloads.
   - Carrier: 8g5pa9
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-edge-01-8g5pa9-harden-runtime-lifecycle-signals-events-and-exec-wrapper-edg.ipd.md
 - The `-1` failure return of the Linux tree helpers is changed by sibling `kvwplo`. E-05 keeps whatever return contract is current when it runs.
   - Carrier: kvwplo
 - Fixing hashing and byte counting in `hash_file_checked` and `_inspect_local_target` (`BUG-09`, `BUG-13`) is owned by sibling `ohej4n`.
