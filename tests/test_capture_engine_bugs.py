@@ -1356,6 +1356,31 @@ class TestThreadScopedFinalizationLock:
             signals_mod._finalizing_thread_ident = orig_tid
             signals_mod._finalizing_pid = orig_pid
 
+    def test_worker_never_sees_torn_finalization_state_on_entry_or_exit(self, monkeypatch):
+        import pubrun.capture.signals as signals_mod
+        import pubrun.tracker as tracker_mod
+
+        monkeypatch.setattr(tracker_mod, "_active_run", None)
+        stop = threading.Event()
+        false_positives = [0]
+
+        def poller():
+            while not stop.is_set():
+                if signals_mod.in_signal_finalization():
+                    false_positives[0] += 1
+
+        t = threading.Thread(target=poller, daemon=True)
+        t.start()
+        try:
+            for _ in range(15000):
+                signals_mod._finalize_active_run()
+        finally:
+            stop.set()
+            t.join(timeout=5)
+            assert not t.is_alive()
+
+        assert false_positives[0] == 0
+
 
 class TestConsoleNoneStreams:
     """BUG-12: TqdmSafeTee and ConsoleInterceptor handle sys.stdout/sys.stderr == None."""

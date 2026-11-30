@@ -52,6 +52,7 @@ for _sig_name in ("SIGTERM", "SIGHUP", "SIGUSR1", "SIGUSR2"):
 _finalizing_active_run: bool = False
 _finalizing_thread_ident: Optional[int] = None
 _finalizing_pid: Optional[int] = None
+_finalizing_generation: int = 0
 # Lock object ids that already timed out during the current signal finalization;
 # subsequent acquires for the same lock only try a non-blocking acquire.
 _timed_out_locks: Set[int] = set()
@@ -59,11 +60,12 @@ _timed_out_locks: Set[int] = set()
 
 def _reset_finalization_state_in_child() -> None:
     """Reset inherited signal-finalization latch state in a POSIX forked child."""
-    global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid
+    global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid, _finalizing_generation
+    _finalizing_active_run = False
+    _finalizing_generation += 1
     _timed_out_locks.clear()
     _finalizing_thread_ident = None
     _finalizing_pid = None
-    _finalizing_active_run = False
 
 
 _register_at_fork = getattr(os, "register_at_fork", None)
@@ -73,12 +75,17 @@ if _register_at_fork is not None:
 
 def in_signal_finalization() -> bool:
     """Return True while the current thread is finalizing a lethal signal."""
+    gen = _finalizing_generation
     if not _finalizing_active_run:
         return False
-    if _finalizing_pid not in (None, os.getpid()):
+    pid = _finalizing_pid
+    tid = _finalizing_thread_ident
+    if not _finalizing_active_run or _finalizing_generation != gen:
         return False
-    if _finalizing_thread_ident is not None:
-        return threading.get_ident() == _finalizing_thread_ident
+    if pid not in (None, os.getpid()):
+        return False
+    if tid is not None:
+        return threading.get_ident() == tid
     return True
 
 
@@ -148,13 +155,14 @@ def _finalize_active_run() -> None:
     avoid circular imports. A nested call made while a finalization is already
     in progress returns without writing.
     """
-    global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid
+    global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid, _finalizing_generation
     pid = os.getpid()
     if _finalizing_active_run and _finalizing_pid in (None, pid):
         return
-    _finalizing_active_run = True
     _finalizing_thread_ident = threading.get_ident()
     _finalizing_pid = pid
+    _finalizing_generation += 1
+    _finalizing_active_run = True
     try:
         from pubrun.tracker import get_current_run
         run = get_current_run()
@@ -168,10 +176,11 @@ def _finalize_active_run() -> None:
     except Exception:
         pass  # Best-effort: never crash during signal handling
     finally:
+        _finalizing_active_run = False
+        _finalizing_generation += 1
         _timed_out_locks.clear()
         _finalizing_thread_ident = None
         _finalizing_pid = None
-        _finalizing_active_run = False
 
 
 class SignalExitCapture:
