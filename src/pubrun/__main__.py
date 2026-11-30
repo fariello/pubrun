@@ -1666,11 +1666,16 @@ def _run_report(
             try:
                 from pubrun.report.crash_diag import diagnose_run, format_crash_banner
 
+                diag_run_status = (
+                    run_info.status
+                    if (run_info is not None and isinstance(run_info.status, str) and run_info.status)
+                    else "crashed"
+                )
                 diag = diagnose_run(
                     run_dir_path,
                     manifest=None,
                     lock_data=(run_info.lock_data if run_info else None),
-                    run_status="crashed",
+                    run_status=diag_run_status,
                 )
                 run_ref = (
                     run_info.run_id
@@ -1728,14 +1733,63 @@ def _run_report(
 
             use_color = _out.use_color(sys.stderr)
             bold = "\033[1m" if use_color else ""
+            green = "\033[92m" if use_color else ""
             red = "\033[91m" if use_color else ""
             yellow = "\033[93m" if use_color else ""
             rst = "\033[0m" if use_color else ""
 
             if status == "running":
                 print(f"Status: {bold}{yellow}STILL RUNNING{rst}\n", file=sys.stderr)
+            elif getattr(run_info, "reconciled", False):
+                if status == "completed":
+                    st_color = green
+                elif status == "interrupted":
+                    st_color = yellow
+                else:
+                    st_color = red
+                print(f"Status: {bold}{st_color}{status.upper()} (reconciled){rst}", file=sys.stderr)
+                from pubrun.status import _sanitize_terminal_text
+
+                rec = getattr(run_info, "reconciliation", None)
+                rec_dict = rec if isinstance(rec, dict) else {}
+                rec_adapter = _sanitize_terminal_text(
+                    rec_dict.get("adapter")
+                    if isinstance(rec_dict.get("adapter"), str)
+                    else getattr(run_info, "reconciliation_adapter", None)
+                )
+                rec_reason = _sanitize_terminal_text(
+                    rec_dict.get("reason")
+                    if isinstance(rec_dict.get("reason"), str)
+                    else getattr(run_info, "reconciliation_reason", None)
+                )
+                rec_conf = _sanitize_terminal_text(
+                    rec_dict.get("confidence") if isinstance(rec_dict.get("confidence"), str) else None
+                )
+                rec_detail = _sanitize_terminal_text(
+                    rec_dict.get("detail") if isinstance(rec_dict.get("detail"), str) else None
+                )
+                rec_parts: List[str] = []
+                if rec_adapter:
+                    rec_parts.append(f"adapter={rec_adapter}")
+                if rec_reason:
+                    rec_parts.append(f"reason={rec_reason}")
+                if rec_conf:
+                    rec_parts.append(f"confidence={rec_conf}")
+                if rec_parts:
+                    print(f"Reconciled: {', '.join(rec_parts)}", file=sys.stderr)
+                if rec_detail:
+                    print(f"  Detail: {rec_detail}", file=sys.stderr)
+                print("", file=sys.stderr)
+                if status != "completed":
+                    _emit_lock_only_crash_banner()
+                from pubrun.status import (
+                    can_safely_auto_close_crashed_run,
+                    close_out_crashed_run,
+                )
+                if can_safely_auto_close_crashed_run(run_dir_path, run_info.lock_data):
+                    close_out_crashed_run(run_dir_path, run_info.lock_data)
             else:
-                print(f"Status: {bold}{red}CRASHED{rst}\n", file=sys.stderr)
+                print(f"Status: {bold}{red}{status.upper()}{rst}\n", file=sys.stderr)
                 _emit_lock_only_crash_banner()
                 from pubrun.status import (
                     can_safely_auto_close_crashed_run,
@@ -2218,28 +2272,114 @@ def _run_inspect(
             _print_error(f"Run '{crashed_run_dir.name}' is still running or crashed (no manifest.json yet).")
             sys.exit(1)
 
+        effective_lock_status = (
+            crashed_run_info.status
+            if (
+                crashed_run_info is not None
+                and isinstance(crashed_run_info.status, str)
+                and crashed_run_info.status
+            )
+            else "crashed"
+        )
         crash_diagnosis = diagnose_run(
             crashed_run_dir,
             manifest=None,
             lock_data=(crashed_run_info.lock_data if crashed_run_info else None),
-            run_status="crashed",
+            run_status=effective_lock_status,
         )
         top_cause = crash_diagnosis.get("top_cause") if isinstance(crash_diagnosis, dict) else None
         raw_sugs = top_cause.get("suggestions") if isinstance(top_cause, dict) else None
         diag_sugs = [
             s for s in (raw_sugs or []) if isinstance(s, str) and s.strip()
         ]
-        default_next = (
-            "Review the crash root-cause diagnosis and run logs, then re-run once the failure is resolved."
+        is_reconciled = bool(
+            crashed_run_info is not None and getattr(crashed_run_info, "reconciled", False)
         )
+        finding_details: Dict[str, Any] = {
+            "run_dir": crashed_run_dir.name,
+        }
+        rec_adapter = ""
+        rec_reason = ""
+        if is_reconciled:
+            from pubrun.status import _sanitize_terminal_text
+
+            rec_adapter = _sanitize_terminal_text(
+                getattr(crashed_run_info, "reconciliation_adapter", None)
+            )
+            rec_reason = _sanitize_terminal_text(
+                getattr(crashed_run_info, "reconciliation_reason", None)
+            )
+            finding_details.update(
+                {
+                    "reconciled": True,
+                    "reconciliation_status": effective_lock_status,
+                    "reconciliation_adapter": rec_adapter or None,
+                    "reconciliation_reason": rec_reason or None,
+                }
+            )
+
+        if effective_lock_status == "completed":
+            default_next = (
+                "Inspect run logs and reconciliation metadata before relying on this unfinalized run."
+            )
+            if is_reconciled:
+                adapter_note = f" via {rec_adapter}" if rec_adapter else ""
+                summary_text = (
+                    f"Run '{crashed_run_dir.name}' did not write manifest.json "
+                    f"(out-of-band reconciliation reported 'completed'{adapter_note}); "
+                    "reproducibility evidence could not be fully assessed."
+                )
+                finding_msg = (
+                    f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json); "
+                    f"out-of-band reconciliation reported 'completed'{adapter_note}, "
+                    "so full provenance could not be assessed."
+                )
+            else:
+                summary_text = (
+                    f"Run '{crashed_run_dir.name}' completed without writing manifest.json; "
+                    "reproducibility evidence could not be fully assessed."
+                )
+                finding_msg = (
+                    f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json); "
+                    "full provenance could not be assessed."
+                )
+        elif effective_lock_status in ("failed", "interrupted"):
+            default_next = (
+                "Review the crash root-cause diagnosis and run logs, then re-run once the failure is resolved."
+            )
+            summary_text = (
+                f"Run '{crashed_run_dir.name}' ended with status '{effective_lock_status}' "
+                "before writing manifest.json; reproducibility evidence could not be fully assessed."
+            )
+            finding_msg = (
+                f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json; "
+                f"status '{effective_lock_status}'); only lock, reconciliation, log, and event "
+                "crash diagnostics are available."
+                if is_reconciled
+                else (
+                    f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json; "
+                    f"status '{effective_lock_status}'); only lock, log, and event "
+                    "crash diagnostics are available."
+                )
+            )
+        else:
+            default_next = (
+                "Review the crash root-cause diagnosis and run logs, then re-run once the failure is resolved."
+            )
+            summary_text = (
+                f"Run '{crashed_run_dir.name}' crashed before writing manifest.json; "
+                "reproducibility evidence could not be fully assessed."
+            )
+            finding_msg = (
+                f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json); "
+                "only lock, log, and event crash diagnostics are available."
+            )
+
         next_actions = diag_sugs if diag_sugs else [default_next]
         assessment: Dict[str, Any] = {
             "schema_version": "1.0",
             "mode": "preflight" if preflight else "manifest",
-            "summary": (
-                f"Run '{crashed_run_dir.name}' crashed before writing manifest.json; "
-                "reproducibility evidence could not be fully assessed."
-            ),
+            "summary": summary_text,
             "next_action": next_actions[0],
             "next_actions": next_actions,
             "disclaimer": NON_GUARANTEE_DISCLAIMER,
@@ -2248,16 +2388,13 @@ def _run_inspect(
                 {
                     "severity": "warn",
                     "code": "run_not_finalized",
-                    "message": (
-                        f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json); "
-                        "only lock, log, and event crash diagnostics are available."
-                    ),
+                    "message": finding_msg,
                     "suggestion": default_next,
                     "category": "capture_completeness",
                     "evidence_status": "unavailable",
                     "impact": "material",
                     "comparison": None,
-                    "details": {"run_dir": crashed_run_dir.name},
+                    "details": finding_details,
                 }
             ],
             "parent_metadata": None,

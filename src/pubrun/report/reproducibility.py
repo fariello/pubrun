@@ -130,6 +130,7 @@ _CORE_MANIFEST_SECTIONS: Tuple[str, ...] = (
 _NON_COMPLETED_OUTCOMES = frozenset(
     ("running", "failed", "interrupted", "crashed", "partial", "ghost", "unknown")
 )
+_FINALIZED_MANIFEST_OUTCOMES = frozenset(("completed", "failed", "interrupted", "ghost"))
 
 _CATEGORY_STATUS_LABELS: Dict[str, Tuple[str, str]] = {
     "adequate": ("ADEQUATE", "32"),
@@ -1398,19 +1399,66 @@ def _assess_capture_completeness(
                 sig_sec = manifest.get("signals")
                 if isinstance(sig_sec, dict):
                     exit_code_val = sig_sec.get("exit_code")
+
+            rec: Optional[Dict[str, Any]] = None
+            if manifest_path and outcome not in _FINALIZED_MANIFEST_OUTCOMES:
+                try:
+                    from pubrun.status import (
+                        _load_reconciliation_sidecar,
+                        _sanitize_terminal_text,
+                    )
+
+                    rec = _load_reconciliation_sidecar(Path(manifest_path).parent)
+                except Exception:
+                    rec = None
+
+            if rec is not None:
+                rec_status = _sanitize_terminal_text(rec.get("status"))
+                rec_adapter = _sanitize_terminal_text(rec.get("adapter"))
+                rec_reason = _sanitize_terminal_text(rec.get("reason"))
+                if exit_code_val is None:
+                    raw_rec_exit = rec.get("exit_code")
+                    if isinstance(raw_rec_exit, int) and not isinstance(raw_rec_exit, bool):
+                        exit_code_val = raw_rec_exit
+                exit_part = f", exit_code={exit_code_val}" if exit_code_val is not None else ""
+                if rec_status == "completed":
+                    msg = (
+                        f"manifest.json was never finalized (manifest outcome is '{outcome}'), "
+                        f"although out-of-band reconciliation ({rec_adapter}, reason={rec_reason}{exit_part}) "
+                        f"reported 'completed'; finalization provenance may be incomplete."
+                    )
+                else:
+                    msg = (
+                        f"Run ended with reconciled status '{rec_status}' "
+                        f"(adapter={rec_adapter}, reason={rec_reason}{exit_part}; "
+                        f"manifest.json was never finalized); outputs and provenance may be incomplete."
+                    )
+                details_dict: Dict[str, Any] = {
+                    "outcome": rec_status,
+                    "manifest_outcome": outcome,
+                    "exit_code": exit_code_val,
+                    "reconciled": True,
+                    "reconciliation_status": rec_status,
+                    "reconciliation_reason": rec_reason,
+                    "reconciliation_adapter": rec_adapter,
+                }
+            else:
+                msg = f"Run outcome is '{outcome}' rather than 'completed'; outputs and provenance may be incomplete."
+                details_dict = {
+                    "outcome": outcome,
+                    "exit_code": exit_code_val,
+                }
+
             findings.append(
                 _make_finding(
                     WARN,
                     "run_outcome_incomplete",
-                    f"Run outcome is '{outcome}' rather than 'completed'; outputs and provenance may be incomplete.",
+                    msg,
                     "Inspect run logs and errors before relying on or reproducing this run.",
                     category="capture_completeness",
                     evidence_status="observed",
                     impact="material",
-                    details={
-                        "outcome": outcome,
-                        "exit_code": exit_code_val,
-                    },
+                    details=details_dict,
                 )
             )
 

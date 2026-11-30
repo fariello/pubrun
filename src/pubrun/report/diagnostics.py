@@ -35,6 +35,47 @@ _MAX_DIAGNOSTIC_DETAIL_LEN = 160
 _MAX_DISPLAYED_CAPTURE_ERRORS = 10
 _MAX_CHART_WIDTH = 1000
 _MAX_CHART_HEIGHT = 200
+_FINALIZED_MANIFEST_OUTCOMES = frozenset(("completed", "failed", "interrupted", "ghost"))
+
+
+def _load_unfinalized_reconciliation(
+    run_dir: Path,
+    manifest: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Lazily load ``reconciliation.json`` via ``pubrun.status`` only when manifest is unfinalized."""
+    status_sec = _as_dict(manifest.get("status"))
+    raw_outcome = status_sec.get("outcome")
+    if isinstance(raw_outcome, str) and raw_outcome.strip().lower() in _FINALIZED_MANIFEST_OUTCOMES:
+        return None
+    try:
+        from pubrun.status import _load_reconciliation_sidecar
+
+        return _load_reconciliation_sidecar(run_dir)
+    except Exception:
+        return None
+
+
+def _build_reconciliation_summary(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Build a bounded, RFC 8259 JSON-safe 7-key summary matching ``_serialize_run_info``."""
+
+    def _opt_str(key: str, max_len: int, *, allow_empty: bool = False) -> Optional[str]:
+        val = rec.get(key)
+        if not isinstance(val, str):
+            return None
+        cleaned = _sanitize_inline(val, max_len=max_len)
+        if not cleaned and not allow_empty:
+            return None
+        return cleaned
+
+    return {
+        "adapter": _opt_str("adapter", 64),
+        "status": _opt_str("status", 32),
+        "reason": _opt_str("reason", 64),
+        "confidence": _opt_str("confidence", 32),
+        "reconciled_at_utc": _as_finite_float(rec.get("reconciled_at_utc")),
+        "detail": _opt_str("detail", 500, allow_empty=True),
+        "sidecar": "reconciliation.json",
+    }
 
 
 def _is_finite_number(val: Any) -> bool:
@@ -985,19 +1026,35 @@ def print_report(
 
     signals_data = _as_dict(manifest.get("signals"))
     exit_code = signals_data.get("exit_code")
+    if exit_code is None:
+        exit_code = status.get("exit_code")
     exit_exception = signals_data.get("exit_exception")
     signals_received = _as_dict_list(signals_data.get("signals_received"))
+
+    reconciliation = _load_unfinalized_reconciliation(Path(manifest_path).parent, manifest)
 
     # Colorize outcome
     raw_outcome = status.get("outcome")
     outcome = str(raw_outcome) if raw_outcome not in (None, "") else "unknown"
+    display_outcome = outcome
+    reconciled_suffix = ""
+    if reconciliation is not None:
+        rec_status = _sanitize_inline(reconciliation.get("status"), max_len=32) if isinstance(reconciliation.get("status"), str) else ""
+        if rec_status:
+            display_outcome = rec_status
+            reconciled_suffix = " (reconciled)"
+        if exit_code is None:
+            raw_rec_exit = reconciliation.get("exit_code")
+            if isinstance(raw_rec_exit, int) and not isinstance(raw_rec_exit, bool):
+                exit_code = raw_rec_exit
+
     out_color = ""
     if use_color:
-        if outcome == "completed":
+        if display_outcome == "completed":
             out_color = Colors.GREEN
-        elif outcome in ("failed", "crashed"):
+        elif display_outcome in ("failed", "crashed"):
             out_color = Colors.RED
-        elif outcome == "interrupted":
+        elif display_outcome == "interrupted":
             out_color = Colors.YELLOW
 
     from pubrun.status import _as_float, _format_duration_detail, classify_timing_semantics
@@ -1022,7 +1079,44 @@ def print_report(
         if clean_label:
             print(f"{cyan}Label{rst}       : {clean_label}", file=stream)
     print(f"{cyan}{ep_label}{rst}{ep_pad}: {ep_value}", file=stream)
-    print(f"{cyan}Status{rst}      : {out_color}{outcome}{rst}{exit_str}", file=stream)
+    print(f"{cyan}Status{rst}      : {out_color}{display_outcome}{reconciled_suffix}{rst}{exit_str}", file=stream)
+    if reconciliation is not None:
+        rec_adapter = (
+            _sanitize_inline(reconciliation.get("adapter"), max_len=64)
+            if isinstance(reconciliation.get("adapter"), str)
+            else ""
+        )
+        rec_reason = (
+            _sanitize_inline(reconciliation.get("reason"), max_len=64)
+            if isinstance(reconciliation.get("reason"), str)
+            else ""
+        )
+        rec_conf = (
+            _sanitize_inline(reconciliation.get("confidence"), max_len=32)
+            if isinstance(reconciliation.get("confidence"), str)
+            else ""
+        )
+        rec_ts_val = _as_float(reconciliation.get("reconciled_at_utc"))
+        rec_ts = _format_report_timestamp(rec_ts_val, utc=utc) if rec_ts_val is not None else ""
+        rec_detail = (
+            _sanitize_inline(reconciliation.get("detail"), max_len=200)
+            if isinstance(reconciliation.get("detail"), str)
+            else ""
+        )
+        rec_parts: List[str] = []
+        if rec_adapter:
+            rec_parts.append(rec_adapter)
+        if rec_reason:
+            rec_parts.append(f"reason={rec_reason}")
+        if rec_conf:
+            rec_parts.append(f"confidence={rec_conf}")
+        if rec_ts and rec_ts != "unknown":
+            rec_parts.append(f"at {rec_ts}")
+        rec_line = ", ".join(rec_parts)
+        if rec_detail:
+            rec_line = f"{rec_line} ({rec_detail})" if rec_line else rec_detail
+        if rec_line:
+            print(f"{cyan}Reconciled{rst}  : {rec_line}", file=stream)
     if exit_exception:
         print(f"{cyan}Exception{rst}   : {red}{exit_exception}{rst}", file=stream)
     if signals_received:
@@ -2382,12 +2476,32 @@ def build_show_payload(
         hydration_report.to_dict() if hasattr(hydration_report, "to_dict") else None
     )
 
+    reconciliation_raw = _load_unfinalized_reconciliation(run_dir_path, manifest)
+    reconciliation_summary: Optional[Dict[str, Any]] = (
+        _build_reconciliation_summary(reconciliation_raw)
+        if reconciliation_raw is not None
+        else None
+    )
+    raw_manifest_outcome = _as_dict(manifest.get("status")).get("outcome")
+    manifest_outcome: Optional[str] = (
+        raw_manifest_outcome
+        if isinstance(raw_manifest_outcome, str) and raw_manifest_outcome
+        else None
+    )
+    effective_status: Optional[str] = (
+        reconciliation_summary["status"]
+        if reconciliation_summary is not None
+        else manifest_outcome
+    )
+
     payload: Dict[str, Any] = {
         "mode": "run",
         "depth": depth,
         "run_id": run_id,
         "run_dir": run_dir,
         "manifest_path": str(manifest_path),
+        "effective_status": effective_status,
+        "reconciliation": reconciliation_summary,
         "manifest": manifest,
         "parent_metadata": parent_metadata,
         "failed_sections": failed_sections,

@@ -80,39 +80,39 @@ Cross-cutting rules for every E-item:
 
 ### Task group 1: Crash diagnostics and reproducibility sidecar support
 
-- [ ] E-01 Teach `src/pubrun/report/crash_diag.py` (`diagnose_run`, `_evaluate_applicability`, candidate evaluators, and `_eval_unknown_crash_fallback`) to load `reconciliation.json` lazily via `src/pubrun/status.py::_load_reconciliation_sidecar` and incorporate reconciliation facts into applicability and ranked crash candidates
+- [x] E-01 Teach `src/pubrun/report/crash_diag.py` (`diagnose_run`, `_evaluate_applicability`, candidate evaluators, and `_eval_unknown_crash_fallback`) to load `reconciliation.json` lazily via `src/pubrun/status.py::_load_reconciliation_sidecar` and incorporate reconciliation facts into applicability and ranked crash candidates
   - Depends on: none
   - Expected outcome: When `run_dir` is provided and the manifest is unfinalized (or `None`), `diagnose_run` loads `reconciliation.json` via `pubrun.status._load_reconciliation_sidecar(run_dir)`. When a valid sidecar exists, its terminal `status` (`"completed"`, `"failed"`, `"interrupted"`, or `"crashed"`) overrides caller-supplied `run_status` before `_evaluate_applicability`: a `"completed"` sidecar returns `applicable: False` (`not_applicable`), whereas `"crashed"`, `"failed"`, or `"interrupted"` returns `applicable: True` even when startup `manifest.json` records `status.outcome == "running"` on a remote hostname. `"reconciliation.json"` is appended to `evidence_sources_checked`. Missing `exit_code` (strict non-boolean integer) and `signal`/`signal_name` are populated from the sidecar for existing evaluators, and `is_abrupt_death` is `True` when reconciled `status == "crashed"`. Canonical reasons map strictly onto existing `RULE_IDS` (no new rule IDs): `"oom_killed"` -> `"host_oom"`, `"timeout"` -> `"timeout"`, and `"cancelled"`/`"preempted"` -> `"signal_abort"`, using `evidence_basis="observed"`, the rule's observed rank constant, and the sidecar's own `confidence` when in `CONFIDENCE_LEVELS` (else `"low"`), deduplicating so at most one candidate exists per `rule_id` (merging sidecar evidence into an existing candidate of the same `rule_id`). Reasons `"failed"`, `"node_fail"`, `"host_rebooted"`, `"process_missing"`, or unknown tokens do not fabricate a primary rule; existing evaluators run and `_eval_unknown_crash_fallback` attaches a sanitized `reconciliation.json` evidence entry when falling back. A finalized manifest (`status.outcome` in `("completed", "failed", "interrupted", "ghost")`), invalid sidecar, or symlinked sidecar leaves existing behavior unchanged, and `manifest.json` is never mutated.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Teach `src/pubrun/report/reproducibility.py` (`_assess_capture_completeness`) to read `reconciliation.json` lazily via `src/pubrun/status.py::_load_reconciliation_sidecar` when assessing an unfinalized manifest
+- [x] E-02 Teach `src/pubrun/report/reproducibility.py` (`_assess_capture_completeness`) to read `reconciliation.json` lazily via `src/pubrun/status.py::_load_reconciliation_sidecar` when assessing an unfinalized manifest
   - Depends on: none
   - Expected outcome: When `manifest_path` is provided and `manifest.json` carries an unfinalized `status.outcome` (such as `"running"`), `_assess_capture_completeness` loads `reconciliation.json` from `Path(manifest_path).parent`. When a valid sidecar is present, `run_outcome_incomplete` reports the reconciled terminal status, adapter, and reason (and reconciled `exit_code` when the manifest lacks one) in its message and `details` dict (`reconciled: True`, `reconciliation_status`, `reconciliation_reason`, `reconciliation_adapter`) instead of reporting that the run is still `"running"`; if the sidecar records `"completed"` on an unfinalized manifest, `run_outcome_incomplete` still warns that `manifest.json` was never finalized (noting out-of-band reconciliation reported `"completed"`). Finalized manifests and invalid or symlinked sidecars leave existing behavior unchanged, and `manifest.json` is never mutated.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Reconciled remote-lock cleanup, `show`, and CLI consumers
 
-- [ ] E-03 Update `src/pubrun/status.py` (`_remote_lock_reconciled`, `safe_delete_run_dir`, and `clean_runs`) so a remote-locked run with a valid `high`-confidence `reconciliation.json` whose `run_id` matches `.pubrun.lock` (or `manifest.json`) is eligible for cleanup without `--force-remote-locks` (per human decision `ll3flk` OQ-01 Option 1)
+- [x] E-03 Update `src/pubrun/status.py` (`_remote_lock_reconciled`, `safe_delete_run_dir`, and `clean_runs`) so a remote-locked run with a valid `high`-confidence `reconciliation.json` whose `run_id` matches `.pubrun.lock` (or `manifest.json`) is eligible for cleanup without `--force-remote-locks` (per human decision `ll3flk` OQ-01 Option 1)
   - Depends on: none
   - Expected outcome: Add `_remote_lock_reconciled(run_dir: Path) -> bool` using `_load_reconciliation_sidecar(run_dir)` (never importing `pubrun.reconcile`), returning `True` only when the sidecar is valid, `confidence == "high"`, and its non-empty string `run_id` equals the `run_id` in `.pubrun.lock` (or `run.run_id` in `manifest.json` when `.pubrun.lock` omits `run_id`); any read error returns `False`. `safe_delete_run_dir` and `clean_runs` treat a `"remote"` lock as eligible when `force_remote_locks=True` or `_remote_lock_reconciled(run_dir)` is `True`, emit a note when remote-locked runs are included via `reconciliation.json` (`Note: included N remote-locked run(s) because reconciliation.json confirms the job ended.`), and keep the existing skip note for remaining unverified remote-locked runs. Deletion remains strictly refused for symlinked run directories, path escapes, symlinked locks, unreadable/corrupt locks, active local Process Identifiers (PIDs), missing/corrupt/symlinked sidecars, `confidence` of `"medium"` or `"low"`, missing or mismatched `run_id`, and unreconciled remote-host locks (unless `--force-remote-locks` is passed).
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Teach `src/pubrun/report/diagnostics.py` (`print_report` and `build_show_payload`) to surface `reconciliation.json` terminal status, exit code, and reconciliation summary consistently without mutating `manifest.json`
+- [x] E-04 Teach `src/pubrun/report/diagnostics.py` (`print_report` and `build_show_payload`) to surface `reconciliation.json` terminal status, exit code, and reconciliation summary consistently without mutating `manifest.json`
   - Depends on: E-01, E-02
   - Expected outcome: In `print_report`, when the manifest is unfinalized and `_load_reconciliation_sidecar(Path(manifest_path).parent)` returns a valid sidecar, display the reconciled status (`<sidecar status> (reconciled)`) with existing outcome colors and reconciled exit code (when the manifest has none), print a sanitized `Reconciled` summary line (`adapter`, `reason`, `confidence`, timestamp, and sanitized `detail`), and render the `[CRASH ]` banner from `diagnose_run`. In `build_show_payload` (`mode == "run"` only, not section mode), add `"effective_status"` (sidecar `status` when applied, else manifest `status.outcome` or `None`) and `"reconciliation"` (`None` when not applied, or the bounded 7-key summary matching `src/pubrun/__main__.py::_serialize_run_info`: `adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, `"sidecar": "reconciliation.json"`, normalizing non-string text fields to `None` and enforcing strict Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) safety). Leave `payload["manifest"]` and on-disk `manifest.json` untouched.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Update `src/pubrun/__main__.py` (`_run_inspect` and `_run_report` lock-only branch) so lock-only and manifest-bearing reconciled runs pass actual reconciled status and render reconciliation metadata cleanly
+- [x] E-05 Update `src/pubrun/__main__.py` (`_run_inspect` and `_run_report` lock-only branch) so lock-only and manifest-bearing reconciled runs pass actual reconciled status and render reconciliation metadata cleanly
   - Depends on: E-01, E-02, E-04
   - Expected outcome: In `_run_inspect`, pass the run's actual reconciled status (never hardcoded `"crashed"`) to `diagnose_run` in the lock-only branch so a lock-only run reconciled as `"completed"` returns `crash_diagnosis.applicable == False` and is not mislabeled as `"crashed"`, while reconciled failures (`"crashed"`, `"failed"`, `"interrupted"`) diagnose consistently whether selected via `--last-failed` or directly. In `_run_report`'s `RunInProgressOrCrashedError` lock-only branch, pass `run_info.status` (not hardcoded `"crashed"`) to `diagnose_run`, display the actual reconciled status (instead of unconditionally printing `Status: CRASHED`), and print sanitized reconciliation details (`adapter`, `reason`, `confidence`, `detail`) when `run_info.reconciled` is true.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: End-to-end outcome tests and regression validation
 
-- [ ] E-06 Add behavioral outcome tests in `tests/test_reconcile_consumers.py` covering `inspect`, `show`, `assess_run`, `clean`, import isolation, and fail-closed safety, then run the full targeted regression suite
+- [x] E-06 Add behavioral outcome tests in `tests/test_reconcile_consumers.py` covering `inspect`, `show`, `assess_run`, `clean`, import isolation, and fail-closed safety, then run the full targeted regression suite
   - Depends on: E-01, E-02, E-03, E-04, E-05
   - Expected outcome: New behavioral tests exercise real Command-Line Interface (CLI) subprocesses (`python -m pubrun inspect --last-failed --json`, `inspect <run> --json`, `show <run>`, `show <run> --json`, `clean --status crashed --yes`) and library calls (`diagnose_run`, `assess_run`, `build_show_payload`, `print_report`, `safe_delete_run_dir`, `clean_runs`) against remote Slurm-reconciled Out of Memory (OOM), timeout, `medium`-confidence `squeue`-fallback, `completed`, and local cgroup-OOM runs (both startup-manifest and lock-only); assert `manifest.json` bytes are unchanged (Secure Hash Algorithm 256-bit (SHA-256) identical); assert `pubrun.reconcile` is not in `sys.modules` after plain `status`, `show`, `inspect`, and `clean`; assert finalized manifests ignore stray sidecars; and assert fail-closed refusal for unverified remote locks, `medium`/`low` confidence, missing or mismatched `run_id`, malformed JSON, and symlinked sidecars.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -171,30 +171,30 @@ None. The remote-lock deletion rule for `pubrun clean` was resolved by the human
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition) (as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `pytest` output from `tests/test_reconcile_consumers.py` and `tests/test_crash_diag.py` demonstrating that `diagnose_run` on a remote Slurm `oom_killed` or `timeout` run (startup `manifest.json` with `status.outcome == "running"` and valid `reconciliation.json`) returns `applicable == True`, includes `"reconciliation.json"` in `evidence_sources_checked`, emits at most one candidate per `rule_id` in `RULE_IDS` (`host_oom` / `timeout`), preserves `"medium"` confidence for `squeue`-fallback sidecars, returns `applicable == False` for a reconciled `"completed"` sidecar, ignores a stray sidecar on a finalized manifest, and leaves `manifest.json` SHA-256 unchanged (code paths: `src/pubrun/report/crash_diag.py::diagnose_run` and `src/pubrun/report/crash_diag.py::_evaluate_applicability`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-02 validates E-02
+  - Observed evidence: `python3 -m pytest tests/test_reconcile_consumers.py::TestCrashDiagReconciliation tests/test_crash_diag.py -q --no-cov` -> `...................................... [100%]` / `38 passed in 0.37s` (exit 0). Verified `src/pubrun/report/crash_diag.py::diagnose_run`, `_evaluate_applicability`, `_eval_reconciliation_candidate`, and `_eval_unknown_crash_fallback` pass all 13 reconciliation cases plus 25 existing crash-diag tests with zero manifest mutations.
+  - Result: pass
+- [x] V-02 validates E-02
   - Required evidence: Pasted `pytest` output from `tests/test_reconcile_consumers.py` and `tests/test_reproducibility_assessment.py` demonstrating that `assess_run` on an unfinalized run with a valid `reconciliation.json` reports the reconciled terminal status, adapter, reason, and exit code in `run_outcome_incomplete` (including warning on a reconciled `"completed"` unfinalized manifest), ignores stray sidecars on finalized manifests, and leaves `manifest.json` SHA-256 unchanged (code path: `src/pubrun/report/reproducibility.py::_assess_capture_completeness`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-03 validates E-03
+  - Observed evidence: `python3 -m pytest tests/test_reconcile_consumers.py::TestReproducibilityReconciliation tests/test_reproducibility_assessment.py -q --no-cov` -> `............................. [100%]` / `29 passed in 0.47s` (exit 0). Verified `src/pubrun/report/reproducibility.py::_assess_capture_completeness` emits reconciled status/adapter/reason/exit_code details on unfinalized manifests, warns on reconciled `"completed"` unfinalized manifests, ignores stray/symlinked sidecars on finalized manifests, and preserves `manifest.json` SHA-256.
+  - Result: pass
+- [x] V-03 validates E-03
   - Required evidence: Pasted `pytest` output from `tests/test_reconcile_consumers.py`, `tests/test_status.py`, and `tests/test_runtime_safety.py` demonstrating that `pubrun clean --status crashed --yes` and `safe_delete_run_dir` delete a remote-locked run with a valid `high`-confidence `reconciliation.json` whose `run_id` matches `.pubrun.lock` (or `manifest.json`) without `--force-remote-locks` and print the inclusion note, while refusing deletion for an unreconciled remote lock, a `"medium"` or `"low"` confidence sidecar, a missing or mismatched `run_id`, a malformed or symlinked `reconciliation.json`, and all non-bypassable guards (symlinked dir/lock, path escape, unreadable lock, active local PID) (code paths: `src/pubrun/status.py::_remote_lock_reconciled`, `src/pubrun/status.py::clean_runs`, and `src/pubrun/status.py::safe_delete_run_dir`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-04 validates E-04
+  - Observed evidence: `python3 -m pytest tests/test_reconcile_consumers.py::TestCleanReconciledRemoteLocks tests/test_status.py tests/test_runtime_safety.py -q --no-cov` -> `169 passed in 11.75s` (exit 0). Verified `src/pubrun/status.py::_remote_lock_reconciled`, `safe_delete_run_dir`, and `clean_runs` delete high-confidence run_id-matched remote-locked runs with the exact inclusion note and fail closed on every medium/low/mismatched/corrupt/symlink/guard case.
+  - Result: pass
+- [x] V-04 validates E-04
   - Required evidence: Pasted `pytest` output from `tests/test_reconcile_consumers.py` and `tests/test_structured_read_builders.py` exercising `python -m pubrun show <run>` and `python -m pubrun show <run> --json` on a reconciled remote Slurm crash and an unreconciled run, confirming `<status> (reconciled)`, the sanitized `Reconciled` line, the `[CRASH ]` banner, `"effective_status"`, the bounded 7-key `"reconciliation"` object (or `null`), strict RFC 8259 JSON validity, and unchanged `manifest.json` SHA-256 (code paths: `src/pubrun/report/diagnostics.py::print_report` and `src/pubrun/report/diagnostics.py::build_show_payload`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-05 validates E-05
+  - Observed evidence: `python3 -m pytest tests/test_reconcile_consumers.py::TestShowReconciliation tests/test_structured_read_builders.py -q --no-cov` -> `........................ [100%]` / `24 passed in 0.42s` (exit 0). Verified `src/pubrun/report/diagnostics.py::print_report` and `build_show_payload` (and `python -m pubrun show` / `show --json`) render `<status> (reconciled)`, sanitized `Reconciled` metadata, `[CRASH ]` banner, `"effective_status"`, bounded 7-key RFC 8259 `"reconciliation"` summary (or `null`), section-mode exclusion, and unchanged `manifest.json` SHA-256.
+  - Result: pass
+- [x] V-05 validates E-05
   - Required evidence: Pasted `pytest` output from `tests/test_reconcile_consumers.py` and `tests/test_diag_diff_cli.py` exercising `python -m pubrun inspect --last-failed --json`, `python -m pubrun inspect <run> --json`, and `python -m pubrun show <run>` on both startup-manifest and lock-only reconciled runs (including a lock-only reconciled `"completed"` run confirming `crash_diagnosis.applicable == False` and no false `CRASHED` label, plus sanitized reconciliation details in lock-only `show`) (code paths: `src/pubrun/__main__.py::_run_inspect` and `src/pubrun/__main__.py::_run_report`).
-  - Observed evidence:
-  - Result: pending
-- [ ] V-06 validates E-06
+  - Observed evidence: `python3 -m pytest tests/test_reconcile_consumers.py::TestCliInspectAndLockOnlyReconciliation tests/test_diag_diff_cli.py -q --no-cov` -> `.................. [100%]` / `18 passed in 10.49s` (exit 0); also `python3 -m pytest tests/test_report_checks_bugs.py tests/test_reconcile_consumers.py -q --no-cov` -> `95 passed in 2.66s` (exit 0). Verified `src/pubrun/__main__.py::_run_inspect` and `_run_report` pass actual reconciled status, preserve unreconciled lock-only finding details, omit `[CRASH ]` and `CRASHED` labels on lock-only reconciled `"completed"` runs, and print sanitized reconciliation details in lock-only `show`.
+  - Result: pass
+- [x] V-06 validates E-06
   - Required evidence: Pasted full `pytest` summary output for `python -m pytest tests/test_reconcile_consumers.py tests/test_reconcile_cli.py tests/test_reconcile_core.py tests/test_reconcile_slurm.py tests/test_reconcile_local.py tests/test_crash_diag.py tests/test_status.py tests/test_runtime_safety.py tests/test_reproducibility_assessment.py tests/test_structured_read_builders.py tests/test_diag_diff_cli.py -q --no-cov` with zero failures and zero errors, including confirmation that `pubrun.reconcile` stays absent from `sys.modules` during plain `status`, `show`, `inspect`, and `clean`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: `python3 -m pytest tests/test_reconcile_consumers.py tests/test_reconcile_cli.py tests/test_reconcile_core.py tests/test_reconcile_slurm.py tests/test_reconcile_local.py tests/test_crash_diag.py tests/test_status.py tests/test_runtime_safety.py tests/test_reproducibility_assessment.py tests/test_structured_read_builders.py tests/test_diag_diff_cli.py -q --no-cov` -> `435 passed in 34.33s` (exit 0), including `TestReconcileImportIsolation::test_plain_status_show_inspect_and_clean_never_import_reconcile` confirming `pubrun.reconcile` remains absent from `sys.modules`. Full suite `aw suite` -> `3741 passed, 1 skipped in 179.95s (0:02:59)` (exit 0). Type check `python3 -m mypy src/pubrun/report/crash_diag.py src/pubrun/report/reproducibility.py src/pubrun/report/diagnostics.py src/pubrun/status.py src/pubrun/__main__.py tests/test_reconcile_consumers.py` -> `Success: no issues found in 6 source files`.
+  - Result: pass
 
 ## Approval and execution gate
 

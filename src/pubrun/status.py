@@ -3074,6 +3074,63 @@ def _inspect_run_lock(run_dir: Path) -> Tuple[str, Optional[str]]:
     return "stale_local", None
 
 
+def _remote_lock_reconciled(run_dir: Path) -> bool:
+    """Return True only when a high-confidence sidecar confirms this remote run ended.
+
+    Requires a valid non-symlink ``reconciliation.json`` (loaded via
+    ``_load_reconciliation_sidecar`` without importing ``pubrun.reconcile``)
+    with ``confidence == "high"`` and a non-empty string ``run_id`` matching
+    ``.pubrun.lock`` (or ``manifest.json`` ``run.run_id`` when ``.pubrun.lock``
+    omits ``run_id``). Any read, parse, symlink, or identity mismatch fails
+    closed and returns ``False``.
+    """
+    rec = _load_reconciliation_sidecar(run_dir)
+    if rec is None:
+        return False
+    if rec.get("confidence") != "high":
+        return False
+    raw_rec_id = rec.get("run_id")
+    if not isinstance(raw_rec_id, str) or not raw_rec_id.strip():
+        return False
+
+    expected_run_id: Optional[str] = None
+    try:
+        lock_path = run_dir / Run.LOCK_FILENAME
+        if lock_path.is_symlink():
+            return False
+        if lock_path.is_file():
+            with open(lock_path, "r", encoding="utf-8") as fh:
+                disk_lock = json.load(fh)
+            if not isinstance(disk_lock, dict):
+                return False
+            raw_lock_id = disk_lock.get("run_id")
+            if isinstance(raw_lock_id, str) and raw_lock_id.strip():
+                expected_run_id = raw_lock_id
+            elif raw_lock_id is not None and raw_lock_id != "":
+                return False
+
+        if expected_run_id is None:
+            manifest_path = run_dir / "manifest.json"
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                return False
+            with open(manifest_path, "r", encoding="utf-8") as fh:
+                mdata = json.load(fh)
+            if not isinstance(mdata, dict):
+                return False
+            run_sec = mdata.get("run")
+            if not isinstance(run_sec, dict):
+                return False
+            raw_manifest_id = run_sec.get("run_id")
+            if isinstance(raw_manifest_id, str) and raw_manifest_id.strip():
+                expected_run_id = raw_manifest_id
+            else:
+                return False
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        return False
+
+    return raw_rec_id == expected_run_id
+
+
 def safe_delete_run_dir(
     run_dir: Path,
     base_dir: Path,
@@ -3084,11 +3141,13 @@ def safe_delete_run_dir(
     Returns ``(True, None)`` when ``run_dir`` is deleted, or ``(False, reason)``
     when deletion is refused or ``shutil.rmtree`` raises ``OSError``.
 
-    Safety guards enforced (and whether ``force_remote_locks`` can override):
+    Safety guards enforced (and whether ``force_remote_locks`` or reconciliation can override):
     1. Symlink / non-directory rejection (NEVER bypassed).
     2. Parent-directory confinement ``run_dir.resolve().parent == base_dir.resolve()`` (NEVER bypassed).
     3. Symlinked, unreadable/corrupt, or active-local-PID lock refusal (NEVER bypassed).
-    4. Remote-host lock refusal (bypassed ONLY when ``force_remote_locks=True``).
+    4. Remote-host lock refusal (bypassed ONLY when ``force_remote_locks=True`` or
+       ``_remote_lock_reconciled(run_dir)`` confirms a ``high``-confidence sidecar
+       whose ``run_id`` matches ``.pubrun.lock`` or ``manifest.json``).
     """
     try:
         if run_dir.is_symlink() or not run_dir.is_dir():
@@ -3105,7 +3164,7 @@ def safe_delete_run_dir(
         return False, "lock is unreadable or corrupt."
     if lock_state == "active_local":
         return False, "lock belongs to an active local process."
-    if lock_state == "remote" and not force_remote_locks:
+    if lock_state == "remote" and not force_remote_locks and not _remote_lock_reconciled(run_dir):
         host_note = f" ({lock_host})" if lock_host else ""
         return (
             False,
@@ -3293,13 +3352,23 @@ def clean_runs(
     if not force_remote_locks:
         eligible: List[RunInfo] = []
         skipped_remote = 0
+        included_reconciled_remote = 0
         for r in candidates:
             lock_state, _ = _inspect_run_lock(r.run_dir)
             if lock_state == "remote":
-                skipped_remote += 1
+                if _remote_lock_reconciled(r.run_dir):
+                    eligible.append(r)
+                    included_reconciled_remote += 1
+                else:
+                    skipped_remote += 1
             else:
                 eligible.append(r)
         candidates = eligible
+        if included_reconciled_remote:
+            print(
+                f"Note: included {included_reconciled_remote} remote-locked run(s) "
+                f"because reconciliation.json confirms the job ended."
+            )
         if skipped_remote:
             plural = "run" if skipped_remote == 1 else "runs"
             print(

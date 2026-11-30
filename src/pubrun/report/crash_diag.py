@@ -76,7 +76,8 @@ _RANK_UNKNOWN_CRASH: int = 10
 _APPLICABLE_RUN_STATUSES = frozenset(
     ("failed", "crashed", "interrupted", "broken pipe")
 )
-_NON_APPLICABLE_RUN_STATUSES = frozenset(("running", "ghost"))
+_NON_APPLICABLE_RUN_STATUSES = frozenset(("running", "ghost", "completed"))
+_FINALIZED_MANIFEST_OUTCOMES = frozenset(("completed", "failed", "interrupted", "ghost"))
 _APPLICABLE_OUTCOMES = frozenset(("failed", "crashed", "interrupted"))
 _CLEAN_EXIT_EXCEPTIONS = frozenset(
     ("SystemExit(0)", "SystemExit(None)", "SystemExit()")
@@ -1582,10 +1583,165 @@ def _eval_python_exception_fallback(
     )
 
 
+def _is_manifest_finalized(manifest: Optional[Dict[str, Any]]) -> bool:
+    """Return True when ``manifest`` already carries a finalized terminal outcome."""
+    if not isinstance(manifest, dict):
+        return False
+    status_sec = _as_dict(manifest.get("status"))
+    raw_outcome = status_sec.get("outcome")
+    return (
+        isinstance(raw_outcome, str)
+        and raw_outcome.strip().lower() in _FINALIZED_MANIFEST_OUTCOMES
+    )
+
+
+def _load_sidecar_if_unfinalized(
+    run_path: Optional[Path],
+    manifest: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Lazily read ``reconciliation.json`` via ``pubrun.status`` for unfinalized runs."""
+    if run_path is None or _is_manifest_finalized(manifest):
+        return None
+    try:
+        from pubrun.status import _load_reconciliation_sidecar
+
+        return _load_reconciliation_sidecar(run_path)
+    except Exception:
+        return None
+
+
+def _make_reconciliation_evidence(reconciliation: Dict[str, Any]) -> Dict[str, str]:
+    """Build a sanitized evidence entry from a validated ``reconciliation.json`` sidecar."""
+    raw_adapter = reconciliation.get("adapter")
+    adapter = (
+        _sanitize_excerpt(raw_adapter, max_len=64)
+        if isinstance(raw_adapter, str) and raw_adapter.strip()
+        else "unknown"
+    )
+    raw_reason = reconciliation.get("reason")
+    reason = (
+        _sanitize_excerpt(raw_reason, max_len=64)
+        if isinstance(raw_reason, str) and raw_reason.strip()
+        else "unknown"
+    )
+    raw_status = reconciliation.get("status")
+    status = (
+        _sanitize_excerpt(raw_status, max_len=32)
+        if isinstance(raw_status, str) and raw_status.strip()
+        else "unknown"
+    )
+    raw_conf = reconciliation.get("confidence")
+    conf = (
+        raw_conf.strip().lower()
+        if isinstance(raw_conf, str) and raw_conf.strip().lower() in CONFIDENCE_LEVELS
+        else "low"
+    )
+    raw_detail = reconciliation.get("detail")
+    detail_text = (
+        _sanitize_excerpt(raw_detail)
+        if isinstance(raw_detail, str) and raw_detail.strip()
+        else ""
+    )
+    parts = [
+        f"adapter={adapter}",
+        f"status={status}",
+        f"reason={reason}",
+        f"confidence={conf}",
+    ]
+    if detail_text:
+        parts.append(detail_text)
+    return _make_evidence(
+        "reconciliation.json",
+        f"reconciled_{reason}",
+        "; ".join(parts),
+    )
+
+
+def _eval_reconciliation_candidate(
+    reconciliation: Optional[Dict[str, Any]],
+) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """Map canonical reconciliation reasons onto existing crash diagnostic ``RULE_IDS``."""
+    if not isinstance(reconciliation, dict):
+        return None
+    raw_reason = reconciliation.get("reason")
+    reason = raw_reason.strip().lower() if isinstance(raw_reason, str) else ""
+    if reason not in ("oom_killed", "timeout", "cancelled", "preempted"):
+        return None
+
+    raw_adapter = reconciliation.get("adapter")
+    adapter = (
+        _sanitize_excerpt(raw_adapter, max_len=64)
+        if isinstance(raw_adapter, str) and raw_adapter.strip()
+        else "out-of-band"
+    )
+    raw_conf = reconciliation.get("confidence")
+    confidence = (
+        raw_conf.strip().lower()
+        if isinstance(raw_conf, str) and raw_conf.strip().lower() in CONFIDENCE_LEVELS
+        else "low"
+    )
+    evidence = [_make_reconciliation_evidence(reconciliation)]
+
+    if reason == "oom_killed":
+        return _make_candidate(
+            rank_score=_RANK_HOST_OOM_OBSERVED,
+            rule_id="host_oom",
+            category="Host Out of Memory",
+            confidence=confidence,
+            evidence_basis="observed",
+            summary=f"Host out-of-memory kill reported by {adapter} reconciliation.",
+            evidence=evidence,
+            suggestions=[
+                "Inspect memory usage over time with `pubrun mem` or `pubrun res`.",
+                "Reduce batch size, worker count, or in-memory buffers, or request more host memory (for example Slurm `--mem`).",
+            ],
+        )
+
+    if reason == "timeout":
+        return _make_candidate(
+            rank_score=_RANK_TIMEOUT_OBSERVED,
+            rule_id="timeout",
+            category="Execution Timeout / Wall-Time Limit",
+            confidence=confidence,
+            evidence_basis="observed",
+            summary=f"Execution terminated due to a wall-time or timeout limit reported by {adapter} reconciliation.",
+            evidence=evidence,
+            suggestions=[
+                "Increase the configured wall-time or CPU-time limit (for example Slurm `--time` or command timeout).",
+                "Add periodic checkpointing/resume support or inspect slow phases in `events.jsonl`.",
+            ],
+        )
+
+    if reason == "preempted":
+        summary = f"Run was preempted by the scheduler ({adapter} reconciliation)."
+        suggestions = [
+            "Check scheduler partition preemption policies and add periodic checkpointing/resume support.",
+            "Re-submit on a non-preemptible partition if uninterrupted execution is required.",
+        ]
+    else:
+        summary = f"Run was cancelled externally ({adapter} reconciliation)."
+        suggestions = [
+            "Verify whether the run was stopped by a user cancellation (`scancel`), scheduler policy, or dependency failure.",
+            "Check scheduler accounting (`sacct`) and job logs for the cancellation source.",
+        ]
+
+    return _make_candidate(
+        rank_score=_RANK_SIGNAL_TERMINATION,
+        rule_id="signal_abort",
+        category="Signal / Native Abort",
+        confidence=confidence,
+        evidence_basis="observed",
+        summary=summary,
+        evidence=evidence,
+        suggestions=suggestions,
+    )
+
+
 def _eval_unknown_crash_fallback(
     missing_evidence: Sequence[str],
     *,
     exit_code: Optional[int],
+    reconciliation: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, Dict[str, Any]]:
     evidence: List[Dict[str, str]] = []
     if exit_code is not None and exit_code != 0:
@@ -1596,6 +1752,8 @@ def _eval_unknown_crash_fallback(
                 f"Process exited with non-zero exit code {exit_code} without a specific crash signature.",
             )
         )
+    if reconciliation is not None:
+        evidence.append(_make_reconciliation_evidence(reconciliation))
     if missing_evidence:
         evidence.append(
             _make_evidence(
@@ -1604,7 +1762,7 @@ def _eval_unknown_crash_fallback(
                 "Missing evidence: " + "; ".join(missing_evidence),
             )
         )
-    else:
+    elif reconciliation is None:
         evidence.append(
             _make_evidence(
                 "telemetry",
@@ -1652,9 +1810,23 @@ def diagnose_run(
         lock_data if isinstance(lock_data, dict) else None
     )
 
+    run_path: Optional[Path] = None
+    if run_dir is not None:
+        try:
+            run_path = Path(run_dir)
+        except Exception:
+            run_path = None
+
+    reconciliation = _load_sidecar_if_unfinalized(run_path, safe_manifest)
+    effective_run_status: Optional[str] = run_status
+    if reconciliation is not None:
+        raw_rec_status = reconciliation.get("status")
+        if isinstance(raw_rec_status, str) and raw_rec_status.strip():
+            effective_run_status = raw_rec_status.strip().lower()
+
     try:
         applicable, is_dead_pid_running = _evaluate_applicability(
-            safe_manifest, lock_data=safe_lock, run_status=run_status
+            safe_manifest, lock_data=safe_lock, run_status=effective_run_status
         )
     except Exception:
         applicable, is_dead_pid_running = False, False
@@ -1682,12 +1854,8 @@ def diagnose_run(
     if safe_lock is not None:
         evidence_sources_checked.append("lock_file")
 
-    run_path: Optional[Path] = None
-    if run_dir is not None:
-        try:
-            run_path = Path(run_dir)
-        except Exception:
-            run_path = None
+    if reconciliation is not None:
+        evidence_sources_checked.append("reconciliation.json")
 
     # Read bounded console log tails.
     log_tails: List[Tuple[str, str]] = []
@@ -1744,6 +1912,25 @@ def diagnose_run(
         missing_evidence.append("no resource samples captured")
 
     exit_code, exit_exception, signal_events = _extract_signal_info(safe_manifest)
+    if reconciliation is not None:
+        if exit_code is None:
+            rec_exit = _as_int(reconciliation.get("exit_code"))
+            if rec_exit is not None:
+                exit_code = rec_exit
+        rec_sig_num = _as_int(reconciliation.get("signal"))
+        if rec_sig_num is not None and rec_sig_num <= 0:
+            rec_sig_num = None
+        raw_rec_sig_name = reconciliation.get("signal_name")
+        rec_sig_name = (
+            raw_rec_sig_name.strip().upper()
+            if isinstance(raw_rec_sig_name, str) and raw_rec_sig_name.strip()
+            else None
+        )
+        if rec_sig_name is None and rec_sig_num is not None:
+            rec_sig_name = _SIG_NUM_TO_NAME.get(rec_sig_num, f"SIG{rec_sig_num}")
+        if rec_sig_name and not any(name == rec_sig_name for _n, name in signal_events):
+            signal_events.append((rec_sig_num, rec_sig_name))
+
     status_sec = _as_dict(safe_manifest.get("status")) if safe_manifest else {}
     raw_outcome = status_sec.get("outcome")
     outcome = (
@@ -1752,8 +1939,8 @@ def diagnose_run(
         else None
     )
     norm_run_status = (
-        run_status.strip().lower()
-        if isinstance(run_status, str) and run_status.strip()
+        effective_run_status.strip().lower()
+        if isinstance(effective_run_status, str) and effective_run_status.strip()
         else None
     )
     sig_names_set = {name for _num, name in signal_events}
@@ -1796,6 +1983,33 @@ def diagnose_run(
         if res_cand is not None:
             scored_candidates.append(res_cand)
 
+    rec_cand = _eval_reconciliation_candidate(reconciliation)
+    if rec_cand is not None:
+        rec_score, rec_obj = rec_cand
+        existing_idx: Optional[int] = None
+        for idx, (_ex_score, ex_obj) in enumerate(scored_candidates):
+            if ex_obj.get("rule_id") == rec_obj["rule_id"]:
+                existing_idx = idx
+                break
+        if existing_idx is None:
+            scored_candidates.append((rec_score, rec_obj))
+        else:
+            ex_score, ex_obj = scored_candidates[existing_idx]
+            ex_ev = ex_obj.get("evidence")
+            if not isinstance(ex_ev, list):
+                ex_ev = []
+                ex_obj["evidence"] = ex_ev
+            for ev_item in rec_obj.get("evidence", []):
+                if ev_item not in ex_ev:
+                    ex_ev.append(ev_item)
+            if ex_obj.get("evidence_basis") != "observed":
+                ex_obj["evidence_basis"] = "observed"
+            ex_conf = str(ex_obj.get("confidence") or "low")
+            rec_conf = str(rec_obj.get("confidence") or "low")
+            if _CONFIDENCE_ORDER.get(rec_conf, 99) < _CONFIDENCE_ORDER.get(ex_conf, 99):
+                ex_obj["confidence"] = rec_conf
+            scored_candidates[existing_idx] = (max(ex_score, rec_score), ex_obj)
+
     diag_status = "diagnosed"
     if not scored_candidates:
         py_exc = _eval_python_exception_fallback(
@@ -1805,7 +2019,11 @@ def diagnose_run(
             scored_candidates.append(py_exc)
         else:
             scored_candidates.append(
-                _eval_unknown_crash_fallback(missing_evidence, exit_code=exit_code)
+                _eval_unknown_crash_fallback(
+                    missing_evidence,
+                    exit_code=exit_code,
+                    reconciliation=reconciliation,
+                )
             )
             diag_status = "inconclusive"
 
