@@ -978,3 +978,124 @@ print(json.dumps({{
         assert summary["files_hashed"] == 0
         assert summary["total_bytes_hashed"] == rec["directory_fingerprint"]["content_bytes_hashed"]
         _validate_manifest(manifest)
+
+
+class TestDirectoryFingerprintEdgeCases:
+    """Regression tests for invalid paths, symlink swaps, and metadata_only evidence strength."""
+
+    def test_none_and_nul_paths_return_failed(self) -> None:
+        res_none = fingerprint_directory(None)  # type: ignore[arg-type]
+        assert res_none["hash_status"] == "failed"
+        assert "TypeError" in (res_none["hash_status_detail"] or "")
+        assert res_none["digest"] is None
+
+        res_nul = fingerprint_directory("a\x00b")
+        assert res_nul["hash_status"] == "failed"
+        assert "ValueError" in (res_nul["hash_status_detail"] or "")
+        assert res_nul["digest"] is None
+
+    def test_queued_subdirectory_swapped_to_symlink_returns_file_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import stat as stat_mod
+        import pubrun.capture.dir_fingerprint as df_mod
+
+        root = tmp_path / "ds_subdir_swap"
+        sub = root / "part=1"
+        sub.mkdir(parents=True)
+        (sub / "data.bin").write_bytes(b"payload")
+
+        real_lstat = os.lstat
+
+        class _FakeSymlinkStat:
+            st_mode = stat_mod.S_IFLNK | 0o777
+
+        def _fake_lstat(p, *args, **kwargs):
+            if os.fspath(p) == str(sub):
+                return _FakeSymlinkStat()
+            return real_lstat(p, *args, **kwargs)
+
+        monkeypatch.setattr(df_mod.os, "lstat", _fake_lstat)
+        budget = FileIoBudgetTracker()
+        res = fingerprint_directory(root, budget=budget)
+        assert res["hash_status"] == "file_changed"
+        assert res["evidence_strength"] == "changed_unverified"
+        assert res["change_detected"] is True
+        assert "part=1" in (res["hash_status_detail"] or "")
+        assert res["digest"] is None
+        assert budget.files_changed == 1
+
+    def test_sampled_entry_reported_as_symlink_returns_file_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pubrun.capture.dir_fingerprint as df_mod
+
+        root = tmp_path / "ds_file_swap"
+        root.mkdir()
+        (root / "shard.parquet").write_bytes(b"parquet-bytes")
+
+        def _fake_sample_hash(*args, **kwargs):
+            return {
+                "hash_status": "sampled",
+                "hash_status_detail": None,
+                "digest": {"algorithm": "sampled_3x1mib_v1", "value": "a" * 64},
+                "is_symlink": True,
+                "hash_stats": {"bytes_hashed": 13},
+            }
+
+        monkeypatch.setattr(df_mod, "sample_hash_file_checked", _fake_sample_hash)
+        budget = FileIoBudgetTracker()
+        res = fingerprint_directory(root, budget=budget)
+        assert res["hash_status"] == "file_changed"
+        assert res["evidence_strength"] == "changed_unverified"
+        assert res["change_detected"] is True
+        assert "shard.parquet" in (res["hash_status_detail"] or "")
+        assert res["digest"] is None
+        assert budget.files_changed == 1
+
+    def test_zero_content_sampled_reports_metadata_only_and_verify_digest_preserves_it(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "ds_meta_only"
+        root.mkdir()
+        (root / "a.bin").write_bytes(b"hello world")
+
+        cfg_zero = DirectoryFingerprintConfig(max_content_files=0)
+        res_zero = fingerprint_directory(root, config=cfg_zero)
+        assert res_zero["hash_status"] == "sampled"
+        assert res_zero["evidence_strength"] == "metadata_only"
+        assert res_zero["directory_fingerprint"]["file_count"] == 1
+        assert res_zero["directory_fingerprint"]["content_sampled_files"] == 0
+        expected_hex = res_zero["digest"]["value"]
+
+        # dir_max_hash_bytes smaller than the first planned sample also gives metadata_only
+        cfg_tiny_bytes = DirectoryFingerprintConfig(max_hash_bytes=1)
+        res_tiny = fingerprint_directory(root, config=cfg_tiny_bytes)
+        assert res_tiny["hash_status"] == "sampled"
+        assert res_tiny["evidence_strength"] == "metadata_only"
+        assert res_tiny["directory_fingerprint"]["content_sampled_files"] == 0
+
+        # Empty directory (no regular files) retains sampled_content
+        empty_dir = tmp_path / "ds_empty"
+        empty_dir.mkdir()
+        res_empty = fingerprint_directory(empty_dir, config=cfg_zero)
+        assert res_empty["hash_status"] == "sampled"
+        assert res_empty["evidence_strength"] == "sampled_content"
+
+        # verify_digest=True on a directory with dir_max_content_files=0 copies metadata_only
+        manifest = _run_manifest(
+            tmp_path,
+            {"level": "stat", "dir_max_content_files": 0},
+            lambda _b, _r: pubrun.register_input(
+                root,
+                label="meta_only_verify",
+                digest=expected_hex,
+                digest_algorithm=DIR_FINGERPRINT_ALGORITHM,
+                verify_digest=True,
+            ),
+        )
+        rec = manifest["data_files"]["inputs"][0]
+        assert rec["hash_status"] == "sampled"
+        assert rec["caller_digest"]["verified"] is True
+        assert rec["evidence_strength"] == "metadata_only"
+        _validate_manifest(manifest)

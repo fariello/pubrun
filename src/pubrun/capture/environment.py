@@ -1,8 +1,10 @@
 import fnmatch
 import os
 import sys
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 from pubrun.capture.redaction import redact_env_vars
+
+_VALID_ENV_MODES = frozenset({"off", "allowlist", "filtered", "full"})
 
 
 def _allowlist_patterns(raw: Any) -> List[str]:
@@ -12,14 +14,71 @@ def _allowlist_patterns(raw: Any) -> List[str]:
     return [p for p in raw if isinstance(p, str) and p]
 
 
-def get_environment(config: Dict[str, Any]) -> Dict[str, Any]:
+def get_environment(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Capture environment variables, applying redaction to sensitive keys.
 
     Args:
         config: Resolved pubrun configuration.
     """
-    cfg = config.get("capture", {}).get("environment", {})
-    mode = cfg.get("mode", "full")
+    if not isinstance(config, dict):
+        return {
+            "capture_state": {
+                "status": "failed",
+                "detail": "[capture.environment] is not a table; no variables captured",
+            }
+        }
+
+    if "capture" not in config:
+        capture_cfg: Dict[str, Any] = {}
+    else:
+        raw_capture = config["capture"]
+        if not isinstance(raw_capture, dict):
+            return {
+                "capture_state": {
+                    "status": "failed",
+                    "detail": "[capture.environment] is not a table; no variables captured",
+                }
+            }
+        capture_cfg = raw_capture
+
+    if "environment" not in capture_cfg:
+        cfg: Dict[str, Any] = {}
+    else:
+        raw_env_cfg = capture_cfg["environment"]
+        if not isinstance(raw_env_cfg, dict):
+            return {
+                "capture_state": {
+                    "status": "failed",
+                    "detail": "[capture.environment] is not a table; no variables captured",
+                }
+            }
+        cfg = raw_env_cfg
+
+    raw_mode = cfg.get("mode")
+    if raw_mode is None:
+        mode = "filtered"
+    elif isinstance(raw_mode, str):
+        mode = raw_mode.strip().lower()
+    else:
+        mode = ""
+
+    if mode not in _VALID_ENV_MODES:
+        import logging
+
+        logging.getLogger("pubrun").warning(
+            "pubrun: unrecognized [capture.environment].mode %r; "
+            "expected off, allowlist, filtered, or full; no variables captured",
+            raw_mode,
+        )
+        return {
+            "capture_state": {
+                "status": "failed",
+                "detail": (
+                    "unrecognized [capture.environment].mode; "
+                    "expected off, allowlist, filtered, or full; no variables captured"
+                ),
+            }
+        }
 
     # Fast exit if disabled
     if mode == "off" or cfg.get("depth") == "off":

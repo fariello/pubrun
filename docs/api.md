@@ -402,7 +402,7 @@ already reads, so hashing costs no extra I/O:
   disk after close and records `observation_time = "at_close"`, with
   `hash_stats.extra_read_bytes` equal to the bytes it re-read.
 
-Either way, a full-file digest describes the on-disk bytes, never a guess from a partial stream.
+Either way, a full-file digest describes the on-disk bytes, never a guess from a partial stream. When flushing or closing an output (`"output"` or `"input_output"`) fails, the record has `hash_status = "failed"`, `evidence_strength = "unavailable"`, `observation_time = "at_close"`, and `digest = null`, and any `close()` error still reaches the caller.
 
 At `level = "sample_hash"` (or at `level = "hash"` when `on_over_budget = "sample_hash"`
 downgrades an over-budget regular file that still fits within run-wide
@@ -449,9 +449,11 @@ goes into `data_files.inputs`, `data_files.outputs`, or `data_files.mixed` by `r
         `caller_digest.verified = true`. For `digest_algorithm = "sampled_3x1mib_v1"` (on a
         regular file) or `digest_algorithm = "dir_fingerprint_v1"` (on a directory, when
         directory fingerprinting is enabled), a match gives `hash_status = "sampled"`,
-        `evidence_strength = "sampled_content"`, `sha256 = null`, and
-        `caller_digest.verified = true`; this works at any `[capture.file_io].level`,
-        including default `stat`. A mismatch gives `hash_status = "failed"`,
+        `sha256 = null`, and `caller_digest.verified = true`; `evidence_strength` is
+        `"sampled_content"` when file content was sampled (or for an empty directory) and
+        `"metadata_only"` when a directory has regular files but none was sampled. This
+        works at any `[capture.file_io].level`, including default `stat`. A mismatch gives
+        `hash_status = "failed"`,
         `hash_status_detail = "caller_digest_mismatch"`, and
         `caller_digest.verified = false`.
     *   `level`: per-call override of `[capture.file_io].level`.
@@ -478,8 +480,12 @@ and v3 stores (`zarr`), Apache Arrow IPC/Feather directories (`arrow`), and gene
 directories (`directory`). At `level = "sample_hash"` or `level = "hash"` (when
 `[capture.file_io].directory_fingerprint = true` and `dir_max_entries > 0`), pubrun
 computes a bounded `dir_fingerprint_v1` digest and attaches a `directory_fingerprint`
-summary to the record (with `hash_status = "sampled"`,
-`evidence_strength = "sampled_content"`, and `sha256 = null`).
+summary to the record (with `hash_status = "sampled"` and `sha256 = null`).
+`evidence_strength` is `"sampled_content"` when file content was sampled (or for an empty
+directory) and `"metadata_only"` when the directory has regular files but none was
+sampled. If a walked subdirectory or sampled file changes into a symlink during
+fingerprinting, the record reports `hash_status = "file_changed"` with
+`evidence_strength = "changed_unverified"` and `digest = null`.
 
 `dir_fingerprint_v1` hashes canonical relative paths, entry types, file sizes, symlink
 targets (without following symlinks), and bounded `sampled_3x1mib_v1` digests of selected

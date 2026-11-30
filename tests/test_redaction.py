@@ -343,3 +343,65 @@ class TestValueHeuristics:
             assert new is not old
             assert new.acquire(blocking=False)
             new.release()
+
+
+class TestRedactionEdgeCases:
+    """Regression tests for bytes argv, quoted diagnostic keys, escaped quotes, and linear-time regexes."""
+
+    def test_redact_argv_decodes_bytes_and_bytearray(self):
+        out = redact_argv(
+            [b"--password", b"hunter2", bytearray(b"TOKEN=abc"), b"--flag=ok"]
+        )
+        assert out == ["--password", "[REDACTED]", "TOKEN=[REDACTED]", "--flag=ok"]
+
+        disabled = redact_argv(
+            [b"--password", b"hunter2", bytearray(b"TOKEN=abc")],
+            {"redaction": {"argv_enabled": False}},
+        )
+        assert disabled == ["--password", "hunter2", "TOKEN=abc"]
+
+    def test_format_safe_error_detail_quoted_keys_and_kv_eq(self):
+        py_dict_detail = format_safe_error_detail(ValueError("{'password': 's3cr3t'}"))
+        assert py_dict_detail == "ValueError: {'password': [REDACTED]}"
+        assert "s3cr3t" not in py_dict_detail
+
+        embedded_json_detail = format_safe_error_detail(
+            ValueError('failed: {"api_key": "abc123"}')
+        )
+        assert embedded_json_detail == 'ValueError: failed: {"api_key": [REDACTED]}'
+        assert "abc123" not in embedded_json_detail
+
+        combined_detail = format_safe_error_detail(
+            ValueError('failed: {"api_key": "abc123"} password=topsecret')
+        )
+        assert (
+            combined_detail
+            == 'ValueError: failed: {"api_key": [REDACTED]} password=[REDACTED]'
+        )
+        assert "abc123" not in combined_detail
+        assert "topsecret" not in combined_detail
+
+    def test_format_safe_error_detail_escaped_quotes_fully_redacted(self):
+        single_q = format_safe_error_detail(ValueError(r"password='a\'b c' rest"))
+        assert single_q == "ValueError: password=[REDACTED] rest"
+        assert "b c" not in single_q
+
+        double_q = format_safe_error_detail(ValueError(r'token="x\"y z" tail'))
+        assert double_q == "ValueError: token=[REDACTED] tail"
+        assert "y z" not in double_q
+
+    def test_redaction_uri_patterns_run_in_linear_time(self):
+        import time
+
+        t0 = time.monotonic()
+        diag = format_safe_error_detail(ValueError("{'" + "a" * 40000))
+        diag_elapsed = time.monotonic() - t0
+        assert diag.startswith("ValueError: {'")
+        assert diag_elapsed < 1.0
+
+        t1 = time.monotonic()
+        env_out = redact_env_vars({"BIG": "a" * 40000}, None)
+        env_elapsed = time.monotonic() - t1
+        assert len(env_out) == 1
+        assert env_out[0]["name"] == "BIG"
+        assert env_elapsed < 1.0

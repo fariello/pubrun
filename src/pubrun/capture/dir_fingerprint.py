@@ -194,6 +194,7 @@ class _WalkOutcome:
     truncated: bool = False
     truncation_reason: Optional[str] = None
     time_exceeded: bool = False
+    changed_rel_path: Optional[str] = None
     error_detail: Optional[str] = None
 
 
@@ -263,6 +264,16 @@ def _walk_directory_bounded(
             return outcome
 
         current_dir, rel_parts, dir_depth = queue.popleft()
+        if rel_parts:
+            try:
+                dir_lst = os.lstat(current_dir)
+            except OSError as exc:
+                outcome.error_detail = f"{type(exc).__name__}: {exc}"[:300]
+                return outcome
+            if stat.S_ISLNK(dir_lst.st_mode) or not stat.S_ISDIR(dir_lst.st_mode):
+                outcome.changed_rel_path = "/".join(rel_parts)
+                return outcome
+
         try:
             with os.scandir(current_dir) as it:
                 dir_entries = list(it)
@@ -465,7 +476,14 @@ def fingerprint_directory(
             out["entry_type"] = entry_type
         return out
 
-    raw_path = os.fspath(path)
+    try:
+        raw_path = os.fspath(path)
+    except (TypeError, ValueError) as exc:
+        _record_outcome("failed")
+        return _result(
+            hash_status="failed",
+            hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
+        )
     path_str = os.fsdecode(raw_path) if isinstance(raw_path, bytes) else str(raw_path)
 
     # 1. Validate that target exists and is a directory before walking.
@@ -479,7 +497,7 @@ def fingerprint_directory(
             hash_status_detail="directory does not exist",
             entry_type="missing",
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _record_outcome("failed")
         return _result(
             hash_status="failed",
@@ -495,7 +513,7 @@ def fingerprint_directory(
             hash_status_detail=detail,
             entry_type="missing",
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _record_outcome("failed")
         return _result(
             hash_status="failed",
@@ -566,6 +584,30 @@ def fingerprint_directory(
                 content_truncated=False,
                 config=cfg,
             ),
+        )
+
+    if walk.changed_rel_path is not None:
+        elapsed = max(0.0, time.monotonic() - t_start)
+        _record_outcome("file_changed")
+        return _result(
+            hash_status="file_changed",
+            hash_status_detail=(
+                f"directory entry changed during directory fingerprinting: {walk.changed_rel_path}"
+            ),
+            change_detected=True,
+            change_details={
+                "rel_path": walk.changed_rel_path,
+                "expected_kind": "D",
+            },
+            evidence_source="observed",
+            evidence_strength="changed_unverified",
+            entry_type="directory",
+            hash_stats={
+                "bytes_hashed": 0,
+                "extra_read_bytes": 0,
+                "hash_duration_seconds": round(elapsed, 6),
+            },
+            directory_fingerprint=None,
         )
 
     if walk.error_detail is not None:
@@ -641,6 +683,31 @@ def fingerprint_directory(
         )
         res_status = res.get("hash_status")
         res_bytes = int((res.get("hash_stats") or {}).get("bytes_hashed", 0))
+
+        if res.get("is_symlink") is True:
+            elapsed = max(0.0, time.monotonic() - t_start)
+            _record_outcome("file_changed")
+            return _result(
+                hash_status="file_changed",
+                hash_status_detail=(
+                    f"file replaced by symlink during directory fingerprinting: {entry.rel_path}"
+                ),
+                change_detected=True,
+                change_details={
+                    "rel_path": entry.rel_path,
+                    "expected_kind": "F",
+                    "is_symlink": True,
+                },
+                evidence_source="observed",
+                evidence_strength="changed_unverified",
+                entry_type="directory",
+                hash_stats={
+                    "bytes_hashed": content_bytes_hashed + res_bytes,
+                    "extra_read_bytes": content_bytes_hashed + res_bytes,
+                    "hash_duration_seconds": round(elapsed, 6),
+                },
+                directory_fingerprint=None,
+            )
 
         if res_status == "sampled" and isinstance(res.get("digest"), dict):
             res_identity = res.get("identity")
@@ -780,6 +847,12 @@ def fingerprint_directory(
     elapsed = max(0.0, time.monotonic() - t_start)
     _record_outcome("directory_fingerprinted")
 
+    final_evidence_strength = (
+        "metadata_only"
+        if walk.file_count > 0 and content_sampled_files == 0
+        else "sampled_content"
+    )
+
     return _result(
         hash_status="sampled",
         hash_status_detail=None,
@@ -787,7 +860,7 @@ def fingerprint_directory(
         change_detected=False,
         change_details=None,
         evidence_source="observed",
-        evidence_strength="sampled_content",
+        evidence_strength=final_evidence_strength,
         entry_type="directory",
         hash_stats={
             "bytes_hashed": content_bytes_hashed,

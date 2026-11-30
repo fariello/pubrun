@@ -554,7 +554,7 @@ Attached under `directory_fingerprint` on directory records fingerprinted with `
 | `symlink_count` | int | Symlinks observed without following targets. |
 | `special_count` | int | Special entries (for example FIFOs, sockets, device nodes) observed without opening. |
 | `total_size_bytes` | int | Sum of `size_bytes` across visited regular files. |
-| `content_sampled_files` | int | Number of regular files content-sampled with `sampled_3x1mib_v1`. |
+| `content_sampled_files` | int | Number of regular files content-sampled with `sampled_3x1mib_v1`. `0` with a nonzero `file_count` means the digest covers structure only and the record reports `evidence_strength = "metadata_only"`. |
 | `content_bytes_hashed` | int | Total content bytes hashed across sampled files in this directory. |
 | `max_depth_observed` | int | Maximum traversal depth observed below the directory root. |
 | `truncated` | bool | `true` when the walk hit `dir_max_entries`, `dir_max_depth`, or `dir_max_seconds`. |

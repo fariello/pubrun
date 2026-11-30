@@ -520,3 +520,135 @@ class TestModuleNotebookAndInputHardening:
                 {"capture": {"inputs": {"compute_md5": True, "max_md5_bytes": bad}}}
             )
             assert res_bad["inputs"][0]["md5"] == hashlib.md5(payload).hexdigest()
+
+    def test_script_sha256_bounded_when_file_grows_after_stat(
+        self, tmp_path, argv, monkeypatch
+    ):
+        import builtins
+
+        script = tmp_path / "growing_script.py"
+        script.write_text("print(1)\n", encoding="utf-8")
+        argv([str(script)])
+
+        real_open = builtins.open
+        cap = 1_048_576
+
+        # 1. Standard reader honoring requested read size reads at most cap + 1 bytes.
+        sized_reads = {"bytes": 0}
+
+        class _SizedGrowingReader:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size=-1):
+                n = 8192 if size is None or size < 0 else size
+                sized_reads["bytes"] += n
+                return b"x" * n
+
+        def _fake_open_sized(file, mode="r", *args, **kwargs):
+            if str(file) == str(script.resolve()) and "b" in mode:
+                return _SizedGrowingReader()
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", _fake_open_sized)
+        res = get_invocation()
+        assert "sha256" not in res["script"]
+        assert res["script"]["sha256_skipped"] == "file exceeds 1MB"
+        assert sized_reads["bytes"] == cap + 1
+
+        # 2. Size-ignoring reader stops within cap + one chunk.
+        unsized_reads = {"bytes": 0}
+
+        class _ChunkIgnoringReader:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size=-1):
+                unsized_reads["bytes"] += 8192
+                return b"y" * 8192
+
+        def _fake_open_unsized(file, mode="r", *args, **kwargs):
+            if str(file) == str(script.resolve()) and "b" in mode:
+                return _ChunkIgnoringReader()
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", _fake_open_unsized)
+        res2 = get_invocation()
+        assert "sha256" not in res2["script"]
+        assert res2["script"]["sha256_skipped"] == "file exceeds 1MB"
+        assert unsized_reads["bytes"] <= cap + 8192
+
+    def test_input_md5_bounded_when_file_grows_after_stat(
+        self, tmp_path, argv, monkeypatch
+    ):
+        import builtins
+
+        data = tmp_path / "growing_input.bin"
+        data.write_bytes(b"12345")  # stat size 5 <= cap 100
+        argv(["s.py", str(data)])
+
+        real_open = builtins.open
+        cap = 100
+
+        # 1. Reader honoring requested size reads at most cap + 1 bytes.
+        sized_reads = {"bytes": 0}
+
+        class _SizedGrowingReader:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size=-1):
+                n = 4096 if size is None or size < 0 else size
+                sized_reads["bytes"] += n
+                return b"a" * n
+
+        def _fake_open_sized(file, mode="r", *args, **kwargs):
+            if str(file) == str(data) and "b" in mode:
+                return _SizedGrowingReader()
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", _fake_open_sized)
+        res = get_invocation(
+            {"capture": {"inputs": {"compute_md5": True, "max_md5_bytes": cap}}}
+        )
+        entry = res["inputs"][0]
+        assert "md5" not in entry
+        assert entry["md5_skipped"] == f"file exceeds {cap} bytes"
+        assert sized_reads["bytes"] == cap + 1
+
+        # 2. Size-ignoring reader stops within cap + one chunk.
+        unsized_reads = {"bytes": 0}
+
+        class _ChunkIgnoringReader:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size=-1):
+                unsized_reads["bytes"] += 4096
+                return b"b" * 4096
+
+        def _fake_open_unsized(file, mode="r", *args, **kwargs):
+            if str(file) == str(data) and "b" in mode:
+                return _ChunkIgnoringReader()
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", _fake_open_unsized)
+        res2 = get_invocation(
+            {"capture": {"inputs": {"compute_md5": True, "max_md5_bytes": cap}}}
+        )
+        entry2 = res2["inputs"][0]
+        assert "md5" not in entry2
+        assert entry2["md5_skipped"] == f"file exceeds {cap} bytes"
+        assert unsized_reads["bytes"] <= cap + 4096

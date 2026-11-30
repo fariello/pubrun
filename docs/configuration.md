@@ -144,7 +144,7 @@ Security policies for preventing secret leakage into manifest files.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `mode` | string | `"filtered"` | `"off"`: suppress the section (`capture_state.status = "suppressed"`); `"allowlist"`: capture only variables matching `allowlist`; `"filtered"`: capture all variables; `"full"`: capture all variables. `"filtered"`, `"full"`, and `"allowlist"` all pass values through the secret redaction controlled by `[redaction].env_enabled`, so `"full"` and `"filtered"` currently produce the same values. |
+| `mode` | string | `"filtered"` | `"off"`: suppress the section (`capture_state.status = "suppressed"`); `"allowlist"`: capture only variables matching `allowlist`; `"filtered"`: capture all variables; `"full"`: capture all variables. Values are case-insensitive (leading and trailing whitespace is ignored), and a missing value means `"filtered"`. Any other value, or a non-table `[capture.environment]` section, captures no variables and records `capture_state.status = "failed"`. `"filtered"`, `"full"`, and `"allowlist"` all pass values through the secret redaction controlled by `[redaction].env_enabled`, so `"full"` and `"filtered"` currently produce the same values. |
 | `depth` | string | `"standard"` | Capture depth for this category. `"off"` suppresses the section (`capture_state.status = "suppressed"`) without reading the environment. |
 | `allowlist` | list | `[]` | Variable names captured when `mode = "allowlist"`. Each entry is an exact name or a shell-style glob matched with `fnmatch.fnmatchcase` (for example `["PATH", "SLURM_*"]`). Matching is case-insensitive on Windows (`win32`) and case-sensitive on POSIX systems. An empty or missing list captures no variables. Secret redaction from `[redaction]` still applies to matched variables, so `SLURM_API_TOKEN` matched by `SLURM_*` is still redacted. Ignored in other modes. |
 
@@ -276,7 +276,7 @@ register.
 | `directory_fingerprint` | bool | `true` | Enable bounded, `mtime`-free directory and dataset fingerprinting (`dir_fingerprint_v1`) for directory targets registered at `level = "sample_hash"` or `level = "hash"`. Set to `false` to record directories with `hash_status = "unavailable"`. |
 | `dir_max_entries` | int | `10000` | Maximum filesystem entries visited during a single directory fingerprint walk. Set to `0` to disable directory fingerprinting. |
 | `dir_max_depth` | int | `16` | Maximum traversal depth below the registered directory root (depth `0`). |
-| `dir_max_content_files` | int | `64` | Maximum regular files content-sampled with `sampled_3x1mib_v1` per directory fingerprint. Set to `0` to hash directory structure only (relative paths and sizes, without reading file contents). |
+| `dir_max_content_files` | int | `64` | Maximum regular files content-sampled with `sampled_3x1mib_v1` per directory fingerprint. Set to `0` to hash directory structure only (relative paths and sizes, without reading file contents); when the directory contains regular files, the record reports `evidence_strength = "metadata_only"`. |
 | `dir_max_hash_bytes` | int | `67108864` | Maximum total content bytes hashed across sampled files within one directory fingerprint (`64 MiB` default; `0` = unlimited). |
 | `dir_max_seconds` | float | `5.0` | Maximum wall-clock seconds spent fingerprinting a single directory (`0.0` = unlimited). |
 

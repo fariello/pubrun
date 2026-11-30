@@ -625,6 +625,14 @@ def classify_open_mode(mode: str) -> Tuple[str, str]:
     return ("input", "read")
 
 
+_O_NONBLOCK: int = getattr(os, "O_NONBLOCK", 0)
+
+
+def _nonblocking_opener(path: str, flags: int) -> int:
+    """Open ``path`` with ``O_NONBLOCK`` so a swapped-in FIFO cannot block."""
+    return os.open(path, flags | _O_NONBLOCK)
+
+
 def hash_file_checked(
     path: Union[str, os.PathLike],
     *,
@@ -702,7 +710,7 @@ def hash_file_checked(
             entry_type="missing",
             is_symlink=False,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _record_outcome("failed")
         return _result(
             hash_status="failed",
@@ -720,7 +728,7 @@ def hash_file_checked(
             is_symlink=is_symlink,
             symlink_target=symlink_target,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _record_outcome("failed")
         return _result(
             hash_status="failed",
@@ -801,7 +809,11 @@ def hash_file_checked(
     bytes_hashed = 0
     total_elapsed = 0.0
     try:
-        with builtins.open(path, "rb") as fh:
+        with (
+            builtins.open(path, "rb", opener=_nonblocking_opener)
+            if _O_NONBLOCK
+            else builtins.open(path, "rb")
+        ) as fh:
             start_id = FileIdentity.from_fd(fh.fileno())
             if start_id is None:
                 _record_outcome("failed")
@@ -1082,7 +1094,7 @@ def sample_hash_file_checked(
             entry_type="missing",
             is_symlink=False,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _record_outcome("failed")
         return _result(
             hash_status="failed",
@@ -1100,7 +1112,7 @@ def sample_hash_file_checked(
             is_symlink=is_symlink,
             symlink_target=symlink_target,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _record_outcome("failed")
         return _result(
             hash_status="failed",
@@ -1183,7 +1195,11 @@ def sample_hash_file_checked(
     bytes_hashed = 0
     total_elapsed = 0.0
     try:
-        with builtins.open(path, "rb") as fh:
+        with (
+            builtins.open(path, "rb", opener=_nonblocking_opener)
+            if _O_NONBLOCK
+            else builtins.open(path, "rb")
+        ) as fh:
             start_id = FileIdentity.from_fd(fh.fileno())
             if start_id is None:
                 _record_outcome("failed")
@@ -1442,6 +1458,8 @@ def _validate_registration_args(
         raise TypeError("path must be a string or os.PathLike")
     if not path_str or not path_str.strip():
         raise ValueError("path must be a non-empty string or os.PathLike")
+    if "\x00" in path_str:
+        raise ValueError("path must not contain a NUL byte")
 
     if not isinstance(role, str) or role not in VALID_ROLES:
         raise ValueError(
@@ -2290,7 +2308,7 @@ def _inspect_local_target(
                         record["digest"] = res["digest"]
                         record["sha256"] = None
                         record["evidence_source"] = "observed"
-                        record["evidence_strength"] = "sampled_content"
+                        record["evidence_strength"] = res["evidence_strength"]
                         record["observation_time"] = obs_time
                     else:
                         budget.record_outcome("failed")
@@ -3441,25 +3459,32 @@ class ProvenanceFileProxy:
             return
         self._closed = True
         close_identity: Optional[FileIdentity] = None
+        close_error: Optional[BaseException] = None
+        is_write_role = self._role in ("output", "input_output")
         try:
-            if self._level in ("stat", "realpath", "sample_hash", "hash") and self._max_tracked_files > 0:
-                if self._role != "input":
+            if self._level != "none" and self._max_tracked_files > 0:
+                if is_write_role:
                     try:
                         self._file_obj.flush()
+                    except Exception as exc:
+                        close_error = exc
+                if self._level in ("stat", "realpath", "sample_hash", "hash"):
+                    try:
+                        fileno = self._file_obj.fileno()
+                        if isinstance(fileno, int):
+                            close_identity = FileIdentity.from_fd(fileno)
                     except Exception:
-                        pass
-                try:
-                    fileno = self._file_obj.fileno()
-                    if isinstance(fileno, int):
-                        close_identity = FileIdentity.from_fd(fileno)
-                except Exception:
-                    close_identity = None
+                        close_identity = None
         finally:
             try:
                 self._file_obj.close()
+            except Exception as exc:
+                if is_write_role and close_error is None:
+                    close_error = exc
+                raise
             finally:
                 if self._level != "none":
-                    self._register_provenance(close_identity)
+                    self._register_provenance(close_identity, close_error=close_error)
 
     def _populate_stat_fields(
         self, record: Dict[str, Any], identity: Optional[FileIdentity]
@@ -3474,7 +3499,12 @@ class ProvenanceFileProxy:
         record["device"] = identity.device
         record["entry_type"] = identity.entry_type()
 
-    def _register_provenance(self, close_identity: Optional[FileIdentity]) -> None:
+    def _register_provenance(
+        self,
+        close_identity: Optional[FileIdentity],
+        *,
+        close_error: Optional[BaseException] = None,
+    ) -> None:
         try:
             if _resolve_max_tracked_files(self._run) == 0:
                 lock = getattr(self._run, "_data_files_lock", _fallback_data_files_lock)
@@ -3516,16 +3546,8 @@ class ProvenanceFileProxy:
                 record["accessed_at_utc"] = now
                 record["modified_at_utc"] = now
 
-            if level == "name":
-                record["sha256"] = None
-                record["digest"] = None
-                record["hash_status"] = "disabled"
-                record["hash_status_detail"] = "level is 'name'"
-                record["hash_algorithm"] = None
-                record["observation_time"] = "at_close"
-                record["evidence_source"] = "observed"
-                record["evidence_strength"] = "path_only"
-            else:
+            observed_id: Optional[FileIdentity] = None
+            if level != "name":
                 record["path"] = self._abs_path
                 observed_id = close_identity or self._open_identity
                 if observed_id is None:
@@ -3549,29 +3571,56 @@ class ProvenanceFileProxy:
                     except OSError:
                         pass
 
-                if level not in ("sample_hash", "hash"):
-                    if (
-                        self._role == "input"
-                        and self._open_identity is not None
-                        and close_identity is not None
-                        and not self._open_identity.matches(close_identity)
-                    ):
-                        record["change_detected"] = True
-                        record["change_details"] = self._open_identity.diff_details(
-                            close_identity
-                        )
-                    record["sha256"] = None
-                    record["digest"] = None
-                    record["hash_status"] = "disabled"
-                    record["hash_status_detail"] = f"level is '{level}'"
-                    record["hash_algorithm"] = None
-                    record["observation_time"] = "at_close"
-                    record["evidence_source"] = "observed"
-                    record["evidence_strength"] = (
-                        "metadata_only" if observed_id is not None else "path_only"
+            if close_error is not None:
+                from pubrun.capture.redaction import format_safe_error_detail
+
+                budget = self._budget or get_or_create_budget_tracker(self._run)
+                budget.record_outcome("failed")
+                record["hash_status"] = "failed"
+                record["hash_status_detail"] = (
+                    "output flush or close failed: "
+                    + format_safe_error_detail(
+                        close_error, getattr(self._run, "config", None)
                     )
-                else:
-                    self._populate_hash_fields(record, close_identity)
+                )
+                record["hash_algorithm"] = None
+                record["digest"] = None
+                record["sha256"] = None
+                record["observation_time"] = "at_close"
+                record["evidence_source"] = "observed"
+                record["evidence_strength"] = "unavailable"
+            elif level == "name":
+                record["sha256"] = None
+                record["digest"] = None
+                record["hash_status"] = "disabled"
+                record["hash_status_detail"] = "level is 'name'"
+                record["hash_algorithm"] = None
+                record["observation_time"] = "at_close"
+                record["evidence_source"] = "observed"
+                record["evidence_strength"] = "path_only"
+            elif level not in ("sample_hash", "hash"):
+                if (
+                    self._role == "input"
+                    and self._open_identity is not None
+                    and close_identity is not None
+                    and not self._open_identity.matches(close_identity)
+                ):
+                    record["change_detected"] = True
+                    record["change_details"] = self._open_identity.diff_details(
+                        close_identity
+                    )
+                record["sha256"] = None
+                record["digest"] = None
+                record["hash_status"] = "disabled"
+                record["hash_status_detail"] = f"level is '{level}'"
+                record["hash_algorithm"] = None
+                record["observation_time"] = "at_close"
+                record["evidence_source"] = "observed"
+                record["evidence_strength"] = (
+                    "metadata_only" if observed_id is not None else "path_only"
+                )
+            else:
+                self._populate_hash_fields(record, close_identity)
 
             stored = append_or_deduplicate_record(self._run, record)
             if stored is None:

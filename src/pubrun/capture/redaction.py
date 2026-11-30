@@ -403,13 +403,18 @@ def redact_argv(argv: list, config: Optional[Dict[str, Any]] = None) -> list:
 
 # Pre-compiled patterns for bounded diagnostic error-message redaction.
 _DIAG_URI_USERPASS_RE = re.compile(
-    r"([a-zA-Z0-9+.-]+)://([^\s/:@]*):([^\s/@]+)@([^\s/]+)"
+    r"(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+)://([^\s/:@]*):([^\s/@]+)@([^\s/]+)"
 )
 _DIAG_URI_TOKEN_RE = re.compile(
-    r"([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)"
+    r"(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)"
 )
 _DIAG_PREFIXED_KEY_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}")
-_DIAG_VAL_SUBPATTERN = r"\[REDACTED\]|\"[^\"]*\"|'[^']*'|[^\s,)\];]+"
+_DIAG_VAL_SUBPATTERN = (
+    r"\[REDACTED\]"
+    r'|"(?:[^"\\]|\\.)*"'
+    r"|'(?:[^'\\]|\\.)*'"
+    r"|[^\s,)\];]+"
+)
 _DIAG_KV_EQ_RE = re.compile(
     r"(?P<prefix>(?:^|[\s,(\[{;]))"
     r"(?P<key>-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)"
@@ -418,7 +423,7 @@ _DIAG_KV_EQ_RE = re.compile(
 )
 _DIAG_KV_COLON_RE = re.compile(
     r"(?P<prefix>(?:^|[\s,(\[{;]))"
-    r"(?P<key>[A-Za-z_][A-Za-z0-9_.-]*)"
+    r"""(?P<q>["']?)(?P<key>[A-Za-z_][A-Za-z0-9_.-]*)(?P=q)"""
     r"(?P<sep>:(?!//)\s*)"
     rf"(?P<val>{_DIAG_VAL_SUBPATTERN})"
 )
@@ -474,11 +479,34 @@ def _redact_diagnostic_message(
     def _replace_kv(match: re.Match) -> str:
         key = match.group("key")
         if pattern.search(key.lstrip("-")):
-            return f"{match.group('prefix')}{key}{match.group('sep')}[REDACTED]"
+            q = match.groupdict().get("q") or ""
+            return f"{match.group('prefix')}{q}{key}{q}{match.group('sep')}[REDACTED]"
         return match.group(0)
 
-    redacted = _DIAG_KV_EQ_RE.sub(_replace_kv, redacted)
-    redacted = _DIAG_KV_COLON_RE.sub(_replace_kv, redacted)
+    def _sub_kv(kv_re: re.Pattern, text: str) -> str:
+        out: List[str] = []
+        pos = 0
+        while pos < len(text):
+            match = kv_re.search(text, pos)
+            if match is None:
+                out.append(text[pos:])
+                break
+            key = match.group("key")
+            if pattern.search(key.lstrip("-")):
+                out.append(text[pos : match.start()])
+                out.append(_replace_kv(match))
+                pos = match.end()
+            else:
+                # Do not consume the value of a non-secret key, so an embedded
+                # secret mapping such as `failed: {"api_key": "..."}` is still
+                # scanned.
+                advance = match.start("sep")
+                out.append(text[pos:advance])
+                pos = advance
+        return "".join(out)
+
+    redacted = _sub_kv(_DIAG_KV_EQ_RE, redacted)
+    redacted = _sub_kv(_DIAG_KV_COLON_RE, redacted)
     redacted = _redact_flag_space_values(redacted, pattern)
     return redacted
 

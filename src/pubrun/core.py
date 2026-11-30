@@ -1418,6 +1418,8 @@ def _validate_file_registration_args(
         raise TypeError("path must be a string or os.PathLike")
     if not path_str or not path_str.strip():
         raise ValueError("path must be a non-empty string or os.PathLike")
+    if "\x00" in path_str:
+        raise ValueError("path must not contain a NUL byte")
 
     if not isinstance(role, str) or role not in _VALID_FILE_ROLES:
         raise ValueError(

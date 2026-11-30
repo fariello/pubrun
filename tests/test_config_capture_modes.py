@@ -439,6 +439,99 @@ class TestEnvironmentCapture:
         cfg = _env_config(mode="filtered", allowlist=["NOTHING_MATCHES"])
         assert "PUBRUN_TEST_FILTERED" in _names(get_environment(cfg))
 
+    @pytest.mark.parametrize("bad_mode", ["allow-list", "bogus", "", 5])
+    def test_unrecognized_mode_fails_closed_without_reading_environ(
+        self, isolated_home, monkeypatch, caplog, bad_mode
+    ):
+        import logging
+
+        class _FakeOs:
+            @property
+            def environ(self):
+                raise AssertionError("os.environ must not be read")
+
+        monkeypatch.setattr("pubrun.capture.environment.os", _FakeOs())
+        cfg = _env_config(mode=bad_mode)
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            result = get_environment(cfg)
+
+        assert result == {
+            "capture_state": {
+                "status": "failed",
+                "detail": (
+                    "unrecognized [capture.environment].mode; "
+                    "expected off, allowlist, filtered, or full; no variables captured"
+                ),
+            }
+        }
+        assert "variables" not in result
+        assert "mode" not in result
+        assert repr(bad_mode) in " ".join(r.getMessage() for r in caplog.records)
+        if isinstance(bad_mode, str) and bad_mode:
+            assert bad_mode not in result["capture_state"]["detail"]
+
+        # Unrecognized mode still fails closed even when depth="off"
+        cfg_depth_off = _env_config(mode=bad_mode, depth="off")
+        result_depth_off = get_environment(cfg_depth_off)
+        assert result_depth_off["capture_state"]["status"] == "failed"
+        assert "variables" not in result_depth_off
+
+    @pytest.mark.parametrize(
+        "bad_cfg",
+        [
+            None,
+            "not-a-dict",
+            {"capture": "not-a-dict"},
+            {"capture": None},
+            {"capture": {"environment": "not-a-dict"}},
+            {"capture": {"environment": None}},
+        ],
+    )
+    def test_malformed_environment_section_fails_closed_without_reading_environ(
+        self, isolated_home, monkeypatch, bad_cfg
+    ):
+        class _FakeOs:
+            @property
+            def environ(self):
+                raise AssertionError("os.environ must not be read")
+
+        monkeypatch.setattr("pubrun.capture.environment.os", _FakeOs())
+        result = get_environment(bad_cfg)
+        assert result == {
+            "capture_state": {
+                "status": "failed",
+                "detail": "[capture.environment] is not a table; no variables captured",
+            }
+        }
+        assert "variables" not in result
+        assert "mode" not in result
+
+    def test_mode_normalization_and_default_filtered(self, isolated_home, monkeypatch):
+        class _FakeOs:
+            @property
+            def environ(self):
+                raise AssertionError("os.environ must not be read")
+
+        with monkeypatch.context() as mp:
+            mp.setattr("pubrun.capture.environment.os", _FakeOs())
+            assert get_environment({"capture": {"environment": {"mode": "OFF"}}}) == {
+                "capture_state": {"status": "suppressed"}
+            }
+
+        monkeypatch.setenv("PUBRUN_TEST_NORM", "1")
+        res_space = get_environment({"capture": {"environment": {"mode": " Filtered "}}})
+        assert res_space["mode"] == "filtered"
+        assert res_space["capture_state"] == {"status": "complete"}
+        assert "PUBRUN_TEST_NORM" in _names(res_space)
+
+        res_missing = get_environment({"capture": {"environment": {}}})
+        assert res_missing["mode"] == "filtered"
+        assert res_missing["capture_state"] == {"status": "complete"}
+
+        res_none = get_environment({"capture": {"environment": {"mode": None}}})
+        assert res_none["mode"] == "filtered"
+        assert res_none["capture_state"] == {"status": "complete"}
+
 
 # ---------------------------------------------------------------------------
 # BUG-39: depth = "off" for git, host, process, and python collectors

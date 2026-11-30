@@ -1611,3 +1611,176 @@ class TestStreamingHashFastPath:
         assert total_stored == cap
         assert df["records_truncated"] == total_attempts - cap
         TestMaxTrackedFilesCapAndSchema()._validate_manifest_schema(m)
+
+
+class TestFileProvenanceNulFifoAndCloseErrors:
+    """Regression tests for NUL-byte paths, FIFO swap non-blocking open, and failed output close."""
+
+    def test_hash_helpers_return_failed_on_nul_byte_path(self):
+        from pubrun.capture.file_io import hash_file_checked, sample_hash_file_checked
+
+        res_full = hash_file_checked("a\x00b")
+        assert res_full["hash_status"] == "failed"
+        assert "ValueError" in (res_full["hash_status_detail"] or "")
+        assert res_full["digest"] is None
+
+        res_sample = sample_hash_file_checked("a\x00b")
+        assert res_sample["hash_status"] == "failed"
+        assert "ValueError" in (res_sample["hash_status_detail"] or "")
+        assert res_sample["digest"] is None
+
+    def test_hash_helpers_do_not_block_on_swapped_fifo(self, tmp_path, monkeypatch):
+        import time
+        import pubrun.capture.file_io as file_io
+
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("os.mkfifo is unavailable on this platform")
+
+        fifo_path = tmp_path / "swapped.fifo"
+        os.mkfifo(fifo_path)
+        regular_file = tmp_path / "decoy.bin"
+        regular_file.write_bytes(b"hello world")
+        reg_stat = os.stat(regular_file)
+        real_stat = os.stat
+
+        def _fake_stat(p, *args, **kwargs):
+            if os.fspath(p) == str(fifo_path):
+                return reg_stat
+            return real_stat(p, *args, **kwargs)
+
+        monkeypatch.setattr(file_io.os, "stat", _fake_stat)
+
+        t0 = time.monotonic()
+        res_full = file_io.hash_file_checked(str(fifo_path))
+        elapsed_full = time.monotonic() - t0
+        assert elapsed_full < 5.0
+        assert res_full["hash_status"] == "unavailable"
+        assert res_full["digest"] is None
+
+        t1 = time.monotonic()
+        res_sample = file_io.sample_hash_file_checked(str(fifo_path))
+        elapsed_sample = time.monotonic() - t1
+        assert elapsed_sample < 5.0
+        assert res_sample["hash_status"] == "unavailable"
+        assert res_sample["digest"] is None
+
+    def test_register_input_rejects_nul_byte_with_and_without_active_run(self, tmp_path):
+        # Outside any active run
+        saved = pubrun.tracker._active_run
+        pubrun.tracker._active_run = None
+        try:
+            with pytest.raises(ValueError, match="NUL"):
+                pubrun.register_input("a\x00b")
+        finally:
+            pubrun.tracker._active_run = saved
+
+        # Inside an active run
+        def _work(_base, _run):
+            with pytest.raises(ValueError, match="NUL"):
+                pubrun.register_input("a\x00b")
+
+        _run_with_file_io(tmp_path, {"level": "hash"}, _work)
+
+    def test_output_proxy_flush_and_close_failure_records_failed_provenance(self, tmp_path):
+        import builtins
+        import errno
+        from pubrun.capture.file_io import ProvenanceFileProxy
+
+        out_path = tmp_path / "enospc_both.bin"
+        out_path.write_bytes(b"")
+
+        class _FailingWriteFile:
+            def __init__(self, real_fh):
+                self._real = real_fh
+
+            def fileno(self):
+                return self._real.fileno()
+
+            def write(self, data):
+                return len(data)
+
+            def flush(self):
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            def close(self):
+                self._real.close()
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+        def _work(_base, run):
+            real_fh = builtins.open(out_path, "wb")
+            proxy = ProvenanceFileProxy(
+                _FailingWriteFile(real_fh),
+                out_path,
+                "wb",
+                run,
+                level="hash",
+            )
+            proxy.write(b"important output bytes")
+            with pytest.raises(OSError, match="No space left on device"):
+                proxy.close()
+
+        manifest = _run_with_file_io(tmp_path, {"level": "hash"}, _work)
+        outputs = manifest["data_files"]["outputs"]
+        assert len(outputs) == 1
+        rec = outputs[0]
+        assert rec["hash_status"] == "failed"
+        assert rec["hash_status_detail"].startswith("output flush or close failed: ")
+        assert rec["hash_algorithm"] is None
+        assert rec["digest"] is None
+        assert rec["sha256"] is None
+        assert rec["observation_time"] == "at_close"
+        assert rec["evidence_source"] == "observed"
+        assert rec["evidence_strength"] == "unavailable"
+        assert manifest["data_files"]["hashing_summary"]["files_failed"] == 1
+        TestMaxTrackedFilesCapAndSchema()._validate_manifest_schema(manifest)
+
+    def test_output_proxy_flush_only_failure_records_failed_provenance(self, tmp_path):
+        import builtins
+        import errno
+        from pubrun.capture.file_io import ProvenanceFileProxy
+
+        out_path = tmp_path / "enospc_flush_only.bin"
+        out_path.write_bytes(b"")
+
+        class _FailingFlushOnlyFile:
+            def __init__(self, real_fh):
+                self._real = real_fh
+
+            def fileno(self):
+                return self._real.fileno()
+
+            def write(self, data):
+                return len(data)
+
+            def flush(self):
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            def close(self):
+                self._real.close()
+
+        def _work(_base, run):
+            real_fh = builtins.open(out_path, "wb")
+            proxy = ProvenanceFileProxy(
+                _FailingFlushOnlyFile(real_fh),
+                out_path,
+                "wb",
+                run,
+                level="hash",
+            )
+            proxy.write(b"buffered output bytes")
+            proxy.close()
+
+        manifest = _run_with_file_io(tmp_path, {"level": "hash"}, _work)
+        outputs = manifest["data_files"]["outputs"]
+        assert len(outputs) == 1
+        rec = outputs[0]
+        assert rec["hash_status"] == "failed"
+        assert rec["hash_status_detail"].startswith("output flush or close failed: ")
+        assert rec["hash_algorithm"] is None
+        assert rec["digest"] is None
+        assert rec["sha256"] is None
+        assert rec["observation_time"] == "at_close"
+        assert rec["evidence_source"] == "observed"
+        assert rec["evidence_strength"] == "unavailable"
+        assert manifest["data_files"]["hashing_summary"]["files_failed"] == 1
+        TestMaxTrackedFilesCapAndSchema()._validate_manifest_schema(manifest)

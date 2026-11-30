@@ -250,10 +250,23 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
                     ):
                         if script_data["size"] <= _max_hash_size:
                             sha = hashlib.sha256()
+                            bytes_read = 0
+                            exceeded = False
                             with open(real_path, "rb") as f:
-                                for chunk in iter(lambda: f.read(8192), b""):
+                                while True:
+                                    to_read = min(8192, _max_hash_size + 1 - bytes_read)
+                                    chunk = f.read(to_read)
+                                    if not chunk:
+                                        break
+                                    bytes_read += len(chunk)
+                                    if bytes_read > _max_hash_size:
+                                        exceeded = True
+                                        break
                                     sha.update(chunk)
-                            script_data["sha256"] = sha.hexdigest()
+                            if exceeded:
+                                script_data["sha256_skipped"] = "file exceeds 1MB"
+                            else:
+                                script_data["sha256"] = sha.hexdigest()
                         else:
                             script_data["sha256_skipped"] = "file exceeds 1MB"
                 except Exception:
@@ -379,10 +392,26 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 
                                 # Iterate in 4KB chunks memory-safely so we don't blow up RAM.
                                 md5 = hashlib.md5()
+                                bytes_read = 0
+                                exceeded = False
                                 with open(po, "rb") as f:
-                                    for chunk in iter(lambda: f.read(4096), b""):
+                                    while True:
+                                        if max_md5_bytes > 0:
+                                            to_read = min(4096, max_md5_bytes + 1 - bytes_read)
+                                        else:
+                                            to_read = 4096
+                                        chunk = f.read(to_read)
+                                        if not chunk:
+                                            break
+                                        bytes_read += len(chunk)
+                                        if max_md5_bytes > 0 and bytes_read > max_md5_bytes:
+                                            exceeded = True
+                                            break
                                         md5.update(chunk)
-                                arg_data["md5"] = md5.hexdigest()
+                                if exceeded:
+                                    arg_data["md5_skipped"] = f"file exceeds {max_md5_bytes} bytes"
+                                else:
+                                    arg_data["md5"] = md5.hexdigest()
                             except Exception:
                                 pass
 
