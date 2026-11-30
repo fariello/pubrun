@@ -763,7 +763,7 @@ def run_exec(
         with open(probe_path, "wb"):
             pass
         probe_path.unlink()
-    except OSError as exc:
+    except (OSError, TypeError, ValueError) as exc:
         safe_detail = format_safe_error_detail(exc, config)
         cli_output.warn(
             f"Unable to create writable run directory ({safe_detail}). "

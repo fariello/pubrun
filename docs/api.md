@@ -111,7 +111,7 @@ Finalizes the active run: writes the manifest, closes log files, and resets inte
 `stop()` decrements `ref_count` and finalizes only when `ref_count` reaches zero. Repeated `stop()` calls (and the `atexit` safety net) are idempotent and never rewrite already-finalized artifacts. Every teardown step runs independently so a failure in one cleanup step never skips restoring other hooks, unregistering `atexit`, writing artifacts, or clearing `get_current_run()`. Calling `stop()` on a ghost run preserves `outcome = "ghost"` and clears the active run reference when `ref_count` reaches zero.
 
 The run outcome depends on how the run ends:
-- **Explicit `pubrun.stop()`:** records `"completed"`, even when called inside an `except` block, unless the run is already `"failed"` or `"ghost"`, in which case that existing outcome is kept.
+- **Explicit `pubrun.stop()`:** records `"completed"` only when the final outer reference closes (an inner `stop()` that completes normally does not record `"completed"` while outer references remain). Once an outcome is recorded, it is replaced only by a higher-ranked outcome (`"completed"` < `"interrupted"` < `"failed"`); `"ghost"` is never replaced. Calling the final `pubrun.stop()` inside an `except` block still records `"completed"` if no higher-ranked outcome was already recorded.
 - **`tracked_run()` and `audit_run()`:** classify the exception leaving the block or call. No exception, `SystemExit(0)`, or `SystemExit(None)` gives `"completed"`; `KeyboardInterrupt` gives `"interrupted"`; any other exception or non-zero `SystemExit` (including `SystemExit(True)`) gives `"failed"`.
 - **Interpreter-exit finalization (no explicit stop):** classifies the recorded exit. A `KeyboardInterrupt` gives `"interrupted"`; a non-zero exit code (for example `sys.exit(3)`) or an unhandled exception other than `SystemExit` gives `"failed"`; anything else gives `"completed"`.
 - **Signal override:** after classification, a `"completed"` run that received `SIGINT`, `SIGTERM`, or `SIGHUP` becomes `"interrupted"`.
@@ -321,7 +321,7 @@ Saves a structured custom report directly to the run directory.
 *   **Arguments**:
     *   `name`: The base filename (without extension). Must be a non-empty relative path inside the run directory.
     *   `data`: The payload to write. If `data` is a `dict` or `list`, it is serialized as strict RFC 8259 JSON (`{name}.json`, converting `NaN`, `Inf`, and `-Inf` to `null` and stringifying unknown types via `default=str`). Otherwise, it is written as plain text (`{name}.txt`).
-*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`) are rejected with a warning without raising.
+*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`, `reconciliation.json`) are rejected with a warning without raising.
 *   **Return value**: None.
 *   **Example**:
     ```python
@@ -334,7 +334,7 @@ Writes a raw artifact file (such as CSV data, text, or binary bytes) directly to
 *   **Arguments**:
     *   `filename`: The output filename (including extension, e.g., `"data.csv"`). Must be a non-empty relative path inside the run directory.
     *   `content`: The file content. If `content` is `bytes`, it is written using binary mode; otherwise, it is cast to `str` and written as UTF-8 text.
-*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`) are rejected with a warning without raising.
+*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`, `reconciliation.json`) are rejected with a warning without raising.
 *   **Return value**: None.
 *   **Example**:
     ```python

@@ -79,7 +79,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Run lifecycle and signal finalization
 
-- [ ] E-01 Make lethal-signal finalization complete and outcome-correct in `src/pubrun/capture/signals.py` (`SignalExitCapture.__init__`, `SignalExitCapture._make_handler`, `SignalExitCapture.uninstall`, `_finalize_active_run`, `_LETHAL_SIGNALS`, `SignalExitCapture.record_exit_code`), and add regression tests to `tests/test_core_lifecycle_bugs.py`.
+- [x] E-01 Make lethal-signal finalization complete and outcome-correct in `src/pubrun/capture/signals.py` (`SignalExitCapture.__init__`, `SignalExitCapture._make_handler`, `SignalExitCapture.uninstall`, `_finalize_active_run`, `_LETHAL_SIGNALS`, `SignalExitCapture.record_exit_code`), and add regression tests to `tests/test_core_lifecycle_bugs.py`.
   - Depends on: none
   - Expected outcome:
     1. In `SignalExitCapture._make_handler`, when `previous_handler is signal.SIG_DFL`, `sig in _LETHAL_SIGNALS`, and `in_signal_finalization()` returns `True`, the handler returns at once in BOTH the active branch (after recording the signal in `signals_received`) and the `not self._active` passive-passthrough branch. It does not reset the disposition and does not call `signal.raise_signal`. The outer handler then finishes writing `manifest.json` and re-delivers its own signal. Call the `in_signal_finalization()` function, not the module variable `_finalizing_active_run`, because sibling plan `ohej4n` E-04 scopes `in_signal_finalization()` to the finalizing thread and PID.
@@ -88,9 +88,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     4. `SignalExitCapture.__init__` initializes `self._terminating_signal: Optional[str] = None` separately from `self._fatal_signal`. The first lethal `SIG_DFL` signal sets `_terminating_signal` once (never overwritten by a later signal). `SIGPIPE` never sets `_fatal_signal`, so a run killed by a default-action `SIGPIPE` finalizes as `"completed"` with the `SIGPIPE` record in `signals_received`. `SIGINT` (and every other non-`SIGPIPE` lethal signal) sets `_fatal_signal` once if unset, so that run finalizes as `"interrupted"`.
     5. While `self._terminating_signal` is not `None`, `record_exit_code` records nothing, so `signals.exit_code` stays `null` (unknown) instead of `0` for a process the signal kills.
     6. Tests run a child Python process (`subprocess.run`) that sets the signal to `SIG_DFL`, calls `pubrun.start()`, and signals itself. They assert the POSIX `returncode == -signum` (`-signal.SIGINT`, `-signal.SIGPIPE`, `-signal.SIGTERM`, equivalent to shell exit status `128 + signum`), `status.outcome`, `signals.exit_code`, and `signals.signals_received` in `manifest.json`. Test BOTH nested-signal windows during `SIGTERM` finalization: (a) sending `SIGHUP` early inside `writer.write_artifacts` (before `sig_cap.uninstall()`), asserting the manifest is finalized as `"interrupted"`, lists both `SIGTERM` and `SIGHUP`, and the process exits with `-signal.SIGTERM`; and (b) sending `SIGHUP` late inside `writer._atomic_json_write` (after `sig_cap.uninstall()` has run inside `_finalize_state()`), asserting the manifest is still finalized as `"interrupted"` and the process exits with `-signal.SIGTERM` rather than `-signal.SIGHUP`. Skip each test on platforms that lack the signal, and report every skip.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Make `Run.stop` and `Run._finalize_state` record outcomes by escalation only in `src/pubrun/tracker.py` (`Run.stop`, `Run._finalize_state`), and add regression tests to `tests/test_core_lifecycle_bugs.py`.
+- [x] E-02 Make `Run.stop` and `Run._finalize_state` record outcomes by escalation only in `src/pubrun/tracker.py` (`Run.stop`, `Run._finalize_state`), and add regression tests to `tests/test_core_lifecycle_bugs.py`.
   - Depends on: none
   - Expected outcome:
     1. In `Run.stop`, compute `remaining = ref_count - 1` before assigning `_outcome`.
@@ -99,68 +99,68 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     4. Otherwise record the new outcome only when `_outcome` is `"running"` or `"unknown"`, or the new outcome ranks higher (`completed` < `interrupted` < `failed`). An `"interrupted"` outcome therefore survives a later `stop(outcome="completed")`, and a later `"failed"` still replaces it.
     5. In `Run._finalize_state`, when `self._outcome == "interrupted"` and exit classification from `sys.exc_info()` or `_outcome_from_signal_capture()` is `"failed"`, escalate `self._outcome` to `"failed"` so an unhandled outer crash exiting via `atexit` also overrides a prior caught inner `KeyboardInterrupt`.
     6. Tests assert `manifest.json` `status.outcome` for: an outer `pubrun.start()` with a completed inner `tracked_run()` followed by an outer crash (`"failed"`; today it records `"completed"`); an inner `KeyboardInterrupt` caught by user code followed by `pubrun.stop()` (`"interrupted"`); an inner `"interrupted"` followed by an outer `tracked_run()` failure (`"failed"`); an inner `"interrupted"` followed by an unhandled outer crash exiting via `atexit` (`"failed"`); and plain nested start/stop with no error (`"completed"`). Existing nested-run lifecycle coverage (currently `tests/test_capture_isolation.py::test_nested_runs_tracked_run_audit_run_and_multi_stop`) must keep passing.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-06 Treat a whitespace-only `[core].output_dir` as unset in `src/pubrun/config.py` (`_expand_output_dir`, `resolve_config_with_provenance`), and add a regression test to `tests/test_core_lifecycle_bugs.py`.
+- [x] E-06 Treat a whitespace-only `[core].output_dir` as unset in `src/pubrun/config.py` (`_expand_output_dir`, `resolve_config_with_provenance`), and add a regression test to `tests/test_core_lifecycle_bugs.py`.
   - Depends on: none
   - Expected outcome:
     1. When `core.output_dir` is a string that is empty after `.strip()` either before or after `_expand_env_with_defaults(raw)`, `_expand_output_dir` sets `core["output_dir"] = ""` and returns. `resolve_config` and `resolve_config_with_provenance` both call this function, so every reader gets `""` and falls back to `./runs`. The readers are `Run.__init__`, `Run._merge_and_migrate`, `run_exec`, `status.py::_resolve_output_dir`, `__main__.py::_resolve_output_base_dir`, and `report/checks.py::_live_paths`.
     2. In `resolve_config_with_provenance`, update `provenance["core.output_dir"]["value"] = expanded_output_dir` whenever `isinstance(expanded_output_dir, str) and "core.output_dir" in provenance` (removing the truthiness check `and expanded_output_dir`), so provenance records `""` instead of stale `"   "` after normalization.
     3. A non-string value is left unchanged.
     4. The test asserts that `resolve_config({"core": {"output_dir": "   "}})["core"]["output_dir"] == ""`, that `resolve_config_with_provenance({"core": {"output_dir": "   "}})` returns `""` in both `config["core"]["output_dir"]` and `provenance["core.output_dir"]["value"]`, that an environment variable expanding to whitespace (for example `output_dir="${SPACE_VAR}"` with `SPACE_VAR="   "`) normalizes to `""`, and that `pubrun.start(output_dir="   ")` creates its run directory under `<cwd>/runs/` and creates no directory named with spaces.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Event stream and reserved run files
 
-- [ ] E-03 Drop an event whose payload nests too deeply in `src/pubrun/events.py` (`EventStream.emit`), and add a regression test to `tests/test_core_lifecycle_bugs.py`.
+- [x] E-03 Drop an event whose payload nests too deeply in `src/pubrun/events.py` (`EventStream.emit`), and add a regression test to `tests/test_core_lifecycle_bugs.py`.
   - Depends on: none
   - Expected outcome:
     1. The serialization `except` clause catches `RecursionError` with `TypeError`, `ValueError`, and `OverflowError`. The event is dropped with the existing `pubrun: event '<type>' dropped (payload not JSON-serializable): ...` warning.
     2. The test emits an annotation with a 5,000-level nested dict, then a normal annotation. It asserts that no exception reaches the caller, that the warning is logged, and that `events.jsonl` contains the second event.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-07 Reserve `reconciliation.json` in `src/pubrun/core.py` (`_RESERVED_RUN_FILES`), and add a regression test to `tests/test_core_lifecycle_bugs.py`.
+- [x] E-07 Reserve `reconciliation.json` in `src/pubrun/core.py` (`_RESERVED_RUN_FILES`), and add a regression test to `tests/test_core_lifecycle_bugs.py`.
   - Depends on: none
   - Expected outcome:
     1. `_RESERVED_RUN_FILES` contains `"reconciliation.json"`.
     2. `pubrun.report("reconciliation", {...})` and `pubrun.artifact("reconciliation.json", ...)` do not raise. Each logs the existing `pubrun: failed to write report '<name>': ...` or `pubrun: failed to write artifact '<name>': ...` warning and writes no `reconciliation.json` file. The same check is case-insensitive (`"RECONCILIATION.json"`).
     3. The test asserts the warning text and that `reconciliation.json` is absent from the run directory.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Exec wrapper boundaries
 
-- [ ] E-04 Degrade to Ghost Mode on any invalid `[core].output_dir` in `src/pubrun/exec_wrapper/runner.py` (`run_exec`), and add a regression test to `tests/test_exec_runner.py`.
+- [x] E-04 Degrade to Ghost Mode on any invalid `[core].output_dir` in `src/pubrun/exec_wrapper/runner.py` (`run_exec`), and add a regression test to `tests/test_exec_runner.py`.
   - Depends on: none
   - Expected outcome:
     1. The `except` clause around run-directory creation and the writability probe catches `(OSError, TypeError, ValueError)`.
     2. A non-string `output_dir` (for example `5`) or a path that contains a NUL character (`"a\x00b"`) prints the existing `Unable to create writable run directory (...)` Ghost Mode warning and runs the child through `_passthrough_exec`. `run_exec` returns the child's exit code. Today it raises `TypeError` or `ValueError` before the child starts.
     3. The test asserts the child's exit code (for example `7`) and the Ghost Mode warning on stderr for both values.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-08 Classify `pubrun exec` interrupt exits correctly after `MAX_SIGNALS_RECORDED` signals in `src/pubrun/exec_wrapper/signals.py` (`ExecSignalForwarder._record_signal`, `ExecSignalForwarder._translate_status`), and add a regression test to `tests/test_exec_runner.py`.
+- [x] E-08 Classify `pubrun exec` interrupt exits correctly after `MAX_SIGNALS_RECORDED` signals in `src/pubrun/exec_wrapper/signals.py` (`ExecSignalForwarder._record_signal`, `ExecSignalForwarder._translate_status`), and add a regression test to `tests/test_exec_runner.py`.
   - Depends on: none
   - Expected outcome:
     1. Import `Set` from `typing` and initialize `self._seen_signal_numbers: Set[int] = set()` in `ExecSignalForwarder.__init__` (`typing.Set`, for Python 3.8). `_record_signal` adds `int(signum)` to `_seen_signal_numbers` before the cap check. The set holds at most one entry per signal number.
     2. `_translate_status` builds `received_sigs` from `_seen_signal_numbers`, not from the capped `_signals_received` list.
     3. The test records `MAX_SIGNALS_RECORDED + 5` non-interrupt signals using `int(getattr(signal, "SIGUSR1", 99))` (so the test runs on Linux, macOS, and Windows without `AttributeError`) and then one `int(signal.SIGTERM)`. It asserts `_translate_status(143) == (143, "interrupted", None)` (today it returns `"failed"`) and that `signals_truncated` still counts the dropped records.
     4. Sibling plan `4bmoz0` E-07 also edits `_translate_status` (it maps `128 + signum` for `SIGHUP`). Whichever plan lands second keeps both changes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Documentation and validation
 
-- [ ] E-09 Update the documented contracts in `docs/api.md`, `docs/functional_spec.md`, and `docs/configuration.md`.
+- [x] E-09 Update the documented contracts in `docs/api.md`, `docs/functional_spec.md`, and `docs/configuration.md`.
   - Depends on: E-01, E-02, E-06, E-07
   - Expected outcome:
     1. `docs/api.md#pubrun.stop()` ("Explicit `pubrun.stop()`" bullet, near line 114) and `docs/functional_spec.md#19.2 Finalization Lifecycle` (step 1, near line 1028) state the E-02 rule: an inner `stop()` that completes normally does not record `"completed"` while outer references remain, and an outcome is replaced only by a higher-ranked one (`completed` < `interrupted` < `failed`; `"ghost"` is never replaced).
     2. Both "Reserved filename protection" bullets in `docs/api.md#pubrun.report(name: str, data: Any)` and `docs/api.md#pubrun.artifact(filename: str, content: Any)` (near lines 324 and 337) list `reconciliation.json`.
     3. The `output_dir` row in `docs/configuration.md#[core]` (near line 55) states that an empty or whitespace-only value defaults to `./runs/`.
     4. Write no em or en dashes in these user-facing files.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Run the targeted regression suites and the three static type checks.
+- [x] E-05 Run the targeted regression suites and the three static type checks.
   - Depends on: E-01, E-02, E-03, E-04, E-06, E-07, E-08, E-09
   - Expected outcome: `python -m pytest tests/test_core_lifecycle_bugs.py tests/test_tracker.py tests/test_signals.py tests/test_events.py tests/test_config.py tests/test_explicit_api.py tests/test_capture_isolation.py tests/test_cli.py tests/test_exec_runner.py tests/test_exec_cli.py --no-cov -p randomly` exits `0`. `mypy`, `mypy --platform win32`, and `mypy --platform darwin` each exit `0` (the file list comes from `[tool.mypy] files` in `pyproject.toml`).
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -237,50 +237,435 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: pasted `git diff src/pubrun/capture/signals.py` (showing `_terminating_signal`, deferred `_restore_signal_handlers()` during `in_signal_finalization()`, and early return in both active and passive-passthrough branches), and pasted `pytest` output for the new E-01 tests, with test names that show each case: (1) `SIG_DFL` `SIGINT` exits with POSIX `returncode == -signal.SIGINT` (`-2`, shell `130`) and `status.outcome == "interrupted"`; (2) `SIG_DFL` `SIGPIPE` exits with POSIX `returncode == -signal.SIGPIPE` (`-13`, shell `141`), `status.outcome == "completed"`, `signals.exit_code` `null`, and a `SIGPIPE` entry in `signals_received`; (3) a `SIGHUP` sent early inside `writer.write_artifacts` (before `uninstall()`) during `SIGTERM` finalization produces a finalized `"interrupted"` manifest that lists both signals and exits `-signal.SIGTERM` (`-15`, shell `143`); (4) a `SIGHUP` sent late inside `writer._atomic_json_write` (after `uninstall()`) during `SIGTERM` finalization still produces a finalized `"interrupted"` manifest and exits `-signal.SIGTERM`. Paste the skip list if any case was skipped.
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/capture/signals.py`:
+    ```diff
+    diff --git a/src/pubrun/capture/signals.py b/src/pubrun/capture/signals.py
+    index 5ba8703..ef4ee3a 100644
+    --- a/src/pubrun/capture/signals.py
+    +++ b/src/pubrun/capture/signals.py
+    @@ -40,7 +40,15 @@ _TARGET_SIGNALS: List[str] = [
+     # Signals that will kill the process when delivered with SIG_DFL disposition.
+     # For these, we must finalize the run before re-delivering.
+     _LETHAL_SIGNALS: set = set()
+    -for _sig_name in ("SIGTERM", "SIGHUP", "SIGUSR1", "SIGUSR2"):
+    +for _sig_name in (
+    +    "SIGTERM",
+    +    "SIGHUP",
+    +    "SIGUSR1",
+    +    "SIGUSR2",
+    +    "SIGINT",
+    +    "SIGPIPE",
+    +    "SIGBREAK",
+    +):
+         _sig = getattr(signal, _sig_name, None)
+         if _sig is not None:
+             _LETHAL_SIGNALS.add(_sig)
+    @@ -163,6 +171,7 @@ def _finalize_active_run() -> None:
+         _finalizing_pid = pid
+         _finalizing_generation += 1
+         _finalizing_active_run = True
+    +    run: Any = None
+         try:
+             from pubrun.tracker import get_current_run
+             run = get_current_run()
+    @@ -181,6 +190,16 @@ def _finalize_active_run() -> None:
+             _timed_out_locks.clear()
+             _finalizing_thread_ident = None
+             _finalizing_pid = None
+    +        sig_cap = (
+    +            getattr(run, "signal_capture", None)
+    +            if run is not None and getattr(run, "pid", pid) == pid
+    +            else None
+    +        )
+    +        if sig_cap is not None and not getattr(sig_cap, "_installed", True):
+    +            try:
+    +                sig_cap._restore_signal_handlers()
+    +            except Exception:
+    +                pass
+    @@ -204,6 +223,7 @@ class SignalExitCapture:
+             self._signals_received: List[Dict[str, Any]] = []
+             self._signals_truncated: int = 0
+             self._fatal_signal: Optional[str] = None
+    +        self._terminating_signal: Optional[str] = None
+             self._exit_code: Optional[int] = None
+    @@ -264,10 +284,11 @@ class SignalExitCapture:
+                 return
+             self._active = False
+             self._installed = False
+    -        try:
+    -            self._restore_signal_handlers()
+    -        except Exception:
+    -            pass
+    +        if not in_signal_finalization():
+    +            try:
+    +                self._restore_signal_handlers()
+    +            except Exception:
+    +                pass
+    @@ -328,8 +349,11 @@ class SignalExitCapture:
+             Keeps the first recorded value, so a finalization-time default never
+             overwrites a code captured from ``sys.exit`` or an unhandled exception.
+    +        Does nothing while a lethal ``SIG_DFL`` signal is terminating the process.
+             """
+             with self._lock:
+    +            if self._terminating_signal is not None:
+    +                return
+                 if self._exit_code is None:
+                     self._exit_code = code
+    @@ -437,6 +461,8 @@ class SignalExitCapture:
+                     # Passive passthrough after uninstall: no recording, no
+                     # _finalize_active_run(), and never reinstall _handler on SIG_DFL.
+                     if previous_handler is signal.SIG_DFL:
+    +                    if sig in _LETHAL_SIGNALS and in_signal_finalization():
+    +                        return
+                         signal.signal(sig, signal.SIG_DFL)
+                         signal.raise_signal(sig)
+    @@ -465,11 +491,18 @@ class SignalExitCapture:
+                 if previous_handler is signal.SIG_DFL:
+                     if sig in _LETHAL_SIGNALS:
+    -                    self._fatal_signal = sig_name
+    +                    if in_signal_finalization():
+    +                        return
+    +                    if self._terminating_signal is None:
+    +                        self._terminating_signal = sig_name
+    +                    if sig_name != "SIGPIPE" and self._fatal_signal is None:
+    +                        self._fatal_signal = sig_name
+                         _finalize_active_run()
+    ```
+    `pytest` output (0 skipped on Linux):
+    ```text
+    tests/test_core_lifecycle_bugs.py::TestLethalSignalFinalizationEdgeCases::test_sig_dfl_sigint_finalizes_interrupted PASSED [  8%]
+    tests/test_core_lifecycle_bugs.py::TestLethalSignalFinalizationEdgeCases::test_sig_dfl_sigpipe_finalizes_completed_with_null_exit_code PASSED [ 16%]
+    tests/test_core_lifecycle_bugs.py::TestLethalSignalFinalizationEdgeCases::test_nested_sighup_early_in_write_artifacts_during_sigterm PASSED [ 25%]
+    tests/test_core_lifecycle_bugs.py::TestLethalSignalFinalizationEdgeCases::test_nested_sighup_late_in_atomic_json_write_after_uninstall_during_sigterm PASSED [ 33%]
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: pasted `git diff src/pubrun/tracker.py` (showing `Run.stop` escalation, `_finalization_started`/`_finalized` guard, and `Run._finalize_state` `"interrupted"` -> `"failed"` escalation), and pasted `pytest` output for the five E-02 cases: completed inner block then outer crash gives `"failed"`; caught inner `KeyboardInterrupt` then `pubrun.stop()` gives `"interrupted"`; inner `"interrupted"` then outer `tracked_run()` failure gives `"failed"`; inner `"interrupted"` then unhandled outer crash via `atexit` gives `"failed"`; plain nested start/stop gives `"completed"`. Also paste passing output for existing nested-run lifecycle coverage (currently `tests/test_capture_isolation.py::test_nested_runs_tracked_run_audit_run_and_multi_stop`).
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/tracker.py`:
+    ```diff
+    diff --git a/src/pubrun/tracker.py b/src/pubrun/tracker.py
+    index b72f876..40fd9b5 100644
+    --- a/src/pubrun/tracker.py
+    +++ b/src/pubrun/tracker.py
+    @@ -556,6 +556,15 @@ def _normalize_overrides(overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+         return normalized
 
-- [ ] V-03 validates E-03
+
+    +# Outcome severity ranking for escalation-only recording in Run.stop() and
+    +# Run._finalize_state(). "ghost" is sticky and handled separately.
+    +_OUTCOME_RANK: Dict[str, int] = {
+    +    "completed": 1,
+    +    "interrupted": 2,
+    +    "failed": 3,
+    +}
+    +
+    +
+     class Run:
+    @@ -2141,22 +2150,24 @@ class Run:
+                         self._hardware_write_closed = True
+
+                 exc_type, exc_val, _ = sys.exc_info()
+    -            if self._outcome in ("unknown", "running"):
+    +            if self._outcome in ("unknown", "running", "interrupted"):
+                     if exc_val is not None:
+                         from pubrun.core import _classify_exit_outcome
+    -                    self._outcome = _classify_exit_outcome(exc_val)
+    +                    inferred_outcome = _classify_exit_outcome(exc_val)
+                     elif exc_type is not None:
+                         if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
+    -                        self._outcome = "interrupted"
+    +                        inferred_outcome = "interrupted"
+                         else:
+    -                        self._outcome = "failed"
+    +                        inferred_outcome = "failed"
+                     else:
+    -                    self._outcome = self._outcome_from_signal_capture()
+    +                    inferred_outcome = self._outcome_from_signal_capture()
+    +                if self._outcome in ("unknown", "running") or inferred_outcome == "failed":
+    +                    self._outcome = inferred_outcome
+    @@ -2420,13 +2434,25 @@ class Run:
+                     except Exception:
+                         pass
+             with _run_lock:
+    +            remaining = getattr(self, "ref_count", 1) - 1
+                 if (
+                     not getattr(self, "_finalization_started", False)
+                     and not getattr(self, "_finalized", False)
+    -                and self._outcome not in ("failed", "ghost")
+    +                and self._outcome != "ghost"
+                 ):
+    -                self._outcome = outcome
+    -            self.ref_count = getattr(self, "ref_count", 1) - 1
+    +                if not (remaining > 0 and outcome == "completed"):
+    +                    current_rank = _OUTCOME_RANK.get(self._outcome)
+    +                    new_rank = _OUTCOME_RANK.get(outcome)
+    +                    if (
+    +                        self._outcome in ("running", "unknown")
+    +                        or (
+    +                            current_rank is not None
+    +                            and new_rank is not None
+    +                            and new_rank > current_rank
+    +                        )
+    +                    ):
+    +                        self._outcome = outcome
+    +            self.ref_count = remaining
+                 if self.ref_count > 0:
+                     return  # Still referenced by an outer wrapper.
+    ```
+    `pytest` output:
+    ```text
+    tests/test_core_lifecycle_bugs.py::TestNestedStopOutcomeEscalation::test_outer_start_completed_inner_tracked_run_then_outer_crash_records_failed PASSED [ 41%]
+    tests/test_core_lifecycle_bugs.py::TestNestedStopOutcomeEscalation::test_inner_caught_keyboard_interrupt_then_outer_stop_records_interrupted PASSED [ 50%]
+    tests/test_core_lifecycle_bugs.py::TestNestedStopOutcomeEscalation::test_inner_interrupted_then_outer_tracked_run_failure_records_failed PASSED [ 58%]
+    tests/test_core_lifecycle_bugs.py::TestNestedStopOutcomeEscalation::test_inner_interrupted_then_unhandled_outer_crash_via_atexit_records_failed PASSED [ 66%]
+    tests/test_core_lifecycle_bugs.py::TestNestedStopOutcomeEscalation::test_plain_nested_start_stop_no_error_records_completed PASSED [ 75%]
+    tests/test_capture_isolation.py::test_nested_runs_tracked_run_audit_run_and_multi_stop PASSED [ 50%]
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: pasted `git diff src/pubrun/events.py`, and pasted `pytest` output for the E-03 test showing that the 5,000-level payload raised nothing, the `dropped (payload not JSON-serializable)` warning was logged, and the following annotation is present in `events.jsonl`.
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/events.py`:
+    ```diff
+    diff --git a/src/pubrun/events.py b/src/pubrun/events.py
+    index 670d038..bfc3cfe 100644
+    --- a/src/pubrun/events.py
+    +++ b/src/pubrun/events.py
+    @@ -118,7 +118,7 @@ class EventStream:
+             # Serialize outside the lock for reduced contention (PERF-06).
+             try:
+                 line = json.dumps(_sanitize_json_value(record), allow_nan=False) + "\n"
+    -        except (TypeError, ValueError, OverflowError) as ser_err:
+    +        except (TypeError, ValueError, OverflowError, RecursionError) as ser_err:
+                 # BUG-05: Non-serializable payload -- log at warning so user knows.
+                 logger.warning(
+                     f"pubrun: event '{event_type}' dropped (payload not JSON-serializable): {ser_err}"
+    ```
+    `pytest` output:
+    ```text
+    tests/test_core_lifecycle_bugs.py::TestEventStreamDeepNesting::test_deeply_nested_payload_dropped_and_subsequent_event_written PASSED [ 91%]
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: pasted `git diff src/pubrun/exec_wrapper/runner.py`, and pasted `pytest` output for the E-04 test showing that `output_dir=5` and `output_dir="a\x00b"` each return the child's exit code and print the Ghost Mode warning.
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/exec_wrapper/runner.py`:
+    ```diff
+    diff --git a/src/pubrun/exec_wrapper/runner.py b/src/pubrun/exec_wrapper/runner.py
+    index bee125c..1060810 100644
+    --- a/src/pubrun/exec_wrapper/runner.py
+    +++ b/src/pubrun/exec_wrapper/runner.py
+    @@ -763,7 +763,7 @@ def run_exec(
+             with open(probe_path, "wb"):
+                 pass
+             probe_path.unlink()
+    -    except OSError as exc:
+    +    except (OSError, TypeError, ValueError) as exc:
+             safe_detail = format_safe_error_detail(exc, config)
+             cli_output.warn(
+                 f"Unable to create writable run directory ({safe_detail}). "
+    ```
+    `pytest` output:
+    ```text
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_run_exec_invalid_output_dir_degrades_to_ghost_mode PASSED [100%]
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: pasted final summary lines of the `python -m pytest` command in E-05 (including `tests/test_tracker.py` and `--no-cov -p randomly`) with exit code `0` and the count of passed and skipped tests, and the pasted final line of each of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with exit code `0`.
   - Observed evidence:
-  - Result: pending
+    `python -m pytest tests/test_core_lifecycle_bugs.py tests/test_tracker.py tests/test_signals.py tests/test_events.py tests/test_config.py tests/test_explicit_api.py tests/test_capture_isolation.py tests/test_cli.py tests/test_exec_runner.py tests/test_exec_cli.py --no-cov -p randomly` (exit code 0, 460 passed, 0 skipped):
+    ```text
+    Using --randomly-seed=240311185
+    collected 460 items
+    ======================= 460 passed in 102.53s (0:01:42) ========================
+    ```
+    Static type checks (`mypy && mypy --platform win32 && mypy --platform darwin`, exit code 0):
+    ```text
+    mypy:                   Success: no issues found in 92 source files
+    mypy --platform win32:  Success: no issues found in 92 source files
+    mypy --platform darwin: Success: no issues found in 92 source files
+    ```
+  - Result: pass
 
-- [ ] V-06 validates E-06
+- [x] V-06 validates E-06
   - Required evidence: pasted `git diff src/pubrun/config.py` (showing raw and post-expansion whitespace normalization in `_expand_output_dir` and provenance sync in `resolve_config_with_provenance`), and pasted `pytest` output for the E-06 test showing `resolve_config` returns `""` for `"   "` and whitespace-expanding env vars, `resolve_config_with_provenance` returns `""` in both `config` and `provenance`, and `pubrun.start(output_dir="   ")` created its run directory under `<cwd>/runs/`. Also paste passing output for the existing whitespace `PUBRUN_OUTPUT_DIR` coverage in `tests/test_cli.py`.
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/config.py`:
+    ```diff
+    diff --git a/src/pubrun/config.py b/src/pubrun/config.py
+    index fb37f3e..1e9e10d 100644
+    --- a/src/pubrun/config.py
+    +++ b/src/pubrun/config.py
+    @@ -459,15 +459,21 @@ def _expand_output_dir(
+         winning_layer: Optional[str] = None,
+     ) -> None:
+         """Expand env vars (including ``${VAR:-default}``) and ``~`` in ``core.output_dir``,
+    -    anchoring relative local-layer paths to ``anchor_dir``."""
+    +    normalizing whitespace-only values to ``""`` and anchoring relative local-layer
+    +    paths to ``anchor_dir``."""
+         core = _section(config, "core")
+         raw = core.get("output_dir")
+    -    if isinstance(raw, str) and raw:
+    +    if isinstance(raw, str):
+    +        if not raw.strip():
+    +            core["output_dir"] = ""
+    +            return
+             expanded = _expand_env_with_defaults(raw)
+    +        if not expanded.strip():
+    +            core["output_dir"] = ""
+    +            return
+             if (
+                 winning_layer == "local"
+                 and anchor_dir is not None
+    -            and expanded.strip()
+                 and not Path(expanded).is_absolute()
+                 and not os.path.isabs(expanded)
+             ):
+    @@ -548,7 +554,6 @@ def resolve_config_with_provenance(overrides: Optional[Dict[str, Any]] = None):
+         expanded_output_dir = _section(config, "core").get("output_dir")
+         if (
+             isinstance(expanded_output_dir, str)
+    -        and expanded_output_dir
+             and "core.output_dir" in provenance
+         ):
+             provenance["core.output_dir"]["value"] = expanded_output_dir
+    ```
+    `pytest` output:
+    ```text
+    tests/test_core_lifecycle_bugs.py::TestWhitespaceOutputDirConfig::test_whitespace_output_dir_normalizes_and_defaults_to_runs PASSED [ 83%]
+    tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea::test_config_pubrun_output_dir_and_var_tilde_expansion PASSED [100%]
+    ```
+  - Result: pass
 
-- [ ] V-07 validates E-07
+- [x] V-07 validates E-07
   - Required evidence: pasted `git diff src/pubrun/core.py`, and pasted `pytest` output for the E-07 test showing the `failed to write report` and `failed to write artifact` warnings, the case-insensitive check, and that no `reconciliation.json` exists in the run directory. Also paste passing output for existing reserved-filename coverage (currently `tests/test_explicit_api.py::test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively`).
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/core.py`:
+    ```diff
+    diff --git a/src/pubrun/core.py b/src/pubrun/core.py
+    index 681774a..5dc244b 100644
+    --- a/src/pubrun/core.py
+    +++ b/src/pubrun/core.py
+    @@ -1078,6 +1078,7 @@ _RESERVED_RUN_FILES = frozenset(
+             "events.jsonl",
+             "stdout.log",
+             "stderr.log",
+    +        "reconciliation.json",
+         }
+     )
+    ```
+    `pytest` output:
+    ```text
+    tests/test_core_lifecycle_bugs.py::TestReservedReconciliationFile::test_report_and_artifact_reject_reconciliation_json_case_insensitively PASSED [100%]
+    tests/test_explicit_api.py::test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively PASSED [100%]
+    ```
+  - Result: pass
 
-- [ ] V-08 validates E-08
+- [x] V-08 validates E-08
   - Required evidence: pasted `git diff src/pubrun/exec_wrapper/signals.py`, and pasted `pytest` output for the E-08 test showing `_translate_status(143)` returns `(143, "interrupted", None)` after `MAX_SIGNALS_RECORDED + 5` cross-platform non-interrupt records (`getattr(signal, "SIGUSR1", 99)`) and one `SIGTERM`, with `signals_truncated` counting the dropped records. Also paste passing output for existing signal-cap truncation coverage (currently `test_signals_truncation_respects_cap`).
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/exec_wrapper/signals.py`:
+    ```diff
+    diff --git a/src/pubrun/exec_wrapper/signals.py b/src/pubrun/exec_wrapper/signals.py
+    index 96025fc..1fb0946 100644
+    --- a/src/pubrun/exec_wrapper/signals.py
+    +++ b/src/pubrun/exec_wrapper/signals.py
+    @@ -14,7 +14,7 @@ import signal
+     import subprocess
+     import sys
+     import time
+    -from typing import Any, Dict, List, Optional, Sequence, Tuple
+    +from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-- [ ] V-09 validates E-09
+     MAX_SIGNALS_RECORDED: int = 1000
+
+    @@ -101,6 +101,7 @@ class ExecSignalForwarder:
+             self._proc: Optional[Any] = None
+             self._prev_handlers: Dict[int, Any] = {}
+             self._signals_received: List[Dict[str, Any]] = []
+    +        self._seen_signal_numbers: Set[int] = set()
+             self._signals_truncated: int = 0
+             self._pending_signals: List[int] = []
+             self._sigint_count: int = 0
+    @@ -115,11 +116,13 @@ class ExecSignalForwarder:
+
+         def _record_signal(self, signum: int) -> None:
+             """Record one received OS signal while respecting ``MAX_SIGNALS_RECORDED``."""
+    +        sig_int = int(signum)
+    +        self._seen_signal_numbers.add(sig_int)
+             if len(self._signals_received) < MAX_SIGNALS_RECORDED:
+                 self._signals_received.append(
+                     {
+    -                    "signal": int(signum),
+    -                    "signal_name": _signal_name(int(signum)),
+    +                    "signal": sig_int,
+    +                    "signal_name": _signal_name(sig_int),
+                         "timestamp_utc": time.time(),
+                     }
+                 )
+    @@ -351,7 +354,7 @@ class ExecSignalForwarder:
+
+         def _translate_status(self, returncode: int) -> Tuple[int, str, Optional[int]]:
+             """Translate raw ``Popen.returncode`` to ``(exit_code, outcome, terminating_signal)``."""
+    -        received_sigs = {rec["signal"] for rec in self._signals_received}
+    +        received_sigs = self._seen_signal_numbers
+             interrupt_sigs = set(_interrupt_signal_numbers())
+    ```
+    `pytest` output:
+    ```text
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_signals_truncation_respects_cap PASSED [ 33%]
+    tests/test_exec_runner.py::TestSignalForwarderEdgeCases::test_translate_status_classifies_sigterm_after_max_signals_recorded PASSED [ 66%]
+    ```
+  - Result: pass
+
+- [x] V-09 validates E-09
   - Required evidence: pasted `git diff docs/api.md docs/functional_spec.md docs/configuration.md` showing the stop outcome rule in both stop sections, `reconciliation.json` in both reserved-filename lists, and the whitespace-only `output_dir` default. Also paste the command `git diff docs/api.md docs/functional_spec.md docs/configuration.md | grep -n "^+.*[–—]"` (or against the committed diff via `git show HEAD -- ...`) with empty output (`grep` exit code `1`), showing that no added line contains an em or en dash.
   - Observed evidence:
-  - Result: pending
+    `git diff docs/api.md docs/functional_spec.md docs/configuration.md`:
+    ```diff
+    diff --git a/docs/api.md b/docs/api.md
+    index 361003e..9c7a333 100644
+    --- a/docs/api.md
+    +++ b/docs/api.md
+    @@ -111,7 +111,7 @@ Finalizes the active run: writes the manifest, closes log files, and resets inte
+     The run outcome depends on how the run ends:
+    -- **Explicit `pubrun.stop()`:** records `"completed"`, even when called inside an `except` block, unless the run is already `"failed"` or `"ghost"`, in which case that existing outcome is kept.
+    +- **Explicit `pubrun.stop()`:** records `"completed"` only when the final outer reference closes (an inner `stop()` that completes normally does not record `"completed"` while outer references remain). Once an outcome is recorded, it is replaced only by a higher-ranked outcome (`"completed"` < `"interrupted"` < `"failed"`); `"ghost"` is never replaced. Calling the final `pubrun.stop()` inside an `except` block still records `"completed"` if no higher-ranked outcome was already recorded.
+    @@ -321,7 +321,7 @@ Saves a structured custom report directly to the run directory.
+    -*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`) are rejected with a warning without raising.
+    +*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`, `reconciliation.json`) are rejected with a warning without raising.
+    @@ -334,7 +334,7 @@ Writes a raw artifact file (such as CSV data, text, or binary bytes) directly to
+    -*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`) are rejected with a warning without raising.
+    +*   **Reserved filename protection**: Blank names, path escapes, and case-insensitive collisions with reserved top-level run files (`manifest.json`, `config.resolved.json`, `.pubrun.lock`, `events.jsonl`, `stdout.log`, `stderr.log`, `reconciliation.json`) are rejected with a warning without raising.
+    diff --git a/docs/configuration.md b/docs/configuration.md
+    index a3d9548..b084226 100644
+    --- a/docs/configuration.md
+    +++ b/docs/configuration.md
+    @@ -52,7 +52,7 @@ Core behaviors governing run initialization and storage.
+    -| `output_dir` | string | `""` | Base directory for run output. Empty string defaults to `./runs/` in the current working directory. Supports `$VAR`, `${VAR}`, `${VAR:-default}` fallback, and `~` home expansion (logging a warning if an unexpanded `$VAR` remains). A relative path declared in a local project config (`.pubrun.toml` or `.config/pubrun/config.toml`) anchors to that project's root directory; relative paths from user config, `PUBRUN_OUTPUT_DIR`, or API `pubrun.start(output_dir=...)` remain CWD-relative. Overridden by `PUBRUN_OUTPUT_DIR` (above `.pubrun.toml`) or by explicit `pubrun.start(output_dir=...)` / CLI `--dir`. |
+    +| `output_dir` | string | `""` | Base directory for run output. An empty or whitespace-only value defaults to `./runs/` in the current working directory. Supports `$VAR`, `${VAR}`, `${VAR:-default}` fallback, and `~` home expansion (logging a warning if an unexpanded `$VAR` remains). A relative path declared in a local project config (`.pubrun.toml` or `.config/pubrun/config.toml`) anchors to that project's root directory; relative paths from user config, `PUBRUN_OUTPUT_DIR`, or API `pubrun.start(output_dir=...)` remain CWD-relative. Overridden by `PUBRUN_OUTPUT_DIR` (above `.pubrun.toml`) or by explicit `pubrun.start(output_dir=...)` / CLI `--dir`. |
+    diff --git a/docs/functional_spec.md b/docs/functional_spec.md
+    index fa074de..ae0d568 100644
+    --- a/docs/functional_spec.md
+    +++ b/docs/functional_spec.md
+    @@ -1025,7 +1025,7 @@ When `write_artifacts()` fails to write `manifest.json`, it records a bounded re
+    -1. `stop()` preserves sticky `"failed"` and `"ghost"` outcomes, decrements `ref_count`, and when `ref_count` reaches zero calls `_finalize_state()` and `write_artifacts()` inside `try ... finally:`. The `finally` block always removes `.pubrun.lock` when `writer is None`, unregisters `atexit` when a writer exists, and clears `_active_run` if it still points to this run.
+    +1. `stop()` updates `_outcome` by escalation only: an inner `stop()` that completes normally does not record `"completed"` while outer references remain, an existing outcome is replaced only by a higher-ranked one (`"completed"` < `"interrupted"` < `"failed"`), and `"ghost"` is never replaced (nor is `_outcome` changed once finalization has started or finished). It then decrements `ref_count`, and when `ref_count` reaches zero calls `_finalize_state()` and `write_artifacts()` inside `try ... finally:`. The `finally` block always removes `.pubrun.lock` when `writer is None`, unregisters `atexit` when a writer exists, and clears `_active_run` if it still points to this run.
+    ```
+    Em/en dash check:
+    ```text
+    $ git diff docs/api.md docs/functional_spec.md docs/configuration.md | grep -n "^+.*[–—]" ; echo "grep_exit=$?"
+    grep_exit=1
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

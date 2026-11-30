@@ -14,7 +14,7 @@ import signal
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 MAX_SIGNALS_RECORDED: int = 1000
 
@@ -101,6 +101,7 @@ class ExecSignalForwarder:
         self._proc: Optional[Any] = None
         self._prev_handlers: Dict[int, Any] = {}
         self._signals_received: List[Dict[str, Any]] = []
+        self._seen_signal_numbers: Set[int] = set()
         self._signals_truncated: int = 0
         self._pending_signals: List[int] = []
         self._sigint_count: int = 0
@@ -115,11 +116,13 @@ class ExecSignalForwarder:
 
     def _record_signal(self, signum: int) -> None:
         """Record one received OS signal while respecting ``MAX_SIGNALS_RECORDED``."""
+        sig_int = int(signum)
+        self._seen_signal_numbers.add(sig_int)
         if len(self._signals_received) < MAX_SIGNALS_RECORDED:
             self._signals_received.append(
                 {
-                    "signal": int(signum),
-                    "signal_name": _signal_name(int(signum)),
+                    "signal": sig_int,
+                    "signal_name": _signal_name(sig_int),
                     "timestamp_utc": time.time(),
                 }
             )
@@ -351,7 +354,7 @@ class ExecSignalForwarder:
 
     def _translate_status(self, returncode: int) -> Tuple[int, str, Optional[int]]:
         """Translate raw ``Popen.returncode`` to ``(exit_code, outcome, terminating_signal)``."""
-        received_sigs = {rec["signal"] for rec in self._signals_received}
+        received_sigs = self._seen_signal_numbers
         interrupt_sigs = set(_interrupt_signal_numbers())
 
         if returncode == 0:

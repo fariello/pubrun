@@ -40,7 +40,15 @@ _TARGET_SIGNALS: List[str] = [
 # Signals that will kill the process when delivered with SIG_DFL disposition.
 # For these, we must finalize the run before re-delivering.
 _LETHAL_SIGNALS: set = set()
-for _sig_name in ("SIGTERM", "SIGHUP", "SIGUSR1", "SIGUSR2"):
+for _sig_name in (
+    "SIGTERM",
+    "SIGHUP",
+    "SIGUSR1",
+    "SIGUSR2",
+    "SIGINT",
+    "SIGPIPE",
+    "SIGBREAK",
+):
     _sig = getattr(signal, _sig_name, None)
     if _sig is not None:
         _LETHAL_SIGNALS.add(_sig)
@@ -150,10 +158,10 @@ class finalization_lock:
 def _finalize_active_run() -> None:
     """Best-effort finalization of the active run before process death.
 
-    Called when a lethal signal (SIGTERM, SIGHUP, SIGUSR1, SIGUSR2) is about
-    to kill the process via SIG_DFL re-delivery. Imports tracker lazily to
-    avoid circular imports. A nested call made while a finalization is already
-    in progress returns without writing.
+    Called when a lethal signal (SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGINT,
+    SIGPIPE, SIGBREAK) is about to kill the process via SIG_DFL re-delivery.
+    Imports tracker lazily to avoid circular imports. A nested call made while
+    a finalization is already in progress returns without writing.
     """
     global _finalizing_active_run, _finalizing_thread_ident, _finalizing_pid, _finalizing_generation
     pid = os.getpid()
@@ -163,6 +171,7 @@ def _finalize_active_run() -> None:
     _finalizing_pid = pid
     _finalizing_generation += 1
     _finalizing_active_run = True
+    run: Any = None
     try:
         from pubrun.tracker import get_current_run
         run = get_current_run()
@@ -181,6 +190,16 @@ def _finalize_active_run() -> None:
         _timed_out_locks.clear()
         _finalizing_thread_ident = None
         _finalizing_pid = None
+        sig_cap = (
+            getattr(run, "signal_capture", None)
+            if run is not None and getattr(run, "pid", pid) == pid
+            else None
+        )
+        if sig_cap is not None and not getattr(sig_cap, "_installed", True):
+            try:
+                sig_cap._restore_signal_handlers()
+            except Exception:
+                pass
 
 
 class SignalExitCapture:
@@ -204,6 +223,7 @@ class SignalExitCapture:
         self._signals_received: List[Dict[str, Any]] = []
         self._signals_truncated: int = 0
         self._fatal_signal: Optional[str] = None
+        self._terminating_signal: Optional[str] = None
         self._exit_code: Optional[int] = None
         self._exit_exception: Optional[str] = None
         self._exit_exception_type: Optional[str] = None
@@ -264,10 +284,11 @@ class SignalExitCapture:
             return
         self._active = False
         self._installed = False
-        try:
-            self._restore_signal_handlers()
-        except Exception:
-            pass
+        if not in_signal_finalization():
+            try:
+                self._restore_signal_handlers()
+            except Exception:
+                pass
         try:
             self._restore_excepthook()
         except Exception:
@@ -328,8 +349,11 @@ class SignalExitCapture:
 
         Keeps the first recorded value, so a finalization-time default never
         overwrites a code captured from ``sys.exit`` or an unhandled exception.
+        Does nothing while a lethal ``SIG_DFL`` signal is terminating the process.
         """
         with self._lock:
+            if self._terminating_signal is not None:
+                return
             if self._exit_code is None:
                 self._exit_code = code
 
@@ -437,6 +461,8 @@ class SignalExitCapture:
                 # Passive passthrough after uninstall: no recording, no
                 # _finalize_active_run(), and never reinstall _handler on SIG_DFL.
                 if previous_handler is signal.SIG_DFL:
+                    if sig in _LETHAL_SIGNALS and in_signal_finalization():
+                        return
                     signal.signal(sig, signal.SIG_DFL)
                     signal.raise_signal(sig)
                 elif previous_handler is signal.SIG_IGN:
@@ -465,11 +491,18 @@ class SignalExitCapture:
             #   - signal.SIG_IGN (1) -- ignore
             #   - A callable (user handler or Python's default KeyboardInterrupt raiser)
             if previous_handler is signal.SIG_DFL:
-                # For lethal signals (SIGTERM, SIGHUP, SIGUSR1, SIGUSR2), finalize
-                # the run before re-delivering, because SIG_DFL will kill the
-                # process without running atexit handlers.
+                # For lethal signals, finalize the run before re-delivering,
+                # because SIG_DFL will kill the process without running atexit
+                # handlers. A second lethal signal arriving during finalization
+                # returns immediately so the outer handler finishes writing
+                # manifest.json and re-delivers its own signal.
                 if sig in _LETHAL_SIGNALS:
-                    self._fatal_signal = sig_name
+                    if in_signal_finalization():
+                        return
+                    if self._terminating_signal is None:
+                        self._terminating_signal = sig_name
+                    if sig_name != "SIGPIPE" and self._fatal_signal is None:
+                        self._fatal_signal = sig_name
                     _finalize_active_run()
 
                 # Re-raise with default behavior: temporarily reset to SIG_DFL,

@@ -556,6 +556,15 @@ def _normalize_overrides(overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return normalized
 
 
+# Outcome severity ranking for escalation-only recording in Run.stop() and
+# Run._finalize_state(). "ghost" is sticky and handled separately.
+_OUTCOME_RANK: Dict[str, int] = {
+    "completed": 1,
+    "interrupted": 2,
+    "failed": 3,
+}
+
+
 class Run:
     """Core tracking object. Gathers capture data and produces manifest output."""
     def __init__(self, overrides: Optional[Dict[str, Any]] = None) -> None:
@@ -2141,22 +2150,24 @@ class Run:
                     self._hardware_write_closed = True
 
             exc_type, exc_val, _ = sys.exc_info()
-            if self._outcome in ("unknown", "running"):
+            if self._outcome in ("unknown", "running", "interrupted"):
                 # If sys.exc_info() denotes an active exception at exit time, classify
                 # via core._classify_exit_outcome so SystemExit(0)/None/False map to
                 # "completed", KeyboardInterrupt maps to "interrupted", and errors fail.
                 if exc_val is not None:
                     from pubrun.core import _classify_exit_outcome
-                    self._outcome = _classify_exit_outcome(exc_val)
+                    inferred_outcome = _classify_exit_outcome(exc_val)
                 elif exc_type is not None:
                     if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
-                        self._outcome = "interrupted"
+                        inferred_outcome = "interrupted"
                     else:
-                        self._outcome = "failed"
+                        inferred_outcome = "failed"
                 else:
                     # At atexit sys.exc_info() is empty, so consult what the
                     # excepthook and sys.exit wrappers recorded (BUG-03).
-                    self._outcome = self._outcome_from_signal_capture()
+                    inferred_outcome = self._outcome_from_signal_capture()
+                if self._outcome in ("unknown", "running") or inferred_outcome == "failed":
+                    self._outcome = inferred_outcome
 
             # Pre-teardown step 2: Upgrade nominally completed runs if interrupted by signal.
             if self._outcome == "completed" and self.signal_capture:
@@ -2400,8 +2411,11 @@ class Run:
         """Stop tracking, finalize engines, and write artifacts.
 
         Args:
-            outcome: Result label (``"completed"`` or ``"failed"``).
-                A ``"failed"`` or ``"ghost"`` outcome is sticky and cannot be overwritten.
+            outcome: Result label (``"completed"``, ``"interrupted"``, or ``"failed"``).
+                An inner ``stop(outcome="completed")`` while outer references remain
+                does not record ``"completed"``. Once recorded, an outcome is replaced
+                only by a higher-ranked one (``completed`` < ``interrupted`` < ``failed``),
+                and ``"ghost"`` is never replaced.
 
         Decrements the reference count. Artifacts are written only when the
         count reaches zero.
@@ -2420,13 +2434,25 @@ class Run:
                 except Exception:
                     pass
         with _run_lock:
+            remaining = getattr(self, "ref_count", 1) - 1
             if (
                 not getattr(self, "_finalization_started", False)
                 and not getattr(self, "_finalized", False)
-                and self._outcome not in ("failed", "ghost")
+                and self._outcome != "ghost"
             ):
-                self._outcome = outcome
-            self.ref_count = getattr(self, "ref_count", 1) - 1
+                if not (remaining > 0 and outcome == "completed"):
+                    current_rank = _OUTCOME_RANK.get(self._outcome)
+                    new_rank = _OUTCOME_RANK.get(outcome)
+                    if (
+                        self._outcome in ("running", "unknown")
+                        or (
+                            current_rank is not None
+                            and new_rank is not None
+                            and new_rank > current_rank
+                        )
+                    ):
+                        self._outcome = outcome
+            self.ref_count = remaining
             if self.ref_count > 0:
                 return  # Still referenced by an outer wrapper.
             if getattr(self, "_stop_anchor", None) is None:

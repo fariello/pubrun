@@ -118,7 +118,7 @@ class EventStream:
         # Serialize outside the lock for reduced contention (PERF-06).
         try:
             line = json.dumps(_sanitize_json_value(record), allow_nan=False) + "\n"
-        except (TypeError, ValueError, OverflowError) as ser_err:
+        except (TypeError, ValueError, OverflowError, RecursionError) as ser_err:
             # BUG-05: Non-serializable payload -- log at warning so user knows.
             logger.warning(
                 f"pubrun: event '{event_type}' dropped (payload not JSON-serializable): {ser_err}"

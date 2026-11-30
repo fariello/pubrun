@@ -459,15 +459,21 @@ def _expand_output_dir(
     winning_layer: Optional[str] = None,
 ) -> None:
     """Expand env vars (including ``${VAR:-default}``) and ``~`` in ``core.output_dir``,
-    anchoring relative local-layer paths to ``anchor_dir``."""
+    normalizing whitespace-only values to ``""`` and anchoring relative local-layer
+    paths to ``anchor_dir``."""
     core = _section(config, "core")
     raw = core.get("output_dir")
-    if isinstance(raw, str) and raw:
+    if isinstance(raw, str):
+        if not raw.strip():
+            core["output_dir"] = ""
+            return
         expanded = _expand_env_with_defaults(raw)
+        if not expanded.strip():
+            core["output_dir"] = ""
+            return
         if (
             winning_layer == "local"
             and anchor_dir is not None
-            and expanded.strip()
             and not Path(expanded).is_absolute()
             and not os.path.isabs(expanded)
         ):
@@ -548,7 +554,6 @@ def resolve_config_with_provenance(overrides: Optional[Dict[str, Any]] = None):
     expanded_output_dir = _section(config, "core").get("output_dir")
     if (
         isinstance(expanded_output_dir, str)
-        and expanded_output_dir
         and "core.output_dir" in provenance
     ):
         provenance["core.output_dir"]["value"] = expanded_output_dir

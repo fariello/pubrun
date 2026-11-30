@@ -1078,6 +1078,7 @@ _RESERVED_RUN_FILES = frozenset(
         "events.jsonl",
         "stdout.log",
         "stderr.log",
+        "reconciliation.json",
     }
 )
 

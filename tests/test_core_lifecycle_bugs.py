@@ -1814,3 +1814,348 @@ class TestRootsBooleanStringParsing:
             )
             is False
         )
+
+
+# =============================================================================
+# Edge-case hardening (8g5pa9): E-01, E-02, E-03, E-06, E-07
+# =============================================================================
+
+
+class TestLethalSignalFinalizationEdgeCases:
+    """E-01: SIG_DFL SIGINT/SIGPIPE finalization and nested lethal signals."""
+
+    @pytest.mark.skipif(
+        sys.platform == "win32" or not hasattr(signal, "SIGINT"),
+        reason="POSIX SIG_DFL SIGINT termination required",
+    )
+    def test_sig_dfl_sigint_finalizes_interrupted(self, tmp_path):
+        res = _run_script(
+            tmp_path,
+            """
+            import os, signal
+            import pubrun.noauto as pubrun
+
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            pubrun.start()
+            os.kill(os.getpid(), signal.SIGINT)
+            """,
+            timeout=30,
+        )
+        assert res.returncode == -signal.SIGINT
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "interrupted"
+        assert m["signals"]["exit_code"] is None
+        names = [r["signal_name"] for r in m["signals"]["signals_received"]]
+        assert "SIGINT" in names
+
+    @pytest.mark.skipif(
+        sys.platform == "win32" or not hasattr(signal, "SIGPIPE"),
+        reason="POSIX SIG_DFL SIGPIPE termination required",
+    )
+    def test_sig_dfl_sigpipe_finalizes_completed_with_null_exit_code(self, tmp_path):
+        res = _run_script(
+            tmp_path,
+            """
+            import os, signal
+            import pubrun.noauto as pubrun
+
+            signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+            pubrun.start()
+            os.kill(os.getpid(), signal.SIGPIPE)
+            """,
+            timeout=30,
+        )
+        assert res.returncode == -signal.SIGPIPE
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "completed"
+        assert m["signals"]["exit_code"] is None
+        names = [r["signal_name"] for r in m["signals"]["signals_received"]]
+        assert "SIGPIPE" in names
+
+    @pytest.mark.skipif(
+        sys.platform == "win32"
+        or not hasattr(signal, "SIGTERM")
+        or not hasattr(signal, "SIGHUP"),
+        reason="POSIX SIGTERM and SIGHUP required",
+    )
+    def test_nested_sighup_early_in_write_artifacts_during_sigterm(self, tmp_path):
+        res = _run_script(
+            tmp_path,
+            """
+            import os, signal
+            import pubrun.noauto as pubrun
+
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)
+            run = pubrun.start()
+            orig_write = run.writer.write_artifacts
+            sent = [False]
+
+            def wrapped_write():
+                if not sent[0]:
+                    sent[0] = True
+                    os.kill(os.getpid(), signal.SIGHUP)
+                return orig_write()
+
+            run.writer.write_artifacts = wrapped_write
+            os.kill(os.getpid(), signal.SIGTERM)
+            """,
+            timeout=30,
+        )
+        assert res.returncode == -signal.SIGTERM
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "interrupted"
+        assert m["signals"]["exit_code"] is None
+        names = [r["signal_name"] for r in m["signals"]["signals_received"]]
+        assert "SIGTERM" in names
+        assert "SIGHUP" in names
+
+    @pytest.mark.skipif(
+        sys.platform == "win32"
+        or not hasattr(signal, "SIGTERM")
+        or not hasattr(signal, "SIGHUP"),
+        reason="POSIX SIGTERM and SIGHUP required",
+    )
+    def test_nested_sighup_late_in_atomic_json_write_after_uninstall_during_sigterm(
+        self, tmp_path
+    ):
+        res = _run_script(
+            tmp_path,
+            """
+            import os, signal
+            import pubrun.noauto as pubrun
+            import pubrun.writer as writer_mod
+
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)
+            run = pubrun.start()
+            orig_atomic = writer_mod._atomic_json_write
+            sent = [False]
+
+            def wrapped_atomic(path, data, *args, **kwargs):
+                if not sent[0] and str(path).endswith("manifest.json"):
+                    sent[0] = True
+                    assert not run.signal_capture._installed
+                    os.kill(os.getpid(), signal.SIGHUP)
+                return orig_atomic(path, data, *args, **kwargs)
+
+            writer_mod._atomic_json_write = wrapped_atomic
+            os.kill(os.getpid(), signal.SIGTERM)
+            """,
+            timeout=30,
+        )
+        assert res.returncode == -signal.SIGTERM
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "interrupted"
+        assert m["signals"]["exit_code"] is None
+        names = [r["signal_name"] for r in m["signals"]["signals_received"]]
+        assert "SIGTERM" in names
+
+
+class TestNestedStopOutcomeEscalation:
+    """E-02: Run.stop and Run._finalize_state outcome escalation rules."""
+
+    def test_outer_start_completed_inner_tracked_run_then_outer_crash_records_failed(
+        self, tmp_path
+    ):
+        res = _run_script(
+            tmp_path,
+            """
+            import pubrun.noauto as pubrun
+
+            pubrun.start()
+            with pubrun.tracked_run():
+                pass
+            raise RuntimeError("outer crash after inner completion")
+            """,
+            timeout=30,
+        )
+        assert res.returncode == 1
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "failed"
+
+    def test_inner_caught_keyboard_interrupt_then_outer_stop_records_interrupted(
+        self, tmp_path
+    ):
+        run = pubrun.start(output_dir=str(tmp_path / "runs"))
+        try:
+            try:
+                with pubrun.tracked_run():
+                    raise KeyboardInterrupt()
+            except KeyboardInterrupt:
+                pass
+        finally:
+            pubrun.stop()
+        m = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert m["status"]["outcome"] == "interrupted"
+
+    def test_inner_interrupted_then_outer_tracked_run_failure_records_failed(
+        self, tmp_path
+    ):
+        run = None
+        with pytest.raises(RuntimeError, match="outer failure"):
+            with pubrun.tracked_run(output_dir=str(tmp_path / "runs")) as active_run:
+                run = active_run
+                try:
+                    with pubrun.tracked_run():
+                        raise KeyboardInterrupt()
+                except KeyboardInterrupt:
+                    pass
+                raise RuntimeError("outer failure")
+        assert run is not None
+        m = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert m["status"]["outcome"] == "failed"
+
+    def test_inner_interrupted_then_unhandled_outer_crash_via_atexit_records_failed(
+        self, tmp_path
+    ):
+        res = _run_script(
+            tmp_path,
+            """
+            import pubrun.noauto as pubrun
+
+            pubrun.start()
+            try:
+                with pubrun.tracked_run():
+                    raise KeyboardInterrupt()
+            except KeyboardInterrupt:
+                pass
+            raise RuntimeError("unhandled outer crash")
+            """,
+            timeout=30,
+        )
+        assert res.returncode == 1
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "failed"
+
+    def test_plain_nested_start_stop_no_error_records_completed(self, tmp_path):
+        run = pubrun.start(output_dir=str(tmp_path / "runs"))
+        with pubrun.tracked_run():
+            pass
+        pubrun.stop()
+        m = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert m["status"]["outcome"] == "completed"
+
+
+class TestWhitespaceOutputDirConfig:
+    """E-06: Whitespace-only [core].output_dir normalization and provenance sync."""
+
+    def test_whitespace_output_dir_normalizes_and_defaults_to_runs(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.config import resolve_config, resolve_config_with_provenance
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("PUBRUN_OUTPUT_DIR", raising=False)
+        monkeypatch.setenv("PUBRUN_NO_CONFIG_WALK", "1")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".xdg"))
+
+        assert resolve_config({"core": {"output_dir": "   "}})["core"]["output_dir"] == ""
+
+        cfg, prov = resolve_config_with_provenance({"core": {"output_dir": "   "}})
+        assert cfg["core"]["output_dir"] == ""
+        assert prov["core.output_dir"]["value"] == ""
+
+        monkeypatch.setenv("SPACE_VAR", "   ")
+        assert (
+            resolve_config({"core": {"output_dir": "${SPACE_VAR}"}})["core"][
+                "output_dir"
+            ]
+            == ""
+        )
+        cfg_env, prov_env = resolve_config_with_provenance(
+            {"core": {"output_dir": "${SPACE_VAR}"}}
+        )
+        assert cfg_env["core"]["output_dir"] == ""
+        assert prov_env["core.output_dir"]["value"] == ""
+
+        # Non-string value stays unchanged.
+        assert resolve_config({"core": {"output_dir": 5}})["core"]["output_dir"] == 5
+
+        run = pubrun.start(output_dir="   ")
+        try:
+            assert run.run_dir.parent == tmp_path / "runs"
+            assert not (tmp_path / "   ").exists()
+        finally:
+            run.stop()
+
+
+class TestEventStreamDeepNesting:
+    """E-03: EventStream.emit catches RecursionError on deeply nested payloads."""
+
+    def test_deeply_nested_payload_dropped_and_subsequent_event_written(
+        self, tmp_path, caplog
+    ):
+        import logging
+
+        stream = EventStream(tmp_path)
+        deep: dict = {}
+        cursor = deep
+        for _ in range(5000):
+            nxt: dict = {}
+            cursor["nested"] = nxt
+            cursor = nxt
+
+        try:
+            with caplog.at_level(logging.WARNING, logger="pubrun"):
+                stream.emit("annotation", name="too_deep", payload=deep)
+                stream.emit("annotation", name="healthy", payload={"ok": True})
+        finally:
+            stream.close()
+
+        assert any(
+            "pubrun: event 'annotation' dropped (payload not JSON-serializable):"
+            in rec.message
+            for rec in caplog.records
+        )
+        lines = [
+            json.loads(line)
+            for line in (tmp_path / "events.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip()
+        ]
+        assert len(lines) == 1
+        assert lines[0]["name"] == "healthy"
+        assert lines[0]["payload"] == {"ok": True}
+
+
+class TestReservedReconciliationFile:
+    """E-07: reconciliation.json is reserved in pubrun.report and pubrun.artifact."""
+
+    def test_report_and_artifact_reject_reconciliation_json_case_insensitively(
+        self, tmp_path, caplog
+    ):
+        import logging
+
+        run = pubrun.start(output_dir=str(tmp_path / "runs"))
+        try:
+            with caplog.at_level(logging.WARNING, logger="pubrun"):
+                pubrun.report("reconciliation", {"status": "forged"})
+                pubrun.report("RECONCILIATION", {"status": "forged"})
+                pubrun.artifact("reconciliation.json", '{"status": "forged"}')
+                pubrun.artifact("RECONCILIATION.json", '{"status": "forged"}')
+
+            messages = [rec.message for rec in caplog.records]
+            assert any(
+                "pubrun: failed to write report 'reconciliation':" in msg
+                for msg in messages
+            )
+            assert any(
+                "pubrun: failed to write report 'RECONCILIATION':" in msg
+                for msg in messages
+            )
+            assert any(
+                "pubrun: failed to write artifact 'reconciliation.json':" in msg
+                for msg in messages
+            )
+            assert any(
+                "pubrun: failed to write artifact 'RECONCILIATION.json':" in msg
+                for msg in messages
+            )
+            assert not (run.run_dir / "reconciliation.json").exists()
+            assert not any(
+                p.name.lower() == "reconciliation.json" for p in run.run_dir.iterdir()
+            )
+        finally:
+            run.stop()

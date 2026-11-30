@@ -935,3 +935,33 @@ class TestSignalForwarderEdgeCases:
         sec = fwd.to_signals_section(exit_code=143)
         assert len(sec["signals_received"]) == exec_signals.MAX_SIGNALS_RECORDED
         assert sec["signals_truncated"] == 5
+
+    def test_translate_status_classifies_sigterm_after_max_signals_recorded(self):
+        fwd = ExecSignalForwarder(interactive_tty=True)
+        non_interrupt = int(getattr(signal, "SIGUSR1", 99))
+        for _ in range(exec_signals.MAX_SIGNALS_RECORDED + 5):
+            fwd._record_signal(non_interrupt)
+        fwd._record_signal(int(signal.SIGTERM))
+
+        assert fwd._translate_status(143) == (143, "interrupted", None)
+        sec = fwd.to_signals_section(exit_code=143)
+        assert len(sec["signals_received"]) == exec_signals.MAX_SIGNALS_RECORDED
+        assert sec["signals_truncated"] == 6
+
+    def test_run_exec_invalid_output_dir_degrades_to_ghost_mode(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("PUBRUN_PARENT_RUN_ID", raising=False)
+        monkeypatch.delenv("PUBRUN_OUTPUT_DIR", raising=False)
+
+        for bad_output_dir in (5, "a\x00b"):
+            rc = run_exec(
+                [sys.executable, "-c", "import sys; sys.exit(7)"],
+                output_dir=bad_output_dir,
+                probe_version=False,
+            )
+            captured = capsys.readouterr()
+            assert rc == 7
+            assert "Unable to create writable run directory" in captured.err
+            assert "Ghost Mode" in captured.err
