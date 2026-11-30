@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, docs/hpc.md, docs/cli.md, docs/functional_spec.md, CHANGELOG.md, tests/test_reconciliation_downstream_use_cases.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-014, PR-016, PR-017, PR-018
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 readiness re-check (Antigravity): `- Readiness:` CHANGED `no-go` -> `go-pending-approval`. THIS IS A RE-CHECK, NOT A REVIEW: no finding was re-derived and no plan content was re-critiqued. The three `no-go` conditions were RECOMPUTED with the shipped predicates and each was found clear: unresolved-blocking-question -> clear (no unresolved BLOCKING open question; `has_unresolved_blocking_question` -> False (a NON-blocking open question is deliberately not counted, per the maintainer's 2026-09-10 ruling on qhy3i3 OQ-01)); unresolved-gating-finding -> clear (no unresolved gating finding; `review_findings.subject_gating_blocks` -> empty (an ABSENT review artifact is silent by that predicate's documented contract)); negative-review-verdict -> clear (the newest review record's verdict is not negative; `newest_verdict` -> neutral). RE-CHECKED REVIEW: the review of 2026-11-29, findings PR-001..E-06. Recomputed at HEAD `0a130bd`. HUMAN APPROVAL IS STILL REQUIRED AND WAS NOT GIVEN: `go-pending-approval` means the plan awaits sign-off, and nothing here approves it or clears it to execute. Only a review may set `go`.
 - 2026-11-29 /askme (Antigravity): resolved blocking OQ-01 with Option 1 (high-confidence valid sidecar with matching `run_id`; E-03 and E-05 already specify Option 1).
@@ -78,14 +80,14 @@ Rules that apply to every item:
   - Steps:
     1. In `diagnose_run`, before the call to `_evaluate_applicability`: when `run_dir` is given and the manifest is unfinalized (see Goal), load the sidecar. When it is valid, replace the caller's `run_status` with the sidecar's `status`. The sidecar must win because the lock-only callers in `src/pubrun/__main__.py` (`_emit_lock_only_crash_banner` and the lock-only branch of `_run_inspect`) pass a hard-coded `run_status="crashed"`, and the manifest callers (`_run_inspect` and `pubrun.report.diagnostics.print_report`) pass none. A `completed` sidecar therefore makes the run not applicable.
     2. When the sidecar was used, append `"reconciliation.json"` to `evidence_sources_checked`.
-    3. When the manifest gives no exit code, use the sidecar's integer `exit_code` (not a `bool`). When the manifest records no signal and the sidecar has a string `signal_name`, add `(signal, signal_name)` to the signal events. The existing evaluators then see the same facts the scheduler saw.
+    3. When the manifest gives no exit code, use the sidecar's integer `exit_code` (not a `bool`, normalized via `_as_int`). When the manifest records no signal and the sidecar has a non-empty string `signal_name`, append `(_as_int(sidecar.get("signal")), sidecar_sig_name.strip().upper())` to `signal_events` (matching `_extract_signal_info`'s `(Optional[int], str)` uppercase convention). The existing evaluators then see the same facts the scheduler saw.
     4. Map the sidecar `reason` onto the existing `RULE_IDS`. Add no new rule id, because `docs/cli.md` documents the list:
        - `oom_killed` maps to `host_oom`.
        - `timeout` maps to `timeout`.
        - `cancelled` and `preempted` map to `signal_abort` (the scheduler stops the job with a signal).
-       - `failed`, `node_fail`, `host_rebooted`, `process_missing` and any unknown reason get no reconciliation candidate. The existing evaluators and fallbacks run as before, and `_eval_unknown_crash_fallback` adds one evidence entry from the sidecar.
+       - `failed`, `node_fail`, `host_rebooted`, `process_missing` and any unknown reason get no reconciliation candidate. The existing evaluators and fallbacks run as before, and `_eval_unknown_crash_fallback` accepts an optional `reconciliation_evidence` entry so it appends one evidence entry from the sidecar when falling back.
     5. Build the reconciliation candidate with `_make_candidate`. Use `evidence_basis="observed"` and copy `confidence` from the sidecar when it is one of `CONFIDENCE_LEVELS`; otherwise use `"low"`. A Slurm `squeue` fallback or a shared Linux control group (cgroup) produces `medium`, so do not always claim `high`. Use the rule's existing observed rank constant (`_RANK_HOST_OOM_OBSERVED`, `_RANK_TIMEOUT_OBSERVED` or `_RANK_SIGNAL_TERMINATION`). The evidence entry is `_make_evidence("reconciliation.json", <reason>, <adapter and detail>)`, and the summary names the adapter and reason in plain words.
-    6. Keep at most one candidate per `rule_id`. If an evaluator already produced a candidate with the same `rule_id`, append the sidecar evidence entry to that candidate instead of adding a second one.
+    6. Keep at most one candidate per `rule_id`. If an evaluator already produced a candidate with the same `rule_id`, append the sidecar evidence entry to that candidate instead of adding a second one, and upgrade the merged candidate's `rank_score` to `max(existing_rank, sidecar_rank)`, its `evidence_basis` to `"observed"`, and its `confidence` to the stronger level per `_CONFIDENCE_ORDER` (so an earlier inferred `medium` heuristic never hides an observed `high` sidecar).
   - Expected outcome: for a run whose startup `manifest.json` says `running` on a remote host and whose valid sidecar says `crashed` / `oom_killed` / `high`, `diagnose_run(run_dir, manifest)` returns `applicable: true`, `status: "diagnosed"`, a top cause with `rule_id` `host_oom`, `confidence` `high` and `evidence_basis` `observed`, and `"reconciliation.json"` in `evidence_sources_checked`. A `completed` sidecar, a finalized manifest, or an invalid or symlinked sidecar leaves the result exactly as it is today.
   - Execution state: pending
 
@@ -104,7 +106,7 @@ Rules that apply to every item:
 - [ ] E-03 In `src/pubrun/status.py` and `src/pubrun/tui/widgets/actions.py`, let a `high`-confidence sidecar with a matching `run_id` stand in for `--force-remote-locks` (per resolved OQ-01, Option 1).
   - Depends on: none
   - Steps (resolved OQ-01, Option 1):
-    1. Add `_remote_lock_reconciled(run_dir: Path) -> bool` to `src/pubrun/status.py`. It returns `True` only when all of these hold: the sidecar is valid; its `confidence` is `"high"`; its `run_id` is a non-empty string equal to the `run_id` in `.pubrun.lock` (or, when the lock has none, to `run.run_id` in `manifest.json`). Any read error returns `False`.
+    1. Add `_remote_lock_reconciled(run_dir: Path) -> bool` to `src/pubrun/status.py`. It returns `True` only when all of these hold: the sidecar is valid (via `_load_reconciliation_sidecar`, which already rejects symlinked `run_dir` and `reconciliation.json`); its `confidence` is `"high"`; its `run_id` is a non-empty string whose stripped value equals the stripped non-empty string `run_id` read from non-symlinked `.pubrun.lock` (or, when `.pubrun.lock` has no non-empty string `run_id`, from non-symlinked `manifest.json`'s `run.run_id`). Any symlink, malformed JSON, or read error returns `False`.
     2. In `safe_delete_run_dir`, refuse a remote lock only when `force_remote_locks` is false and `_remote_lock_reconciled(run_dir)` is false. Do not change the symlink, confinement, symlinked-lock, unreadable-lock and active-local guards, which run first. Update the docstring's guard 4.
     3. In `clean_runs`, apply the same condition in the remote pre-filter. Keep the existing skip note for runs that are still skipped. When at least one remote-locked run is kept because of a sidecar, print one line: `Note: included N remote-locked run(s) because reconciliation.json confirms the job ended.`
     4. In `src/pubrun/tui/widgets/actions.py`, use the same condition in `ActionsPanel._preview_prune_candidates`, so bulk prune agrees with single delete (`safe_delete_run_dir`) and with `pubrun clean`.
@@ -184,9 +186,10 @@ Rules that apply to every item:
 
 ## Required tests / validation
 
-- Run `python -m pytest tests/test_reconciliation_downstream_use_cases.py -v --no-cov` and paste the output.
-- Run the neighboring suites and paste the output: `python -m pytest tests/test_reconcile_cli.py tests/test_crash_diag.py tests/test_status.py tests/test_runtime_safety.py tests/test_status_clean_table.py tests/test_structured_read_builders.py tests/test_show_sections.py tests/test_tui_widgets.py -q --no-cov`.
-- Run the full suite once (`python -m pytest tests/ -q`) and paste the summary line. CI runs the same tests on 3 operating systems and Python 3.8 to 3.14; a maintainer confirms that after pushing.
+- Run `python -m pytest tests/test_reconciliation_downstream_use_cases.py -v -p randomly -o cache_dir=/tmp/pytest_cache_ll3flk --no-cov` and paste the output.
+- Run the neighboring suites and paste the output: `python -m pytest tests/test_reconcile_cli.py tests/test_crash_diag.py tests/test_status.py tests/test_runtime_safety.py tests/test_status_clean_table.py tests/test_structured_read_builders.py tests/test_show_sections.py tests/test_tui_widgets.py -q -p randomly -o cache_dir=/tmp/pytest_cache_ll3flk --no-cov`.
+- Run `python -m mypy src/pubrun/report/crash_diag.py src/pubrun/report/diagnostics.py src/pubrun/status.py src/pubrun/tui/widgets/actions.py src/pubrun/tui/widgets/details.py` (plus `--platform win32` and `--platform darwin`) and paste the output.
+- Run the full suite once (`python -m pytest tests/ -q -p randomly -o cache_dir=/tmp/pytest_cache_ll3flk`) and paste the summary line. CI runs the same tests on 3 operating systems and Python 3.8 to 3.14; a maintainer confirms that after pushing.
 
 ## Spec / documentation sync
 
@@ -241,14 +244,14 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-06 validates E-06
-  - Required evidence: paste the full output of `python -m pytest tests/test_reconciliation_downstream_use_cases.py -v --no-cov` and of the neighboring-suite command in "Required tests / validation", each with zero failures. Paste the summary line of `python -m pytest tests/ -q`. State that the CI matrix confirmation is outstanding until a maintainer pushes.
+  - Required evidence: paste the full output of `python -m pytest tests/test_reconciliation_downstream_use_cases.py -v -p randomly -o cache_dir=/tmp/pytest_cache_ll3flk --no-cov`, the neighboring-suite command, and the three `mypy` platform checks in "Required tests / validation", each exiting `0` with zero failures or errors. Paste the summary line of `python -m pytest tests/ -q -p randomly -o cache_dir=/tmp/pytest_cache_ll3flk`. State that the CI matrix confirmation is outstanding until a maintainer pushes.
   - Observed evidence:
   - Result: pending
 
 ## Approval and execution gate
 
-- Size assessment: standard
-- Cohesion rationale: not required
+- Size assessment: exception
+- Cohesion rationale: 6 E-items and 10 Scope-Paths slightly exceed the 5-item / 8-path guidance (`IPD-Z603` advisory). All four code items share one validator (`pubrun.status._load_reconciliation_sidecar`), one test fixture (`tests/test_reconciliation_downstream_use_cases.py`), and one user-facing reconciliation contract, and sibling `ogpfbh` depends on `executed:ll3flk` for its `status.py` and `details.py` changes. E-05 updates four docs for the same contract and E-06 validates all four consumers together.
 
 Execution contract (applies once a human approves, `- Status: approved`):
 
