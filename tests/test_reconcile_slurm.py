@@ -1143,6 +1143,67 @@ class TestSlurmTimestampsEnvAndFailures:
             assert env["LC_ALL"] == "C"
             assert env["SLURM_CONF"] == "/etc/slurm/test.conf"
 
+    def test_non_utf8_sacct_output_is_decoded_with_replacement(
+        self, tmp_path: Path
+    ) -> None:
+        cand = _slurm_candidate(
+            tmp_path, "non-utf8-sacct", {"kind": "slurm", "job_id": "70001"}
+        )
+        raw_stdout = (
+            b"70001|70001|FAILED|2:0|0:0|2026-11-28T10:00:00|"
+            b"2026-11-28T10:05:00|300||Bad\xffReason\n"
+        )
+
+        def fake_runner(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            encoding = kwargs.get("encoding") or "utf-8"
+            errors = kwargs.get("errors") or "strict"
+            decoded = raw_stdout.decode(encoding, errors=errors)
+            return _completed(cmd, stdout=decoded, returncode=0)
+
+        adapter = SlurmReconciliationAdapter(
+            squeue_bin="",
+            sacct_bin="/fake/sacct",
+            runner=fake_runner,
+        )
+        result = adapter.reconcile_batch([cand])
+        assert result.warnings == ()
+        obs = result.observations[cand.run_dir]
+        assert obs.terminal is True
+        assert obs.status == "failed"
+        assert obs.exit_code == 2
+        assert "\ufffd" in (obs.evidence["reason"] or "")
+
+    def test_non_utf8_squeue_output_is_decoded_with_replacement(
+        self, tmp_path: Path
+    ) -> None:
+        cand = _slurm_candidate(
+            tmp_path, "non-utf8-squeue", {"kind": "slurm", "job_id": "70002"}
+        )
+        raw_stdout = b"70002|RUNNING|Node\xffWait|2026-11-28T10:00:00\n"
+        sacct_called: List[List[str]] = []
+
+        def fake_runner(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            if cmd[0] == "/fake/sacct":
+                sacct_called.append(list(cmd))
+                raise AssertionError("sacct must not be called for active squeue job")
+            encoding = kwargs.get("encoding") or "utf-8"
+            errors = kwargs.get("errors") or "strict"
+            decoded = raw_stdout.decode(encoding, errors=errors)
+            return _completed(cmd, stdout=decoded, returncode=0)
+
+        adapter = SlurmReconciliationAdapter(
+            squeue_bin="/fake/squeue",
+            sacct_bin="/fake/sacct",
+            runner=fake_runner,
+        )
+        result = adapter.reconcile_batch([cand])
+        assert result.warnings == ()
+        assert sacct_called == []
+        obs = result.observations[cand.run_dir]
+        assert obs.terminal is False
+        assert obs.status == "running"
+        assert "\ufffd" in (obs.evidence["reason"] or "")
+
 
 # ---------------------------------------------------------------------------
 # 6. End-to-end reconcile_runs persistence and JSON Schema validation

@@ -50,6 +50,14 @@ def _path_key(canonical: str) -> str:
     return canonical
 
 
+def _is_utf8_encodable(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def _marker_filename(canonical: str) -> str:
     digest = hashlib.sha256(_path_key(canonical).encode("utf-8")).hexdigest()[:16]
     return f"{digest}.json"
@@ -221,7 +229,15 @@ def register_root(
     is_auto = source == "auto"
 
     def _do_register() -> bool:
-        canonical = _canonical_path(root_path)
+        raw = os.fspath(root_path)
+        candidate_raw = _expand_path_str(raw) if source == "manual" else raw
+        if not candidate_raw.strip():
+            raise ValueError("Run root path is empty")
+        canonical = _canonical_path(candidate_raw)
+        if not _is_utf8_encodable(canonical):
+            raise ValueError(
+                f"Run root path cannot be encoded as UTF-8: {canonical!r}"
+            )
         if is_auto:
             if not _is_auto_registration_enabled(config):
                 return False
@@ -467,6 +483,8 @@ def remove_root(
     norm_abs = os.path.normpath(os.path.abspath(expanded))
 
     for candidate in (canonical, norm_abs):
+        if not _is_utf8_encodable(candidate):
+            continue
         marker_path = reg_dir / _marker_filename(candidate)
         if _safe_unlink_marker(marker_path, reg_dir):
             return True

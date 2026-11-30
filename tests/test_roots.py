@@ -150,6 +150,73 @@ class TestRootsRegistryStore:
         payload2 = json.loads(marker_a.read_text(encoding="utf-8"))
         assert payload2["source"] == "manual"
 
+    def test_register_root_manual_expands_env_and_auto_preserves_literal_dollar(
+        self, tmp_path, monkeypatch
+    ):
+        state_dir = tmp_path / "state"
+        monkeypatch.setenv("PUBRUN_STATE_DIR", str(state_dir))
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        monkeypatch.setattr(roots, "is_ephemeral_root", lambda _p: False)
+
+        target = tmp_path / "expanded_runs"
+        target.mkdir()
+        monkeypatch.setenv("PUBRUN_TEST_ROOT", str(target))
+
+        assert roots.register_root("$PUBRUN_TEST_ROOT", source="manual") is True
+        listed = roots.list_roots()
+        assert len(listed) == 1
+        assert listed[0]["path"] == os.path.realpath(str(target))
+        assert roots.remove_root("$PUBRUN_TEST_ROOT") is True
+        assert roots.list_roots() == []
+
+        literal_dir = tmp_path / "$PUBRUN_TEST_ROOT"
+        literal_dir.mkdir()
+        assert roots.register_root(literal_dir, source="auto") is True
+        listed_auto = roots.list_roots()
+        assert len(listed_auto) == 1
+        assert listed_auto[0]["path"] == os.path.realpath(str(literal_dir))
+
+    def test_register_root_refuses_blank_and_empty_expanded_paths(
+        self, tmp_path, monkeypatch
+    ):
+        state_dir = tmp_path / "state"
+        monkeypatch.setenv("PUBRUN_STATE_DIR", str(state_dir))
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        monkeypatch.setattr(roots, "is_ephemeral_root", lambda _p: False)
+        monkeypatch.setenv("PUBRUN_EMPTY_ROOT", "")
+
+        for blank in ("", "   ", "$PUBRUN_EMPTY_ROOT"):
+            with pytest.raises(ValueError):
+                roots.register_root(blank, source="manual")
+
+        assert roots.register_root("   ", source="auto") is False
+        reg_dir = state_dir / "roots"
+        assert not reg_dir.exists() or list(reg_dir.iterdir()) == []
+        assert roots.list_roots() == []
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX non-UTF-8 surrogate path")
+    def test_register_and_remove_root_reject_non_utf8_paths(
+        self, tmp_path, monkeypatch
+    ):
+        state_dir = tmp_path / "state"
+        monkeypatch.setenv("PUBRUN_STATE_DIR", str(state_dir))
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        monkeypatch.setattr(roots, "is_ephemeral_root", lambda _p: False)
+
+        good_root = tmp_path / "valid_runs"
+        good_root.mkdir()
+        assert roots.register_root(good_root, source="manual") is True
+
+        bad = str(tmp_path / "runs") + "\udcff"
+        with pytest.raises(ValueError, match="UTF-8"):
+            roots.register_root(bad, source="manual")
+        assert roots.register_root(bad, source="auto") is False
+        assert roots.remove_root(bad) is False
+
+        listed = roots.list_roots()
+        assert len(listed) == 1
+        assert listed[0]["path"] == os.path.realpath(str(good_root))
+
     def test_ephemeral_exclusion_component_based(self, tmp_path, monkeypatch):
         import tempfile
 

@@ -784,7 +784,7 @@ The formal JSON Schema is at [`schemas/reconciliation.schema.json`](../schemas/r
 | `started_at_utc` | float \| null | No | Run start time as a finite POSIX epoch float, or `null` when unavailable. |
 | `ended_at_utc` | float \| null | No | Observed terminal end time as a finite POSIX epoch float, or `null` when not reliably known. |
 | `elapsed_seconds` | float \| null | No | Observed non-negative elapsed duration in seconds, or `null` when unavailable. |
-| `evidence` | object | Yes | Adapter-specific structured evidence supporting the classification. Built-in adapters omit raw host `boot_id` UUIDs, omit User Identifier (UID)-bearing cgroup paths, and strip trailing `by <uid|username>` suffixes from Slurm `CANCELLED` states. |
+| `evidence` | object | Yes | Adapter-specific structured evidence supporting the classification. Evidence keys are always stored as strings, and any value that JSON cannot represent is stored as its string form. Built-in adapters omit raw host `boot_id` UUIDs, omit User Identifier (UID)-bearing cgroup paths, and strip trailing `by <uid|username>` suffixes from Slurm `CANCELLED` states. |
 
 **Sidecar invariants:**
 

@@ -63,7 +63,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Reconciliation sidecar and Slurm adapter
 
-- [ ] E-01 Validate `confidence` and `detail` in `load_reconciliation` and normalize `evidence` in `build_reconciliation_record`, in `src/pubrun/reconcile/sidecar.py`; add regression tests to `tests/test_reconcile_core.py`.
+- [x] E-01 Validate `confidence` and `detail` in `load_reconciliation` and normalize `evidence` in `build_reconciliation_record`, in `src/pubrun/reconcile/sidecar.py`; add regression tests to `tests/test_reconcile_core.py`.
   - Depends on: none
   - Expected outcome:
     1. `load_reconciliation` returns `None` when `confidence` is missing, is not a string, or is not in `CONFIDENCE_LEVELS` (`"high"`, `"medium"`, `"low"`, imported from `pubrun.reconcile.base` and already used by `build_reconciliation_record`), and when `detail` is missing, is not a string, or is longer than `_DETAIL_MAX_LENGTH` (500, the schema `maxLength`). Add these checks after the existing `reconciled_at_utc` check. Sibling plan `hm25wu` E-03 adds `adapter` and `reason` checks to the same function; keep both changes.
@@ -75,9 +75,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
        - `reconcile_runs` on a run directory holding `.pubrun.lock` and a sidecar whose `confidence` is `"certain"` returns an outcome with `action == "error"`, and the sidecar bytes are unchanged afterwards.
        - `build_reconciliation_record` with evidence `{"path": Path("x"), 1: "a", "b": 2, "nested": {"t": (1, Path("y"))}}` returns evidence `{"path": str(Path("x")), "1": "a", "b": 2, "nested": {"t": [1, str(Path("y"))]}}`; `write_reconciliation` with that record succeeds and `load_reconciliation` returns the same evidence. Both `{1: "int", "1": "str"}` and `{"1": "str", 1: "int"}` become `{"1": "str"}`.
        - Cross-plan compatibility with `hm25wu` E-01 (`BUG-26`): if `hm25wu` E-01 has already landed and added a `TypeError` isolation test in `tests/test_reconcile_core.py` that relies on `evidence={"p": Path("x")}` or `{1: "a", "b": 2}` raising `TypeError` during `reconcile_runs`, update that test to inject `TypeError` directly via a monkeypatched `write_reconciliation` (or `build_reconciliation_record`) for the failing run directories so `reconcile_runs`'s `TypeError` isolation continues to be verified alongside E-01's evidence normalization.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Decode Slurm command output as UTF-8 with replacement in `src/pubrun/reconcile/slurm.py` (`SlurmReconciliationAdapter._run_slurm_cmd`); add regression tests to `tests/test_reconcile_slurm.py`.
+- [x] E-02 Decode Slurm command output as UTF-8 with replacement in `src/pubrun/reconcile/slurm.py` (`SlurmReconciliationAdapter._run_slurm_cmd`); add regression tests to `tests/test_reconcile_slurm.py`.
   - Depends on: none
   - Expected outcome:
     1. Both `self._runner(...)` calls in `_run_slurm_cmd` (with and without `disable_spy`) pass `encoding="utf-8", errors="replace"` beside the existing `text=True`. A review probe showed that `subprocess.run(..., capture_output=True, text=True)` on output containing byte `0xff` raises `UnicodeDecodeError`, a `ValueError` subclass that the `except subprocess.TimeoutExpired` and `except OSError` handlers around the calls do not catch; the engine's `except Exception` around `adapter.reconcile_batch` then logs a warning and leaves every Slurm candidate in the batch unresolved. With the two arguments the same output decoded to `"a\ufffdb"`. Naming UTF-8 is correct here: without it, `text=True` decodes with the pubrun process's own locale codec, which varies by host, while the child runs under `LC_ALL=C` and writes the job names and reasons Slurm stored, unchanged.
@@ -85,11 +85,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     3. Tests in `tests/test_reconcile_slurm.py`, using the `fake_runner(cmd, **kwargs)` pattern already in that file. The fake builds its output as bytes and decodes it with `kwargs.get("encoding") or "utf-8"` and `kwargs.get("errors") or "strict"`, so it raises `UnicodeDecodeError` when no `errors` value is passed, as `subprocess.run` does:
        - With `squeue_bin=""` and a `sacct` line for job `70001` with state `FAILED`, exit code `2:0`, and byte `0xff` in the `Reason` field, `reconcile_batch` returns a terminal observation for that candidate with `status == "failed"` and `exit_code == 2`.
        - With a `squeue` line for job `70002` in state `RUNNING` with byte `0xff` in the reason field, `reconcile_batch` returns a non-terminal observation with `status == "running"` and the `sacct` fake is not called for that job.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Run-root registry
 
-- [ ] E-03 Make `register_root` expand manual paths, refuse blank paths, and refuse paths that are not UTF-8-encodable, and make `remove_root` report such a path as not registered, in `src/pubrun/roots.py`; add regression tests to `tests/test_roots.py`.
+- [x] E-03 Make `register_root` expand manual paths, refuse blank paths, and refuse paths that are not UTF-8-encodable, and make `remove_root` report such a path as not registered, in `src/pubrun/roots.py`; add regression tests to `tests/test_roots.py`.
   - Depends on: none
   - Expected outcome:
     1. In `register_root`, `_do_register` reads `raw = os.fspath(root_path)`, expands it via `_expand_path_str(raw)` when `source == "manual"` (leaving `raw` unchanged in `auto` mode), and checks `if not candidate_raw.strip(): raise ValueError("Run root path is empty")`. Checking after manual expansion ensures both blank inputs (`""`, `"   "`) and manual environment variables that expand to empty or whitespace (for example `"$PUBRUN_EMPTY_ROOT"` when `PUBRUN_EMPTY_ROOT=""`) are refused instead of canonicalizing to the current working directory. The existing `if is_auto:` wrapper turns that into a debug log and `False`; in manual mode it propagates.
@@ -101,23 +101,23 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
        - `register_root(d, source="auto")` for an existing directory `d` whose name contains the literal text `$PUBRUN_TEST_ROOT` (with that variable set) records `os.path.realpath(d)` unchanged.
        - `register_root("", source="manual")`, `register_root("   ", source="manual")`, and `register_root("$PUBRUN_EMPTY_ROOT", source="manual")` (with `PUBRUN_EMPTY_ROOT=""`) raise `ValueError`; `register_root("   ", source="auto")` returns `False`; the registry directory holds no marker afterwards.
        - Skipped on Windows: for `bad = str(tmp_path / "runs") + "\udcff"`, `register_root(bad, source="manual")` raises `ValueError` whose message contains `"UTF-8"`, `register_root(bad, source="auto")` returns `False`, and, with one other root registered, `remove_root(bad)` returns `False` and `list_roots()` still holds that other root.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Documentation and validation
 
-- [ ] E-04 Update the documented behavior in `docs/manifest.md` and `docs/hpc.md`.
+- [x] E-04 Update the documented behavior in `docs/manifest.md` and `docs/hpc.md`.
   - Depends on: E-01, E-02
   - Expected outcome:
     1. `docs/manifest.md` reconciliation field table, `evidence` row: add that evidence keys are always strings and that a value JSON cannot represent is stored as its string form.
     2. `docs/hpc.md` "Out-of-band reconciliation" section, the "Batched Slurm queries" bullet: after the environment note (`TZ=UTC`, `LC_ALL=C`, preserving sibling plan `hm25wu` E-07's `SLURM_TIME_FORMAT` and `SQUEUE_*`/`SACCT_*` text if already present), add that command output is decoded as UTF-8 and bytes that are not valid UTF-8 are replaced, so one unusual job name or reason does not stop reconciliation.
     3. Write no em or en dashes (`—`, `–`) in any line added to `docs/manifest.md` or `docs/hpc.md` (user-facing prose contract).
     4. No change to `docs/cli.md`: its `pubrun roots add PATH` row and the CLI already expand and refuse blank paths, and E-03 changes only direct Python calls and the refusal of non-UTF-8 paths, which the CLI already reports as an error. No change to `docs/functional_spec.md`: it states the Slurm environment, not how output is decoded, and it lists no `load_reconciliation` field rules.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Run the targeted randomized test suites and the three `mypy` platform checks.
+- [x] E-05 Run the targeted randomized test suites and the three `mypy` platform checks.
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_roots.py tests/test_status.py tests/test_bundle_export.py --no-cov -p randomly` exits `0`, and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` each exit `0`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -203,30 +203,236 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: pasted `git diff src/pubrun/reconcile/sidecar.py`, and pasted `pytest` output for the E-01 tests with test names showing: (1) the unmodified record loads and each of the six `confidence`/`detail` variants loads as `None`; (2) `reconcile_runs` reports `action == "error"` and leaves the invalid sidecar's bytes unchanged; (3) the mixed evidence is returned, written, and reloaded with string keys and string paths; (4) both `{1: "int", "1": "str"}` and `{"1": "str", 1: "int"}` become `{"1": "str"}`; (5) if `hm25wu` E-01's `TypeError` isolation test was present, it was updated to inject `TypeError` directly and still passes. Also paste the passing result lines for `test_load_reconciliation_rejects_invalid_payloads_safely` and `test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/reconcile/sidecar.py b/src/pubrun/reconcile/sidecar.py
+    index 3791745..39120c3 100644
+    --- a/src/pubrun/reconcile/sidecar.py
+    +++ b/src/pubrun/reconcile/sidecar.py
+    @@ -77,6 +77,44 @@ def _validate_optional_epoch_float(value: Any, field_name: str) -> Optional[floa
+         return float(value)
 
-- [ ] V-02 validates E-02
+
+    +def _normalize_evidence_key(key: Any) -> str:
+    +    if isinstance(key, str):
+    +        return key
+    +    if isinstance(key, bool):
+    +        return "true" if key else "false"
+    +    if key is None:
+    +        return "null"
+    +    if isinstance(key, (int, float)):
+    +        if isinstance(key, float) and not math.isfinite(key):
+    +            return "null"
+    +        try:
+    +            return json.dumps(key, allow_nan=False)
+    +        except (TypeError, ValueError):
+    +            return str(key)
+    +    return str(key)
+    +
+    +
+    +def _normalize_evidence(value: Any) -> Any:
+    +    """Normalize evidence keys and values so strict ``json.dumps`` always succeeds."""
+    +    if value is None or isinstance(value, (bool, int, float, str)):
+    +        return value
+    +    if isinstance(value, (list, tuple)):
+    +        return [_normalize_evidence(item) for item in value]
+    +    if isinstance(value, dict):
+    +        explicit_str_keys = {k for k in value if isinstance(k, str)}
+    +        normalized: Dict[str, Any] = {}
+    +        for k, v in value.items():
+    +            if isinstance(k, str):
+    +                normalized[k] = _normalize_evidence(v)
+    +            else:
+    +                str_key = _normalize_evidence_key(k)
+    +                if str_key in explicit_str_keys:
+    +                    continue
+    +                normalized[str_key] = _normalize_evidence(v)
+    +        return normalized
+    +    return str(value)
+    +
+    +
+     def _sanitize_detail(detail: Any) -> str:
+         if not isinstance(detail, str):
+             raise ValueError(f"observation.detail must be a string, got {type(detail).__name__}")
+    @@ -200,7 +238,9 @@ def build_reconciliation_record(
+             )
+
+         detail = _sanitize_detail(observation.detail)
+    -    sanitized_evidence = _sanitize_json_value(observation.evidence)
+    +    sanitized_evidence = _normalize_evidence(
+    +        _sanitize_json_value(observation.evidence)
+    +    )
+         run_id = candidate.run_id if isinstance(candidate.run_id, str) else None
+
+         return {
+    @@ -254,6 +294,12 @@ def load_reconciliation(run_dir: Path) -> Optional[Dict[str, Any]]:
+         reason = data.get("reason")
+         if not isinstance(reason, str) or not _REASON_TOKEN_RE.match(reason):
+             return None
+    +    confidence = data.get("confidence")
+    +    if not isinstance(confidence, str) or confidence not in CONFIDENCE_LEVELS:
+    +        return None
+    +    detail = data.get("detail")
+    +    if not isinstance(detail, str) or len(detail) > _DETAIL_MAX_LENGTH:
+    +        return None
+         return data
+    ```
+    `python3 -m pytest tests/test_reconcile_core.py --no-cov -v`:
+    ```text
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence PASSED [ 25%]
+    tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_normalizes_non_json_evidence_values_and_mixed_keys PASSED [ 29%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_load_reconciliation_rejects_invalid_payloads_safely PASSED [ 43%]
+    tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_load_reconciliation_rejects_missing_or_invalid_confidence_and_detail PASSED [ 47%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_unserializable_evidence_type_error_is_isolated_per_run PASSED [ 70%]
+    tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_refuses_sidecar_with_invalid_confidence_without_overwriting PASSED [ 77%]
+    ============================== 48 passed in 2.11s ==============================
+    ```
+    Updated `hm25wu` E-01's `test_unserializable_evidence_type_error_is_isolated_per_run` to inject `TypeError` directly via monkeypatched `build_reconciliation_record` and `write_reconciliation` on `pubrun.reconcile.engine`.
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: pasted `git diff src/pubrun/reconcile/slurm.py`, and pasted `pytest` output for the E-02 tests showing the non-UTF-8 `sacct` line yields a terminal `failed` observation with exit code `2`, and the non-UTF-8 `squeue` line yields a non-terminal `running` observation with no `sacct` call for that job.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/reconcile/slurm.py b/src/pubrun/reconcile/slurm.py
+    index 38217a8..d0e7983 100644
+    --- a/src/pubrun/reconcile/slurm.py
+    +++ b/src/pubrun/reconcile/slurm.py
+    @@ -748,6 +748,8 @@ class SlurmReconciliationAdapter:
+                         shell=False,
+                         capture_output=True,
+                         text=True,
+    +                    encoding="utf-8",
+    +                    errors="replace",
+                         timeout=self.timeout_seconds,
+                         env=env,
+                     )
+    @@ -756,6 +758,8 @@ class SlurmReconciliationAdapter:
+                 shell=False,
+                 capture_output=True,
+                 text=True,
+    +            encoding="utf-8",
+    +            errors="replace",
+                 timeout=self.timeout_seconds,
+                 env=env,
+             )
+    ```
+    `python3 -m pytest tests/test_reconcile_slurm.py --no-cov -v`:
+    ```text
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_non_utf8_sacct_output_is_decoded_with_replacement PASSED [ 96%]
+    tests/test_reconcile_slurm.py::TestSlurmTimestampsEnvAndFailures::test_non_utf8_squeue_output_is_decoded_with_replacement PASSED [ 98%]
+    ============================== 64 passed in 0.40s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: pasted `git diff src/pubrun/roots.py`, and pasted `pytest` output for the E-03 tests showing: (1) the `$PUBRUN_TEST_ROOT` manual register, list, and remove round trip; (2) the auto path containing a literal `$PUBRUN_TEST_ROOT` is recorded unchanged; (3) blank manual paths (including `$PUBRUN_EMPTY_ROOT` expanding to `""`) raise `ValueError` and a blank auto path returns `False` with no marker; (4) the non-UTF-8 path is refused by `register_root` in both modes and `remove_root` returns `False` while the other root stays listed (or the skip line on Windows). Also paste the passing result line for `test_register_root_markers_idempotency_and_permissions`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/roots.py b/src/pubrun/roots.py
+    index 82f2255..6a6c75e 100644
+    --- a/src/pubrun/roots.py
+    +++ b/src/pubrun/roots.py
+    @@ -50,6 +50,14 @@ def _path_key(canonical: str) -> str:
+         return canonical
 
-- [ ] V-04 validates E-04
+
+    +def _is_utf8_encodable(text: str) -> bool:
+    +    try:
+    +        text.encode("utf-8")
+    +        return True
+    +    except UnicodeEncodeError:
+    +        return False
+    +
+    +
+     def _marker_filename(canonical: str) -> str:
+         digest = hashlib.sha256(_path_key(canonical).encode("utf-8")).hexdigest()[:16]
+         return f"{digest}.json"
+    @@ -221,7 +229,15 @@ def register_root(
+         is_auto = source == "auto"
+
+         def _do_register() -> bool:
+    -        canonical = _canonical_path(root_path)
+    +        raw = os.fspath(root_path)
+    +        candidate_raw = _expand_path_str(raw) if source == "manual" else raw
+    +        if not candidate_raw.strip():
+    +            raise ValueError("Run root path is empty")
+    +        canonical = _canonical_path(candidate_raw)
+    +        if not _is_utf8_encodable(canonical):
+    +            raise ValueError(
+    +                f"Run root path cannot be encoded as UTF-8: {canonical!r}"
+    +            )
+             if is_auto:
+                 if not _is_auto_registration_enabled(config):
+                     return False
+    @@ -467,6 +483,8 @@ def remove_root(
+         norm_abs = os.path.normpath(os.path.abspath(expanded))
+
+         for candidate in (canonical, norm_abs):
+    +        if not _is_utf8_encodable(candidate):
+    +            continue
+             marker_path = reg_dir / _marker_filename(candidate)
+             if _safe_unlink_marker(marker_path, reg_dir):
+                 return True
+    ```
+    `python3 -m pytest tests/test_roots.py --no-cov -v`:
+    ```text
+    tests/test_roots.py::TestRootsRegistryStore::test_register_root_markers_idempotency_and_permissions PASSED [ 15%]
+    tests/test_roots.py::TestRootsRegistryStore::test_register_root_manual_expands_env_and_auto_preserves_literal_dollar PASSED [ 23%]
+    tests/test_roots.py::TestRootsRegistryStore::test_register_root_refuses_blank_and_empty_expanded_paths PASSED [ 30%]
+    tests/test_roots.py::TestRootsRegistryStore::test_register_and_remove_root_reject_non_utf8_paths PASSED [ 38%]
+    ============================== 13 passed in 3.14s ==============================
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: pasted `git diff docs/manifest.md docs/hpc.md` showing the two changes listed in E-04 items 1 and 2. Also paste the command `git diff docs/manifest.md docs/hpc.md | grep -n "^+.*[–—]"` (or against `HEAD~1` after committing) showing empty output (exit code `1`), confirming no added line contains an em or en dash.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/docs/hpc.md b/docs/hpc.md
+    index 6494c79..e8767d4 100644
+    --- a/docs/hpc.md
+    +++ b/docs/hpc.md
+    @@ -217,7 +217,7 @@ retroactively from recorded `environment.variables` when `SLURM_*` variables wer
 
-- [ ] V-05 validates E-05
+     Compute-node jobs killed by an Out of Memory (OOM) event, walltime timeout, preemption, node failure, or host reboot often exit without running Python finalization hooks, leaving `.pubrun.lock` behind on shared storage. Plain `pubrun status` refuses to guess about locks created on another host, so those runs appear stuck in `running`. Run `pubrun status --reconcile` from a login or compute node to resolve unfinalized runs out of band:
+
+    -- **Batched Slurm queries (`<= 200` IDs per call):** The built-in Slurm adapter validates job and array task IDs strictly and executes two-phase batched `squeue` then `sacct` queries capped at 200 IDs per subprocess call (`TZ=UTC`, `LC_ALL=C`, `SLURM_TIME_FORMAT=%Y-%m-%dT%H:%M:%S` for ISO 8601 timestamps, with inherited `SQUEUE_*` and `SACCT_*` environment variables removed so shell settings cannot hide jobs or change timestamps), converting timestamps to Portable Operating System Interface (POSIX) epoch floats. Active jobs confirmed in `squeue` skip `sacct`. Multi-row `sacct` records elevate step-level `OUT_OF_MEMORY` (excluding `.extern` steps) over generic `FAILED` or non-zero `COMPLETED` allocation rows and aggregate peak `MaxRSS`. When `sacct` is unavailable, returns no row, or returns no usable allocation or `batch` row (for example only `.extern` rows), terminal `squeue` states act as a medium-confidence fallback. Trailing `by <uid|username>` suffixes on `CANCELLED` states are stripped before writing evidence. If `squeue` or `sacct` is absent, exits non-zero, or times out, reconciliation degrades non-fatally with a bounded warning on Standard Error (`stderr`) and leaves unresolved runs untouched.
+    +- **Batched Slurm queries (`<= 200` IDs per call):** The built-in Slurm adapter validates job and array task IDs strictly and executes two-phase batched `squeue` then `sacct` queries capped at 200 IDs per subprocess call (`TZ=UTC`, `LC_ALL=C`, `SLURM_TIME_FORMAT=%Y-%m-%dT%H:%M:%S` for ISO 8601 timestamps, with inherited `SQUEUE_*` and `SACCT_*` environment variables removed so shell settings cannot hide jobs or change timestamps), converting timestamps to Portable Operating System Interface (POSIX) epoch floats. Command output is decoded as UTF-8, and bytes that are not valid UTF-8 are replaced so one unusual job name or reason does not stop reconciliation. Active jobs confirmed in `squeue` skip `sacct`. Multi-row `sacct` records elevate step-level `OUT_OF_MEMORY` (excluding `.extern` steps) over generic `FAILED` or non-zero `COMPLETED` allocation rows and aggregate peak `MaxRSS`. When `sacct` is unavailable, returns no row, or returns no usable allocation or `batch` row (for example only `.extern` rows), terminal `squeue` states act as a medium-confidence fallback. Trailing `by <uid|username>` suffixes on `CANCELLED` states are stripped before writing evidence. If `squeue` or `sacct` is absent, exits non-zero, or times out, reconciliation degrades non-fatally with a bounded warning on Standard Error (`stderr`) and leaves unresolved runs untouched.
+    diff --git a/docs/manifest.md b/docs/manifest.md
+    index 9dffd2b..327a2f0 100644
+    --- a/docs/manifest.md
+    +++ b/docs/manifest.md
+    @@ -784,7 +784,7 @@ The formal JSON Schema is at [`schemas/reconciliation.schema.json`](../schemas/r
+     | `started_at_utc` | float \| null | No | Run start time as a finite POSIX epoch float, or `null` when unavailable. |
+     | `ended_at_utc` | float \| null | No | Observed terminal end time as a finite POSIX epoch float, or `null` when not reliably known. |
+     | `elapsed_seconds` | float \| null | No | Observed non-negative elapsed duration in seconds, or `null` when unavailable. |
+    -| `evidence` | object | Yes | Adapter-specific structured evidence supporting the classification. Built-in adapters omit raw host `boot_id` UUIDs, omit User Identifier (UID)-bearing cgroup paths, and strip trailing `by <uid|username>` suffixes from Slurm `CANCELLED` states. |
+    +| `evidence` | object | Yes | Adapter-specific structured evidence supporting the classification. Evidence keys are always stored as strings, and any value that JSON cannot represent is stored as its string form. Built-in adapters omit raw host `boot_id` UUIDs, omit User Identifier (UID)-bearing cgroup paths, and strip trailing `by <uid|username>` suffixes from Slurm `CANCELLED` states. |
+    ```
+    `git diff docs/manifest.md docs/hpc.md | grep -n "^+.*[–—]"; echo "grep_exit=$?"`:
+    ```text
+    grep_exit=1
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: pasted final summary line (including randomized seed) of the `python -m pytest ... --no-cov -p randomly` command in E-05 with exit code `0` and the passed and skipped counts, plus the skip list; and the pasted final line of each of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with exit code `0`.
   - Observed evidence:
-  - Result: pending
+    `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_roots.py tests/test_status.py tests/test_bundle_export.py --no-cov -p randomly -rs` (exit code 0; 0 skipped on Linux):
+    ```text
+    Using --randomly-seed=2007768280
+    ============================= 327 passed in 20.64s =============================
+    ```
+    Three-platform `mypy` checks (each exit code 0):
+    ```text
+    mypy: Success: no issues found in 92 source files
+    mypy --platform win32: Success: no issues found in 92 source files
+    mypy --platform darwin: Success: no issues found in 92 source files
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

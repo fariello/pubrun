@@ -311,6 +311,77 @@ class TestReconciliationSchemaAndBuilder:
         # Validate the redacted record against the formal schema as well.
         jsonschema.Draft202012Validator(_load_schema()).validate(rec)
 
+    def test_builder_normalizes_non_json_evidence_values_and_mixed_keys(
+        self, tmp_path: Path
+    ) -> None:
+        run_dir = tmp_path / "run-norm"
+        run_dir.mkdir()
+        cand = ReconciliationCandidate(run_dir=run_dir, run_id="r-norm")
+        raw_evidence: Dict[Any, Any] = {
+            "path": Path("x"),
+            1: "a",
+            "b": 2,
+            "nested": {"t": (1, Path("y"))},
+        }
+        obs = ReconciliationObservation(
+            adapter="custom",
+            terminal=True,
+            status="crashed",
+            reason="process_missing",
+            confidence="high",
+            detail="Normalized evidence.",
+            evidence=raw_evidence,
+        )
+        expected_evidence = {
+            "path": str(Path("x")),
+            "1": "a",
+            "b": 2,
+            "nested": {"t": [1, str(Path("y"))]},
+        }
+        rec = build_reconciliation_record(cand, obs, reconciled_at_utc=1732800100.0)
+        assert rec["evidence"] == expected_evidence
+
+        write_reconciliation(run_dir, rec)
+        loaded = load_reconciliation(run_dir)
+        assert loaded is not None
+        assert loaded["evidence"] == expected_evidence
+
+        # Explicit str key wins over colliding converted non-str key regardless of order.
+        for colliding in ({1: "int", "1": "str"}, {"1": "str", 1: "int"}):
+            obs_collide = ReconciliationObservation(
+                adapter="custom",
+                terminal=True,
+                status="crashed",
+                reason="process_missing",
+                confidence="high",
+                detail="Key collision.",
+                evidence=colliding,
+            )
+            rec_collide = build_reconciliation_record(
+                cand, obs_collide, reconciled_at_utc=1732800100.0
+            )
+            assert rec_collide["evidence"] == {"1": "str"}
+
+        # Bool, None, and float keys map to JSON-style string keys.
+        obs_types = ReconciliationObservation(
+            adapter="custom",
+            terminal=True,
+            status="crashed",
+            reason="process_missing",
+            confidence="high",
+            detail="Typed keys.",
+            evidence={True: 1, False: 2, None: 3, 1.5: 4},
+        )
+        rec_types = build_reconciliation_record(
+            cand, obs_types, reconciled_at_utc=1732800100.0
+        )
+        assert rec_types["evidence"] == {
+            "true": 1,
+            "false": 2,
+            "null": 3,
+            "1.5": 4,
+        }
+
 
 # ---------------------------------------------------------------------------
 # 2. Write-once immutability, symlink refusal, and O_CREAT|O_EXCL fallback
@@ -484,6 +555,35 @@ class TestSidecarWriteOnceAndSymlinks:
             rec = dict(base_record)
             mutate(rec)
             _write_json(rd / RECONCILIATION_FILENAME, rec)
+            assert load_reconciliation(rd) is None, f"expected None for {label}"
+
+    def test_load_reconciliation_rejects_missing_or_invalid_confidence_and_detail(
+        self, tmp_path: Path
+    ) -> None:
+        base_dir = tmp_path / "valid-conf-detail"
+        base_dir.mkdir()
+        base_record = self._sample_record(base_dir)
+        (base_dir / RECONCILIATION_FILENAME).write_text(
+            json.dumps(base_record), encoding="utf-8"
+        )
+        assert load_reconciliation(base_dir) is not None
+
+        variants: List[Tuple[str, Callable[[Dict[str, Any]], None]]] = [
+            ("confidence-missing", lambda r: r.pop("confidence", None)),
+            ("confidence-invalid-enum", lambda r: r.__setitem__("confidence", "certain")),
+            ("confidence-int", lambda r: r.__setitem__("confidence", 1)),
+            ("detail-missing", lambda r: r.pop("detail", None)),
+            ("detail-int", lambda r: r.__setitem__("detail", 5)),
+            ("detail-too-long", lambda r: r.__setitem__("detail", "x" * 501)),
+        ]
+        for label, mutate in variants:
+            rd = tmp_path / f"invalid-{label}"
+            rd.mkdir()
+            rec = dict(base_record)
+            mutate(rec)
+            (rd / RECONCILIATION_FILENAME).write_text(
+                json.dumps(rec), encoding="utf-8"
+            )
             assert load_reconciliation(rd) is None, f"expected None for {label}"
 
 
@@ -1040,7 +1140,7 @@ class TestReconciliationEngineAndRegistry:
         assert manifest_path.read_bytes() == written_bytes[0]
 
     def test_unserializable_evidence_type_error_is_isolated_per_run(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         run_a = tmp_path / "a"
         run_bad = tmp_path / "bad"
@@ -1048,15 +1148,40 @@ class TestReconciliationEngineAndRegistry:
         for rd, rid in ((run_a, "ra"), (run_bad, "rbad"), (run_c, "rc")):
             _write_json(rd / ".pubrun.lock", {"run_id": rid, "pid": 1001})
 
+        import pubrun.reconcile.engine as engine_mod
+
+        real_build = engine_mod.build_reconciliation_record
+        real_write = engine_mod.write_reconciliation
+
+        def _inject_build_type_error(
+            candidate: ReconciliationCandidate,
+            observation: ReconciliationObservation,
+            *,
+            reconciled_at_utc: Optional[float] = None,
+        ) -> Dict[str, Any]:
+            if candidate.run_dir == run_bad:
+                raise TypeError("injected build TypeError")
+            return real_build(
+                candidate, observation, reconciled_at_utc=reconciled_at_utc
+            )
+
+        def _inject_write_type_error(
+            run_dir: Path, record: Dict[str, Any]
+        ) -> Path:
+            if run_dir == run_c:
+                raise TypeError("injected write TypeError")
+            return real_write(run_dir, record)
+
+        monkeypatch.setattr(
+            engine_mod, "build_reconciliation_record", _inject_build_type_error
+        )
+        monkeypatch.setattr(
+            engine_mod, "write_reconciliation", _inject_write_type_error
+        )
+
         def _batch(cands: Sequence[ReconciliationCandidate]) -> AdapterBatchResult:
             obs: Dict[Path, ReconciliationObservation] = {}
             for cand in cands:
-                if cand.run_dir == run_bad:
-                    evidence: Dict[Any, Any] = {"p": Path("x")}
-                elif cand.run_dir == run_c:
-                    evidence = {1: "a", "b": 2}
-                else:
-                    evidence = {}
                 obs[cand.run_dir] = ReconciliationObservation(
                     adapter="stub",
                     terminal=True,
@@ -1064,7 +1189,7 @@ class TestReconciliationEngineAndRegistry:
                     reason="process_missing",
                     confidence="high",
                     detail="Dead.",
-                    evidence=evidence,
+                    evidence={},
                 )
             return AdapterBatchResult(observations=obs)
 
@@ -1177,6 +1302,38 @@ class TestReconciliationEngineAndRegistry:
         assert summary.outcomes[0].action == "error"
         assert summary.outcomes[0].detail is not None
         assert "malformed or invalid" in summary.outcomes[0].detail
+        assert sidecar_path.read_bytes() == original_bytes
+        assert adapter.can_handle_calls == []
+        assert adapter.batch_calls == []
+
+    def test_engine_refuses_sidecar_with_invalid_confidence_without_overwriting(
+        self, tmp_path: Path
+    ) -> None:
+        run_dir = tmp_path / "run-bad-confidence"
+        _write_json(run_dir / ".pubrun.lock", {"run_id": "bc1", "pid": 778})
+        rec = build_reconciliation_record(
+            ReconciliationCandidate(run_dir=run_dir, run_id="bc1"),
+            ReconciliationObservation(
+                adapter="local",
+                terminal=True,
+                status="crashed",
+                reason="process_missing",
+                confidence="high",
+                detail="Dead.",
+            ),
+            reconciled_at_utc=1732800100.0,
+        )
+        rec["confidence"] = "certain"
+        sidecar_path = _write_json(run_dir / RECONCILIATION_FILENAME, rec)
+        original_bytes = sidecar_path.read_bytes()
+
+        adapter = _StubAdapter("stub", 10)
+        reg = AdapterRegistry()
+        reg.register(adapter)
+
+        summary = reconcile_runs([run_dir], registry=reg)
+        assert summary.errors == 1
+        assert summary.outcomes[0].action == "error"
         assert sidecar_path.read_bytes() == original_bytes
         assert adapter.can_handle_calls == []
         assert adapter.batch_calls == []

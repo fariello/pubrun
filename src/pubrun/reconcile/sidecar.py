@@ -77,6 +77,44 @@ def _validate_optional_epoch_float(value: Any, field_name: str) -> Optional[floa
     return float(value)
 
 
+def _normalize_evidence_key(key: Any) -> str:
+    if isinstance(key, str):
+        return key
+    if isinstance(key, bool):
+        return "true" if key else "false"
+    if key is None:
+        return "null"
+    if isinstance(key, (int, float)):
+        if isinstance(key, float) and not math.isfinite(key):
+            return "null"
+        try:
+            return json.dumps(key, allow_nan=False)
+        except (TypeError, ValueError):
+            return str(key)
+    return str(key)
+
+
+def _normalize_evidence(value: Any) -> Any:
+    """Normalize evidence keys and values so strict ``json.dumps`` always succeeds."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_normalize_evidence(item) for item in value]
+    if isinstance(value, dict):
+        explicit_str_keys = {k for k in value if isinstance(k, str)}
+        normalized: Dict[str, Any] = {}
+        for k, v in value.items():
+            if isinstance(k, str):
+                normalized[k] = _normalize_evidence(v)
+            else:
+                str_key = _normalize_evidence_key(k)
+                if str_key in explicit_str_keys:
+                    continue
+                normalized[str_key] = _normalize_evidence(v)
+        return normalized
+    return str(value)
+
+
 def _sanitize_detail(detail: Any) -> str:
     if not isinstance(detail, str):
         raise ValueError(f"observation.detail must be a string, got {type(detail).__name__}")
@@ -200,7 +238,9 @@ def build_reconciliation_record(
         )
 
     detail = _sanitize_detail(observation.detail)
-    sanitized_evidence = _sanitize_json_value(observation.evidence)
+    sanitized_evidence = _normalize_evidence(
+        _sanitize_json_value(observation.evidence)
+    )
     run_id = candidate.run_id if isinstance(candidate.run_id, str) else None
 
     return {
@@ -253,6 +293,12 @@ def load_reconciliation(run_dir: Path) -> Optional[Dict[str, Any]]:
         return None
     reason = data.get("reason")
     if not isinstance(reason, str) or not _REASON_TOKEN_RE.match(reason):
+        return None
+    confidence = data.get("confidence")
+    if not isinstance(confidence, str) or confidence not in CONFIDENCE_LEVELS:
+        return None
+    detail = data.get("detail")
+    if not isinstance(detail, str) or len(detail) > _DETAIL_MAX_LENGTH:
         return None
     return data
 
