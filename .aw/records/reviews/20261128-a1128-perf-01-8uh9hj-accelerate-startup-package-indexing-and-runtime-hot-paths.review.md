@@ -3,7 +3,7 @@
 - Subject-Id: 8uh9hj
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -112,5 +112,108 @@ AW-TIER: complex
 ### Step S6
 
 - Checked: whether the review's edits need another pass. No `E-*` or `V-*` item was added or removed, and `- Item-Dependencies:` did not change. `- Scope-Paths:` gained three test files, and E-01, E-02, E-03, and E-04 changed design, so another pass was required. I re-read the revised plan against R1 to R4, confirmed that `Run._merge_and_migrate`, `_raw_file_io_config`, `hash_file_checked`, `sample_hash_file_checked`, `test_inactive_policy_cache_invalidates_on_ancestor_config_change`, `test_deleted_cwd_degrades_safely_in_config_and_inactive_policy`, and `test_strict_json_sanitization_and_cycles_in_events_and_writer` exist, checked that each V-item names a code path and a runnable command, and ran `aw ipd lint --phase review-finalize`, which reported clean with one info (`IPD-Z603`, size guidance). No new finding.
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: Complete text, front matter, Mermaid flowchart, `E-01`..`E-05`, `Project conventions`, `Findings`, `Proposed changes`, `Deferred / out of scope`, `Scope check`, `Required tests / validation`, `Spec / documentation sync`, `Open questions`, `V-01`..`V-05`, and `Approval and execution gate` of `.aw/records/plans/pending/20261128-a1128-perf-01-8uh9hj-accelerate-startup-package-indexing-and-runtime-hot-paths.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`. Expanded first-use acronyms (`CRLF`, `PID`, `RSS`), normalized code citations to `path::Symbol` form, reconciled the E-03 deep-payload test contradiction with the Deferred section, and aligned baseline commands in `Required tests / validation` with the V-items.
+
+### Proofreading
+
+#### Changes
+
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| E-01, V-01 | Omitted `locate_file` on `Distribution` wrapper, cut at `match.start()` (empty string on `\n\n`), suggested `_CACHE_LOCK` for nested lazy loads, and omitted shadowed-dist retention | Requires `locate_file` delegation, `match.start() + 1` slice, dedicated per-index lock (no nested `_CACHE_LOCK`), full `_DistInfo` and error-pair retention, eager `metadata_errors`, and value-level V-01 parity | PR-018; Requirements 5 and 6 |
+| E-02, V-02 | Cited `_safe_home_dir()` as a `core.py` call, omitted `find_local_config_dir` monkeypatch guard, `S_ISREG` check, and dual-file probe in matched dir | Guards fast walk on unmodified `pubrun.config.find_local_config_dir`, cites `_config._safe_home_dir()`, requires `stat.S_ISREG` and probing both `.pubrun.toml` and `.config/pubrun/config.toml` in matched dir, and adds matching tests | PR-017; Requirements 5 and 7 |
+| E-03, V-03 | Demanded asserting 2000-level payload "is dropped with a warning, as today" (contradicting HEAD `RecursionError` and Deferred) and assumed dict `payload` | Guards shallow check on non-container `event_type`/`name` and `payload is None or isinstance(payload, dict)`; updates deep-payload test to assert zero lines written and preserved sanitizer-path outcome across `8g5pa9` merge orders | PR-015; Requirements 5, 6, and 10 |
+| E-04, V-04 | Left cache return copy optional, omitted atomic tuple swap, and conflated `level="stat"` vs `level="hash"` symlink `os.stat` counts | Requires atomic `(raw, items, resolved)` tuple + shallow `dict(resolved)` copy, specifies symlink counts per entry point, and adds `sample_hash_file_checked` stat-count coverage | PR-019; Requirements 5 and 6 |
+| E-05, V-05 | Guarded only `_get_tree_cpu_jiffies_linux` lambdas, missing zero-arg patches of `_poll_tree_rss` / `_poll_tree_cpu` | Guards both method layer (`_poll_tree_rss`, `_poll_tree_cpu` via `__func__`) and module helper layer, routes PID collection through `_get_linux_child_pids`, and expands `PID`/`RSS` | PR-016; Requirements 1 and 5 |
+| Required tests / validation | Listed unused full `benchmarks/package_capture_bench.py` baseline and omitted V-03 baseline | Replaced unused command with V-03 10,000-emit baseline script | PR-020; Requirement 9 |
+
+#### Issues
+
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| (none) | - | No unresolved ambiguities remain after in-place revisions. | None | None | very strong |
+
+### Step T
+
+1. No. No spec, CLI option, output format, file format, or configuration key changes; every item must preserve identical manifest, `events.jsonl`, warning, and config outputs.
+2. No. Does not touch code guarding private data, commits, worktree isolation, merges to main, or the sandbox.
+3. Yes. Five execution items across four task groups spanning five independent runtime modules (`packages.py`, `core.py`, `events.py`, `file_io.py`, `resources.py`).
+4. Yes. `- Scope-Paths:` explicitly lists all 11 source, test, and fixture files.
+5. Yes. Mistakes in package indexing, inactive policy cache invalidation, event serialization, file stat/config caching, or resource tree polling can silently emit stale/wrong records, deadlock, or break existing monkeypatched tests.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: Re-verified every symbol, test function, benchmark flag, and sibling plan cited in `8uh9hj` directly against the repository tree: `src/pubrun/capture/packages.py` (`_CACHE_LOCK`, `_DistInfo`, `_DistributionIndex`, `_extract_top_levels`, `_build_distribution_index`, `_get_distribution_index`), `src/pubrun/core.py` (`_inactive_policy`, `_INACTIVE_POLICY_CACHE`, `_USER_CONFIG_PATH_MEMO`, `_LOCAL_CONFIG_PATHS_MEMO`), `src/pubrun/config.py` (`_safe_home_dir`, `_dir_has_local_config`, `find_local_config_dir`, `_load_local_config_from_dir`), `src/pubrun/events.py` (`EventStream.emit`), `src/pubrun/writer.py` (`_sanitize_json_value`), `src/pubrun/bundle/redact.py` (`redact_events_jsonl_for_bundle`), `src/pubrun/capture/file_io.py` (`resolve_file_io_config`, `_raw_file_io_config`, `hash_file_checked`, `sample_hash_file_checked`, `_inspect_local_target`), `src/pubrun/capture/resources.py` (`_get_linux_child_pids`, `_get_tree_rss_linux`, `_get_tree_cpu_jiffies_linux`, `ResourceWatcher._poll_tree_rss`, `_poll_tree_cpu`, `_update_metrics`), `src/pubrun/tracker.py` (`Run._merge_and_migrate`), `benchmarks/scaling_bench.py`, `benchmarks/package_capture_bench.py`, `pyproject.toml`, `.github/workflows/ci.yml`, `tests/conftest.py`, all 20 named test files, and all 17 cited sibling plans. Caught inaccurate `_safe_home_dir()` attribution in E-02 (PR-017) and contradictory deep-payload claim in E-03 (PR-015).
+
+### Step R2
+
+- Checked: Ran `aw ipd lint --phase author --agent` (clean, 1 info `IPD-Z603`) before edits; verified 1:1 `E-01`..`E-05` -> `V-01`..`V-05` bijection, runtime-demonstration reachability for every V-item, `- Scope-Paths:` completeness, `- Item-Dependencies: none`, and the 5-point execution contract in `## Approval and execution gate`. Caught unsatisfiable deep-payload test in E-03 when executed before `8g5pa9` (PR-015), broken monkeypatch compatibility for `_poll_tree_rss`/`_poll_tree_cpu` in E-05 (PR-016), ambiguous symlink `os.stat` count in E-04 (PR-019), and baseline script mismatch in `Required tests / validation` (PR-020).
+
+### Step R3
+
+- Checked: Full security and privacy rubric across all five items. No secrets, credentials, outbound calls, or redaction weakenings. Verified E-03's shallow guard protects `redact_events_jsonl_for_bundle` against unbounded nesting without bypassing `_sanitize_json_value` on non-dict or nested inputs (PR-015). Verified E-02 preserves `S_IWOTH` world-writable stop, `st_dev` mount boundary, `.git` stop, and home/global `.config` exclusion while fixing the dual-file cache invalidation hole (PR-017). Verified E-04 keeps broken-symlink detection intact and returns a shallow copy to prevent cache poisoning (PR-019).
+
+### Step R4
+
+- Checked: Engineering rubric (Correctness, Architecture/Operability, Anti-regression, Testing/Verification, KISS/UX, Right-sizing, Spec/Doc sync) with direct targeted probes:
+  - **E-01 probe:** Verified on CPython 3.14 that `importlib.metadata.Distribution.metadata` chains `self.read_text('METADATA') or self.read_text('PKG-INFO') or self.read_text('')`, so slicing `\n\nName: foo` at `match.start()` yields `""` (falsy), whereas slicing to `match.start() + 1` stays truthy (`"\n"`) and matches `email.message_from_string` across all 7 tested edge cases (`long_body`, `crlf_folded`, `leading_blank_lf`, `leading_blank_single`, `leading_blank_crlf`, `whitespace_line`, `no_colon`). Also caught non-reentrant `_CACHE_LOCK` deadlock risk, missing `locate_file` ABC method for Python 3.8–3.11 / `mypy`, and shadowed-distribution loss if `module_to_dists` iterates only `by_normalized_name.values()` (PR-018).
+  - **E-02:** Caught dual-file invalidation gap when `.pubrun.toml` and `.config/pubrun/config.toml` coexist, `S_ISREG` requirement for `.is_file()` parity, and monkeypatched `find_local_config_dir` fallback (PR-017).
+  - **E-03 probe:** Verified directly on HEAD that `EventStream.emit` raises `RecursionError` on a 2000-level nested dict (matching `events.py:121` and Deferred, contradicting E-03 line 95) (PR-015).
+  - **E-04:** Verified all `os.stat` call sites in `src/pubrun/capture/file_io.py` (lines 321, 709, 1096, 2170), confirmed `tests/test_file_registration.py:722-735` and `tests/test_file_io_provenance.py:278-279` patch both `os.stat` and `os.lstat`, and tightened cache copy/thread safety and symlink stat counts (PR-019).
+  - **E-05:** Caught zero-argument monkeypatches of `_poll_tree_rss` and `_poll_tree_cpu` in `tests/test_exec_foundation.py:468,470` and `tests/test_new_features.py:398-401`, plus `_get_linux_child_pids` patch in `tests/test_runtime_safety.py:1207` (PR-016).
+  - **Right-sizing & Spec/Doc sync:** 5 focused single-module items; internal speedups with no public API/config/schema changes; `docs/performance.md` deferral remains valid.
+
+### Step R5
+
+- Checked: Evaluated through all eight reviewer personas in `.aw/system/workflows/release-review/00-run-protocol.md#Review mindset: the eight reviewer personas`.
+  - **QA/QC & Testing/Regression:** Caught unsatisfiable E-03 deep-payload assertion (PR-015), broken `_poll_tree_rss`/`_poll_tree_cpu` monkeypatch tests (PR-016), missing E-02 dual-file invalidation and E-01 shadowed-dist coverage (PR-017, PR-018), and symlink stat count clarity (PR-019).
+  - **Architect & Software Engineer:** Caught non-reentrant `_CACHE_LOCK` deadlock and missing `locate_file` ABC override (PR-018), atomic cache tuple + shallow copy in `resolve_file_io_config` (PR-019), and clean `__func__` guard for method patches (PR-016).
+  - **UI/UX, Power User, Novice, Stakeholder:** No public CLI/API/schema/warning changes; honest same-session relative targets and outstanding 3-OS CI matrix note preserved; wasted `package_capture_bench.py` baseline removed (PR-020).
+
+### Step R6
+
+- Checked: Decomposition assessment. `8uh9hj` is already Order 01 of Set `a1128-perf` with 5 independent single-file items at right-sizing guidance (`IPD-Z603` info only). No split recommended.
+
+### Step R7
+
+- Checked: Cross-plan consistency across Set `a1128-perf` (`9ptewu`, `8uh9hj`, `d30p1u`, `6i97se`) and cross-Set sibling `8g5pa9` E-03. Disjoint Scope-Paths across all three children of `a1128-perf`, accurate dependency edges (`8uh9hj` has none; `6i97se` waits on `executed:8uh9hj` and `executed:d30p1u`), and E-03 now works cleanly regardless of whether `8g5pa9` executes before or after `8uh9hj` (PR-015).
+
+### Step S5
+
+- Checked: Open questions (none), all Round 2 findings (`PR-015`..`PR-020`), and carrier obligations on all Deferred items. All 6 findings had Low remediation risk and were fixed in place; all implementation choices are reversible internal choices recorded in `### Decisions` below. Zero open or blocking questions remain for the human.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-015 | BLOCKER | IN-SCOPE | R2/R4 E-03 correctness | `src/pubrun/events.py::EventStream.emit:120-126`; `8uh9hj` E-03 vs Deferred; `8g5pa9` E-03 | E-03 required asserting a 2000-level deep payload "is dropped with a warning, as today", contradicting HEAD (`EventStream.emit` catches only `(TypeError, ValueError, OverflowError)` and raises `RecursionError`, verified empirically) and Deferred (`8g5pa9` E-03 owns catching `RecursionError`). Also omitted non-dict `payload` / container `name` guard in the shallow check. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Guarded the shallow check on `payload is None or isinstance(payload, dict)` and non-container `event_type`/`name`, and rewrote the E-03/V-03 deep-payload test to assert zero lines written and preserved sanitizer-path outcome across both `8g5pa9` merge orders. Recommendation strength: strong. |
+| PR-016 | HIGH | IN-SCOPE | R2/R4 E-05 test compatibility | `tests/test_exec_foundation.py:468,470` (`w_after._poll_tree_rss = lambda: 0`, `_poll_tree_cpu = lambda: 0.0`); `tests/test_new_features.py::TestResourceWatcherTreeScope.test_tree_scope_manifest_fields:398-401`; `tests/test_runtime_safety.py:1207` | E-05 passed `tree_pids` from `_update_metrics` through `_poll_tree_rss` and `_poll_tree_cpu` while only guarding zero-argument patches on `_get_tree_cpu_jiffies_linux`. Existing class-level and instance-level zero-arg monkeypatches on `_poll_tree_rss` and `_poll_tree_cpu` would raise `TypeError` (silently swallowed in `_update_metrics`, breaking `test_tree_scope_manifest_fields`). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-05/V-05 to guard both the method layer (`_poll_tree_rss`, `_poll_tree_cpu` via `__func__` identity) and the module helper layer, skip pre-collecting PIDs when both methods are patched, and route collection through `_get_linux_child_pids`. Recommendation strength: strong. |
+| PR-017 | HIGH | IN-SCOPE | R4 E-02 cache correctness | `src/pubrun/core.py::_inactive_policy:127-163`; `src/pubrun/config.py::_safe_home_dir:137`, `_dir_has_local_config:170-188`, `find_local_config_dir:191-257`, `_load_local_config_from_dir:260-289` | E-02 misattributed `_safe_home_dir()` to `core.py`, bypassed monkeypatched `config.find_local_config_dir`, did not require `stat.S_ISREG` for `.is_file()` parity, and did not require probing `.config/pubrun/config.toml` when `.pubrun.toml` matches in the same directory (which `_load_local_config_from_dir` merges and current `core.py:147-148` stats). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-02/V-02 to guard the fast walk on unmodified `pubrun.config.find_local_config_dir`, cite `_config._safe_home_dir()`, require `stat.S_ISREG`, probe both local config files in a matched directory before stopping, handle `.git` files/dirs and `step > 0` rules, and add tests for each case. Recommendation strength: strong. |
+| PR-018 | HIGH | IN-SCOPE | R4 E-01 concurrency & parity | `src/pubrun/capture/packages.py::_CACHE_LOCK:155`, `_build_distribution_index:614-623,714-718`; stdlib `importlib.metadata.Distribution.metadata` | Four E-01 bugs: (1) guarding both `_DistributionIndex` and `_DistInfo.top_levels` with non-reentrant `_CACHE_LOCK` deadlocks; (2) omitting `locate_file` on the `Distribution` subclass fails Python 3.8–3.11 ABC and `mypy`; (3) cutting `\n\nName: ...` at `match.start()` yields falsy `""`, falling through to `PKG-INFO`; (4) building `module_to_dists` from `by_normalized_name.values()` drops shadowed distributions, and `metadata_errors` must stay eagerly populated. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01/V-01 to require `locate_file`, `match.start() + 1` slicing (verified on 7 edge cases), a dedicated per-index lock (no nested `_CACHE_LOCK`), retaining all `_DistInfo` and error pairs for lazy maps with eager `metadata_errors`, and value-level V-01 parity. Recommendation strength: strong. |
+| PR-019 | MEDIUM | IN-SCOPE | R2/R4 E-04 cache safety & tests | `src/pubrun/capture/file_io.py::resolve_file_io_config:221`, `hash_file_checked:685-728`, `sample_hash_file_checked:1073-1114`, `_inspect_local_target:2133-2204` | E-04 left returning a copy of the cached `resolve_file_io_config` dict optional, omitted atomic tuple assignment for thread safety, did not distinguish symlink `os.stat` counts at `level="stat"` (1) vs `level="hash"` (2 via `register_input`), and omitted `sample_hash_file_checked` stat-count coverage. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-04/V-04 to require an atomic `(raw, items, resolved)` cache tuple, always return `dict(resolved)`, specify exact symlink `os.stat` counts per entry point, and cover `sample_hash_file_checked` and returned-dict mutation safety. Recommendation strength: strong. |
+| PR-020 | LOW | IN-SCOPE | R2 validation consistency | `8uh9hj` Required tests / validation vs V-01..V-05; `benchmarks/package_capture_bench.py:526-532` | Baseline instructions asked to run full `benchmarks/package_capture_bench.py` (consumed by no V-item) while omitting the V-03 10,000-emit baseline script. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Replaced the unused `package_capture_bench.py` baseline with the V-03 10,000-emit baseline script so every baseline command maps to a V-item. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-10 | How to test deep payloads in E-03 across `8g5pa9` merge orders | Assert zero lines written to `events.jsonl` and accept either `RecursionError` (pre-`8g5pa9`) or drop warning (post-`8g5pa9`) | Add `- Item-Dependencies: executed:8g5pa9` or pull `RecursionError` handling into `8uh9hj` | `src/pubrun/events.py:121`, `8g5pa9` E-03, and `8uh9hj` Deferred keep cross-Set independence | yes |
+| D-11 | How to slice `METADATA` headers in E-01 | Slice to `match.start() + 1` (keeping trailing `\n`) and cover `METADATA`, `PKG-INFO`, and `""` | Slice to `match.start()` | CPython `Distribution.metadata` `or`-chain treats `""` as falsy; 7-case probe confirmed `match.start() + 1` parity | yes |
+| D-12 | How to guard E-05 method/helper monkeypatches | Check bound method `__func__` and module helper identity against saved defaults | Inspect signatures with `inspect.signature` on every poll | Zero per-poll overhead; preserves `tests/test_new_features.py:398-401`, `tests/test_exec_foundation.py:468,470`, `tests/test_capture.py:733`, and `tests/test_env_capture.py:393` | yes |
+| D-13 | Should `resolve_file_io_config` always return a copy? | Yes, shallow `dict(resolved)` copy | Return shared cached dict and document callers as read-only | `resolve_file_io_config` is a public-named helper; shallow copy of 13 scalars prevents cache poisoning at negligible cost | yes |
+
+### Step S6
+
+- Checked: Whether Round 2 edits require another pass. No `E-*` or `V-*` items were added or removed, `- Scope-Paths:` and `- Item-Dependencies:` did not change, every edited E-item was swept into its matching V-item and `Required tests / validation`, all 6 Round 2 findings are `FIXED`, and `aw ipd lint --phase review-finalize --agent` will be verified before committing.
 
 AW-REVIEW: DONE
