@@ -1919,11 +1919,14 @@ class TestLethalSignalFinalizationEdgeCases:
     def test_nested_sighup_late_in_atomic_json_write_after_uninstall_during_sigterm(
         self, tmp_path
     ):
+        marker = tmp_path / "late_sighup_survived.txt"
         res = _run_script(
             tmp_path,
-            """
+            f"""
             import os, signal
+            from pathlib import Path
             import pubrun.noauto as pubrun
+            import pubrun.capture.signals as sig_mod
             import pubrun.writer as writer_mod
 
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
@@ -1933,10 +1936,15 @@ class TestLethalSignalFinalizationEdgeCases:
             sent = [False]
 
             def wrapped_atomic(path, data, *args, **kwargs):
-                if not sent[0] and str(path).endswith("manifest.json"):
+                if (
+                    not sent[0]
+                    and sig_mod.in_signal_finalization()
+                    and str(path).endswith("manifest.json")
+                ):
                     sent[0] = True
                     assert not run.signal_capture._installed
                     os.kill(os.getpid(), signal.SIGHUP)
+                    Path({str(marker)!r}).write_text("survived", encoding="utf-8")
                 return orig_atomic(path, data, *args, **kwargs)
 
             writer_mod._atomic_json_write = wrapped_atomic
@@ -1945,6 +1953,7 @@ class TestLethalSignalFinalizationEdgeCases:
             timeout=30,
         )
         assert res.returncode == -signal.SIGTERM
+        assert marker.read_text(encoding="utf-8") == "survived"
         m = _only_manifest(tmp_path / "runs")
         assert m["status"]["outcome"] == "interrupted"
         assert m["signals"]["exit_code"] is None
