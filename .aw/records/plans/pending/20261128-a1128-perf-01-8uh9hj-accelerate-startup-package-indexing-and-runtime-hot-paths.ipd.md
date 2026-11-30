@@ -157,6 +157,7 @@ The assessment measured these at commit `43ca5b7f503e` on the author's machine. 
   - Carrier: kvwplo
 - Fixing hashing and byte counting in `hash_file_checked` and `_inspect_local_target` (`BUG-09`, `BUG-13`) is owned by sibling `ohej4n`.
   - Carrier: ohej4n
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md
 - Open-file identity checks between `lstat`, `stat`, and `open` (the deferred time-of-check race) stay with `skc8er`. E-04 removes one `stat` call but does not change the race handling.
   - Carrier: skc8er
 - Further `file_io` registration changes by sibling `piuxhc`.

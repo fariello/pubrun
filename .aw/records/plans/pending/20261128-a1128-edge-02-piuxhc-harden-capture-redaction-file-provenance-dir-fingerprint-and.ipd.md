@@ -188,8 +188,10 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Carrier: gjtlc8
 - **`ProvenanceFileProxy` path anchoring across `os.chdir()` (`EC-04` part):** not fixed here, so two plans do not add the same `self._abs_path` field differently. Sibling plan `ohej4n` E-01 (`BUG-09`) captures the absolute path at open time and uses it at close.
   - Carrier: ohej4n
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md
 - **`verify_digest=True` mismatch counted as `files_hashed` (`EC-19`):** not fixed here. Sibling plan `ohej4n` E-02 (`BUG-13`) adds `record_budget_outcome` to `hash_file_checked` and records `files_failed`.
   - Carrier: ohej4n
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md
 - **`bytes` path passed directly to the `ProvenanceFileProxy` constructor (`EC-04` part):**
   - Carrier-Declined: not reachable through the public API. `pubrun.open()` decodes `bytes` before constructing the proxy (`pubrun.core.open`, the `path_val = os.fsdecode(path_val)` line), and `pubrun/__init__.py` does not export `ProvenanceFileProxy`.
 - **Remaining window between the E-03 `lstat` re-check and `os.scandir`:**

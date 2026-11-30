@@ -215,6 +215,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Carrier: mcm1er
 - **Flushing a trailing `\r`-terminated console line at teardown (`EC-22` part):** not fixed here. Sibling plan `ohej4n` E-06 (`BUG-15`) adds a final-flush path used by `ConsoleInterceptor._cleanup_resources`.
   - Carrier: ohej4n
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md
 - **Non-table `[capture]` subsections read by `git.py`, `host.py`, `process.py`, `python_runtime.py`, and `invocation.py` (`input_cfg`) (`EC-21` part):**
   - Carrier-Declined: no crash and no wrong record. A review probe with `capture = "x"` in `.pubrun.toml` gave `pubrun exec` exit code `0`; each affected engine raised `AttributeError` inside `_safe_capture` or the `Run._bootstrap_engines` guards and its section was recorded as `failed (bootstrap)`, which tells the user the configuration is wrong. Adding five more modules would push this plan well past the `IPD-Z603` size guidance. `environment.py` is owned by `piuxhc` E-04.
 - **macOS zombie detection:**
