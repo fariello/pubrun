@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: tests/test_bundle_export.py, tests/test_bundle_rocrate.py, tests/test_reconcile_core.py, tests/test_json_output.py, benchmarks/test_plot.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
 - Priority: medium
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-011, PR-012, PR-013
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010
 - 2026-11-28 /assess testing (Antigravity): assessed; proposed 5 changes covering TEST-05 and TEST-08
@@ -112,9 +114,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - `_neutralize_broken_stdout` cases. Each case first installs its stream with `monkeypatch.setattr(sys, "stdout", ...)`, so that monkeypatch restores the real `sys.stdout` afterwards even when the function replaces it. Never pass the process's real standard output: the function calls `os.dup2` on the stream's file descriptor, and on descriptor `1` it would silence the pytest session's own output.
       - A stream that is not `sys.stdout` (an `io.StringIO`) is left unchanged, and `sys.stdout` is unchanged.
       - A `sys.stdout` whose `fileno()` raises `io.UnsupportedOperation` (an `io.StringIO`) is left in place.
-      - A real file opened on `tmp_path / "out.txt"`, with the platform set to `"linux"`: write `"before"` and flush, call the function, then write `"after"` and flush. `sys.stdout` is still the same file object, and the file contains exactly `"before"`, because the descriptor now points at `os.devnull`.
+      - A real file opened on `tmp_path / "out.txt"` (closed in a `with` or `finally` block so no file descriptor leaks on Windows or POSIX), with the platform set to `"linux"`: write `"before"` and flush, call the function, then write `"after"` and flush. `sys.stdout` is still the same file object, and the file contains exactly `"before"`, because the descriptor now points at `os.devnull`.
       - The same file with the platform set to `"win32"`: after the call, `sys.stdout` is a new `io.StringIO`, and the file object is closed.
-      - A small wrapper class whose `fileno()` returns the descriptor of a `tmp_path` file and whose `flush()` raises `BrokenPipeError`, with the platform set to `"linux"`: after the call, `sys.stdout` is a new `io.StringIO`, and the wrapper's `close()` was called.
+      - A small wrapper class whose `fileno()` returns the descriptor of a `tmp_path` file and whose `flush()` raises `BrokenPipeError`, with the platform set to `"linux"` (closing the underlying file in `wrapper.close()` or `finally`): after the call, `sys.stdout` is a new `io.StringIO`, and the wrapper's `close()` was called.
   - Execution state: pending
 
 - [ ] E-05 Create `benchmarks/test_plot.py` with tests of `benchmarks/plot.py` (`_fnum`, `plot_group`, and `main`).
@@ -126,8 +128,8 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Cases:
       - `_fnum("1.5") == 1.5`; `_fnum("")`, `_fnum("abc")`, and `_fnum(None)` return `None`.
       - Rendering (needs `matplotlib`): a synthetic CSV with columns `group,scenario,overhead_ms` and numeric rows for `startup`, `feature`, and `hotpath` makes `main()` write `overhead-startup.png`, `overhead-feature.png`, and `overhead-hotpath.png`. Each file is non-empty and starts with `b"\x89PNG\r\n\x1a\n"`. stderr contains `"Wrote:"`.
-      - Rendering from the tracked `benchmarks/data/summary.csv` (needs `matplotlib`) writes the same three files. A review run produced all three.
-      - `plot_group(plt, rows, "startup", out_dir)` returns `None` and writes no file when every `startup` row has a blank or non-numeric `overhead_ms`.
+      - Rendering from the tracked `benchmarks/data/summary.csv` resolved via `Path(__file__).resolve().parents[1] / "benchmarks" / "data" / "summary.csv"` (needs `matplotlib`) writes the same three files regardless of working directory. A review run produced all three.
+      - `plot_group(None, rows, "startup", tmp_path)` returns `None` and writes no file when every `startup` row has a blank or non-numeric `overhead_ms` (passing `None` for `plt` lets this test run without `matplotlib`, because `plot_group` returns early before using `plt`).
       - A CSV with only blank or non-numeric `overhead_ms` values: `main()` returns normally, stderr contains `"No plottable rows found in the CSV."`, and no PNG is written.
       - A CSV path that does not exist: `main()` raises `SystemExit` with code `1`, and stderr contains `"No such CSV"`.
       - `matplotlib` cannot be imported: with `monkeypatch.setitem(sys.modules, "matplotlib", None)` and a CSV that exists, `main()` raises `SystemExit` with code `2`, and stderr contains `"matplotlib is required for plotting"`. The CSV must exist because `main()` checks the path before it imports `matplotlib`.
@@ -140,8 +142,8 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 - `AGENTS.md` forbids tests that read production source. Every case above calls the code and asserts on its return value, its error text, its files, or its exit code.
 - Coverage measured by this review at HEAD `edc0ea6` with the four `tests/` files together: `bundle/export.py` 84% (121 lines missed), `bundle/rocrate.py` 84% (60), `reconcile/engine.py` 88% (41), `report/json_output.py` 85% (29). `benchmarks/plot.py` has no test.
 - Target lines missed at HEAD `edc0ea6`, which the V-items check:
-  - `src/pubrun/bundle/export.py`: 1061, 1063, 1095-1099, 1108-1111, 1115-1116, 1119-1120, 1141.
-  - `src/pubrun/bundle/rocrate.py`: 146-158, 167-168, 522, 535-536, 539-540, 542, 570, 575.
+  - `src/pubrun/bundle/export.py`: 1061, 1063, 1095-1099, 1108-1111, 1115-1116, 1119-1120, 1141, 1173-1174.
+  - `src/pubrun/bundle/rocrate.py`: 146-158, 167-168, 522, 529-530, 535-536, 539-540, 542, 565, 570, 575, 588-589.
   - `src/pubrun/reconcile/engine.py`: 173-174, 190, 196-201, 216, 220.
   - `src/pubrun/report/json_output.py`: 187-191, 205-227.
   - If another plan has edited these modules first, the numbers move. Map them to the same branches by function name.
@@ -199,27 +201,27 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v1 python -m pytest tests/test_bundle_export.py -v -p randomly --cov=pubrun.bundle.export --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, each new case (invalid header, method `7`, truncated, directory, FIFO, duplicate, PAX `uid`, `../` path, absolute path, `max_members`) passing, and a `Missing` column for `export.py` that no longer lists lines 1061, 1063, 1095-1099, 1108-1111, 1115-1116, 1119-1120, or 1141 (or the same branches after a source move). Quote the assertion that compares the `tmp_path` entries with the archives written.
+  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v1 python -m pytest tests/test_bundle_export.py -v -p randomly --cov=pubrun.bundle.export --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, each new case (invalid header, method `7`, truncated, directory, FIFO, duplicate, PAX `uid`, `../` path, absolute path, `max_members`) passing, and a `Missing` column for `export.py` that no longer lists lines 1061, 1063, 1095-1099, 1108-1111, 1115-1116, 1119-1120, 1141, or 1173-1174 (or the same branches after a source move). Quote the assertion that compares the `tmp_path` entries with the archives written.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v2 python -m pytest tests/test_bundle_rocrate.py -v -p randomly --cov=pubrun.bundle.rocrate --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, the three derivation cases and the nine rejection cases passing, and a `Missing` column for `rocrate.py` that no longer lists lines 146-158 or 167-168. Quote the three expected `#run-` lists from the test.
+  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v2 python -m pytest tests/test_bundle_rocrate.py -v -p randomly --cov=pubrun.bundle.rocrate --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, the three derivation cases and the nine rejection cases passing, and a `Missing` column for `rocrate.py` that no longer lists lines 146-158, 167-168, 522, 529-530, 535-536, 539-540, 542, 565, 570, 575, or 588-589 (or the same branches after a source move). Quote the three expected `#run-` lists from the test.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v3 python -m pytest tests/test_reconcile_core.py -v -p randomly --cov=pubrun.reconcile.engine --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, all seven new cases passing, and a `Missing` column for `engine.py` that no longer lists lines 173-174, 190, 196-201, 216, or 220.
+  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v3 python -m pytest tests/test_reconcile_core.py -v -p randomly --cov=pubrun.reconcile.engine --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, all seven new cases passing, and a `Missing` column for `engine.py` that no longer lists lines 173-174, 190, 196-201, 216, or 220 (or the same branches after a source move).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v4 python -m pytest tests/test_json_output.py -v -p randomly --cov=pubrun.report.json_output --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, each `_is_broken_pipe_error` and `_neutralize_broken_stdout` case passing, and a `Missing` column for `json_output.py` that no longer lists lines 187-191 or 205-227. Quote the line that builds the non-`BrokenPipeError` `EPIPE` error.
+  - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v4 python -m pytest tests/test_json_output.py -v -p randomly --cov=pubrun.report.json_output --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, each `_is_broken_pipe_error` and `_neutralize_broken_stdout` case passing, and a `Missing` column for `json_output.py` that no longer lists lines 187-191 or 205-227 (or the same branches after a source move). Quote the line that builds the non-`BrokenPipeError` `EPIPE` error.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Paste the output and exit code of `python -m pytest benchmarks/test_plot.py -v -p randomly -o cache_dir=/tmp/pytest_cache_8h0pq4` with `matplotlib` installed, showing exit code `0` and each case passing: `_fnum`, synthetic-CSV rendering, `summary.csv` rendering, `plot_group` returning `None`, no plottable rows, missing CSV exit `1`, and missing `matplotlib` exit `2`. Report any skipped test with its reason.
+  - Required evidence: Paste the output and exit code of `python -m pytest benchmarks/test_plot.py -v -p randomly -o cache_dir=/tmp/pytest_cache_8h0pq4` with `matplotlib` installed, showing exit code `0` and each case passing: `_fnum`, synthetic-CSV rendering, `summary.csv` rendering, `plot_group` returning `None`, no plottable rows, missing CSV exit `1`, and missing `matplotlib` exit `2`. Report any skipped test with its reason. After E-01 through E-05 are all performed, also paste the summary line and exit code (`0`) of the combined five-file random-order command under `Required tests / validation`.
   - Observed evidence:
   - Result: pending
 

@@ -3,7 +3,7 @@
 - Subject-Id: 8h0pq4
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -110,5 +110,88 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. Every E-item and V-item was rewritten, so rule 1 required one. I re-read the revised plan and swept for stale wording: `result.ok`, `OSError(errno.EPIPE`, `importorskip` placement, `84% file baseline`, `89%`, `BadGzipFile`, the diagram, Proposed changes, and every V-item. The sweep found one more defect, fixed in the same pass: the target-line list for `rocrate.py` named lines 559-560, which belong to the `conformsTo` list form that E-02 does not test. I removed them. No further findings. `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: clean`, no findings).
+
+AW-REVIEW: DONE
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-test-02-8h0pq4-close-bundle-reconcile-json-broken-pipe-and-plot-py-test-gap.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 (including the Mermaid `flowchart LR` in Goal). The plan was tracked and unchanged (`git status --short` empty at HEAD `2b78e3e`), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 0 findings).
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| E-04 | Real-file and wrapper cases under `tmp_path` did not mention closing file handles | Specifies closing the file in `with`/`finally` (and closing the underlying file in `wrapper.close()`/`finally`) to avoid descriptor leaks on Windows and POSIX | PR-012, requirement 5 |
+| E-05 | `benchmarks/data/summary.csv` given as bare relative path; `plot_group(plt, rows, "startup", out_dir)` implied `matplotlib` | Resolves `summary.csv` via `Path(__file__).resolve().parents[1]`; passes `plt=None` and `tmp_path` to `plot_group` so the early-return test runs without `matplotlib` | PR-012, requirements 5 and 6 |
+| Project conventions, V-01..V-05 | Project conventions missed `export.py:1173-1174` and `rocrate.py:529-530,565,588-589`; V-02 checked only `146-158,167-168`; V-02..V-04 omitted line-move clause; no V-item demanded the combined command | Added missing target lines to Project conventions, V-01, and V-02; added line-move clause to V-02..V-04; added the combined five-file random-order summary to V-05 | PR-011, PR-013, requirements 4 and 6 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-test`, `- Order: 2`, `- Scope-Paths:` five test files, `- Item-Dependencies: none`), all five E-items, and orchestrator `q2nrrq`.
+
+1. No: test files only; no spec, CLI option, schema, or public contract change.
+2. No: does not touch code guarding private data, commits, worktree isolation, merges to main, or the sandbox.
+3. Yes: 5 E-items across 4 unrelated subsystems (bundle export, RO-Crate, reconciliation, JSON output) plus a new CI-collected `benchmarks/test_plot.py`.
+4. Yes: `- Scope-Paths:` declares all 5 files to create or update.
+5. No: test-only edits are easily reversible, and E-04's `os.dup2` guard prevents mutating the real process stdout.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: every code citation, error substring, line range, and expected return value against the checkout:
+  - `src/pubrun/bundle/export.py::_validate_archive_member_path:887-905`, `_detect_archive_format:956-974`, `_inspect_gzip_header:1052-1067`, `_read_targz_in_memory:1070-1176`, `verify_bundle:1179`; `tests/test_bundle_export.py::test_verify_bundle_detects_tar_and_gzip_header_and_link_violations:849-955` (confirmed no duplicate cases and exact error substrings for all ten new cases).
+  - `src/pubrun/bundle/rocrate.py::_normalize_redacted_runs:121-171`, `build_rocrate_metadata:183`, `validate_rocrate_graph:514-605`; `tests/test_bundle_rocrate.py::test_validate_rocrate_graph_negative_cases:438-492` (confirmed all three `#run-` derivation lists and all nine untested `validate_rocrate_graph` rejection lines `522, 529-530, 535-536, 539-540, 542, 565, 570, 575, 588-589`).
+  - `src/pubrun/reconcile/engine.py::_SLURM_LEGACY_ENV_KEYS:38-44`, `_plain_env_value:171-179`, `_extract_legacy_slurm_env:182-205`, `_extract_scheduler:208-225`, `candidate_from_run_dir:273-353`; `tests/test_reconcile_core.py::test_candidate_from_run_dir_extracts_lock_manifest_and_legacy_slurm:820-870` (confirmed all seven cases and precedence).
+  - `src/pubrun/report/json_output.py::_is_broken_pipe_error:183-191`, `_neutralize_broken_stdout:194-228`; `tests/test_json_output.py`.
+  - `benchmarks/plot.py::_need_matplotlib:22-37`, `_fnum:45-49`, `plot_group:52-72`, `main:75-100`; `benchmarks/test_benchmarks.py::_load:24-58`; `benchmarks/data/summary.csv` (verified all three groups `startup`, `feature`, `hotpath` have numeric `overhead_ms` rows); `.github/workflows/ci.yml` (`extra-suites`) and `tox.ini` (`[testenv:extra]`).
+  - Checked overlapping pending plans: `wr3nlm` E-03 (preserves `_inspect_gzip_header` error substrings and `_read_targz_in_memory` corrupt-archive wording), `z1mzab` (depends on `executed:8h0pq4`), `vslh3s` (carries `CONTRIBUTING.md`, depends on `executed:8h0pq4`), `hm25wu`, and `6i97se`.
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-05` <-> `V-01`..`V-05`), `- Scope-Paths:`, `- Item-Dependencies: none`, concrete non-tautological evidence in every V-item, execution contract in the gate, and reachability (every V-item demands test output and coverage report lines, all reachable by construction).
+- Found and fixed: V-02 omitted all nine `validate_rocrate_graph` target lines from its `Missing`-column check and Project conventions omitted `529-530, 565, 588-589`; V-02..V-04 omitted the moved-line fallback clause (PR-011); V-01 omitted `1173-1174` and no V-item demanded pasting the combined five-file random-order command summary from `Required tests / validation` (PR-013).
+- `aw ipd lint --phase review-finalize --agent` verified after edits.
+
+### Step R3
+
+- Checked: full security and privacy rubric. E-01 confirms zero disk extraction in `tmp_path`; E-04 uses only test-owned files under `tmp_path` installed via `monkeypatch.setattr(sys, "stdout", ...)` with explicit handle closure (PR-012) and never touches descriptor `1`; E-05 always passes `--out` under `tmp_path` so `benchmarks/results/` is never dirtied; all V-item commands isolate `COVERAGE_FILE` and `cache_dir` under `/tmp`.
+
+### Step R4
+
+- Checked: A, C, D, E, F, right-sizing, and `Spec / documentation sync`.
+- Found and fixed: E-04 `with`/`finally` handle closure for Windows `tmp_path` cleanup, E-05 cwd-independent `summary.csv` resolution via `Path(__file__).resolve().parents[1]`, and passing `plt=None` in E-05's `plot_group` empty-rows test so it runs without `matplotlib` (PR-012).
+- Verified cross-plan compatibility with `wr3nlm` (`export.py`), `z1mzab` (`jsonschema` guards, ordered after `8h0pq4`), and `vslh3s` (`CONTRIBUTING.md`, ordered after `8h0pq4`).
+- Right-sizing: 5 E-items, 5 Scope-Paths, 1 file per E-item (`Size assessment: standard`).
+- Spec/documentation sync: verified N/A (`CONTRIBUTING.md` carried by `vslh3s`).
+
+### Step S5
+
+- Checked: pre-existing open questions (none), all Round 2 findings (`PR-011` through `PR-013`), and carriers on all Deferred items (`vslh3s`, `z1mzab`, and `Carrier-Declined` for `_DecompressionLimitError`). All three Round 2 findings had Low remediation risk and were fixed in place. Zero open or blocking questions remain for the human.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-011 | MEDIUM | UNDER-SCOPE | R2 V-02 `validate_rocrate_graph` coverage targets and line-move clause | `src/pubrun/bundle/rocrate.py::validate_rocrate_graph:522,529-530,535-536,539-540,542,565,570,575,588-589`; `8h0pq4:144,147,207,212,217` | Project conventions missed `529-530, 565, 588-589` (also uncovered in `tests/test_bundle_rocrate.py` and targeted by E-02), and V-02 checked only `146-158 or 167-168` in `Missing`, leaving all nine `validate_rocrate_graph` rejection branches unverified by the coverage bar. V-02, V-03, and V-04 also omitted the moved-line clause from V-01 and line 147. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `522, 529-530, 535-536, 539-540, 542, 565, 570, 575, 588-589` to Project conventions and V-02's `Missing` check, and added `(or the same branches after a source move)` to V-02, V-03, and V-04. Recommendation strength: strong. |
+| PR-012 | LOW | IN-SCOPE | R4/R3 E-04 handle closure and E-05 cwd-independent path / `plot_group` | `src/pubrun/report/json_output.py::_neutralize_broken_stdout:194-228`; `benchmarks/plot.py::plot_group:52-55`, `main:81-84`; `8h0pq4:115-117,129-130` | E-04's file-backed `"linux"` and wrapper cases did not state closing the opened file handles (`with`/`finally`), risking fd leaks or Windows `tmp_path` cleanup errors. E-05 did not resolve `benchmarks/data/summary.csv` via `Path(__file__).resolve().parents[1]` (fragile under non-root cwd) and wrote `plot_group(plt, ...)` where `plt=None` works without `matplotlib`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `with`/`finally` handle closure in E-04, resolved `summary.csv` via `Path(__file__).resolve().parents[1]` in E-05, and specified `plot_group(None, rows, "startup", tmp_path)` for the no-op test. Recommendation strength: medium. |
+| PR-013 | LOW | UNDER-SCOPE | R2 V-01 truncated-archive line target and combined random-order evidence | `src/pubrun/bundle/export.py::_read_targz_in_memory:1173-1174`; `8h0pq4:61,184,202,222` | V-01 omitted `1173-1174` (targeted by E-01's truncated-30-byte `.tar.gz` test), and none of V-01..V-05 required pasting the combined five-file random-order command summary listed in `Required tests / validation`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `1173-1174` to Project conventions and V-01's `Missing` check, and required pasting the combined five-file random-order summary line and exit code `0` in V-05 after E-01..E-05 are performed. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-5 | Where to record evidence for the combined five-file random-order run | In V-05 after E-01 through E-05 are performed | Add a new E-06/V-06 item, or leave the combined command unevidenced | Preserves `Size assessment: standard` (5 E-items) while guaranteeing the combined `-p randomly` check is actually run and pasted | yes |
+
+### Step S6
+
+- Checked: Whether Round 2 edits require another pass. No `E-*` or `V-*` items were added or removed, `- Scope-Paths:` and `- Item-Dependencies:` did not change, all three Round 2 findings (`PR-011` through `PR-013`) are `FIXED` and swept across E-04, E-05, Project conventions, and V-01..V-05, and `aw ipd lint --phase review-finalize --agent` will be verified before committing.
 
 AW-REVIEW: DONE
