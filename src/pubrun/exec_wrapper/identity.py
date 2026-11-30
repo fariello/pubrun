@@ -8,6 +8,7 @@ explicit static allowlist of known runtimes.
 import contextlib
 import hashlib
 import logging
+import ntpath
 import os
 import re
 import shlex
@@ -257,11 +258,13 @@ def _parse_non_negative_int(raw: Any, default: int) -> int:
     return default
 
 
-def _has_path_separator(token: str) -> bool:
-    """Return True if ``token`` contains any POSIX or Windows path separator."""
+def _is_path_qualified(token: str) -> bool:
+    """Return True if ``token`` contains a path separator or (on Windows) a drive prefix."""
     if os.sep in token or "/" in token or "\\" in token:
         return True
     if os.altsep is not None and os.altsep in token:
+        return True
+    if sys.platform == "win32" and ntpath.splitdrive(token)[0]:
         return True
     return False
 
@@ -279,14 +282,28 @@ def resolve_executable(cmd0: str) -> Tuple[Optional[str], Optional[int], Optiona
     if not isinstance(cmd0, str) or not cmd0.strip():
         return (None, 127, "executable command is empty")
 
-    if _has_path_separator(cmd0):
-        if not os.path.exists(cmd0):
-            return (None, 127, f"executable not found: {cmd0}")
-        if os.path.isdir(cmd0):
-            return (None, 126, f"executable path is a directory: {cmd0}")
-        if os.name != "nt" and not os.access(cmd0, os.X_OK):
-            return (None, 126, f"permission denied (not executable): {cmd0}")
-        return (os.path.abspath(cmd0), None, None)
+    if _is_path_qualified(cmd0):
+        if os.path.exists(cmd0):
+            if os.path.isdir(cmd0):
+                return (None, 126, f"executable path is a directory: {cmd0}")
+            if os.name != "nt" and not os.access(cmd0, os.X_OK):
+                return (None, 126, f"permission denied (not executable): {cmd0}")
+            return (os.path.abspath(cmd0), None, None)
+        if sys.platform == "win32":
+            pathext_raw = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
+            for ext in pathext_raw.split(";"):
+                if not ext:
+                    continue
+                candidate = cmd0 + ext
+                if os.path.exists(candidate) and not os.path.isdir(candidate):
+                    if os.name != "nt" and not os.access(candidate, os.X_OK):
+                        return (
+                            None,
+                            126,
+                            f"permission denied (not executable): {candidate}",
+                        )
+                    return (os.path.abspath(candidate), None, None)
+        return (None, 127, f"executable not found: {cmd0}")
 
     found = shutil.which(cmd0)
     if found is not None:

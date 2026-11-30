@@ -4,6 +4,7 @@ Cross-platform process liveness checking, RSS, and CPU queries.
 All functions use only the Python standard library.  Platform-specific
 branches handle Linux (/proc), macOS (ps), and Windows (ctypes/wmic).
 """
+import ntpath
 import os
 import platform
 import subprocess
@@ -224,9 +225,54 @@ def _check_command_macos(pid: int, expected_script: str) -> Optional[bool]:
         return None
 
 
+def _get_windows_process_image_path(pid: int) -> Optional[str]:
+    """Return the executable image path for ``pid`` via QueryFullProcessImageNameW, or None."""
+    if pid <= 0 or pid > 0xFFFFFFFF:
+        return None
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        kernel32 = _get_win_kernel32()
+        query_image = getattr(kernel32, "QueryFullProcessImageNameW", None)
+        if query_image is None:
+            return None
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            buf_len = 32768
+            buf = ctypes.create_unicode_buffer(buf_len)
+            size = ctypes.wintypes.DWORD(buf_len)
+            if query_image(handle, 0, buf, ctypes.byref(size)):
+                image_path = buf.value
+                if image_path:
+                    return image_path
+            return None
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return None
+
+
 def _check_command_windows(pid: int, expected_script: str) -> Optional[bool]:
     if _script_is_generic(expected_script):
         return None
+    image_path = _get_windows_process_image_path(pid)
+    if image_path:
+        image_basename = ntpath.basename(image_path)
+        if image_basename:
+            image_stem, _ = ntpath.splitext(image_basename)
+            image_forms = {
+                image_basename.lower(),
+                _sanitize_script_name(image_basename).lower(),
+            }
+            if image_stem:
+                image_forms.add(image_stem.lower())
+                image_forms.add(_sanitize_script_name(image_stem).lower())
+            if expected_script.lower() in image_forms:
+                return True
     try:
         from pubrun.capture.subprocesses import disable_spy
         with disable_spy():
@@ -329,7 +375,7 @@ def get_cpu_percent(pid: int) -> Optional[float]:
 
     On Linux, computes percent from /proc/<pid>/stat cumulative times
     against system uptime.  On macOS, reads from ``ps``.  On Windows,
-    uses wmic.
+    uses ``kernel32.GetProcessTimes``.
 
     Note: This is a point-in-time estimate, not a sampled interval.
     """
@@ -598,6 +644,15 @@ def _get_win_kernel32() -> Any:
                         ctypes.wintypes.DWORD,
                     ]
                     k32_get_mem.restype = ctypes.wintypes.BOOL
+                query_image = getattr(kernel32, "QueryFullProcessImageNameW", None)
+                if query_image is not None:
+                    query_image.argtypes = [
+                        ctypes.wintypes.HANDLE,
+                        ctypes.wintypes.DWORD,
+                        ctypes.wintypes.LPWSTR,
+                        ctypes.POINTER(ctypes.wintypes.DWORD),
+                    ]
+                    query_image.restype = ctypes.wintypes.BOOL
                 _WIN_KERNEL32 = kernel32
             return _WIN_KERNEL32
     return ctypes.windll.kernel32  # type: ignore[attr-defined]

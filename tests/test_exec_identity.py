@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from pubrun.exec_wrapper import identity
 from pubrun.exec_wrapper.identity import (
     build_exec_invocation,
     inspect_executable,
@@ -110,6 +111,44 @@ class TestResolveExecutable:
         assert res is None
         assert code == 126
         assert msg
+
+    def test_win32_pathext_and_drive_relative_resolution(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(identity.sys, "platform", "win32")
+        monkeypatch.setenv("PATHEXT", ".exe;.cmd")
+
+        # Skip a directory matching an earlier PATHEXT candidate and resolve the file.
+        (tmp_path / "tool.exe").mkdir()
+        cmd_file = _make_executable(tmp_path / "tool.cmd", b"@echo off\r\nexit /b 0\r\n")
+
+        res, code, msg = resolve_executable(str(tmp_path / "tool"))
+        assert (res, code, msg) == (os.path.abspath(str(cmd_file)), None, None)
+
+        # Unmatched path-qualified token still returns exit 127.
+        miss_res, miss_code, miss_msg = resolve_executable(str(tmp_path / "missing_tool"))
+        assert miss_res is None
+        assert miss_code == 127
+        assert miss_msg == f"executable not found: {tmp_path / 'missing_tool'}"
+
+        # Drive-relative token C:tool is classified as path-qualified on win32 and never searches PATH.
+        def forbid_which(cmd):
+            raise AssertionError(f"shutil.which must not be called for drive-relative token: {cmd}")
+
+        monkeypatch.setattr(identity.shutil, "which", forbid_which)
+        drv_res, drv_code, drv_msg = resolve_executable("C:tool")
+        assert drv_res is None
+        assert drv_code == 127
+        assert drv_msg == "executable not found: C:tool"
+
+    @pytest.mark.skipif(os.name != "nt", reason="Native Windows PATHEXT resolution test")
+    def test_native_windows_relative_pathext_resolution(self, tmp_path, monkeypatch):
+        cmd_file = _make_executable(tmp_path / "tool.cmd", b"@echo off\r\nexit /b 0\r\n")
+        monkeypatch.chdir(tmp_path)
+
+        res, code, msg = resolve_executable(r".\tool")
+        assert code is None
+        assert msg is None
+        assert res is not None
+        assert os.path.normcase(res) == os.path.normcase(os.path.abspath(str(cmd_file)))
 
 
 class TestInspectExecutableFormatsAndHashing:

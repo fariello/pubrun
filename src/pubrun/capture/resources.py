@@ -604,6 +604,7 @@ class ResourceWatcher(threading.Thread):
         self._last_times: Optional[Any] = None
         self._last_clock: Optional[float] = None
         self._last_proc_jiffies: Optional[int] = None
+        self._last_win_cpu_100ns: Optional[int] = None
         self._last_proc_clock: Optional[float] = None
         # Tree CPU is computed from the delta of summed CPU-TIME (jiffies) over the wall
         # interval — NOT a sum of per-process instantaneous cpu_percent.
@@ -714,6 +715,66 @@ class ResourceWatcher(threading.Thread):
                     return 0.0
             if self._sys_plat == "darwin":
                 return _get_cpu_percent_darwin(self._root_pid)
+            if self._sys_plat == "win32":
+                if not _is_valid_pid(self._root_pid, max_pid=0xFFFFFFFF):
+                    return 0.0
+                try:
+                    import ctypes.wintypes
+                    from pubrun.capture.liveness import _get_win_kernel32
+
+                    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                    kernel32 = _get_win_kernel32()
+                    handle = kernel32.OpenProcess(
+                        PROCESS_QUERY_LIMITED_INFORMATION, False, self._root_pid
+                    )
+                    if not handle:
+                        return 0.0
+                    try:
+                        creation = ctypes.wintypes.FILETIME()
+                        exit_t = ctypes.wintypes.FILETIME()
+                        kernel_t = ctypes.wintypes.FILETIME()
+                        user_t = ctypes.wintypes.FILETIME()
+                        if not kernel32.GetProcessTimes(
+                            handle,
+                            ctypes.byref(creation),
+                            ctypes.byref(exit_t),
+                            ctypes.byref(kernel_t),
+                            ctypes.byref(user_t),
+                        ):
+                            return 0.0
+                        kernel_100ns = (
+                            (kernel_t.dwHighDateTime << 32) | kernel_t.dwLowDateTime
+                        )
+                        user_100ns = (
+                            (user_t.dwHighDateTime << 32) | user_t.dwLowDateTime
+                        )
+                        total_cpu_100ns = kernel_100ns + user_100ns
+                    finally:
+                        kernel32.CloseHandle(handle)
+                    clock = time.perf_counter()
+                    cpu_pct = 0.0
+                    if (
+                        self._last_win_cpu_100ns is not None
+                        and self._last_proc_clock is not None
+                    ):
+                        cpu_delta_100ns = total_cpu_100ns - self._last_win_cpu_100ns
+                        wall_delta = clock - self._last_proc_clock
+                        if wall_delta > 0 and cpu_delta_100ns > 0:
+                            cpu_delta_seconds = cpu_delta_100ns / 10_000_000.0
+                            cpu_pct = (cpu_delta_seconds / wall_delta) * 100.0
+                    self._last_win_cpu_100ns = total_cpu_100ns
+                    self._last_proc_clock = clock
+                    if cpu_pct < 0.0:
+                        cpu_pct = 0.0
+                    ceiling = 100.0 * (os.cpu_count() or 1)
+                    if cpu_pct > ceiling:
+                        cpu_pct = ceiling
+                    return float(round(cpu_pct, 1))
+                except Exception as e:
+                    logger.debug(
+                        f"pubrun failed Windows target process CPU poll: {e}"
+                    )
+                    return 0.0
             return 0.0
 
         try:

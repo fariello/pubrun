@@ -1,11 +1,12 @@
 """Cross-platform unit tests for filesystem, system_metrics, and resources seams."""
 import ctypes
+import os
 import subprocess
 import sys
 import threading
 from types import SimpleNamespace
 
-from pubrun.capture import filesystem, resources, system_metrics
+from pubrun.capture import filesystem, liveness, resources, system_metrics
 
 
 class TestMacFilesystemMountTable:
@@ -123,6 +124,95 @@ class TestWindowsFilesystemClassification:
             "is_network": False,
         }
         assert "empty" not in res
+
+    def test_private_cached_windll_sets_argtypes_without_mutating_global_kernel32(
+        self, monkeypatch
+    ):
+        created = []
+
+        class FakeFunc:
+            def __init__(self, fn):
+                self._fn = fn
+                self.argtypes = None
+                self.restype = None
+                self.calls = 0
+
+            def __call__(self, *args):
+                self.calls += 1
+                return self._fn(*args)
+
+        class FakeWinDLL:
+            def __init__(self, name, use_last_error=False):
+                created.append((name, use_last_error))
+                self.name = name
+
+                def _get_vol_path(path_ptr, buf, size):
+                    buf.value = "C:\\"
+                    return 1
+
+                def _get_vol_info(root_ptr, vol_buf, vol_size, s, m, f, fs_buf, fs_size):
+                    fs_buf.value = "NTFS"
+                    return 1
+
+                def _get_drive_type(root_ptr):
+                    return 3  # DRIVE_FIXED
+
+                def _get_disk_free(path_ptr, avail_ptr, total_ptr, free_ptr):
+                    avail_ptr.contents.value = 1000
+                    total_ptr.contents.value = 5000
+                    free_ptr.contents.value = 2000
+                    return 1
+
+                self.GetVolumePathNameW = FakeFunc(_get_vol_path)
+                self.GetVolumeInformationW = FakeFunc(_get_vol_info)
+                self.GetDriveTypeW = FakeFunc(_get_drive_type)
+                self.GetDiskFreeSpaceExW = FakeFunc(_get_disk_free)
+
+        monkeypatch.setattr(filesystem, "_WIN_KERNEL32", None)
+        monkeypatch.setattr(filesystem.sys, "platform", "win32")
+        monkeypatch.setattr(ctypes, "WinDLL", FakeWinDLL, raising=False)
+        global_k32 = FakeWinDLL("kernel32")
+        created.clear()
+        monkeypatch.setattr(
+            ctypes,
+            "windll",
+            SimpleNamespace(kernel32=global_k32),
+            raising=False,
+        )
+
+        classified = filesystem._classify_windows_path("C:\\runs\\out")
+        assert classified == {
+            "path": "C:\\runs\\out",
+            "mount_point": "C:\\",
+            "fstype": "NTFS",
+            "is_network": False,
+        }
+        metrics = filesystem._statvfs_metrics("C:\\runs\\out")
+        assert metrics == {
+            "total_bytes": 5000,
+            "free_bytes": 2000,
+            "avail_bytes": 1000,
+        }
+
+        assert created == [("kernel32", True)]
+        private_k32 = filesystem._WIN_KERNEL32
+        assert private_k32 is not None
+        assert private_k32 is not global_k32
+
+        for fn_name in (
+            "GetVolumePathNameW",
+            "GetVolumeInformationW",
+            "GetDriveTypeW",
+            "GetDiskFreeSpaceExW",
+        ):
+            private_fn = getattr(private_k32, fn_name)
+            global_fn = getattr(global_k32, fn_name)
+            assert private_fn.argtypes is not None
+            assert private_fn.restype is not None
+            assert private_fn.calls == 1
+            assert global_fn.argtypes is None
+            assert global_fn.restype is None
+            assert global_fn.calls == 0
 
 
 class TestLiveProbeSemaphoreSeam:
@@ -402,3 +492,169 @@ class TestResourcesSystemMetricsAndPlatformRss:
 
         resources.set_poll_timeout(None)  # type: ignore[arg-type]
         assert resources._poll_timeout == resources._DEFAULT_POLL_TIMEOUT
+
+    def test_windows_foreign_pid_cpu_delta_and_handle_cleanup(self, monkeypatch):
+        foreign_pid = os.getpid() + 1000
+        monkeypatch.setattr(resources.sys, "platform", "win32")
+
+        state = {
+            "open_ok": True,
+            "times_ok": True,
+            "kernel_100ns": 10_000_000,  # 1.0 s
+            "user_100ns": 20_000_000,  # 2.0 s
+            "next_handle": 100,
+            "opened_handles": [],
+            "closed_handles": [],
+        }
+        clocks = iter([100.0, 102.0, 104.0])
+
+        class FakeKernel32:
+            def OpenProcess(self, access, inherit, pid):
+                assert pid == foreign_pid
+                if not state["open_ok"]:
+                    return 0
+                handle = state["next_handle"]
+                state["next_handle"] += 1
+                state["opened_handles"].append(handle)
+                return handle
+
+            def GetProcessTimes(self, handle, creation_ptr, exit_ptr, kernel_ptr, user_ptr):
+                if not state["times_ok"]:
+                    return 0
+                k = state["kernel_100ns"]
+                u = state["user_100ns"]
+                kernel_ptr._obj.dwHighDateTime = (k >> 32) & 0xFFFFFFFF
+                kernel_ptr._obj.dwLowDateTime = k & 0xFFFFFFFF
+                user_ptr._obj.dwHighDateTime = (u >> 32) & 0xFFFFFFFF
+                user_ptr._obj.dwLowDateTime = u & 0xFFFFFFFF
+                return 1
+
+            def CloseHandle(self, handle):
+                state["closed_handles"].append(handle)
+                return 1
+
+        monkeypatch.setattr(
+            ctypes,
+            "windll",
+            SimpleNamespace(kernel32=FakeKernel32()),
+            raising=False,
+        )
+        monkeypatch.setattr(resources.time, "perf_counter", lambda: next(clocks))
+
+        watcher = resources.ResourceWatcher(
+            None, 1.0, system_metrics=False, root_pid=foreign_pid
+        )
+        watcher._sys_plat = "win32"
+
+        # First sample seeds baseline and returns 0.0.
+        assert watcher._poll_cpu() == 0.0
+
+        # Second sample advances CPU by 0.4s kernel + 0.834s user = 1.234s over 2.0s wall -> 61.7%.
+        state["kernel_100ns"] += 4_000_000
+        state["user_100ns"] += 8_340_000
+        assert watcher._poll_cpu() == 61.7
+
+        # OpenProcess failure returns 0.0 without touching the baseline.
+        baseline_cpu = watcher._last_win_cpu_100ns
+        baseline_clock = watcher._last_proc_clock
+        state["open_ok"] = False
+        assert watcher._poll_cpu() == 0.0
+        assert watcher._last_win_cpu_100ns == baseline_cpu
+        assert watcher._last_proc_clock == baseline_clock
+
+        # GetProcessTimes failure still closes the handle and leaves baseline unchanged.
+        state["open_ok"] = True
+        state["times_ok"] = False
+        assert watcher._poll_cpu() == 0.0
+        assert watcher._last_win_cpu_100ns == baseline_cpu
+        assert watcher._last_proc_clock == baseline_clock
+        assert state["closed_handles"] == state["opened_handles"]
+        assert len(state["opened_handles"]) == 3
+
+    def test_get_cpu_percent_darwin_forces_lc_all_c(self, monkeypatch):
+        captured = {}
+
+        def fake_check_output(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["env"] = kwargs.get("env")
+            return " 12.5\n"
+
+        monkeypatch.setattr(resources.sys, "platform", "darwin")
+        monkeypatch.setenv("LC_ALL", "fr_FR.UTF-8")
+        monkeypatch.setattr(subprocess, "check_output", fake_check_output)
+
+        assert resources._get_cpu_percent_darwin(54321) == 12.5
+        assert captured["cmd"] == ["ps", "-o", "%cpu=", "-p", "54321"]
+        assert captured["env"]["LC_ALL"] == "C"
+
+
+class TestWindowsLivenessImageQuerySeam:
+    """Behavioral tests for native QueryFullProcessImageNameW matching before wmic."""
+
+    def test_check_command_windows_native_image_match_inconclusive_and_wmic_fallback(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(liveness, "_PLATFORM", "win32")
+
+        state = {
+            "query_ok": 1,
+            "image_path": "C:\\Tools\\my_solver.exe",
+            "opened_handles": [],
+            "closed_handles": [],
+            "next_handle": 200,
+        }
+
+        class FakeKernel32:
+            def OpenProcess(self, access, inherit, pid):
+                handle = state["next_handle"]
+                state["next_handle"] += 1
+                state["opened_handles"].append(handle)
+                return handle
+
+            def QueryFullProcessImageNameW(self, handle, flags, buf, size_ptr):
+                if not state["query_ok"]:
+                    return 0
+                buf.value = state["image_path"]
+                size_ptr._obj.value = len(state["image_path"])
+                return 1
+
+            def CloseHandle(self, handle):
+                state["closed_handles"].append(handle)
+                return 1
+
+        monkeypatch.setattr(
+            ctypes,
+            "windll",
+            SimpleNamespace(kernel32=FakeKernel32()),
+            raising=False,
+        )
+
+        def missing_wmic(*args, **kwargs):
+            raise FileNotFoundError("wmic not found")
+
+        monkeypatch.setattr(liveness.subprocess, "run", missing_wmic)
+
+        # Native image stem/basename matches without wmic.
+        assert liveness._check_command_windows(4321, "my_solver") is True
+        assert liveness._check_command_windows(4321, "my_solver.exe") is True
+        assert liveness._check_command_windows(4321, "MY_SOLVER") is True
+
+        # Ordinary Python interpreter image is inconclusive (None, never False) when wmic is absent.
+        state["image_path"] = "C:\\Python312\\python.exe"
+        assert liveness._check_command_windows(4321, "train.py") is None
+
+        # Native query failure falls through to wmic when wmic is present.
+        state["query_ok"] = 0
+        wmic_response = {"stdout": "CommandLine\npython.exe C:\\work\\train.py\n"}
+        monkeypatch.setattr(
+            liveness.subprocess,
+            "run",
+            lambda cmd, **kw: SimpleNamespace(returncode=0, stdout=wmic_response["stdout"]),
+        )
+        assert liveness._check_command_windows(4321, "train.py") is True
+
+        wmic_response["stdout"] = "CommandLine\npython.exe C:\\work\\other.py\n"
+        assert liveness._check_command_windows(4321, "train.py") is False
+
+        assert state["closed_handles"] == state["opened_handles"]
+        assert len(state["opened_handles"]) == 6

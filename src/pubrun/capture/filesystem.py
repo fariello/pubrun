@@ -24,6 +24,58 @@ from typing import Dict, Any, List, Optional, Tuple
 logger = logging.getLogger("pubrun")
 
 _SYS_MODULES = sys.modules
+_WIN_CTYPES_LOCK = threading.Lock()
+_WIN_KERNEL32: Optional[Any] = None
+
+
+def _get_win_kernel32() -> Any:
+    """Return a kernel32 DLL handle with explicit argtypes/restype on Windows."""
+    global _WIN_KERNEL32
+    import ctypes
+    import ctypes.wintypes
+
+    windll_obj = getattr(ctypes, "windll", None)
+    windll_k32 = getattr(windll_obj, "kernel32", None)
+    win_dll_cls = getattr(ctypes, "WinDLL", None)
+    # Honor monkeypatched fake kernel32 objects in unit tests (on both Linux and
+    # Windows), while caching a private WinDLL with explicit argtypes/restype in
+    # real Windows execution.
+    if win_dll_cls is not None and isinstance(windll_k32, win_dll_cls):
+        cached = _WIN_KERNEL32
+        if cached is not None:
+            return cached
+        with _WIN_CTYPES_LOCK:
+            if _WIN_KERNEL32 is None:
+                kernel32 = win_dll_cls("kernel32", use_last_error=True)
+                kernel32.GetVolumePathNameW.argtypes = [
+                    ctypes.wintypes.LPCWSTR,
+                    ctypes.wintypes.LPWSTR,
+                    ctypes.wintypes.DWORD,
+                ]
+                kernel32.GetVolumePathNameW.restype = ctypes.wintypes.BOOL
+                kernel32.GetVolumeInformationW.argtypes = [
+                    ctypes.wintypes.LPCWSTR,
+                    ctypes.wintypes.LPWSTR,
+                    ctypes.wintypes.DWORD,
+                    ctypes.POINTER(ctypes.wintypes.DWORD),
+                    ctypes.POINTER(ctypes.wintypes.DWORD),
+                    ctypes.POINTER(ctypes.wintypes.DWORD),
+                    ctypes.wintypes.LPWSTR,
+                    ctypes.wintypes.DWORD,
+                ]
+                kernel32.GetVolumeInformationW.restype = ctypes.wintypes.BOOL
+                kernel32.GetDriveTypeW.argtypes = [ctypes.wintypes.LPCWSTR]
+                kernel32.GetDriveTypeW.restype = ctypes.wintypes.UINT
+                kernel32.GetDiskFreeSpaceExW.argtypes = [
+                    ctypes.wintypes.LPCWSTR,
+                    ctypes.POINTER(ctypes.c_ulonglong),
+                    ctypes.POINTER(ctypes.c_ulonglong),
+                    ctypes.POINTER(ctypes.c_ulonglong),
+                ]
+                kernel32.GetDiskFreeSpaceExW.restype = ctypes.wintypes.BOOL
+                _WIN_KERNEL32 = kernel32
+            return _WIN_KERNEL32
+    return ctypes.windll.kernel32  # type: ignore[attr-defined]
 
 
 def _disable_spy_if_loaded() -> Any:
@@ -210,9 +262,8 @@ def _classify_windows_path(path: str) -> Dict[str, Any]:
     drive. All are local metadata calls, so they respect the non-blocking constraint.
     """
     import ctypes
-    from ctypes import wintypes
     DRIVE_REMOTE = 4
-    k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    k32 = _get_win_kernel32()
     buf_len = max(1024, len(path) + 2)
     buf = ctypes.create_unicode_buffer(buf_len)
     if not k32.GetVolumePathNameW(ctypes.c_wchar_p(path), buf, buf_len):
@@ -330,7 +381,8 @@ def _statvfs_metrics(path: str) -> Dict[str, Any]:
         free = ctypes.c_ulonglong(0)
         total = ctypes.c_ulonglong(0)
         avail = ctypes.c_ulonglong(0)
-        ok = ctypes.windll.kernel32.GetDiskFreeSpaceExW(  # type: ignore[attr-defined]
+        k32 = _get_win_kernel32()
+        ok = k32.GetDiskFreeSpaceExW(
             ctypes.c_wchar_p(path), ctypes.pointer(avail),
             ctypes.pointer(total), ctypes.pointer(free))
         if not ok:
