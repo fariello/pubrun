@@ -359,8 +359,15 @@ class ActionsPanel(Vertical):
                         id="lbl-archive-dest",
                         classes="info-value",
                     )
-                    yield Button("Archive Run (ZIP)", id="btn-archive-run", variant="success")
+                    yield Button("Archive Local Copy (Unredacted)", id="btn-archive-run", variant="success")
                     yield Checkbox("Delete raw directory after archiving", value=False, id="check-delete-raw")
+                    yield Label("Share-Safe Bundle:", classes="info-label")
+                    yield Static(
+                        "Exports a redacted, share-safe bundle to <output_dir>/bundles/<run_id>.pubrun-bundle.zip.",
+                        id="lbl-bundle-dest",
+                        classes="info-value",
+                    )
+                    yield Button("Export Share-Safe Bundle", id="btn-export-bundle", variant="primary")
                     yield Label("Danger Zone:", classes="info-label")
                     yield Button("Delete Selected Run", id="btn-delete-selected", variant="error")
 
@@ -476,6 +483,7 @@ class ActionsPanel(Vertical):
             "btn-copy-md",
             "btn-copy-latex",
             "btn-archive-run",
+            "btn-export-bundle",
             "btn-delete-selected",
         ):
             self.app.notify("Please select a run first.", severity="error")
@@ -527,6 +535,9 @@ class ActionsPanel(Vertical):
 
         elif event.button.id == "btn-archive-run":
             self.archive_selected_run()
+
+        elif event.button.id == "btn-export-bundle":
+            self.export_selected_bundle()
 
         elif event.button.id == "btn-delete-selected":
             if self.run_info is None:
@@ -690,7 +701,7 @@ class ActionsPanel(Vertical):
                         pass
 
             self.app.notify(
-                f"Created archive: {zip_path.name}",
+                f"Created local unredacted archive (not share-safe): {zip_path.name}",
                 severity="information",
                 markup=False,
             )
@@ -734,6 +745,101 @@ class ActionsPanel(Vertical):
 
         except Exception as e:
             self.app.notify(f"Archive failed: {e}", severity="error", markup=False)
+
+    def export_selected_bundle(self) -> None:
+        """Export a fail-closed, redacted share-safe bundle into <output_dir>/bundles/."""
+        r = self.run_info
+        if not r:
+            return
+        try:
+            if r.run_dir.is_symlink():
+                self.app.notify(
+                    f"Bundle export failed: refusing to export symlinked run directory {r.run_dir.name}.",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            if not r.run_dir.exists() or not r.run_dir.is_dir():
+                self.app.notify(
+                    f"Bundle export failed: run directory {r.run_dir.name} no longer exists.",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            manifest_path = r.run_dir / "manifest.json"
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                self.app.notify(
+                    "Bundle export failed: selected run has no regular manifest.json.",
+                    severity="error",
+                    markup=False,
+                )
+                return
+        except OSError as e:
+            self.app.notify(f"Bundle export failed: {e}", severity="error", markup=False)
+            return
+
+        from pubrun.bundle.export import (
+            BundleError,
+            BundleExportOptions,
+            BundleShareSafetyError,
+            export_bundle,
+        )
+
+        base_dir = _resolve_output_dir(self.output_dir)
+        bundles_dir = base_dir / "bundles"
+        raw_stem = str(r.run_id) if r.run_id not in (None, "") else r.run_dir.name
+        safe_stem = re.sub(r"[^A-Za-z0-9._-]", "_", raw_stem).strip("._") or "run"
+        bundle_path = bundles_dir / f"{safe_stem}.pubrun-bundle.zip"
+
+        try:
+            if bundles_dir.is_symlink():
+                raise OSError("Bundles directory must not be a symlink.")
+            resolved_bundles = bundles_dir.resolve()
+            if bundle_path.is_symlink():
+                raise FileExistsError(f"Destination archive already exists: {bundle_path.name}")
+            resolved_bundle = bundle_path.resolve()
+            if resolved_bundle.parent != resolved_bundles:
+                raise ValueError(
+                    f"Bundle path escapes bundles directory: {bundle_path.name}"
+                )
+
+            result = export_bundle(
+                [r.run_dir],
+                BundleExportOptions(output_path=bundle_path, format="zip"),
+            )
+            self.app.notify(
+                f"Exported share-safe redacted bundle: {result.output_path.name} "
+                f"({result.file_count} files, {_format_bytes(result.archive_bytes)})",
+                severity="information",
+                markup=False,
+            )
+        except BundleShareSafetyError as exc:
+            findings = getattr(getattr(exc, "report", None), "findings", ()) or ()
+            rule_ids = sorted(
+                {str(f.rule_id) for f in findings if getattr(f, "rule_id", None)}
+            )
+            rules_summary = ", ".join(rule_ids[:6])
+            if len(rule_ids) > 6:
+                rules_summary += ", ..."
+            rules_suffix = f" [{rules_summary}]" if rules_summary else ""
+            self.app.notify(
+                f"Bundle export refused by share-safety gate: {len(findings)} finding(s)"
+                f"{rules_suffix}; zero archive bytes written.",
+                severity="error",
+                markup=False,
+            )
+        except FileExistsError:
+            self.app.notify(
+                f"Bundle export failed: {bundle_path.name} already exists.",
+                severity="error",
+                markup=False,
+            )
+        except (BundleError, OSError, ValueError) as exc:
+            self.app.notify(
+                f"Bundle export failed: {exc}",
+                severity="error",
+                markup=False,
+            )
 
     def handle_deletion_result(self, confirmed: Optional[bool]) -> None:
         if not confirmed or not self.run_info:

@@ -492,6 +492,7 @@ class RunInfo:
         self.partition: Optional[str] = None
         self.array_task_count: Optional[int] = None
         self.group_id: Optional[str] = None
+        self.run_label: Optional[str] = None
 
         # Live process info (only for running)
         self.rss_bytes: Optional[int] = None
@@ -630,6 +631,10 @@ class RunInfo:
                 raw_gid = run_sec.get("group_id")
                 if isinstance(raw_gid, str) and raw_gid.strip():
                     self.group_id = raw_gid.strip()
+            if not self.run_label:
+                raw_label = run_sec.get("run_label")
+                if isinstance(raw_label, str) and raw_label.strip():
+                    self.run_label = raw_label.strip()
             if not self.parent_run_id:
                 raw_parent_id = run_sec.get("parent_run_id")
                 if isinstance(raw_parent_id, str) and raw_parent_id.strip():
@@ -791,6 +796,9 @@ class RunInfo:
             raw_gid = run_sec.get("group_id")
             if isinstance(raw_gid, str) and raw_gid.strip():
                 self.group_id = raw_gid.strip()
+            raw_label = run_sec.get("run_label")
+            if isinstance(raw_label, str) and raw_label.strip():
+                self.run_label = raw_label.strip()
             raw_parent_id = run_sec.get("parent_run_id")
             if isinstance(raw_parent_id, str) and raw_parent_id.strip():
                 self.parent_run_id = raw_parent_id.strip()
@@ -959,6 +967,9 @@ class RunInfo:
             raw_gid = data.get("group_id")
             if isinstance(raw_gid, str) and raw_gid.strip():
                 self.group_id = raw_gid.strip()
+            raw_label = data.get("run_label")
+            if isinstance(raw_label, str) and raw_label.strip():
+                self.run_label = raw_label.strip()
             raw_parent_id = data.get("parent_run_id")
             if isinstance(raw_parent_id, str) and raw_parent_id.strip():
                 self.parent_run_id = raw_parent_id.strip()
@@ -1140,14 +1151,16 @@ def filter_runs(
             runs = [r for r in runs if (
                 (r.script and rx.search(r.script)) or
                 (r.args and rx.search(r.args)) or
-                (r.run_id and rx.search(r.run_id))
+                (r.run_id and rx.search(r.run_id)) or
+                (r.run_label and rx.search(r.run_label))
             )]
         except re.error:
             q = filter_str.lower()
             runs = [r for r in runs if (
                 (r.script and q in r.script.lower()) or
                 (r.args and q in r.args.lower()) or
-                (r.run_id and q in r.run_id.lower())
+                (r.run_id and q in r.run_id.lower()) or
+                (r.run_label and q in r.run_label.lower())
             )]
 
     # 2b. Exclude by search string/regex
@@ -1158,14 +1171,16 @@ def filter_runs(
             runs = [r for r in runs if not (
                 (r.script and rx.search(r.script)) or
                 (r.args and rx.search(r.args)) or
-                (r.run_id and rx.search(r.run_id))
+                (r.run_id and rx.search(r.run_id)) or
+                (r.run_label and rx.search(r.run_label))
             )]
         except re.error:
             q = not_filter_str.lower()
             runs = [r for r in runs if not (
                 (r.script and q in r.script.lower()) or
                 (r.args and q in r.args.lower()) or
-                (r.run_id and q in r.run_id.lower())
+                (r.run_id and q in r.run_id.lower()) or
+                (r.run_label and q in r.run_label.lower())
             )]
 
     # 3. Filter by age (older_than already validated and parsed above)
@@ -1358,6 +1373,9 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
         raw_lock_gid = lock_data.get("group_id")
         if isinstance(raw_lock_gid, str) and raw_lock_gid.strip():
             fallback_run_sec["group_id"] = raw_lock_gid.strip()
+        raw_lock_label = lock_data.get("run_label")
+        if isinstance(raw_lock_label, str) and raw_lock_label.strip():
+            fallback_run_sec["run_label"] = raw_lock_label.strip()
         raw_lock_parent = lock_data.get("parent_run_id")
         if isinstance(raw_lock_parent, str) and raw_lock_parent.strip():
             fallback_run_sec["parent_run_id"] = raw_lock_parent.strip()
@@ -2826,6 +2844,8 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
         events = f"~{r.event_count} (est.)" if r.event_count else ("0" if r.event_count == 0 else "-")
 
         args = r.args or "-"
+        sanitized_label = _sanitize_terminal_text(r.run_label) if r.run_label else ""
+        label_line = f"  {_lbl('Label:')}     {sanitized_label}\n" if sanitized_label else ""
         sanitized_parent = _sanitize_terminal_text(r.parent_run_id) if r.parent_run_id else ""
         parent_line = f"  {_lbl('Parent Run:')} {sanitized_parent}\n" if sanitized_parent else ""
         sched_detail = _format_scheduler_detail(r)
@@ -2841,6 +2861,7 @@ def render_verbose_list(runs: List[RunInfo], all_runs: Optional[List[RunInfo]] =
 
         lines.append(
             f"  {_lbl('Run ID:')}    {run_id}\n"
+            f"{label_line}"
             f"{parent_line}"
             f"  {_lbl('Script:')}    {script}\n"
             f"  {_lbl('Args:')}      {args}\n"
@@ -2884,6 +2905,9 @@ def render_inspect(run_info: RunInfo) -> str:
         lines.append(f"  {_lbl('Executable:')}    {exec_label_val or '-'}")
     else:
         lines.append(f"  {_lbl('Script:')}        {run_info.script or '-'}")
+    sanitized_label = _sanitize_terminal_text(run_info.run_label) if run_info.run_label else ""
+    if sanitized_label:
+        lines.append(f"  {_lbl('Label:')}         {sanitized_label}")
     sanitized_parent = _sanitize_terminal_text(run_info.parent_run_id) if run_info.parent_run_id else ""
     if sanitized_parent:
         lines.append(f"  {_lbl('Parent Run:')}    {sanitized_parent}")

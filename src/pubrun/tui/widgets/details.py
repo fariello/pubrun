@@ -337,10 +337,14 @@ def _format_exec_executable_lines(manifest: Any) -> List[str]:
     lines: List[str] = ["[bold #cba6f7]=== EXECUTABLE ===[/bold #cba6f7]"]
     if path:
         lines.append(f"  [bold]Path:[/]          {_escape_markup(path)}")
+        if basename and basename != Path(path).name:
+            lines.append(f"  [bold]Executable:[/]    {_escape_markup(basename)}")
         if real_path and real_path != path:
             lines.append(f"  [bold]Real Path:[/]     {_escape_markup(real_path)}")
     elif real_path:
         lines.append(f"  [bold]Path:[/]          {_escape_markup(real_path)}")
+        if basename and basename != Path(real_path).name:
+            lines.append(f"  [bold]Executable:[/]    {_escape_markup(basename)}")
     elif basename:
         lines.append(f"  [bold]Executable:[/]    {_escape_markup(basename)}")
 
@@ -578,6 +582,22 @@ class RunDetailsView(Vertical):
         lines: List[str] = []
         lines.append("[bold #cba6f7]=== RUN IDENTITY ===[/bold #cba6f7]")
         lines.append(f"  [bold]Run ID:[/]        {_escape_markup(str(r.run_id)) if r.run_id else '-'}")
+        raw_label = getattr(r, "run_label", None)
+        if not raw_label and isinstance(manifest, dict):
+            run_sec = manifest.get("run")
+            if isinstance(run_sec, dict):
+                raw_label = run_sec.get("run_label")
+        clean_label = _clean_plain_text(raw_label)
+        if clean_label:
+            lines.append(f"  [bold]Label:[/]         {_escape_markup(clean_label)}")
+        raw_parent = getattr(r, "parent_run_id", None)
+        if not raw_parent and isinstance(manifest, dict):
+            run_sec = manifest.get("run")
+            if isinstance(run_sec, dict):
+                raw_parent = run_sec.get("parent_run_id")
+        clean_parent = _clean_plain_text(raw_parent)
+        if clean_parent:
+            lines.append(f"  [bold]Parent Run:[/]    {_escape_markup(clean_parent)}")
         lines.append(f"  [bold]Script:[/]        {_escape_markup(str(r.script)) if r.script else '-'}")
         lines.append(f"  [bold]Arguments:[/]     {_escape_markup(str(r.args)) if r.args else '-'}")
         status_str = (

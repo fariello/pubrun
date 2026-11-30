@@ -83,6 +83,7 @@ pubrun.stop()
 
 ```python
 pubrun.start(output_dir="./runs")                      # Equivalent to core={"output_dir": "./runs"}
+pubrun.start(label="baseline-lr1e-3")                  # Equivalent to core={"label": "baseline-lr1e-3"}
 pubrun.start(core={"output_dir": "./runs"})            # Explicit nested form also works
 pubrun.start(capture={"file_io": {"level": "hash"}})   # Any other section uses a nested dict
 ```
@@ -92,7 +93,7 @@ pubrun.start(capture={"file_io": {"level": "hash"}})   # Any other section uses 
 > [!IMPORTANT]
 > `pubrun` measures the **tracked interval**, not the whole process lifetime. If you import `pubrun` (auto mode) or call `start()` partway through a script, any work done before that point, including interpreter startup and earlier imports, is not included in any `timing` duration. Each manifest records this as `timing.interval_scope = "tracked_interval"`.
 
-Flat shortcuts: `output_dir`, `auto_start`, `meta_ref`, and `profile`. `profile` is accepted only for compatibility, changes nothing, and records a `profile_deprecated` entry in the manifest's `config.notices` when set to a non-default value (it is never raised). All other overrides use nested dicts matching the TOML structure (for example `console={"capture_mode": "off"}`).
+Flat shortcuts: `output_dir`, `auto_start`, `meta_ref`, `group`, `label`, and `profile`. `label` records a trimmed, sanitized non-empty human-readable label in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (also configurable via the `PUBRUN_LABEL` environment variable or `[core].label`, with API overrides taking precedence over `PUBRUN_LABEL`, local config, and user config). `profile` is accepted only for compatibility, changes nothing, and records a `profile_deprecated` entry in the manifest's `config.notices` when set to a non-default value (it is never raised). All other overrides use nested dicts matching the TOML structure (for example `console={"capture_mode": "off"}`).
 
 If you pass an unrecognized top-level keyword argument to `start()`, `pubrun` logs a warning on the `pubrun` logger (including a close-match suggestion when one exists) and passes the key through unchanged without raising, so custom metadata keys remain backward-compatible.
 
@@ -248,7 +249,7 @@ The context object exposes pass-through properties (`run_dir`, `run_id`, `config
 ```python
 from pubrun import tracked_run
 
-with tracked_run(events={"enabled": True}) as ctx:
+with tracked_run(label="baseline-lr1e-3", events={"enabled": True}) as ctx:
     print(ctx.run_id, ctx.run_dir)  # pass-through properties on the active Run
     train_model()
 ```
@@ -274,7 +275,7 @@ def entrypoint(): ...
 ```
 
 > [!NOTE]
-> Both `tracked_run()` and `audit_run()` accept the same override parameters as `start()`. If no overrides are passed, they fall back to the resolved configuration from `.pubrun.toml` and defaults.
+> Both `tracked_run()` and `audit_run()` accept the same override parameters as `start()`, including flat `[core]` shortcuts such as `label` and `group`. If no overrides are passed, they fall back to environment variables (such as `PUBRUN_LABEL` and `PUBRUN_GROUP`), `.pubrun.toml`, and defaults.
 
 **Timing:** both wrappers follow the same timing rules as `start()` and `stop()`. The tracked workload covers the body of the `with` block or the decorated function call (from the end of startup capture to the moment the block or call exits, including when it raises). Startup and finalization capture are reported separately as `timing.startup_overhead_seconds` and `timing.finalization_overhead_seconds`. When a wrapper is nested inside an already active run, it shares that run and its exit does not end the outer workload.
 

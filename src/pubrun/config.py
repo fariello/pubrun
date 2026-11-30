@@ -84,7 +84,7 @@ def get_global_config_dir() -> Path:
     return Path(config_dir) / "pubrun"
 
 
-_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group"})
+_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group", "label"})
 
 
 def _section(cfg: Any, key: str) -> Dict[str, Any]:
@@ -355,6 +355,10 @@ def _resolve_layers_with_anchor(
     if env_group:
         layers.append(("env", {"core": {"group": env_group}}))
 
+    env_label = os.environ.get("PUBRUN_LABEL", "").strip()
+    if env_label:
+        layers.append(("env", {"core": {"label": env_label}}))
+
     env_output_dir = os.environ.get("PUBRUN_OUTPUT_DIR", "").strip()
     if env_output_dir:
         layers.append(("env", {"core": {"output_dir": env_output_dir}}))
@@ -496,7 +500,7 @@ def resolve_config(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
     1. Built-in defaults (``default.toml``)
     2. User home config (``~/.config/pubrun/config.toml``)
     3. Local project config (nearest ancestor ``.config/pubrun/config.toml`` then ``.pubrun.toml``)
-    4. Environment variables (``PUBRUN_PROFILE`` / ``PUBRUN_META_REF`` / ``PUBRUN_OUTPUT_DIR``)
+    4. Environment variables (``PUBRUN_PROFILE`` / ``PUBRUN_META_REF`` / ``PUBRUN_GROUP`` / ``PUBRUN_LABEL`` / ``PUBRUN_OUTPUT_DIR``)
     5. API overrides (this function's ``overrides`` argument)
 
     Args:

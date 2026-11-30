@@ -441,7 +441,9 @@ class TestActionsArchive:
             await pilot.pause()
             await pilot.pause()
 
-            assert notes == [("Created archive: arch0001.zip", "information")]
+            assert notes == [
+                ("Created local unredacted archive (not share-safe): arch0001.zip", "information")
+            ]
             assert "RefreshSidebar" not in posts
             zip_path = runs / "archive" / "arch0001.zip"
             assert zip_path.exists()
@@ -565,7 +567,9 @@ class TestActionsArchive:
             assert sanitized_zip.exists()
             assert not (runs / "escape.zip").exists()
             assert not (tmp_path / "escape.zip").exists()
-            assert notes == [("Created archive: escape.zip", "information")]
+            assert notes == [
+                ("Created local unredacted archive (not share-safe): escape.zip", "information")
+            ]
             with zipfile.ZipFile(sanitized_zip) as zf:
                 assert sorted(zf.namelist()) == ["console.log", "manifest.json"]
 

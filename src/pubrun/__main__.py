@@ -147,6 +147,9 @@ def _serialize_run_info(run_info: Any, *, index: Optional[int]) -> Dict[str, Any
     group_id = getattr(run_info, "group_id", None)
     if group_id:
         obj["group_id"] = group_id
+    run_label = getattr(run_info, "run_label", None)
+    if run_label:
+        obj["run_label"] = run_label
     rec = getattr(run_info, "reconciliation", None)
     if isinstance(rec, dict):
         obj["reconciliation"] = {

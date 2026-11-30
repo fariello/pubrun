@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import platform
+import re
 import sys
 import threading
 import time
@@ -586,7 +587,19 @@ def _read_linux_lock_identity(
 
 # Top-level ``start()`` keyword shortcuts that belong under ``[core]``; mirrors
 # the flattening in ``pubrun.config._resolve_layers``.
-_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group"})
+_CORE_SHORTCUTS = frozenset({"profile", "output_dir", "auto_start", "meta_ref", "group", "label"})
+
+_LABEL_ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+
+
+def _sanitize_run_label(value: Any) -> Optional[str]:
+    """Return a trimmed, control-character-free run label, or None when empty."""
+    if not isinstance(value, str):
+        return None
+    cleaned = _LABEL_ANSI_RE.sub("", value)
+    cleaned = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in cleaned)
+    cleaned = " ".join(cleaned.split())
+    return cleaned if cleaned else None
 
 
 def _normalize_overrides(overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -777,6 +790,12 @@ class Run:
         self.group_id: Optional[str] = (
             raw_group.strip() if isinstance(raw_group, str) and raw_group.strip() else None
         )
+        raw_label = (
+            self.config.get("core", {}).get("label")
+            if isinstance(self.config, dict) and isinstance(self.config.get("core"), dict)
+            else None
+        )
+        self.run_label: Optional[str] = _sanitize_run_label(raw_label)
         self.parent_run_id: Optional[str] = (
             os.environ.get("PUBRUN_PARENT_RUN_ID", "").strip() or None
         )
@@ -1170,6 +1189,9 @@ class Run:
             raw_group_id = getattr(self, "group_id", None)
             if isinstance(raw_group_id, str) and raw_group_id:
                 lock_data["group_id"] = raw_group_id
+            raw_run_label = getattr(self, "run_label", None)
+            if isinstance(raw_run_label, str) and raw_run_label:
+                lock_data["run_label"] = raw_run_label
             raw_parent_run_id = getattr(self, "parent_run_id", None)
             if isinstance(raw_parent_run_id, str) and raw_parent_run_id:
                 lock_data["parent_run_id"] = raw_parent_run_id
@@ -1911,9 +1933,25 @@ class Run:
                     self.config_notices = new_notices
                     self._api_overrides = accumulated
                     self.config = merged
-                    merged_group = _section(merged, "core").get("group")
+                    prev_group_id = getattr(self, "group_id", None)
+                    prev_run_label = getattr(self, "run_label", None)
+                    merged_core = _section(merged, "core")
+                    merged_group = merged_core.get("group")
                     if isinstance(merged_group, str) and merged_group.strip():
                         self.group_id = merged_group.strip()
+                    merged_label = merged_core.get("label")
+                    if isinstance(merged_label, str):
+                        sanitized_label = _sanitize_run_label(merged_label)
+                        if sanitized_label:
+                            self.run_label = sanitized_label
+                        elif "label" in _section(norm_overrides, "core"):
+                            self.run_label = None
+                    if (
+                        (self.group_id != prev_group_id or self.run_label != prev_run_label)
+                        and getattr(self, "run_dir", None) is not None
+                        and (self.run_dir / self.LOCK_FILENAME).exists()
+                    ):
+                        self._write_lock_file()
                     writer = getattr(self, "writer", None)
                     if writer is not None and hasattr(writer, "sync_config_if_changed"):
                         writer.sync_config_if_changed()
@@ -2794,6 +2832,11 @@ class Run:
                 raw_group_id = cfg_group.strip()
         if isinstance(raw_group_id, str) and raw_group_id:
             run_section["group_id"] = raw_group_id
+        raw_run_label = getattr(self, "run_label", None)
+        if not raw_run_label:
+            raw_run_label = _sanitize_run_label(core_cfg.get("label"))
+        if isinstance(raw_run_label, str) and raw_run_label:
+            run_section["run_label"] = raw_run_label
         raw_parent_run_id = getattr(self, "parent_run_id", None)
         if isinstance(raw_parent_run_id, str) and raw_parent_run_id:
             run_section["parent_run_id"] = raw_parent_run_id

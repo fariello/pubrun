@@ -1610,7 +1610,9 @@ class TestActionsDeleteAndAtomicArchive:
                 await pilot.pause()
                 z1 = runs / "archive" / "same_id.zip"
                 assert z1.exists()
-                assert notes == [("Created archive: same_id.zip", "information")]
+                assert notes == [
+                    ("Created local unredacted archive (not share-safe): same_id.zip", "information")
+                ]
 
                 # Second archive disambiguates to same_id-2.zip and preserves same_id.zip.
                 panel.display_run(RunInfo(run2))
@@ -1620,7 +1622,9 @@ class TestActionsDeleteAndAtomicArchive:
                 await pilot.pause()
                 z2 = runs / "archive" / "same_id-2.zip"
                 assert z2.exists()
-                assert notes == [("Created archive: same_id-2.zip", "information")]
+                assert notes == [
+                    ("Created local unredacted archive (not share-safe): same_id-2.zip", "information")
+                ]
 
                 # Third archive disambiguates to same_id-3.zip.
                 panel.display_run(RunInfo(run3))
@@ -1630,7 +1634,9 @@ class TestActionsDeleteAndAtomicArchive:
                 await pilot.pause()
                 z3 = runs / "archive" / "same_id-3.zip"
                 assert z3.exists()
-                assert notes == [("Created archive: same_id-3.zip", "information")]
+                assert notes == [
+                    ("Created local unredacted archive (not share-safe): same_id-3.zip", "information")
+                ]
 
                 with zipfile.ZipFile(z1) as zf1:
                     assert sorted(zf1.namelist()) == ["first.txt", "manifest.json"]
@@ -1675,7 +1681,9 @@ class TestActionsDeleteAndAtomicArchive:
 
                 zip_path = runs / "archive" / "rtloop01.zip"
                 assert zip_path.exists()
-                assert notes == [("Created archive: rtloop01.zip", "information")]
+                assert notes == [
+                    ("Created local unredacted archive (not share-safe): rtloop01.zip", "information")
+                ]
                 with zipfile.ZipFile(zip_path) as zf:
                     assert sorted(zf.namelist()) == ["good.log", "manifest.json"]
 
