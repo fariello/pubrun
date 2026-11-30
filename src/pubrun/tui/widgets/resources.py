@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from textual.app import ComposeResult
 from textual.containers import ScrollableContainer, Vertical
 from textual.widgets import Static
+from rich.text import Text
 
 from pubrun.status import RunInfo, _format_bytes
 
@@ -149,25 +150,33 @@ class RunResourcesView(Vertical):
                 digest = format_resource_digest(series)
                 if summary_lines:
                     body.update(
-                        digest + "\n\nManifest Resource Summary:\n" + "\n".join(summary_lines)
+                        Text(
+                            digest
+                            + "\n\nManifest Resource Summary:\n"
+                            + "\n".join(summary_lines)
+                        )
                     )
                 else:
-                    body.update(digest)
+                    body.update(Text(digest))
                 return
 
             if summary_lines:
                 body.update(
-                    "Manifest Resource Summary (no per-sample timeline in events.jsonl):\n"
-                    + "\n".join(summary_lines)
+                    Text(
+                        "Manifest Resource Summary (no per-sample timeline in events.jsonl):\n"
+                        + "\n".join(summary_lines)
+                    )
                 )
                 return
 
             if not events.exists():
                 body.update(
-                    "No resource samples recorded for this run "
-                    "(no events.jsonl; the run was very short or resource capture was off)."
+                    Text(
+                        "No resource samples recorded for this run "
+                        "(no events.jsonl; the run was very short or resource capture was off)."
+                    )
                 )
             else:
-                body.update(format_resource_digest(series or {"timestamps": []}))
+                body.update(Text(format_resource_digest(series or {"timestamps": []})))
         except Exception as e:  # a rendering hiccup must never crash the TUI
-            body.update(f"Could not render resource usage: {type(e).__name__}: {e}")
+            body.update(Text(f"Could not render resource usage: {type(e).__name__}: {e}"))

@@ -10,6 +10,7 @@ from typing import Any, List, Optional, Tuple
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, RichLog, Select
+from rich.text import Text
 
 from pubrun.status import _format_bytes
 from pubrun.tui.widgets.config import _SELECT_EMPTY_VALUE, _is_select_empty
@@ -136,7 +137,7 @@ class LogViewer(Vertical):
             )
             return
 
-        options = [(f.name, str(f)) for f in self.log_files]
+        options = [(Text(f.name), str(f)) for f in self.log_files]
         default_val = str(self.log_files[0])
 
         with select_widget.prevent(Select.Changed):

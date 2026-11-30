@@ -75,14 +75,19 @@ class RunsSidebar(Vertical):
         tree = self.query_one("#runs-tree", Tree)
         tree.clear()
 
+        def _as_text(val: Any) -> str:
+            if isinstance(val, str):
+                return val
+            return "" if val is None else str(val)
+
         needle = filter_text.strip().lower()
         if needle:
             filtered_runs = [
                 r for r in self.all_runs
-                if (r.run_id and needle in r.run_id.lower())
-                or (r.script and needle in r.script.lower())
-                or (r.args and needle in r.args.lower())
-                or (r.status and needle in r.status.lower())
+                if needle in _as_text(r.run_id).lower()
+                or needle in _as_text(r.script).lower()
+                or needle in _as_text(r.args).lower()
+                or needle in _as_text(r.status).lower()
             ]
         else:
             filtered_runs = self.all_runs
@@ -92,9 +97,9 @@ class RunsSidebar(Vertical):
             return
 
         for r in filtered_runs:
-            run_id = (r.run_id or "unknown")[:8]
-            script_name = r.script or "unknown"
-            status = r.status or "crashed"
+            run_id = (_as_text(r.run_id) or "unknown")[:8]
+            script_name = _as_text(r.script) or "unknown"
+            status = _as_text(r.status) or "crashed"
 
             label = Text(script_name, style="bold")
             label.append(f" [{run_id}]", style="dim")

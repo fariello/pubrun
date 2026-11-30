@@ -5,11 +5,13 @@ Actions and Citations panel for managing runs (deleting, archiving, and methods 
 from __future__ import annotations
 import contextlib
 import io
+import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -159,17 +161,21 @@ def copy_to_clipboard(text: str) -> bool:
 class ConfirmDeleteModal(ModalScreen[bool]):
     """Safety modal confirming deletion of a run directory."""
 
-    def __init__(self, run_id: Optional[str], is_running: bool = False) -> None:
+    def __init__(self, run_id: Any, is_running: bool = False) -> None:
         super().__init__()
         self.run_id = run_id
         self.run_is_active = is_running
 
     def compose(self) -> ComposeResult:
         title = "CONFIRM ACTIVE RUN DELETION" if self.run_is_active else "CONFIRM RUN DELETION"
-        short_id = (self.run_id or "unknown")[:8]
+        raw_id = str(self.run_id) if self.run_id not in (None, "") else "unknown"
+        short_id = raw_id[:8]
         yield Vertical(
             Label(title, id="dialog-title"),
-            Label(f"Are you sure you want to permanently delete run {short_id}?", classes="info-label"),
+            Label(
+                Text(f"Are you sure you want to permanently delete run {short_id}?"),
+                classes="info-label",
+            ),
             Label("This will delete the manifest, configuration, and log files. This is irreversible!", id="dialog-message"),
             Input(placeholder="Type 'yes' to confirm", id="input-confirm-yes"),
             Horizontal(
@@ -432,8 +438,14 @@ class ActionsPanel(Vertical):
             if self.run_info is None:
                 return
             is_active = (self.run_info.status == STATUS_RUNNING)
+            raw_run_id = self.run_info.run_id
+            run_id_str = (
+                str(raw_run_id)
+                if raw_run_id not in (None, "")
+                else self.run_info.run_dir.name
+            )
             self.app.push_screen(
-                ConfirmDeleteModal(self.run_info.run_id or self.run_info.run_dir.name, is_active),
+                ConfirmDeleteModal(run_id_str, is_active),
                 self.handle_deletion_result,
             )
 
@@ -484,35 +496,110 @@ class ActionsPanel(Vertical):
         r = self.run_info
         if not r:
             return
-        if not r.run_dir.exists():
-            self.app.notify(f"Archive failed: run directory {r.run_dir.name} no longer exists.", severity="error")
+        try:
+            if r.run_dir.is_symlink():
+                self.app.notify(
+                    f"Archive failed: refusing to archive symlinked run directory {r.run_dir.name}.",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            if not r.run_dir.exists() or not r.run_dir.is_dir():
+                self.app.notify(
+                    f"Archive failed: run directory {r.run_dir.name} no longer exists.",
+                    severity="error",
+                    markup=False,
+                )
+                return
+        except OSError as e:
+            self.app.notify(f"Archive failed: {e}", severity="error", markup=False)
             return
 
         base_dir = _resolve_output_dir(self.output_dir)
         archive_dir = base_dir / "archive"
-        raw_stem = str(r.run_id or r.run_dir.name)
+        raw_stem = str(r.run_id) if r.run_id not in (None, "") else r.run_dir.name
         safe_stem = re.sub(r"[^A-Za-z0-9._-]", "_", raw_stem).strip("._") or "run"
-        zip_path = archive_dir / f"{safe_stem}.zip"
 
         try:
             archive_dir.mkdir(parents=True, exist_ok=True)
             resolved_archive = archive_dir.resolve()
-            resolved_zip = zip_path.resolve()
-            if resolved_zip.parent != resolved_archive:
-                raise ValueError(f"Archive path escapes archive directory: {zip_path.name}")
-            resolved_run_dir = r.run_dir.resolve()
-            # Zip original folder (skipping symlinks and any path escaping run_dir)
-            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zip_f:
-                for file_p in r.run_dir.rglob("*"):
-                    if file_p.is_symlink() or not file_p.is_file():
-                        continue
-                    try:
-                        file_p.resolve().relative_to(resolved_run_dir)
-                    except ValueError:
-                        continue
-                    zip_f.write(file_p, file_p.relative_to(r.run_dir))
 
-            self.app.notify(f"Created archive: {zip_path.name}", severity="information")
+            # Keep {safe_stem}.zip on first archive; disambiguate only on collision.
+            zip_path: Optional[Path] = None
+            max_collision_attempts = 1000
+            for suffix_idx in range(1, max_collision_attempts + 1):
+                candidate_name = (
+                    f"{safe_stem}.zip"
+                    if suffix_idx == 1
+                    else f"{safe_stem}-{suffix_idx}.zip"
+                )
+                candidate = archive_dir / candidate_name
+                if candidate.is_symlink() or candidate.exists():
+                    continue
+                resolved_candidate = candidate.resolve()
+                if resolved_candidate.parent != resolved_archive:
+                    raise ValueError(
+                        f"Archive path escapes archive directory: {candidate.name}"
+                    )
+                zip_path = candidate
+                break
+
+            if zip_path is None:
+                raise OSError(
+                    f"Archive filename collision limit exceeded for {safe_stem!r}."
+                )
+
+            resolved_run_dir = r.run_dir.resolve()
+            tmp_path = (
+                archive_dir
+                / f".{zip_path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+            )
+            replaced = False
+            try:
+                # Walk regular files without following directory symlinks (ELOOP-safe on Py 3.8-3.14).
+                with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zip_f:
+                    for dirpath, dirnames, filenames in os.walk(
+                        r.run_dir, followlinks=False
+                    ):
+                        dirnames.sort()
+                        filenames.sort()
+                        cur_dir = Path(dirpath)
+                        safe_dirs: List[str] = []
+                        for dname in dirnames:
+                            d_path = cur_dir / dname
+                            try:
+                                if d_path.is_symlink():
+                                    continue
+                                d_path.resolve().relative_to(resolved_run_dir)
+                            except (OSError, ValueError, RuntimeError):
+                                continue
+                            safe_dirs.append(dname)
+                        dirnames[:] = safe_dirs
+
+                        for fname in filenames:
+                            file_p = cur_dir / fname
+                            try:
+                                if file_p.is_symlink() or not file_p.is_file():
+                                    continue
+                                file_p.resolve().relative_to(resolved_run_dir)
+                            except (OSError, ValueError, RuntimeError):
+                                continue
+                            zip_f.write(file_p, file_p.relative_to(r.run_dir))
+
+                os.replace(str(tmp_path), str(zip_path))
+                replaced = True
+            finally:
+                if not replaced:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+            self.app.notify(
+                f"Created archive: {zip_path.name}",
+                severity="information",
+                markup=False,
+            )
 
             # Check if deleting raw
             delete_raw = self.query_one("#check-delete-raw", Checkbox).value
@@ -524,26 +611,39 @@ class ActionsPanel(Vertical):
                     self.app.post_message(_refresh_sidebar_message(self.app))
                 else:
                     detail = _format_delete_reason(r.run_dir, reason)
-                    self.app.notify(f"Deletion failed: {detail}", severity="error")
+                    self.app.notify(
+                        f"Deletion failed: {detail}",
+                        severity="error",
+                        markup=False,
+                    )
 
         except Exception as e:
-            self.app.notify(f"Archive failed: {e}", severity="error")
+            self.app.notify(f"Archive failed: {e}", severity="error", markup=False)
 
     def handle_deletion_result(self, confirmed: Optional[bool]) -> None:
         if not confirmed or not self.run_info:
             return
 
         run_dir = self.run_info.run_dir
-        label = (self.run_info.run_id or run_dir.name)[:8]
+        raw_run_id = self.run_info.run_id
+        label = (str(raw_run_id) if raw_run_id not in (None, "") else run_dir.name)[:8]
         base_dir = _resolve_output_dir(self.output_dir)
         ok, reason = safe_delete_run_dir(run_dir, base_dir)
         if ok:
-            self.app.notify(f"Successfully deleted run {label}", severity="information")
+            self.app.notify(
+                f"Successfully deleted run {label}",
+                severity="information",
+                markup=False,
+            )
             self.display_run(None)
             self.app.post_message(_refresh_sidebar_message(self.app))
         else:
             detail = _format_delete_reason(run_dir, reason)
-            self.app.notify(f"Deletion failed: {detail}", severity="error")
+            self.app.notify(
+                f"Deletion failed: {detail}",
+                severity="error",
+                markup=False,
+            )
 
     def run_bulk_prune(self, dry_run: bool) -> None:
         """Execute or dry-run a bulk cleanup pruning candidates."""

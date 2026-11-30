@@ -936,3 +936,744 @@ class TestDiffViewHardening:
                 assert "+ --new-flag" in out
 
         asyncio.run(_drive())
+
+
+# --------------------------------------------------------------------------- #
+# 9y3v5i E-01: Details DataTable markup neutralization & type-safety hardening
+# --------------------------------------------------------------------------- #
+
+class TestDetailsMarkupAndTypeSafety:
+    def test_packages_and_subprocesses_cells_render_markup_literally(self, tmp_path):
+        from textual.widgets import DataTable
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.details import RunDetailsView
+
+        runs = tmp_path / "runs"
+        run_dir = _write_manifest(
+            runs / "pubrun-mkup0001",
+            "mkup0001",
+            extra={
+                "packages": {
+                    "records": [
+                        {
+                            "name": "pkg[/][red]bad[/red]",
+                            "version": "1.0[b]",
+                            "location": "/tmp/src[/]/pkg",
+                            "editable": True,
+                        }
+                    ]
+                },
+                "subprocesses": [
+                    {
+                        "argv": ["grep", "[/]", "[red]needle[/red]"],
+                        "started_at_utc": 1700000000.0,
+                        "elapsed_seconds": 1.5,
+                        "duration_clock": "monotonic",
+                        "exit_code": 0,
+                    }
+                ],
+            },
+        )
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=(120, 36)) as pilot:
+                details = app.query_one("#details-view", RunDetailsView)
+                details.display_run(RunInfo(run_dir))
+                await pilot.pause()
+                await pilot.pause()
+
+                pkg_table = details.query_one("#packages-table", DataTable)
+                sub_table = details.query_one("#subprocesses-table", DataTable)
+                assert pkg_table.row_count == 1
+                assert sub_table.row_count == 1
+
+                pkg_row = pkg_table.get_row_at(0)
+                assert str(pkg_row[0]) == "pkg[/][red]bad[/red]"
+                assert str(pkg_row[1]) == "1.0[b]"
+                assert "/tmp/src[/]/pkg" in str(pkg_row[2])
+                assert getattr(pkg_row[0], "spans", []) == []
+
+                sub_row = sub_table.get_row_at(0)
+                assert str(sub_row[0]) == "grep [/] [red]needle[/red]"
+                assert getattr(sub_row[0], "spans", []) == []
+
+                # Force Textual compositor rendering of both tables to prove no MarkupError.
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+
+    def test_general_pane_guards_non_numeric_metrics_and_non_string_lock_fields(self, tmp_path):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.details import RunDetailsView
+
+        runs = tmp_path / "runs"
+        # 1. Completed run with malformed numeric manifest fields and non-string hostname/status.
+        bad_manifest_dir = _write_manifest(
+            runs / "pubrun-badnum01",
+            "badnum01",
+            extra={
+                "resources": {
+                    "peak_rss_bytes": "not-a-number",
+                    "peak_cpu_percent": True,
+                },
+                "hardware": {
+                    "cpu": {"model": "TestCPU"},
+                    "memory_total_bytes": {"unexpected": 123},
+                },
+            },
+        )
+        # 2. Negative/non-finite numeric fields.
+        neg_manifest_dir = _write_manifest(
+            runs / "pubrun-badnum02",
+            "badnum02",
+            extra={
+                "resources": {
+                    "peak_rss_bytes": -512,
+                    "peak_cpu_percent": "inf",
+                },
+                "hardware": {
+                    "memory_total_bytes": -1024,
+                },
+            },
+        )
+        # 3. Live running run with malformed live RSS/CPU/PID/hostname/status.
+        live_dir = runs / "pubrun-badlive1"
+        live_dir.mkdir(parents=True)
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test() as pilot:
+                details = app.query_one("#details-view", RunDetailsView)
+
+                info1 = RunInfo(bad_manifest_dir)
+                info1.hostname = 98765  # type: ignore[assignment]
+                info1.status = ["bad[/]status"]  # type: ignore[assignment]
+                details.display_run(info1)
+                await pilot.pause()
+                rendered1 = str(details.query_one("#lbl-general-info").render())
+                assert "Peak RSS Memory: -" in rendered1
+                assert "Peak CPU usage: -" in rendered1
+                assert "Total RAM:     -" in rendered1
+                assert "Hostname:      98765" in rendered1
+                assert "['BAD[/]STATUS']" in rendered1
+
+                info2 = RunInfo(neg_manifest_dir)
+                info2.manifest = json.loads((neg_manifest_dir / "manifest.json").read_text(encoding="utf-8"))
+                info2.manifest["resources"]["peak_cpu_percent"] = float("nan")
+                info2.manifest["hardware"]["memory_total_bytes"] = float("inf")
+                details.display_run(info2)
+                await pilot.pause()
+                rendered2 = str(details.query_one("#lbl-general-info").render())
+                assert "Peak RSS Memory: -" in rendered2
+                assert "Peak CPU usage: -" in rendered2
+                assert "Total RAM:     -" in rendered2
+
+                live_info = RunInfo(live_dir)
+                live_info.status = "running"
+                live_info.pid = "[red]4242[/]"  # type: ignore[assignment]
+                live_info.rss_bytes = "bad-rss"  # type: ignore[assignment]
+                live_info.cpu_percent = False  # type: ignore[assignment]
+                live_info.hostname = ["node[/]1"]  # type: ignore[assignment]
+                details.display_run(live_info)
+                await pilot.pause()
+                rendered3 = str(details.query_one("#lbl-general-info").render())
+                assert "Process PID:   [red]4242[/]" in rendered3
+                assert "Live RSS Memory: -" in rendered3
+                assert "Live CPU usage: -" in rendered3
+                assert "Hostname:      ['node[/]1']" in rendered3
+
+        asyncio.run(_drive())
+
+    def test_details_pure_helpers_importable_without_textual_or_rich(self):
+        import subprocess
+
+        probe = (
+            "import sys\n"
+            "class _Block:\n"
+            "    def find_spec(self, name, path, target=None):\n"
+            "        if name == 'textual' or name.startswith('textual.') or name == 'rich' or name.startswith('rich.'):\n"
+            "            raise ImportError(f'blocked {name}')\n"
+            "        return None\n"
+            "sys.meta_path.insert(0, _Block())\n"
+            "from pubrun.tui.widgets import details\n"
+            "assert details._filter_package_rows([{'name': 'a[/]', 'version': '1'}]) == [('a[/]', '1', 'Installed')]\n"
+            "assert details._format_safe_bytes('bad') == '-'\n"
+            "assert details._format_safe_bytes(True) == '-'\n"
+            "assert details._format_safe_bytes(-1) == '-'\n"
+            "assert details._format_safe_bytes(2048) == '2KB'\n"
+            "assert details._format_safe_percent(float('nan')) == '-'\n"
+            "assert details._format_safe_percent(12.5) == '12.5%'\n"
+            "assert str(details._CellText('[/]')) == '[/]'\n"
+            "assert details._CellText('numpy') == 'numpy'\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", probe],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+
+
+# --------------------------------------------------------------------------- #
+# 9y3v5i E-02: DiffView, LogViewer, RunResourcesView, RunsSidebar hardening
+# --------------------------------------------------------------------------- #
+
+class TestWidgetMarkupAndNonStringRunInfo:
+    def test_diff_view_handles_bracketed_script_and_non_string_fields(self, tmp_path):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.diff import DiffView
+
+        runs = tmp_path / "runs"
+        d1 = _write_manifest(
+            runs / "pubrun-gpu01",
+            "[/]id12345",
+            started_at=1000.0,
+            extra={"invocation": {"script": {"basename": "train[gpu=0:1].py"}}},
+        )
+        d2 = _write_manifest(
+            runs / "pubrun-gpu02",
+            "id222222",
+            started_at=2000.0,
+            extra={"invocation": {"script": {"basename": "eval[red].py"}}},
+        )
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=(120, 36)) as pilot:
+                await _show_tab(app, pilot, "tab-diff")
+                view = app.query_one("#diff-view", DiffView)
+                r1 = RunInfo(d1)
+                r2 = RunInfo(d2)
+                r2.script = 12345  # type: ignore[assignment]
+                r2.run_id = 987654321  # type: ignore[assignment]
+                view.populate_dropdowns([r1, r2])
+                await pilot.pause()
+
+                sel_a = view.query_one("#select-diff-a", Select)
+                assert sel_a.value in {str(d1), str(d2)}
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+
+    def test_log_viewer_handles_bracketed_log_filenames(self, tmp_path):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.viewer import LogViewer
+
+        runs = tmp_path / "runs"
+        run_dir = _write_manifest(runs / "pubrun-blog0001", "blog0001")
+        (run_dir / "[rank=0:1].log").write_text("rank log line\n", encoding="utf-8")
+        (run_dir / "[red]bad.log").write_text("red log line\n", encoding="utf-8")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=(120, 36)) as pilot:
+                await _show_tab(app, pilot, "tab-logs")
+                viewer = app.query_one("#logs-view", LogViewer)
+                viewer.display_run_logs(run_dir)
+                await pilot.pause()
+                names = [p.name for p in viewer.log_files]
+                assert "[rank=0:1].log" in names
+                assert "[red]bad.log" in names
+                out = _log_text(viewer.query_one("#log-content-area", RichLog))
+                assert "log line" in out
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+
+    def test_resources_view_renders_bracketed_exception_text_literally(self, tmp_path, monkeypatch):
+        from pubrun.report import diagnostics as diag_mod
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.resources import RunResourcesView
+
+        def _boom(_path):
+            raise RuntimeError("corrupt [/] [red]series[/red]")
+
+        monkeypatch.setattr(diag_mod, "read_resource_series", _boom)
+
+        runs = tmp_path / "runs"
+        run_dir = _write_manifest(runs / "pubrun-resmk001", "resmk001")
+        (run_dir / "events.jsonl").write_text("{}\n", encoding="utf-8")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=(120, 36)) as pilot:
+                await _show_tab(app, pilot, "tab-resources")
+                view = app.query_one("#resources-view", RunResourcesView)
+                view.display_run(RunInfo(run_dir))
+                await pilot.pause()
+                rendered = str(view.query_one("#resources-body").render())
+                assert "corrupt [/] [red]series[/red]" in rendered
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+
+    def test_sidebar_renders_and_filters_non_string_run_info_fields(self, tmp_path):
+        from textual.widgets import Tree
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.sidebar import RunsSidebar
+
+        runs = tmp_path / "runs"
+        run_dir = _write_manifest(runs / "pubrun-nonst001", "nonst001")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test() as pilot:
+                sidebar = app.query_one("#sidebar", RunsSidebar)
+                weird = RunInfo(run_dir)
+                weird.run_id = 1234567890  # type: ignore[assignment]
+                weird.script = ["train[gpu=0:1].py"]  # type: ignore[assignment]
+                weird.args = {"epochs": 99}  # type: ignore[assignment]
+                weird.status = {"custom": "odd"}  # type: ignore[assignment]
+                sidebar.all_runs = [weird]
+
+                sidebar._render_tree("")
+                await pilot.pause()
+                tree = sidebar.query_one("#runs-tree", Tree)
+                assert len(tree.root.children) == 1
+                lbl = str(tree.root.children[0].label)
+                assert "12345678" in lbl
+                assert "train[gpu=0:1].py" in lbl
+
+                # Filter by each coerced non-string field.
+                for query in ("123456", "gpu=0:1", "epochs", "odd"):
+                    sidebar._render_tree(query)
+                    await pilot.pause()
+                    assert len(tree.root.children) == 1
+                    assert tree.root.children[0].data is not None
+
+                sidebar._render_tree("no-match-zzz")
+                await pilot.pause()
+                assert str(tree.root.children[0].label) == "No runs found"
+
+        asyncio.run(_drive())
+
+
+# --------------------------------------------------------------------------- #
+# 9y3v5i E-03: ConfigPanel non-string regex, malformed TOML preservation, notifications
+# --------------------------------------------------------------------------- #
+
+class TestConfigPanelPreservationAndSafety:
+    def test_non_string_sensitive_keys_regex_loads_with_warning_and_no_crash(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".pubrun.toml").write_text(
+            '[redaction]\nsensitive_keys_regex = ["secret[/]", "[red]key"]\n',
+            encoding="utf-8",
+        )
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                await pilot.pause()
+                panel = app.query_one("#config-view", ConfigPanel)
+                assert panel.query_one("#cfg-sensitive-regex", Input).value == ""
+                assert any(
+                    sev == "warning" and "sensitive_keys_regex" in msg
+                    for msg, sev in notes
+                )
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+
+    def test_save_settings_preserves_malformed_toml_and_notifies_safely(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        monkeypatch.chdir(tmp_path)
+        malformed = "[custom]\nkeep_me = true\n[broken [/]\nkey = \n"
+        cfg_file = tmp_path / ".pubrun.toml"
+        cfg_file.write_text(malformed, encoding="utf-8")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                await _show_tab(app, pilot, "tab-config")
+                panel = app.query_one("#config-view", ConfigPanel)
+                notes.clear()
+                panel.save_settings()
+                await pilot.pause()
+                assert any(
+                    sev == "error" and "refusing to overwrite" in msg.lower()
+                    for msg, sev in notes
+                )
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+        assert cfg_file.read_text(encoding="utf-8") == malformed
+
+    def test_save_settings_preserves_non_utf8_toml_and_notifies_safely(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        monkeypatch.chdir(tmp_path)
+        raw_bytes = b"\xff\xfe[core]\noutput_dir = \"runs\"\n"
+        cfg_file = tmp_path / ".pubrun.toml"
+        cfg_file.write_bytes(raw_bytes)
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                await _show_tab(app, pilot, "tab-config")
+                panel = app.query_one("#config-view", ConfigPanel)
+                notes.clear()
+                panel.save_settings()
+                await pilot.pause()
+                assert any(
+                    sev == "error" and "refusing to overwrite" in msg.lower()
+                    for msg, sev in notes
+                )
+
+        asyncio.run(_drive())
+        assert cfg_file.read_bytes() == raw_bytes
+
+    def test_save_settings_refuses_directory_and_bracketed_regex_toast(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        (tmp_path / ".pubrun.toml").mkdir()
+
+        async def _drive_dir():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                await _show_tab(app, pilot, "tab-config")
+                panel = app.query_one("#config-view", ConfigPanel)
+                # Also verify invalid regex whose error message contains [/] renders safely.
+                panel.query_one("#cfg-sensitive-regex", Input).value = "(?P<[/]>)"
+                await pilot.pause()
+                notes.clear()
+                panel.save_settings()
+                await pilot.pause()
+                assert any(
+                    sev == "error" and "regex" in msg.lower() and "[/]" in msg
+                    for msg, sev in notes
+                )
+
+                panel.query_one("#cfg-sensitive-regex", Input).value = ""
+                await pilot.pause()
+                notes.clear()
+                panel.save_settings()
+                await pilot.pause()
+                assert any(
+                    sev == "error" and "not a regular file" in msg for msg, sev in notes
+                )
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive_dir())
+        assert (tmp_path / ".pubrun.toml").is_dir()
+
+    def test_save_settings_refuses_symlink_target(self, tmp_path, monkeypatch):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        external_toml = tmp_path / "external.toml"
+        external_toml.write_text('[core]\noutput_dir = "keep"\n', encoding="utf-8")
+        link_path = tmp_path / ".pubrun.toml"
+        try:
+            link_path.symlink_to(external_toml)
+        except (OSError, NotImplementedError):
+            pytest.skip("OS does not permit symlink creation")
+
+        async def _drive_sym():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                await _show_tab(app, pilot, "tab-config")
+                panel = app.query_one("#config-view", ConfigPanel)
+                notes.clear()
+                panel.save_settings()
+                await pilot.pause()
+                assert any(sev == "error" and "symlink" in msg.lower() for msg, sev in notes)
+
+        asyncio.run(_drive_sym())
+        assert link_path.is_symlink()
+        assert external_toml.read_text(encoding="utf-8") == '[core]\noutput_dir = "keep"\n'
+
+
+# --------------------------------------------------------------------------- #
+# 9y3v5i E-04: ConfirmDeleteModal markup/type safety & atomic symlink/collision-safe archive
+# --------------------------------------------------------------------------- #
+
+class TestActionsDeleteAndAtomicArchive:
+    def test_confirm_delete_modal_and_handler_bracketed_and_non_string_run_id(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.actions import ActionsPanel, ConfirmDeleteModal
+
+        runs = tmp_path / "runs"
+        d_bracket = _write_manifest(runs / "pubrun-brack001", "[a=b:c]")
+        d_non_str = _write_manifest(runs / "pubrun-int00001", "int00001")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                panel = app.query_one("#actions-view", ActionsPanel)
+
+                # Bracketed run_id through ConfirmDeleteModal + handle_deletion_result.
+                info_b = RunInfo(d_bracket)
+                info_b.run_id = "[a=b:c][/]"
+                panel.display_run(info_b)
+                await pilot.pause()
+                panel.query_one("#btn-delete-selected").press()
+                for _ in range(20):
+                    await pilot.pause()
+                    if isinstance(app.screen, ConfirmDeleteModal) and len(app.screen.query("Label")) > 0:
+                        break
+                modal = app.screen
+                assert isinstance(modal, ConfirmDeleteModal)
+                rendered = " ".join(str(lbl.render()) for lbl in modal.query("Label"))
+                assert "[a=b:c][" in rendered
+                notes.clear()
+                modal.dismiss(True)
+                await pilot.pause()
+                await pilot.pause()
+                assert not d_bracket.exists()
+                assert any(sev == "information" and "[a=b:c][" in msg for msg, sev in notes)
+
+                # Non-string run_id through ConfirmDeleteModal + handle_deletion_result.
+                info_i = RunInfo(d_non_str)
+                info_i.run_id = 123456789  # type: ignore[assignment]
+                panel.display_run(info_i)
+                await pilot.pause()
+                panel.query_one("#btn-delete-selected").press()
+                for _ in range(20):
+                    await pilot.pause()
+                    if isinstance(app.screen, ConfirmDeleteModal) and len(app.screen.query("Label")) > 0:
+                        break
+                modal2 = app.screen
+                assert isinstance(modal2, ConfirmDeleteModal)
+                rendered2 = " ".join(str(lbl.render()) for lbl in modal2.query("Label"))
+                assert "12345678" in rendered2
+                notes.clear()
+                modal2.dismiss(True)
+                await pilot.pause()
+                await pilot.pause()
+                assert not d_non_str.exists()
+                assert any(sev == "information" and "12345678" in msg for msg, sev in notes)
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+        asyncio.run(_drive())
+
+    def test_archive_atomic_cleanup_on_write_error_and_base_exception(
+        self, tmp_path, monkeypatch
+    ):
+        import zipfile
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.actions import ActionsPanel
+
+        runs = tmp_path / "runs"
+        run_dir = _write_manifest(runs / "pubrun-atom0001", "atom0001")
+        (run_dir / "stdout.log").write_text("payload\n", encoding="utf-8")
+
+        def _fail_oserror(self, *args, **kwargs):
+            raise OSError("disk full [/] [red]err")
+
+        def _fail_base_exc(self, *args, **kwargs):
+            raise KeyboardInterrupt("aborted")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                panel = app.query_one("#actions-view", ActionsPanel)
+                panel.display_run(RunInfo(run_dir))
+                await pilot.pause()
+
+                # OSError mid-write cleans up temp file and leaves no partial zip.
+                monkeypatch.setattr(zipfile.ZipFile, "write", _fail_oserror)
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                assert any(sev == "error" and "disk full [/]" in msg for msg, sev in notes)
+                archive_dir = runs / "archive"
+                assert list(archive_dir.glob("*.zip")) == []
+                assert list(archive_dir.glob("*.tmp")) == []
+
+                # BaseException mid-write also cleans up temp file via finally.
+                monkeypatch.setattr(zipfile.ZipFile, "write", _fail_base_exc)
+                with pytest.raises(KeyboardInterrupt):
+                    panel.archive_selected_run()
+                assert list(archive_dir.glob("*.zip")) == []
+                assert list(archive_dir.glob("*.tmp")) == []
+
+        asyncio.run(_drive())
+
+    def test_archive_rejects_symlinked_run_dir_and_survives_symlink_loops(
+        self, tmp_path, monkeypatch
+    ):
+        import zipfile
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.actions import ActionsPanel
+
+        runs = tmp_path / "runs"
+        real_dir = _write_manifest(runs / "pubrun-loop0001", "loop0001")
+        (real_dir / "console.log").write_text("good log\n", encoding="utf-8")
+        sub_dir = real_dir / "sub"
+        sub_dir.mkdir()
+        (sub_dir / "ok.txt").write_text("nested ok\n", encoding="utf-8")
+
+        symlink_run_dir = runs / "pubrun-symlink1"
+        try:
+            symlink_run_dir.symlink_to(real_dir, target_is_directory=True)
+            # Mutual symlink loop + parent directory loop inside real_dir.
+            (real_dir / "loop_a").symlink_to(real_dir / "loop_b")
+            (real_dir / "loop_b").symlink_to(real_dir / "loop_a")
+            (sub_dir / "up_loop").symlink_to(real_dir, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            pytest.skip("OS does not permit symlink creation")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                panel = app.query_one("#actions-view", ActionsPanel)
+
+                # 1. Symlinked run_dir is rejected.
+                sym_info = RunInfo(symlink_run_dir)
+                sym_info.run_id = "symlink1"
+                panel.display_run(sym_info)
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                assert any(sev == "error" and "symlink" in msg.lower() for msg, sev in notes)
+                assert not (runs / "archive" / "symlink1.zip").exists()
+
+                # 2. Regular run_dir containing symlink loops archives cleanly.
+                panel.display_run(RunInfo(real_dir))
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                zip_path = runs / "archive" / "loop0001.zip"
+                assert zip_path.exists()
+                assert any(sev == "information" and "loop0001.zip" in msg for msg, sev in notes)
+                with zipfile.ZipFile(zip_path) as zf:
+                    assert sorted(zf.namelist()) == ["console.log", "manifest.json", "sub/ok.txt"]
+
+        asyncio.run(_drive())
+
+    def test_archive_collision_disambiguates_and_preserves_existing_archive(
+        self, tmp_path, monkeypatch
+    ):
+        import zipfile
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.actions import ActionsPanel
+
+        runs = tmp_path / "runs"
+        run1 = _write_manifest(runs / "pubrun-col00001", "same_id")
+        (run1 / "first.txt").write_text("from run 1\n", encoding="utf-8")
+        run2 = _write_manifest(runs / "pubrun-col00002", "same_id")
+        (run2 / "second.txt").write_text("from run 2\n", encoding="utf-8")
+        run3 = _write_manifest(runs / "pubrun-col00003", "same_id")
+        (run3 / "third.txt").write_text("from run 3\n", encoding="utf-8")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                panel = app.query_one("#actions-view", ActionsPanel)
+
+                # First archive keeps {safe_stem}.zip.
+                panel.display_run(RunInfo(run1))
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                z1 = runs / "archive" / "same_id.zip"
+                assert z1.exists()
+                assert notes == [("Created archive: same_id.zip", "information")]
+
+                # Second archive disambiguates to same_id-2.zip and preserves same_id.zip.
+                panel.display_run(RunInfo(run2))
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                z2 = runs / "archive" / "same_id-2.zip"
+                assert z2.exists()
+                assert notes == [("Created archive: same_id-2.zip", "information")]
+
+                # Third archive disambiguates to same_id-3.zip.
+                panel.display_run(RunInfo(run3))
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+                z3 = runs / "archive" / "same_id-3.zip"
+                assert z3.exists()
+                assert notes == [("Created archive: same_id-3.zip", "information")]
+
+                with zipfile.ZipFile(z1) as zf1:
+                    assert sorted(zf1.namelist()) == ["first.txt", "manifest.json"]
+                with zipfile.ZipFile(z2) as zf2:
+                    assert sorted(zf2.namelist()) == ["manifest.json", "second.txt"]
+                with zipfile.ZipFile(z3) as zf3:
+                    assert sorted(zf3.namelist()) == ["manifest.json", "third.txt"]
+
+        asyncio.run(_drive())
+
+    def test_archive_survives_python38_runtime_error_symlink_loop(
+        self, tmp_path, monkeypatch
+    ):
+        import zipfile
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.actions import ActionsPanel
+
+        runs = tmp_path / "runs"
+        run_dir = _write_manifest(runs / "pubrun-rtloop01", "rtloop01")
+        (run_dir / "good.log").write_text("ok\n", encoding="utf-8")
+        (run_dir / "loop_entry.txt").write_text("simulated loop\n", encoding="utf-8")
+
+        orig_resolve = Path.resolve
+
+        def _resolve_with_loop(self, strict=False):
+            if self.name == "loop_entry.txt":
+                raise RuntimeError("Symlink loop from loop_entry.txt")
+            return orig_resolve(self, strict=strict)
+
+        monkeypatch.setattr(Path, "resolve", _resolve_with_loop)
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(notifications=True) as pilot:
+                panel = app.query_one("#actions-view", ActionsPanel)
+                panel.display_run(RunInfo(run_dir))
+                await pilot.pause()
+                notes.clear()
+                panel.archive_selected_run()
+                await pilot.pause()
+
+                zip_path = runs / "archive" / "rtloop01.zip"
+                assert zip_path.exists()
+                assert notes == [("Created archive: rtloop01.zip", "information")]
+                with zipfile.ZipFile(zip_path) as zf:
+                    assert sorted(zf.namelist()) == ["good.log", "manifest.json"]
+
+        asyncio.run(_drive())

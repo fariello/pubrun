@@ -58,10 +58,11 @@ class DiffView(Vertical):
 
         # Only include runs that have a manifest.json file to compare.
         comparable = [r for r in runs if (Path(r.run_dir) / "manifest.json").is_file()]
-        options = [
-            (f"{r.script or 'unknown'} ({(r.run_id or 'unknown')[:8]})", str(r.run_dir))
-            for r in comparable
-        ]
+        options = []
+        for r in comparable:
+            script_label = str(r.script) if r.script not in (None, "") else "unknown"
+            run_id_label = (str(r.run_id) if r.run_id not in (None, "") else "unknown")[:8]
+            options.append((Text(f"{script_label} ({run_id_label})"), str(r.run_dir)))
         option_values = {opt[1] for opt in options}
 
         prev_a = select_a.value

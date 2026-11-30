@@ -252,6 +252,7 @@ class ConfigPanel(Vertical):
             self.app.notify(
                 f"Unknown {setting} value {value!r}; left unselected (expected one of: {', '.join(allowed)}).",
                 severity="warning",
+                markup=False,
             )
 
     def load_settings(self) -> None:
@@ -270,6 +271,7 @@ class ConfigPanel(Vertical):
             self.app.notify(
                 f"Deprecated core.profile={profile_val!r} has no effect; configure capture.* keys instead.",
                 severity="warning",
+                markup=False,
             )
         raw_local = load_local_config()
         local_core = raw_local.get("core") if isinstance(raw_local, dict) else None
@@ -308,7 +310,18 @@ class ConfigPanel(Vertical):
         redact = self.config_data.get("redaction", {})
         if not isinstance(redact, dict):
             redact = {}
-        self.query_one("#cfg-sensitive-regex", Input).value = redact.get("sensitive_keys_regex") or ""
+        raw_regex = redact.get("sensitive_keys_regex")
+        if isinstance(raw_regex, str):
+            regex_text = raw_regex
+        else:
+            regex_text = ""
+            if raw_regex is not None:
+                self.app.notify(
+                    f"Invalid redaction.sensitive_keys_regex value {raw_regex!r}; expected a string, using empty pattern.",
+                    severity="warning",
+                    markup=False,
+                )
+        self.query_one("#cfg-sensitive-regex", Input).value = regex_text
         self._set_select("cfg-redact-repr", "redaction.representation", redact.get("representation", "redacted"))
         self.query_one("#cfg-redact-env", Checkbox).value = bool(redact.get("env_enabled", True))
         self.query_one("#cfg-redact-argv", Checkbox).value = bool(redact.get("argv_enabled", True))
@@ -331,6 +344,7 @@ class ConfigPanel(Vertical):
                 self.app.notify(
                     f"Invalid sensitive_keys_regex pattern: {e}",
                     severity="error",
+                    markup=False,
                 )
                 return
 
@@ -342,9 +356,64 @@ class ConfigPanel(Vertical):
             prev_raw_output_dir if isinstance(prev_raw_output_dir, str) else ""
         )
 
-        # 1. Fetch current local configurations to avoid overwriting unrelated settings
-        raw_local = load_local_config()
-        local_conf: Dict[str, Any] = dict(raw_local) if isinstance(raw_local, dict) else {}
+        # 1. Resolve target path and fail closed if an existing .pubrun.toml cannot be safely parsed
+        target_path = self._target_path()
+        try:
+            is_link = target_path.is_symlink()
+            target_exists = is_link or target_path.exists()
+        except OSError as e:
+            self.app.notify(
+                f"Failed to write configuration: refusing to overwrite {target_path.name} (cannot inspect target path: {e}).",
+                severity="error",
+                markup=False,
+            )
+            return
+
+        if target_exists:
+            if is_link:
+                self.app.notify(
+                    f"Failed to write configuration: refusing to overwrite {target_path.name} (target path is a symlink).",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            try:
+                is_regular = target_path.is_file()
+            except OSError as e:
+                self.app.notify(
+                    f"Failed to write configuration: refusing to overwrite {target_path.name} (cannot inspect target path: {e}).",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            if not is_regular:
+                self.app.notify(
+                    f"Failed to write configuration: refusing to overwrite {target_path.name} (target path is not a regular file).",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            try:
+                with open(target_path, "rb") as f:
+                    parsed_existing = tomllib.load(f)
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+                self.app.notify(
+                    f"Failed to write configuration: refusing to overwrite {target_path.name} (existing file is unreadable or malformed: {e}).",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            if not isinstance(parsed_existing, dict):
+                self.app.notify(
+                    f"Failed to write configuration: refusing to overwrite {target_path.name} (parsed TOML root is not a table).",
+                    severity="error",
+                    markup=False,
+                )
+                return
+            local_conf: Dict[str, Any] = dict(parsed_existing)
+        else:
+            raw_local = load_local_config()
+            local_conf = dict(raw_local) if isinstance(raw_local, dict) else {}
 
         for sec in ("core", "imports", "console", "events", "redaction"):
             if not isinstance(local_conf.get(sec), dict):
@@ -379,14 +448,21 @@ class ConfigPanel(Vertical):
         try:
             tomllib.loads(toml_str)
         except Exception as e:
-            self.app.notify(f"Failed to serialize valid TOML: {e}", severity="error")
+            self.app.notify(
+                f"Failed to serialize valid TOML: {e}",
+                severity="error",
+                markup=False,
+            )
             return
 
         # 4. Save atomically to project root .pubrun.toml
-        target_path = self._target_path()
         try:
             _atomic_write_text(target_path, toml_str + ("\n" if toml_str else ""))
-            self.app.notify(f"Configuration saved to: {target_path.name}", severity="information")
+            self.app.notify(
+                f"Configuration saved to: {target_path.name}",
+                severity="information",
+                markup=False,
+            )
             self.load_settings()
 
             new_core = self.config_data.get("core", {})
@@ -405,4 +481,8 @@ class ConfigPanel(Vertical):
                     updater(None)
                 self.app.post_message(_refresh_sidebar_message(self.app))
         except Exception as e:
-            self.app.notify(f"Failed to write configuration: {e}", severity="error")
+            self.app.notify(
+                f"Failed to write configuration: {e}",
+                severity="error",
+                markup=False,
+            )

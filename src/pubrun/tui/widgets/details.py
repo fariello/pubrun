@@ -12,6 +12,7 @@ try:
     from textual.containers import ScrollableContainer, Vertical
     from textual.widgets import DataTable, Input, Static, TabbedContent, TabPane
     from rich.markup import escape as rich_escape
+    from rich.text import Text
 except ImportError:
     ComposeResult = Any  # type: ignore[assignment,misc]
     Vertical = object  # type: ignore[assignment,misc]
@@ -24,6 +25,25 @@ except ImportError:
 
     def rich_escape(markup: str) -> str:  # type: ignore[misc]
         return markup
+
+    class _FallbackText(str):
+        """Minimal fallback stub when optional ``rich`` is not installed."""
+
+        def __new__(cls, text: str = "", *_args: Any, **_kwargs: Any) -> "_FallbackText":
+            return super().__new__(cls, text)
+
+    Text = _FallbackText  # type: ignore[assignment,misc]
+
+
+class _CellText(Text):
+    """Plain ``rich.text.Text`` cell that also compares equal to its plain ``str``."""
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, str):
+            spans = getattr(self, "_spans", None)
+            plain = getattr(self, "plain", str(self))
+            return plain == other and not spans
+        return super().__eq__(other)
 
 from pubrun.status import (
     RunInfo,
@@ -40,6 +60,22 @@ def _escape_markup(text: str) -> str:
     """Escape bracketed tokens safely for both Rich and Textual markup parsers."""
     escaped = rich_escape(text)
     return re.sub(r"(?<!\\)\[", r"\[", escaped)
+
+
+def _format_safe_bytes(value: Any) -> str:
+    """Format a byte count via ``_as_float`` and ``_format_bytes``, rejecting invalid or negative values."""
+    num = _as_float(value)
+    if num is None or num < 0:
+        return "-"
+    return _format_bytes(int(num))
+
+
+def _format_safe_percent(value: Any) -> str:
+    """Format a percentage via ``_as_float``, returning ``'-'`` for invalid or non-finite values."""
+    num = _as_float(value)
+    if num is None:
+        return "-"
+    return f"{num:.1f}%"
 
 
 def _filter_package_rows(
@@ -318,7 +354,13 @@ class RunDetailsView(Vertical):
         lines.append(f"  [bold]Run ID:[/]        {_escape_markup(str(r.run_id)) if r.run_id else '-'}")
         lines.append(f"  [bold]Script:[/]        {_escape_markup(str(r.script)) if r.script else '-'}")
         lines.append(f"  [bold]Arguments:[/]     {_escape_markup(str(r.args)) if r.args else '-'}")
-        lines.append(f"  [bold]Status:[/]        {r.status.upper()}")
+        status_str = (
+            r.status
+            if isinstance(r.status, str)
+            else ("" if r.status is None else str(r.status))
+        )
+        status_display = _escape_markup(status_str.upper()) if status_str else "-"
+        lines.append(f"  [bold]Status:[/]        {status_display}")
         lines.append(f"  [bold]Directory:[/]     {_escape_markup(str(r.run_dir))}")
         lines.append("")
 
@@ -374,17 +416,21 @@ class RunDetailsView(Vertical):
         # Live or Peak resources
         lines.append("[bold #cba6f7]=== RESOURCE CONSUMPTION ===[/bold #cba6f7]")
         if r.status == STATUS_RUNNING:
-            lines.append(f"  [bold]Process PID:[/]   {r.pid or '-'}")
-            lines.append(f"  [bold]Live RSS Memory:[/] {_format_bytes(r.rss_bytes)}")
-            cpu_str = f"{r.cpu_percent:.1f}%" if r.cpu_percent is not None else "-"
-            lines.append(f"  [bold]Live CPU usage:[/] {cpu_str}")
+            pid_display = (
+                _escape_markup(str(r.pid))
+                if r.pid not in (None, "", 0) and not isinstance(r.pid, bool)
+                else "-"
+            )
+            lines.append(f"  [bold]Process PID:[/]   {pid_display}")
+            lines.append(f"  [bold]Live RSS Memory:[/] {_format_safe_bytes(r.rss_bytes)}")
+            lines.append(f"  [bold]Live CPU usage:[/] {_format_safe_percent(r.cpu_percent)}")
         elif isinstance(manifest, dict):
             res = manifest.get("resources")
             res = res if isinstance(res, dict) else {}
             peak_rss = res.get("peak_rss_bytes")
             peak_cpu = res.get("peak_cpu_percent")
-            lines.append(f"  [bold]Peak RSS Memory:[/] {_format_bytes(peak_rss)}")
-            lines.append(f"  [bold]Peak CPU usage:[/] {f'{peak_cpu:.1f}%' if peak_cpu is not None else '-'}")
+            lines.append(f"  [bold]Peak RSS Memory:[/] {_format_safe_bytes(peak_rss)}")
+            lines.append(f"  [bold]Peak CPU usage:[/] {_format_safe_percent(peak_cpu)}")
         else:
             lines.append("  (No resource metadata recorded)")
         lines.append("")
@@ -409,8 +455,13 @@ class RunDetailsView(Vertical):
         # System/Host (uses hydrated manifest when available)
         lines.append("[bold #cba6f7]=== HOST & HARDWARE SPECS ===[/bold #cba6f7]")
         host_sec = manifest.get("host") if isinstance(manifest, dict) else None
-        hostname_val = r.hostname or _unwrap_hostname(host_sec)
-        lines.append(f"  [bold]Hostname:[/]      {_escape_markup(hostname_val) if hostname_val else '-'}")
+        hostname_val: Any = (
+            r.hostname if r.hostname not in (None, "") else _unwrap_hostname(host_sec)
+        )
+        hostname_display = (
+            _escape_markup(str(hostname_val)) if hostname_val not in (None, "") else "-"
+        )
+        lines.append(f"  [bold]Hostname:[/]      {hostname_display}")
         if isinstance(manifest, dict):
             host = host_sec if isinstance(host_sec, dict) else {}
             hw = manifest.get("hardware")
@@ -421,7 +472,7 @@ class RunDetailsView(Vertical):
             gpus = [g for g in gpus if isinstance(g, dict)] if isinstance(gpus, list) else []
             lines.append(f"  [bold]OS:[/]            {_format_os_text(host)}")
             lines.append(f"  [bold]CPU model:[/]     {_format_cpu_text(cpu)}")
-            lines.append(f"  [bold]Total RAM:[/]     {_format_bytes(hw.get('memory_total_bytes'))}")
+            lines.append(f"  [bold]Total RAM:[/]     {_format_safe_bytes(hw.get('memory_total_bytes'))}")
             if gpus:
                 lines.append("  [bold]GPUs Detected:[/]")
                 for idx, gpu in enumerate(gpus):
@@ -489,7 +540,12 @@ class RunDetailsView(Vertical):
         for row_idx, (name, version, loc_str) in enumerate(
             _filter_package_rows(records, filter_text)
         ):
-            table.add_row(name, version, loc_str, key=str(row_idx))
+            table.add_row(
+                _CellText(name),
+                _CellText(version),
+                _CellText(loc_str),
+                key=str(row_idx),
+            )
 
     def update_subprocesses_pane(self) -> None:
         """Repopulate the child subprocess execution table."""
@@ -504,7 +560,13 @@ class RunDetailsView(Vertical):
         for row_idx, (cmd, start_time, elapsed, exit_code) in enumerate(
             _format_subprocess_rows(subprocesses)
         ):
-            table.add_row(cmd, start_time, elapsed, exit_code, key=str(row_idx))
+            table.add_row(
+                _CellText(cmd),
+                _CellText(start_time),
+                _CellText(elapsed),
+                _CellText(exit_code),
+                key=str(row_idx),
+            )
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "pkg-search":
