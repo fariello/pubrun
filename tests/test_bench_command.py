@@ -1853,3 +1853,416 @@ class TestBenchErgonomicsAndValidation2ge0ea:
         assert res.submitted is False
         assert res.method == "web-fallback"
         assert "inline read failed" in res.detail
+
+
+class TestSlurmWaitAndContribute:
+    """Behavioral tests for _slurm_job_state, _slurm_wait_and_contribute, and _print_slurm_finish_later."""
+
+    @staticmethod
+    def _cli():
+        import pubrun.__main__ as cli_mod
+        return cli_mod
+
+    @staticmethod
+    def _patch_slurm_tools(monkeypatch, *, available, responses):
+        recorded = []
+
+        def _fake_which(name):
+            return f"/usr/bin/{name}" if name in available else None
+
+        def _fake_run(argv, **_kwargs):
+            recorded.append(list(argv))
+            outcome = responses[argv[0]]
+            if isinstance(outcome, BaseException):
+                raise outcome
+            rc, stdout = outcome
+            return subprocess.CompletedProcess(argv, rc, stdout=stdout, stderr="")
+
+        monkeypatch.setattr(shutil, "which", _fake_which)
+        monkeypatch.setattr(subprocess, "run", _fake_run)
+        return recorded
+
+    def test_slurm_job_state_squeue_running(self, monkeypatch):
+        cli_mod = self._cli()
+        recorded = self._patch_slurm_tools(
+            monkeypatch,
+            available={"squeue", "sacct"},
+            responses={"squeue": (0, "RUNNING\n")},
+        )
+        assert cli_mod._slurm_job_state("424242") == "RUNNING"
+        assert len(recorded) == 1
+        assert recorded[0][0] == "squeue"
+        assert "-j" in recorded[0]
+        assert "424242" in recorded[0]
+
+    def test_slurm_job_state_empty_squeue_uses_sacct_completed(self, monkeypatch):
+        cli_mod = self._cli()
+        recorded = self._patch_slurm_tools(
+            monkeypatch,
+            available={"squeue", "sacct"},
+            responses={
+                "squeue": (0, ""),
+                "sacct": (0, "COMPLETED\nCOMPLETED\n"),
+            },
+        )
+        assert cli_mod._slurm_job_state("1001") == "COMPLETED"
+        assert [cmd[0] for cmd in recorded] == ["squeue", "sacct"]
+
+    @pytest.mark.parametrize(
+        "sacct_stdout",
+        [
+            "FAILED",
+            "CANCELLED by 1000",
+            "TIMEOUT",
+            "OUT_OF_MEMORY",
+            "COMPLETED\nFAILED",
+        ],
+    )
+    def test_slurm_job_state_sacct_failed_states(self, monkeypatch, sacct_stdout):
+        cli_mod = self._cli()
+        self._patch_slurm_tools(
+            monkeypatch,
+            available={"sacct"},
+            responses={"sacct": (0, sacct_stdout + "\n")},
+        )
+        assert cli_mod._slurm_job_state("2002") == "FAILED"
+
+    @pytest.mark.parametrize("sacct_stdout", ["COMPLETED\nRUNNING", "PENDING"])
+    def test_slurm_job_state_sacct_non_terminal_states_return_running(
+        self, monkeypatch, sacct_stdout
+    ):
+        cli_mod = self._cli()
+        self._patch_slurm_tools(
+            monkeypatch,
+            available={"sacct"},
+            responses={"sacct": (0, sacct_stdout + "\n")},
+        )
+        assert cli_mod._slurm_job_state("3003") == "RUNNING"
+
+    def test_slurm_job_state_none_when_no_tools_on_path(self, monkeypatch):
+        cli_mod = self._cli()
+        recorded = self._patch_slurm_tools(monkeypatch, available=set(), responses={})
+        assert cli_mod._slurm_job_state("4004") is None
+        assert recorded == []
+
+    def test_slurm_job_state_none_when_sacct_exits_nonzero(self, monkeypatch):
+        cli_mod = self._cli()
+        self._patch_slurm_tools(
+            monkeypatch,
+            available={"sacct"},
+            responses={"sacct": (1, "")},
+        )
+        assert cli_mod._slurm_job_state("5005") is None
+
+    def test_slurm_job_state_none_when_squeue_times_out_and_no_sacct(self, monkeypatch):
+        cli_mod = self._cli()
+        self._patch_slurm_tools(
+            monkeypatch,
+            available={"squeue"},
+            responses={
+                "squeue": subprocess.TimeoutExpired(cmd=["squeue"], timeout=15),
+            },
+        )
+        assert cli_mod._slurm_job_state("6006") is None
+
+    @staticmethod
+    def _setup_wait_mocks(monkeypatch, cli_mod, states, *, on_sleep=None):
+        import time
+
+        state_iter = iter(states)
+        sleeps = []
+        safe_blocks = []
+        contributes = []
+
+        def _fake_state(_job_id):
+            val = next(state_iter)
+            if isinstance(val, BaseException):
+                raise val
+            return val
+
+        def _fake_sleep(secs):
+            sleeps.append(secs)
+            if on_sleep is not None:
+                on_sleep(secs)
+
+        def _fake_safe_block(raw, red):
+            safe_blocks.append((raw, red))
+
+        def _fake_contribute(path, repo, interactive, **kwargs):
+            contributes.append((path, repo, interactive, kwargs))
+
+        monkeypatch.setattr(cli_mod, "_slurm_job_state", _fake_state)
+        monkeypatch.setattr(cli_mod, "_print_safe_file_block", _fake_safe_block)
+        monkeypatch.setattr(cli_mod, "_contribute", _fake_contribute)
+        monkeypatch.setattr(time, "sleep", _fake_sleep)
+        return sleeps, safe_blocks, contributes
+
+    def test_wait_and_contribute_polls_then_contributes(self, tmp_path, monkeypatch):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        target.write_text("{}", encoding="utf-8")
+        sleeps, safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, ["RUNNING", "COMPLETED"]
+        )
+
+        cli_mod._slurm_wait_and_contribute("9001", target, "org/repo", True)
+
+        assert sleeps == [10]
+        assert safe_blocks == [(None, str(target))]
+        assert len(contributes) == 1
+        assert contributes[0][0] == str(target)
+
+    def test_wait_and_contribute_completed_without_file_reports_error(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, ["COMPLETED"]
+        )
+
+        cli_mod._slurm_wait_and_contribute("9002", target, "org/repo", True)
+
+        err = capsys.readouterr().err
+        assert "expected redacted result was not found" in err
+        assert f'pubrun bench --submit-file "{target}"' in err
+        assert contributes == []
+        assert sleeps == []
+
+    def test_wait_and_contribute_failed_job_skips_sleep_and_contribute(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, ["FAILED"]
+        )
+
+        cli_mod._slurm_wait_and_contribute("9003", target, "org/repo", True)
+
+        err = capsys.readouterr().err
+        assert "did not complete successfully" in err
+        assert f'pubrun bench --submit-file "{target}"' in err
+        assert sleeps == []
+        assert contributes == []
+
+    def test_wait_and_contribute_times_out_after_budget(self, tmp_path, monkeypatch, capsys):
+        import itertools
+        import time
+
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, itertools.repeat("RUNNING")
+        )
+        mono_values = itertools.chain([0.0, 30.0], itertools.repeat(61.0))
+        monkeypatch.setattr(time, "monotonic", lambda: next(mono_values))
+
+        cli_mod._slurm_wait_and_contribute(
+            "9004", target, "org/repo", True, wait_timeout=60
+        )
+
+        err = capsys.readouterr().err
+        assert "Stopped waiting after ~1 min" in err
+        assert f'pubrun bench --submit-file "{target}"' in err
+        assert sleeps == [10]
+        assert contributes == []
+
+    def test_wait_and_contribute_zero_timeout_prints_no_timeout(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        target.write_text("{}", encoding="utf-8")
+        _sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, ["COMPLETED"]
+        )
+
+        cli_mod._slurm_wait_and_contribute(
+            "9005", target, "org/repo", True, wait_timeout=0
+        )
+
+        err = capsys.readouterr().err
+        assert "no timeout" in err
+        assert len(contributes) == 1
+
+    def test_wait_and_contribute_keyboard_interrupt_exits_cleanly(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, [KeyboardInterrupt()]
+        )
+
+        cli_mod._slurm_wait_and_contribute("9006", target, "org/repo", True)
+
+        err = capsys.readouterr().err
+        assert "Stopped waiting." in err
+        assert f'pubrun bench --submit-file "{target}"' in err
+        assert sleeps == []
+        assert contributes == []
+
+    def test_wait_and_contribute_unknown_state_succeeds_once_file_appears(
+        self, tmp_path, monkeypatch
+    ):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+
+        def _create_target(_secs):
+            target.write_text("{}", encoding="utf-8")
+
+        sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, [None, None], on_sleep=_create_target
+        )
+
+        cli_mod._slurm_wait_and_contribute("9007", target, "org/repo", True)
+
+        assert sleeps == [10]
+        assert len(contributes) == 1
+        assert contributes[0][0] == str(target)
+
+    @pytest.mark.parametrize(
+        ("contribute", "no_submit", "expected_consented", "expected_no_submit"),
+        [
+            (True, False, True, False),
+            (False, False, False, True),
+            (None, True, False, True),
+        ],
+    )
+    def test_wait_and_contribute_passes_consent_and_no_submit_flags(
+        self,
+        tmp_path,
+        monkeypatch,
+        contribute,
+        no_submit,
+        expected_consented,
+        expected_no_submit,
+    ):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        target.write_text("{}", encoding="utf-8")
+        _sleeps, _safe_blocks, contributes = self._setup_wait_mocks(
+            monkeypatch, cli_mod, ["COMPLETED"]
+        )
+
+        cli_mod._slurm_wait_and_contribute(
+            "9008",
+            target,
+            "org/repo",
+            False,
+            contribute=contribute,
+            no_submit=no_submit,
+        )
+
+        assert len(contributes) == 1
+        assert contributes[0][3] == {
+            "consented": expected_consented,
+            "no_submit": expected_no_submit,
+        }
+
+    def test_print_slurm_finish_later_writes_both_lines_to_stderr(self, tmp_path, capsys):
+        cli_mod = self._cli()
+        target = tmp_path / "result.redacted.json"
+        cli_mod._print_slurm_finish_later(target)
+        lines = capsys.readouterr().err.splitlines()
+        assert len(lines) == 2
+        assert "submit the redacted result" in lines[0]
+        assert lines[1] == f'  pubrun bench --submit-file "{target}"'
+
+
+class TestFileReadWorkload:
+    """Behavioral tests for packaged workload pubrun._bench.workloads.file_read."""
+
+    @pytest.fixture(autouse=True)
+    def _isolate_workload_env(self, tmp_path, monkeypatch):
+        import tempfile
+
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        monkeypatch.setenv("PUBRUN_BENCH_FILE_BYTES", "4096")
+        monkeypatch.setenv("PUBRUN_AUTO_START", "false")
+        monkeypatch.delenv("PUBRUN_BENCH_FILE_MODE", raising=False)
+
+    @staticmethod
+    def _mod():
+        from pubrun._bench.workloads import file_read
+        return file_read
+
+    def test_level_for_maps_every_mode(self):
+        fr = self._mod()
+        assert fr.level_for("baseline") == "none"
+        assert fr.level_for("open-stat") == "stat"
+        assert fr.level_for("register-stat") == "stat"
+        assert fr.level_for("open-hash-stream") == "hash"
+        assert fr.level_for("open-hash-fallback") == "hash"
+        assert fr.level_for("register-hash") == "hash"
+
+    def test_mode_rejects_unknown_value(self, monkeypatch):
+        fr = self._mod()
+        monkeypatch.setenv("PUBRUN_BENCH_FILE_MODE", "bogus")
+        with pytest.raises(SystemExit) as exc_info:
+            fr._mode()
+        assert "unknown PUBRUN_BENCH_FILE_MODE" in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("raw_value", "expected"),
+        [
+            ("abc", 8388608),
+            ("0", 1),
+            ("-5", 1),
+        ],
+    )
+    def test_size_parses_invalid_and_non_positive_values(self, monkeypatch, raw_value, expected):
+        fr = self._mod()
+        monkeypatch.setenv("PUBRUN_BENCH_FILE_BYTES", raw_value)
+        assert fr._size() == expected
+
+    @pytest.mark.parametrize(
+        "mode",
+        [
+            "baseline",
+            "open-stat",
+            "open-hash-stream",
+            "open-hash-fallback",
+            "register-stat",
+            "register-hash",
+        ],
+    )
+    def test_measure_detail_all_modes(self, tmp_path, mode):
+        fr = self._mod()
+        expected_table = {
+            "baseline": (0, None, None),
+            "open-stat": (0, "disabled", "at_close"),
+            "open-hash-stream": (0, "completed", "during_stream"),
+            "open-hash-fallback": (4096, "completed", "at_close"),
+            "register-stat": (0, "disabled", "at_registration"),
+            "register-hash": (4096, "completed", "at_registration"),
+        }
+        assert set(expected_table) == set(fr.MODES)
+
+        res = fr.measure_detail(mode)
+        extra_read_bytes, hash_status, observation_time = expected_table[mode]
+        assert res["mode"] == mode
+        assert res["level"] == fr.level_for(mode)
+        assert res["file_bytes"] == 4096
+        assert res["extra_read_bytes"] == extra_read_bytes
+        assert res["hash_status"] == hash_status
+        assert res["observation_time"] == observation_time
+        assert list(tmp_path.iterdir()) == []
+
+    def test_main_measure_detail_prints_json_and_cleans_up(self, tmp_path, monkeypatch, capsys):
+        fr = self._mod()
+        monkeypatch.setenv("PUBRUN_BENCH_FILE_MODE", "baseline")
+        rc = fr.main(["--measure-detail"])
+        assert rc == 0
+        lines = capsys.readouterr().out.strip().splitlines()
+        assert len(lines) == 1
+        payload = json.loads(lines[0])
+        assert payload["mode"] == "baseline"
+        assert list(tmp_path.iterdir()) == []
+
+    def test_main_default_work_returns_zero_and_cleans_up(self, tmp_path):
+        fr = self._mod()
+        rc = fr.main([])
+        assert rc == 0
+        assert list(tmp_path.iterdir()) == []

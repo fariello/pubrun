@@ -1618,6 +1618,16 @@ class TestSpecProbeAndBackgroundImportLockSafety:
         env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
         return env
 
+    @staticmethod
+    def _cov_child_env(tmp_path):
+        env = {
+            k: v
+            for k, v in TestSpecProbeAndBackgroundImportLockSafety._clean_env().items()
+            if not (k.startswith("COVERAGE_") or k.startswith("COV_CORE_"))
+        }
+        env["COVERAGE_FILE"] = str(tmp_path / ".coverage.child")
+        return env
+
     @pytest.mark.parametrize(
         ("target", "package"),
         [
@@ -1855,6 +1865,8 @@ print(json.dumps({{"active": active}}))
                 "-p",
                 "randomly",
                 f"--cov={cov_target}",
+                "-o",
+                f"cache_dir={tmp_path / '.pytest_cache'}",
                 "-q",
                 "--collect-only",
                 str(test_file),
@@ -1863,7 +1875,7 @@ print(json.dumps({{"active": active}}))
             text=True,
             timeout=60,
             cwd=str(tmp_path),
-            env=self._clean_env(),
+            env=self._cov_child_env(tmp_path),
         )
         assert result.returncode == 0, (
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
@@ -1871,6 +1883,50 @@ print(json.dumps({{"active": active}}))
         assert "deadlock detected" not in result.stderr
         assert "Exception in thread pubrun-hw" not in result.stderr
         assert not (tmp_path / "runs").exists()
+
+    def test_pytest_cov_child_leaves_parent_coverage_file_untouched(
+        self, tmp_path, monkeypatch
+    ):
+        pytest.importorskip("pytest_cov")
+        pytest.importorskip("coverage")
+        pytest.importorskip("pytest_randomly")
+
+        parent_dir = tmp_path / "parent"
+        work = tmp_path / "work"
+        parent_dir.mkdir()
+        work.mkdir()
+        parent = parent_dir / ".coverage.parent"
+        parent.write_bytes(b"SENTINEL")
+        monkeypatch.setenv("COVERAGE_FILE", str(parent))
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+        test_file = repo_root / "tests" / "test_api.py"
+        result = subprocess.run(
+            [
+                PYTHON,
+                "-m",
+                "pytest",
+                "-p",
+                "randomly",
+                "--cov=pubrun.config",
+                "-o",
+                f"cache_dir={work / '.pytest_cache'}",
+                "-q",
+                "--collect-only",
+                str(test_file),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=str(work),
+            env=self._cov_child_env(work),
+        )
+        assert result.returncode == 0, (
+            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+        assert parent.read_bytes() == b"SENTINEL"
+        assert sorted(p.name for p in parent_dir.iterdir()) == [".coverage.parent"]
+        assert (work / ".pytest_cache").exists()
 
     def test_coverage_sys_modules_saved_repeated_probe_stress(self, tmp_path):
         pytest.importorskip("coverage")

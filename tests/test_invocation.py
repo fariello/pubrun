@@ -652,3 +652,200 @@ class TestModuleNotebookAndInputHardening:
         assert "md5" not in entry2
         assert entry2["md5_skipped"] == f"file exceeds {cap} bytes"
         assert unsized_reads["bytes"] <= cap + 4096
+
+
+class TestOrigArgvFallbacksAndInlineEdgeCases:
+    """Behavioral tests for OS-specific _get_orig_argv fallbacks and _extract_inline_code."""
+
+    @staticmethod
+    def _build_win32_fake(cmdline_return="python3 -c x", argv_return=None, argc_value=3):
+        from types import SimpleNamespace
+
+        freed = []
+
+        def _get_command_line_w():
+            return cmdline_return
+
+        def _command_line_to_argv_w(cmdline, argc_ref):
+            argc_ref._obj.value = argc_value
+            return argv_return
+
+        def _local_free(ptr):
+            freed.append(ptr)
+            return None
+
+        windll = SimpleNamespace(
+            kernel32=SimpleNamespace(
+                GetCommandLineW=_get_command_line_w,
+                LocalFree=_local_free,
+            ),
+            shell32=SimpleNamespace(
+                CommandLineToArgvW=_command_line_to_argv_w,
+            ),
+        )
+        return windll, freed
+
+    def test_linux_proc_cmdline_parsed(self, monkeypatch):
+        from pubrun.capture import invocation as inv_mod
+
+        class _FakePath:
+            def __init__(self, path):
+                self._path = path
+
+            def read_bytes(self):
+                assert self._path == "/proc/self/cmdline"
+                return b"python3\x00-c\x00print(1)\x00"
+
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(inv_mod, "Path", _FakePath)
+        assert inv_mod._get_orig_argv() == ["python3", "-c", "print(1)"]
+
+    def test_linux_proc_cmdline_empty_returns_empty(self, monkeypatch):
+        from pubrun.capture import invocation as inv_mod
+
+        class _FakePath:
+            def __init__(self, _path):
+                pass
+
+            def read_bytes(self):
+                return b""
+
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(inv_mod, "Path", _FakePath)
+        assert inv_mod._get_orig_argv() == []
+
+    def test_linux_proc_cmdline_oserror_returns_empty(self, monkeypatch):
+        from pubrun.capture import invocation as inv_mod
+
+        class _FakePath:
+            def __init__(self, _path):
+                pass
+
+            def read_bytes(self):
+                raise OSError("proc unavailable")
+
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(inv_mod, "Path", _FakePath)
+        assert inv_mod._get_orig_argv() == []
+
+    def test_windows_command_line_parsed_and_freed(self, monkeypatch):
+        import ctypes
+        from pubrun.capture import invocation as inv_mod
+
+        returned_argv = ["python3", "-c", "x"]
+        fake_windll, freed = self._build_win32_fake(
+            cmdline_return="python3 -c x",
+            argv_return=returned_argv,
+            argc_value=3,
+        )
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(ctypes, "windll", fake_windll, raising=False)
+
+        assert inv_mod._get_orig_argv() == ["python3", "-c", "x"]
+        assert len(freed) == 1
+        assert freed[0] is returned_argv
+
+    def test_windows_indexing_error_still_frees_buffer(self, monkeypatch):
+        import ctypes
+        from pubrun.capture import invocation as inv_mod
+
+        class _ExplodingArgv:
+            def __getitem__(self, _idx):
+                raise RuntimeError("bad pointer")
+
+        exploding = _ExplodingArgv()
+        fake_windll, freed = self._build_win32_fake(
+            cmdline_return="python3 -c x",
+            argv_return=exploding,
+            argc_value=3,
+        )
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(ctypes, "windll", fake_windll, raising=False)
+
+        assert inv_mod._get_orig_argv() == []
+        assert len(freed) == 1
+        assert freed[0] is exploding
+
+    def test_windows_null_command_line_skips_local_free(self, monkeypatch):
+        import ctypes
+        from pubrun.capture import invocation as inv_mod
+
+        fake_windll, freed = self._build_win32_fake(
+            cmdline_return=None,
+            argv_return=["python3", "-c", "x"],
+            argc_value=3,
+        )
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(ctypes, "windll", fake_windll, raising=False)
+
+        assert inv_mod._get_orig_argv() == []
+        assert freed == []
+
+    def test_darwin_nsgetargv_parsed(self, monkeypatch):
+        import ctypes
+        from types import SimpleNamespace
+        from pubrun.capture import invocation as inv_mod
+
+        def _ns_get_argc():
+            return SimpleNamespace(contents=SimpleNamespace(value=2))
+
+        def _ns_get_argv():
+            return SimpleNamespace(contents=[b"python3", b"-c"])
+
+        def _fake_cdll(name):
+            assert name is None
+            return SimpleNamespace(
+                _NSGetArgc=_ns_get_argc,
+                _NSGetArgv=_ns_get_argv,
+            )
+
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(ctypes, "CDLL", _fake_cdll)
+
+        assert inv_mod._get_orig_argv() == ["python3", "-c"]
+
+    def test_darwin_cdll_oserror_returns_empty(self, monkeypatch):
+        import ctypes
+        from pubrun.capture import invocation as inv_mod
+
+        def _fake_cdll(_name):
+            raise OSError("lib unavailable")
+
+        monkeypatch.delattr(sys, "orig_argv", raising=False)
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(ctypes, "CDLL", _fake_cdll)
+
+        assert inv_mod._get_orig_argv() == []
+
+    @pytest.mark.parametrize(
+        ("orig_argv", "expected"),
+        [
+            (["python3", "-cprint(1)"], "print(1)"),
+            (["python3", "-ucprint(2)"], "print(2)"),
+            (["python3", "-c", "   \n  "], None),
+            (["python3"], None),
+        ],
+    )
+    def test_extract_inline_code_edge_cases(self, monkeypatch, orig_argv, expected):
+        from pubrun.capture.invocation import _extract_inline_code
+
+        monkeypatch.setattr(sys, "orig_argv", orig_argv, raising=False)
+        assert _extract_inline_code() == expected
+
+    def test_extract_inline_code_redaction_error_fails_closed(self, monkeypatch):
+        from pubrun.capture import redaction as redaction_mod
+        from pubrun.capture.invocation import _extract_inline_code
+
+        def _boom(_text, _config=None):
+            raise RuntimeError("redaction failure")
+
+        monkeypatch.setattr(sys, "orig_argv", ["python3", "-c", "print(3)"], raising=False)
+        monkeypatch.setattr(redaction_mod, "is_secret_key", _boom)
+        assert _extract_inline_code() == "[REDACTED]"

@@ -1270,3 +1270,317 @@ class TestExecLifecycleCleanupAndSignalSafety:
         fwd_pending.restore()
         assert fwd_pending._proc is None
         assert fwd_pending._pending_signals == []
+
+
+class TestPassthroughAndSpawnFailureExitCodes:
+    """Behavioral tests for _passthrough_exec and run_exec spawn/console error paths."""
+
+    @pytest.mark.parametrize("exit_code", [0, 5])
+    def test_passthrough_exec_propagates_exit_code_and_restores_sigint(self, exit_code):
+        before = signal.getsignal(signal.SIGINT)
+        rc = exec_runner._passthrough_exec(
+            [sys.executable, "-c", f"import sys; sys.exit({exit_code})"]
+        )
+        after = signal.getsignal(signal.SIGINT)
+        assert rc == exit_code
+        assert after == before
+
+    @pytest.mark.parametrize(
+        ("exc", "expected_rc", "expected_msg"),
+        [
+            (PermissionError("denied"), 126, "permission denied executing"),
+            (FileNotFoundError("gone"), 127, "executable not found"),
+            (OSError("boom"), 126, "failed to execute"),
+        ],
+    )
+    def test_passthrough_exec_spawn_failures(
+        self, monkeypatch, capsys, exc, expected_rc, expected_msg
+    ):
+        def _fail_spawn(self, *args, **kwargs):
+            raise exc
+
+        monkeypatch.setattr(ExecSignalForwarder, "spawn", _fail_spawn)
+        rc = exec_runner._passthrough_exec(["fake-tool", "--flag"])
+        captured = capsys.readouterr()
+        assert rc == expected_rc
+        assert expected_msg in captured.err
+
+    @pytest.mark.parametrize(
+        ("exc", "expected_rc", "expected_msg"),
+        [
+            (PermissionError("denied"), 126, "permission denied executing"),
+            (FileNotFoundError("gone"), 127, "executable not found"),
+            (OSError("boom"), 126, "failed to execute"),
+        ],
+    )
+    def test_run_exec_spawn_failures(
+        self, tmp_path, monkeypatch, capsys, exc, expected_rc, expected_msg
+    ):
+        def _fail_spawn(self, *args, **kwargs):
+            raise exc
+
+        monkeypatch.setattr(ExecSignalForwarder, "spawn", _fail_spawn)
+        rc = run_exec(
+            [sys.executable, "-c", "pass"],
+            output_dir=str(tmp_path / "runs"),
+            probe_version=False,
+            quiet=True,
+        )
+        captured = capsys.readouterr()
+        assert rc == expected_rc
+        assert expected_msg in captured.err
+
+    def test_run_exec_console_stdout_open_failure_degrades_gracefully(
+        self, tmp_path, monkeypatch, capfd
+    ):
+        import builtins
+
+        real_open = builtins.open
+
+        def _fake_open(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and Path(file).name == "stdout.log":
+                raise OSError("disk full")
+            return real_open(file, *args, **kwargs)
+
+        monkeypatch.setattr(exec_runner, "open", _fake_open, raising=False)
+        runs_dir = tmp_path / "runs"
+        rc = run_exec(
+            [sys.executable, "-c", "import sys; print('hi'); sys.exit(4)"],
+            output_dir=str(runs_dir),
+            console_mode="standard",
+            probe_version=False,
+            quiet=True,
+        )
+        captured = capfd.readouterr()
+        assert rc == 4
+        assert "hi" in captured.out
+
+        run_dir = _single_run_dir(runs_dir)
+        assert (run_dir / "manifest.json").exists()
+        assert not (run_dir / "stdout.log").exists()
+
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        console = manifest["console"]
+        assert console["capture_state"]["status"] == "failed"
+        assert "disk full" in console["capture_state"]["detail"]
+        assert console["stdout"]["captured"] is False
+
+        error_records = manifest["errors"]["records"]
+        assert any(
+            rec.get("section") == "console"
+            and rec.get("stage") == "startup"
+            and rec.get("type") == "OSError"
+            for rec in error_records
+        )
+
+    def test_run_exec_console_stderr_open_failure_closes_stdout_log(
+        self, tmp_path, monkeypatch
+    ):
+        import builtins
+
+        real_open = builtins.open
+        close_calls: List[int] = []
+
+        class _BrokenCloseHandle:
+            def close(self):
+                close_calls.append(1)
+                raise OSError("close failed")
+
+        def _fake_open(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)):
+                name = Path(file).name
+                if name == "stdout.log":
+                    return _BrokenCloseHandle()
+                if name == "stderr.log":
+                    raise OSError("stderr disk full")
+            return real_open(file, *args, **kwargs)
+
+        monkeypatch.setattr(exec_runner, "open", _fake_open, raising=False)
+        runs_dir = tmp_path / "runs"
+        rc = run_exec(
+            [sys.executable, "-c", "import sys; sys.exit(0)"],
+            output_dir=str(runs_dir),
+            console_mode="standard",
+            probe_version=False,
+            quiet=True,
+        )
+        assert rc == 0
+        assert close_calls == [1]
+
+        run_dir = _single_run_dir(runs_dir)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["console"]["capture_state"]["status"] == "failed"
+        assert "stderr disk full" in manifest["console"]["capture_state"]["detail"]
+        assert manifest["console"]["stdout"]["captured"] is False
+        assert manifest["console"]["stderr"]["captured"] is False
+
+
+class TestSignalForwarderPlatformBranches:
+    """Behavioral tests for Windows, POSIX killpg fallback, wait4, and non-wait4 branches."""
+
+    @staticmethod
+    def _make_fake_proc(*, terminate_raises: bool = False, wait_interrupts_once: bool = False):
+        class _FakeProc:
+            def __init__(self):
+                self.pid = 4242
+                self.returncode = None
+                self.terminate_calls = 0
+                self._wait_calls = 0
+
+            def poll(self):
+                return self.returncode
+
+            def send_signal(self, _sig):
+                raise AssertionError("send_signal should not be called")
+
+            def terminate(self):
+                self.terminate_calls += 1
+                if terminate_raises:
+                    raise OSError("terminate failed")
+
+            def wait(self):
+                self._wait_calls += 1
+                if wait_interrupts_once and self._wait_calls == 1:
+                    raise KeyboardInterrupt()
+                self.returncode = 0
+                return 0
+
+        return _FakeProc()
+
+    def test_windows_signal_forwarding_uses_terminate_for_sigterm_and_sigbreak(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(signal, "SIGBREAK", 21, raising=False)
+        monkeypatch.setattr(
+            os,
+            "killpg",
+            lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("killpg forbidden on win32")),
+            raising=False,
+        )
+
+        fake = self._make_fake_proc()
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        fwd.attach_process(fake)
+
+        fwd._on_signal(signal.SIGTERM, None)
+        assert fake.terminate_calls == 1
+        fwd._on_signal(21, None)
+        assert fake.terminate_calls == 2
+        fwd._on_signal(signal.SIGINT, None)
+        assert fake.terminate_calls == 2
+
+    def test_windows_signal_forwarding_suppresses_terminate_oserror(self, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(signal, "SIGBREAK", 21, raising=False)
+        monkeypatch.setattr(
+            os,
+            "killpg",
+            lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("killpg forbidden on win32")),
+            raising=False,
+        )
+
+        fake = self._make_fake_proc(terminate_raises=True)
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        fwd.attach_process(fake)
+
+        fwd._on_signal(signal.SIGTERM, None)
+        assert fake.terminate_calls == 1
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group fallback test")
+    def test_posix_killpg_failure_still_delivers_signal_to_child(self, monkeypatch):
+        killpg_calls: List[Any] = []
+
+        def _failing_killpg(pid, sig):
+            killpg_calls.append((pid, int(sig)))
+            raise ProcessLookupError("no such process group")
+
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        proc = fwd.spawn([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            monkeypatch.setattr(os, "killpg", _failing_killpg)
+            fwd._on_signal(signal.SIGTERM, None)
+            assert proc.wait(timeout=10) == -signal.SIGTERM
+            assert len(killpg_calls) == 1
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX wait4 KeyboardInterrupt test")
+    def test_posix_wait4_keyboard_interrupt_forwards_sigint_and_completes(self, monkeypatch):
+        from types import SimpleNamespace
+
+        killpg_calls: List[Any] = []
+        wait4_calls = {"n": 0}
+
+        def _fake_killpg(pid, sig):
+            killpg_calls.append((pid, int(sig)))
+
+        def _fake_wait4(pid, _options):
+            wait4_calls["n"] += 1
+            if wait4_calls["n"] == 1:
+                raise KeyboardInterrupt()
+            return (pid, 0, SimpleNamespace(ru_maxrss=2048, ru_utime=0.25, ru_stime=0.5))
+
+        monkeypatch.setattr(os, "killpg", _fake_killpg)
+        monkeypatch.setattr(os, "wait4", _fake_wait4)
+
+        fake = self._make_fake_proc()
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        fwd.attach_process(fake)
+        res = fwd.wait_child(fake)
+
+        assert res.exit_code == 0
+        assert res.outcome == "completed"
+        assert killpg_calls == [(4242, int(signal.SIGINT))]
+        received = fwd.to_signals_section(exit_code=0)["signals_received"]
+        assert len(received) == 1
+        assert received[0]["signal"] == int(signal.SIGINT)
+        assert received[0]["signal_name"] == "SIGINT"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX wait4 rusage unit test")
+    @pytest.mark.parametrize(
+        ("platform_name", "expected_rss_bytes"),
+        [
+            ("linux", 2048 * 1024),
+            ("darwin", 2048),
+        ],
+    )
+    def test_posix_wait4_rusage_memory_units_and_cpu_time(
+        self, monkeypatch, platform_name, expected_rss_bytes
+    ):
+        from types import SimpleNamespace
+
+        def _fake_wait4(pid, _options):
+            return (pid, 0, SimpleNamespace(ru_maxrss=2048, ru_utime=0.25, ru_stime=0.5))
+
+        monkeypatch.setattr(sys, "platform", platform_name)
+        monkeypatch.setattr(os, "wait4", _fake_wait4)
+
+        fake = self._make_fake_proc()
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        fwd.attach_process(fake)
+        res = fwd.wait_child(fake)
+
+        assert res.exit_code == 0
+        assert res.max_rss_bytes == expected_rss_bytes
+        assert res.cpu_time_seconds == 0.75
+
+    def test_non_wait4_loop_handles_keyboard_interrupt_and_returns_none_rusage(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(sys, "platform", "win32")
+
+        fake = self._make_fake_proc(wait_interrupts_once=True)
+        fwd = ExecSignalForwarder(interactive_tty=False)
+        fwd.attach_process(fake)
+        res = fwd.wait_child(fake)
+
+        assert res.exit_code == 0
+        assert res.max_rss_bytes is None
+        assert res.cpu_time_seconds is None
+        received = fwd.to_signals_section(exit_code=0)["signals_received"]
+        assert len(received) == 1
+        assert received[0]["signal"] == int(signal.SIGINT)
+        assert received[0]["signal_name"] == "SIGINT"

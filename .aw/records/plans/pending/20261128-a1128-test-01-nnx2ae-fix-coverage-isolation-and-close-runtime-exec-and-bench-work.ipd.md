@@ -63,17 +63,17 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
 
 ### Task group 1: Coverage isolation
 
-- [ ] E-01 Give the child `pytest --cov` process its own coverage file and cache directory in `tests/test_import_modes.py`, and add a regression test.
+- [x] E-01 Give the child `pytest --cov` process its own coverage file and cache directory in `tests/test_import_modes.py`, and add a regression test.
   - Depends on: none
   - Change 1: in class `TestSpecProbeAndBackgroundImportLockSafety` (line 1606), add a static method `_cov_child_env(tmp_path)` that starts from `_clean_env()` (line 1610), drops every key starting with `COVERAGE_` or `COV_CORE_`, and then sets `COVERAGE_FILE` to `str(tmp_path / ".coverage.child")`. Dropping the `COVERAGE_` prefix also removes `COVERAGE_PROCESS_START` and `COVERAGE_PROCESS_CONFIG`, which the installed `coverage` startup hook reads. Leave `_clean_env()` unchanged, because nine other call sites in the class use it.
   - Change 2: in `test_pytest_randomly_cov_submodule_collect_clean` (line 1843), pass `env=self._cov_child_env(tmp_path)` and add `"-o", f"cache_dir={tmp_path / '.pytest_cache'}"` to the child command. Keep every existing assertion.
   - Test to add, `test_pytest_cov_child_leaves_parent_coverage_file_untouched`, in the same class: create `parent_dir = tmp_path / "parent"` and `work = tmp_path / "work"` with `mkdir()`, write `b"SENTINEL"` to `parent = parent_dir / ".coverage.parent"`, and set `monkeypatch.setenv("COVERAGE_FILE", str(parent))`. Run the same child command as Change 2 with `--cov=pubrun.config`, `env=self._cov_child_env(work)`, `"-o", f"cache_dir={work / '.pytest_cache'}"`, and `cwd=str(work)`. Assert exit code `0`, `parent.read_bytes() == b"SENTINEL"`, `sorted(p.name for p in parent_dir.iterdir()) == [".coverage.parent"]`, and that `(work / ".pytest_cache").exists()`. Use the same three `importorskip` calls as the existing test. Measured at HEAD with `_clean_env()`, the sentinel became a file starting `b"SQLite format 3"`. With the planned environment, it stayed `b"SENTINEL"`, and the child wrote `.coverage.child` and `.pytest_cache` under its own directory.
   - Expected outcome: the three parametrized cases and the new test pass, and running the file leaves no `.pytest_cache/` in the repository root.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Invocation fallbacks
 
-- [ ] E-02 Add class `TestOrigArgvFallbacksAndInlineEdgeCases` to `tests/test_invocation.py` for `_get_orig_argv` (lines 18 to 78 of `src/pubrun/capture/invocation.py`) and `_extract_inline_code`.
+- [x] E-02 Add class `TestOrigArgvFallbacksAndInlineEdgeCases` to `tests/test_invocation.py` for `_get_orig_argv` (lines 18 to 78 of `src/pubrun/capture/invocation.py`) and `_extract_inline_code`.
   - Depends on: none
   - Setup for every `_get_orig_argv` test: `monkeypatch.delattr(sys, "orig_argv", raising=False)` and `monkeypatch.setattr(sys, "platform", "<name>")`, then call `_get_orig_argv()` directly. Each test runs on every CI OS, because every OS call is replaced by a fake.
   - Linux tests: replace `pubrun.capture.invocation.Path` with a fake class whose `read_bytes()` returns a set value or raises, so the test does not depend on the real `/proc`. Expect `b"python3\x00-c\x00print(1)\x00"` to give `["python3", "-c", "print(1)"]`, and `b""` to give `[]`. Expect `OSError` to give `[]`.
@@ -94,11 +94,11 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - `["python3"]` gives `None`.
     - With `pubrun.capture.redaction.is_secret_key` patched to raise `RuntimeError`, `["python3", "-c", "print(3)"]` gives `"[REDACTED]"`.
   - Expected outcome: every test above passes on Linux, and none needs a `skipif`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: `pubrun exec` exit codes and console fallback
 
-- [ ] E-03 Add class `TestPassthroughAndSpawnFailureExitCodes` to `tests/test_exec_runner.py` for `_passthrough_exec` (`src/pubrun/exec_wrapper/runner.py` lines 526 to 545) and the `run_exec` console-open and spawn-failure branches (lines 865 to 915 and 945 to 953).
+- [x] E-03 Add class `TestPassthroughAndSpawnFailureExitCodes` to `tests/test_exec_runner.py` for `_passthrough_exec` (`src/pubrun/exec_wrapper/runner.py` lines 526 to 545) and the `run_exec` console-open and spawn-failure branches (lines 865 to 915 and 945 to 953).
   - Depends on: none
   - `_passthrough_exec` tests:
     - With the real child `[sys.executable, "-c", "import sys; sys.exit(N)"]`, the function returns `0` for `N=0` and `5` for `N=5`.
@@ -114,11 +114,11 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - The manifest `console` section has `capture_state.status == "failed"`, "disk full" in `capture_state.detail`, and `stdout.captured is False`.
     - `errors.records` contains a record with `section == "console"`, `stage == "startup"`, and `type == "OSError"`.
   - Expected outcome: every test above passes on all CI OSes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Slurm wait helpers
 
-- [ ] E-04 Add class `TestSlurmWaitAndContribute` to `tests/test_bench_command.py` for `_slurm_job_state`, `_slurm_wait_and_contribute`, and `_print_slurm_finish_later` (`src/pubrun/__main__.py` lines 2876 to 2960).
+- [x] E-04 Add class `TestSlurmWaitAndContribute` to `tests/test_bench_command.py` for `_slurm_job_state`, `_slurm_wait_and_contribute`, and `_print_slurm_finish_later` (`src/pubrun/__main__.py` lines 2876 to 2960).
   - Depends on: none
   - `_slurm_job_state` imports `shutil` and `subprocess` inside the function, so patch `shutil.which` and `subprocess.run` on those modules. The fake `run` returns a `subprocess.CompletedProcess` keyed on `argv[0]` and records each command. Cases:
     - `squeue` stdout `"RUNNING\n"` gives `"RUNNING"`, and the recorded `squeue` command contains `"-j"` and the job id.
@@ -145,11 +145,11 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - `contribute=None, no_submit=True` gives `consented=False, no_submit=True`.
   - `_print_slurm_finish_later(target)` writes both lines to stderr.
   - Expected outcome: every test above passes in under one second in total.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 5: `file_read` benchmark workload
 
-- [ ] E-05 Add class `TestFileReadWorkload` to `tests/test_bench_command.py` for `src/pubrun/_bench/workloads/file_read.py`.
+- [x] E-05 Add class `TestFileReadWorkload` to `tests/test_bench_command.py` for `src/pubrun/_bench/workloads/file_read.py`.
   - Depends on: none
   - Setup: `monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))`, so every temporary file and directory the workload makes lands in `tmp_path`. Also `monkeypatch.setenv("PUBRUN_BENCH_FILE_BYTES", "4096")` and `monkeypatch.setenv("PUBRUN_AUTO_START", "false")`. `measure_detail` calls `os.environ.setdefault("PUBRUN_AUTO_START", "false")`; setting the variable through `monkeypatch` first keeps the test self-contained even without relying on `tests/conftest.py::pubrun_state_isolation` to restore `os.environ`. Unset `PUBRUN_BENCH_FILE_MODE` with `monkeypatch.delenv(..., raising=False)` unless a test sets it.
   - Helper tests:
@@ -169,11 +169,11 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
 
   - `main` tests: `main(["--measure-detail"])` with `PUBRUN_BENCH_FILE_MODE=baseline` returns `0` and prints one JSON line whose `mode` is `"baseline"`. `main([])` returns `0`. Both leave `tmp_path` empty.
   - Expected outcome: every test above passes. A probe of the parametrized `measure_detail` design passed 6 of 6 under `-p randomly`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 6: Signal forwarder branches
 
-- [ ] E-06 Add class `TestSignalForwarderPlatformBranches` to `tests/test_exec_runner.py` for `ExecSignalForwarder._forward_signal_to_child` (`src/pubrun/exec_wrapper/signals.py` lines 129 to 175) and `wait_child` (lines 264 to 341).
+- [x] E-06 Add class `TestSignalForwarderPlatformBranches` to `tests/test_exec_runner.py` for `ExecSignalForwarder._forward_signal_to_child` (`src/pubrun/exec_wrapper/signals.py` lines 129 to 175) and `wait_child` (lines 264 to 341).
   - Depends on: none
   - Every fake process has `pid = 4242`, `returncode = None`, and a `poll()` that returns `None`. Pending plans `4bmoz0` E-01 and `561xy8` replace the `poll()` check with a `returncode` check, and the fakes work with both.
   - Windows branch, on every OS:
@@ -194,11 +194,11 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - Setup: patch `sys.platform` to `"win32"`. The fake's `wait()` raises `KeyboardInterrupt` once, then sets `returncode = 0` and returns `0`.
     - Expected: `exit_code == 0`, `max_rss_bytes is None`, `cpu_time_seconds is None`, and one `SIGINT` entry in `signals_received`.
   - Expected outcome: every test above passes. The POSIX-only tests are reported as skipped on Windows.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 7: Combined random-order run
 
-- [ ] E-07 Run the four edited files together under random order with coverage of the five target modules.
+- [x] E-07 Run the four edited files together under random order with coverage of the five target modules.
   - Depends on: E-01, E-02, E-03, E-04, E-05, E-06
   - Command: `COVERAGE_FILE=/tmp/.coverage_nnx2ae python -m pytest tests/test_import_modes.py tests/test_invocation.py tests/test_exec_runner.py tests/test_bench_command.py -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae --cov=pubrun.capture.invocation --cov=pubrun.exec_wrapper.runner --cov=pubrun.exec_wrapper.signals --cov=pubrun.__main__ --cov=pubrun._bench.workloads.file_read --cov-report=term-missing`.
   - Expected outcome: exit code `0` with zero failures. New tests patch `sys.platform`, `tempfile.tempdir`, and `os` functions, so this run is the check that none of them leaks into another test. In the `term-missing` table:
@@ -208,7 +208,7 @@ Rules for every new test: use `monkeypatch` for every patch and environment chan
     - In `signals.py`, no line of the `win32` branch of `_forward_signal_to_child`, of either `except KeyboardInterrupt` block in `wait_child`, or of the `darwin` memory-unit branch is listed as missing.
     - In `__main__.py`, no line of `_slurm_wait_and_contribute` or `_print_slurm_finish_later`, and no `squeue` or non-exception `sacct` branch in `_slurm_job_state`, is listed as missing.
     - This run covers four test files, not the whole suite, so its percentages for `runner.py`, `signals.py`, and `__main__.py` are not comparable with the full-suite baseline under Project conventions and are not a pass criterion.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -288,40 +288,264 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `git diff tests/test_import_modes.py` hunks for `_cov_child_env`, the changed child command, and the new test. Paste `python -m pytest tests/test_import_modes.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k "cov_submodule_collect_clean or parent_coverage_file_untouched"` output with exit code `0`, showing all four tests passing by name. For the repository-root `.pytest_cache`: if it exists before the command, paste `ls -la --time-style=full-iso .pytest_cache` before and after, showing no new entry and unchanged times; if it does not exist, paste `ls -d .pytest_cache` after the command, showing that it still does not exist.
   - Observed evidence:
-  - Result: pending
+    - `git diff tests/test_import_modes.py`:
+      ```diff
+      @@ -1618,6 +1618,16 @@ class TestSpecProbeAndBackgroundImportLockSafety:
+               env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
+               return env
 
-- [ ] V-02 validates E-02
+      +    @staticmethod
+      +    def _cov_child_env(tmp_path):
+      +        env = {
+      +            k: v
+      +            for k, v in TestSpecProbeAndBackgroundImportLockSafety._clean_env().items()
+      +            if not (k.startswith("COVERAGE_") or k.startswith("COV_CORE_"))
+      +        }
+      +        env["COVERAGE_FILE"] = str(tmp_path / ".coverage.child")
+      +        return env
+      +
+           @pytest.mark.parametrize(
+               ("target", "package"),
+               [
+      @@ -1855,6 +1865,8 @@ print(json.dumps({{"active": active}}))
+                       "-p",
+                       "randomly",
+                       f"--cov={cov_target}",
+      +                "-o",
+      +                f"cache_dir={tmp_path / '.pytest_cache'}",
+                       "-q",
+                       "--collect-only",
+                       str(test_file),
+      @@ -1863,7 +1875,7 @@ print(json.dumps({{"active": active}}))
+                   text=True,
+                   timeout=60,
+                   cwd=str(tmp_path),
+      -            env=self._clean_env(),
+      +            env=self._cov_child_env(tmp_path),
+               )
+               assert result.returncode == 0, (
+                   f"stdout: {result.stdout}\nstderr: {result.stderr}"
+      @@ -1872,6 +1884,50 @@ print(json.dumps({{"active": active}}))
+               assert "Exception in thread pubrun-hw" not in result.stderr
+               assert not (tmp_path / "runs").exists()
+
+      +    def test_pytest_cov_child_leaves_parent_coverage_file_untouched(
+      +        self, tmp_path, monkeypatch
+      +    ):
+      +        pytest.importorskip("pytest_cov")
+      +        pytest.importorskip("coverage")
+      +        pytest.importorskip("pytest_randomly")
+      +
+      +        parent_dir = tmp_path / "parent"
+      +        work = tmp_path / "work"
+      +        parent_dir.mkdir()
+      +        work.mkdir()
+      +        parent = parent_dir / ".coverage.parent"
+      +        parent.write_bytes(b"SENTINEL")
+      +        monkeypatch.setenv("COVERAGE_FILE", str(parent))
+      +
+      +        repo_root = pathlib.Path(__file__).resolve().parents[1]
+      +        test_file = repo_root / "tests" / "test_api.py"
+      +        result = subprocess.run(
+      +            [
+      +                PYTHON,
+      +                "-m",
+      +                "pytest",
+      +                "-p",
+      +                "randomly",
+      +                "--cov=pubrun.config",
+      +                "-o",
+      +                f"cache_dir={work / '.pytest_cache'}",
+      +                "-q",
+      +                "--collect-only",
+      +                str(test_file),
+      +            ],
+      +            capture_output=True,
+      +            text=True,
+      +            timeout=60,
+      +            cwd=str(work),
+      +            env=self._cov_child_env(work),
+      +        )
+      +        assert result.returncode == 0, (
+      +            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+      +        )
+      +        assert parent.read_bytes() == b"SENTINEL"
+      +        assert sorted(p.name for p in parent_dir.iterdir()) == [".coverage.parent"]
+      +        assert (work / ".pytest_cache").exists()
+      ```
+    - `python -m pytest tests/test_import_modes.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k "cov_submodule_collect_clean or parent_coverage_file_untouched"` (exit 0, `--randomly-seed=2077123657`):
+      ```text
+      collected 126 items / 122 deselected / 4 selected
+
+      tests/test_import_modes.py::TestSpecProbeAndBackgroundImportLockSafety::test_pytest_cov_child_leaves_parent_coverage_file_untouched PASSED [ 25%]
+      tests/test_import_modes.py::TestSpecProbeAndBackgroundImportLockSafety::test_pytest_randomly_cov_submodule_collect_clean[pubrun.config] PASSED [ 50%]
+      tests/test_import_modes.py::TestSpecProbeAndBackgroundImportLockSafety::test_pytest_randomly_cov_submodule_collect_clean[pubrun.capture.subprocesses] PASSED [ 75%]
+      tests/test_import_modes.py::TestSpecProbeAndBackgroundImportLockSafety::test_pytest_randomly_cov_submodule_collect_clean[pubrun.tracker] PASSED [100%]
+
+      ====================== 4 passed, 122 deselected in 2.79s =======================
+      ```
+    - Repository-root `.pytest_cache` did not exist before the command; `ls -d .pytest_cache` after the command:
+      ```text
+      ls: cannot access '.pytest_cache': No such file or directory
+      ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Paste `python -m pytest tests/test_invocation.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestOrigArgvFallbacksAndInlineEdgeCases` output with exit code `0`, showing each Linux, Windows, macOS, and `_extract_inline_code` test passing by name, with none skipped.
   - Observed evidence:
-  - Result: pending
+    - `python -m pytest tests/test_invocation.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestOrigArgvFallbacksAndInlineEdgeCases` (exit 0, `--randomly-seed=3158835520`):
+      ```text
+      collected 44 items / 31 deselected / 13 selected
 
-- [ ] V-03 validates E-03
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_windows_indexing_error_still_frees_buffer PASSED [  7%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_darwin_nsgetargv_parsed PASSED [ 15%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_linux_proc_cmdline_parsed PASSED [ 23%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_linux_proc_cmdline_empty_returns_empty PASSED [ 30%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_windows_command_line_parsed_and_freed PASSED [ 38%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_extract_inline_code_edge_cases[orig_argv2-None] PASSED [ 46%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_extract_inline_code_redaction_error_fails_closed PASSED [ 53%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_extract_inline_code_edge_cases[orig_argv1-print(2)] PASSED [ 61%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_extract_inline_code_edge_cases[orig_argv0-print(1)] PASSED [ 69%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_linux_proc_cmdline_oserror_returns_empty PASSED [ 76%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_extract_inline_code_edge_cases[orig_argv3-None] PASSED [ 84%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_windows_null_command_line_skips_local_free PASSED [ 92%]
+      tests/test_invocation.py::TestOrigArgvFallbacksAndInlineEdgeCases::test_darwin_cdll_oserror_returns_empty PASSED [100%]
+
+      ====================== 13 passed, 31 deselected in 0.16s =======================
+      ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste `python -m pytest tests/test_exec_runner.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestPassthroughAndSpawnFailureExitCodes` output with exit code `0`, showing the `_passthrough_exec` success and failure tests, the `run_exec` spawn-failure tests, and the console-open test passing by name.
   - Observed evidence:
-  - Result: pending
+    - `python -m pytest tests/test_exec_runner.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestPassthroughAndSpawnFailureExitCodes` (exit 0, `--randomly-seed=921166391`):
+      ```text
+      collected 52 items / 42 deselected / 10 selected
 
-- [ ] V-04 validates E-04
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_run_exec_console_stdout_open_failure_degrades_gracefully PASSED [ 10%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_passthrough_exec_spawn_failures[exc2-126-failed to execute] PASSED [ 20%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_run_exec_spawn_failures[exc1-127-executable not found] PASSED [ 30%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_run_exec_console_stderr_open_failure_closes_stdout_log PASSED [ 40%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_run_exec_spawn_failures[exc2-126-failed to execute] PASSED [ 50%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_passthrough_exec_spawn_failures[exc1-127-executable not found] PASSED [ 60%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_passthrough_exec_spawn_failures[exc0-126-permission denied executing] PASSED [ 70%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_passthrough_exec_propagates_exit_code_and_restores_sigint[0] PASSED [ 80%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_run_exec_spawn_failures[exc0-126-permission denied executing] PASSED [ 90%]
+      tests/test_exec_runner.py::TestPassthroughAndSpawnFailureExitCodes::test_passthrough_exec_propagates_exit_code_and_restores_sigint[5] PASSED [100%]
+
+      ====================== 10 passed, 42 deselected in 0.57s =======================
+      ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Paste `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestSlurmWaitAndContribute` output with exit code `0`, showing each `_slurm_job_state` case, each `_slurm_wait_and_contribute` exit path, each flag case, and the `_print_slurm_finish_later` test passing by name, with a total time under one second.
   - Observed evidence:
-  - Result: pending
+    - `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestSlurmWaitAndContribute` (exit 0, `--randomly-seed=1807878230`, 0.40s < 1s):
+      ```text
+      collected 139 items / 116 deselected / 23 selected
 
-- [ ] V-05 validates E-05
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_none_when_sacct_exits_nonzero PASSED [  4%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_failed_states[CANCELLED by 1000] PASSED [  8%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_squeue_running PASSED [ 13%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_empty_squeue_uses_sacct_completed PASSED [ 17%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_completed_without_file_reports_error PASSED [ 21%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_zero_timeout_prints_no_timeout PASSED [ 26%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_non_terminal_states_return_running[COMPLETED\nRUNNING] PASSED [ 30%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_failed_states[TIMEOUT] PASSED [ 34%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_non_terminal_states_return_running[PENDING] PASSED [ 39%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_failed_states[COMPLETED\nFAILED] PASSED [ 43%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_print_slurm_finish_later_writes_both_lines_to_stderr PASSED [ 47%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_none_when_no_tools_on_path PASSED [ 52%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_passes_consent_and_no_submit_flags[False-False-False-True] PASSED [ 56%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_failed_states[OUT_OF_MEMORY] PASSED [ 60%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_passes_consent_and_no_submit_flags[True-False-True-False] PASSED [ 65%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_none_when_squeue_times_out_and_no_sacct PASSED [ 69%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_polls_then_contributes PASSED [ 73%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_failed_job_skips_sleep_and_contribute PASSED [ 78%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_passes_consent_and_no_submit_flags[None-True-False-True] PASSED [ 82%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_times_out_after_budget PASSED [ 86%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_slurm_job_state_sacct_failed_states[FAILED] PASSED [ 91%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_keyboard_interrupt_exits_cleanly PASSED [ 95%]
+      tests/test_bench_command.py::TestSlurmWaitAndContribute::test_wait_and_contribute_unknown_state_succeeds_once_file_appears PASSED [100%]
+
+      ====================== 23 passed, 116 deselected in 0.40s ======================
+      ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Paste `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestFileReadWorkload` output with exit code `0`, showing the helper tests, all six `measure_detail` modes, and the `main` tests passing by name.
   - Observed evidence:
-  - Result: pending
+    - `python -m pytest tests/test_bench_command.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestFileReadWorkload` (exit 0, `--randomly-seed=4181835214`):
+      ```text
+      collected 139 items / 126 deselected / 13 selected
 
-- [ ] V-06 validates E-06
+      tests/test_bench_command.py::TestFileReadWorkload::test_mode_rejects_unknown_value PASSED [  7%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_level_for_maps_every_mode PASSED [ 15%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_main_measure_detail_prints_json_and_cleans_up PASSED [ 23%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_size_parses_invalid_and_non_positive_values[0-1] PASSED [ 30%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_measure_detail_all_modes[open-hash-stream] PASSED [ 38%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_measure_detail_all_modes[register-stat] PASSED [ 46%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_size_parses_invalid_and_non_positive_values[-5-1] PASSED [ 53%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_measure_detail_all_modes[open-hash-fallback] PASSED [ 61%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_main_default_work_returns_zero_and_cleans_up PASSED [ 69%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_size_parses_invalid_and_non_positive_values[abc-8388608] PASSED [ 76%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_measure_detail_all_modes[register-hash] PASSED [ 84%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_measure_detail_all_modes[baseline] PASSED [ 92%]
+      tests/test_bench_command.py::TestFileReadWorkload::test_measure_detail_all_modes[open-stat] PASSED [100%]
+
+      ====================== 13 passed, 126 deselected in 0.85s ======================
+      ```
+  - Result: pass
+
+- [x] V-06 validates E-06
   - Required evidence: Paste `python -m pytest tests/test_exec_runner.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestSignalForwarderPlatformBranches` output with exit code `0`, showing the Windows, `os.killpg` failure, Ctrl+C during `os.wait4`, memory-unit, and non-`wait4` tests passing by name. On Linux, none is skipped.
   - Observed evidence:
-  - Result: pending
+    - `python -m pytest tests/test_exec_runner.py -v -p randomly -o cache_dir=/tmp/pytest_cache_nnx2ae -k TestSignalForwarderPlatformBranches` (exit 0, `--randomly-seed=855425105`, 0 skipped on Linux):
+      ```text
+      collected 52 items / 45 deselected / 7 selected
 
-- [ ] V-07 validates E-07
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_non_wait4_loop_handles_keyboard_interrupt_and_returns_none_rusage PASSED [ 14%]
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_windows_signal_forwarding_suppresses_terminate_oserror PASSED [ 28%]
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_windows_signal_forwarding_uses_terminate_for_sigterm_and_sigbreak PASSED [ 42%]
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_posix_wait4_keyboard_interrupt_forwards_sigint_and_completes PASSED [ 57%]
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_posix_wait4_rusage_memory_units_and_cpu_time[linux-2097152] PASSED [ 71%]
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_posix_wait4_rusage_memory_units_and_cpu_time[darwin-2048] PASSED [ 85%]
+      tests/test_exec_runner.py::TestSignalForwarderPlatformBranches::test_posix_killpg_failure_still_delivers_signal_to_child PASSED [100%]
+
+      ======================= 7 passed, 45 deselected in 0.11s =======================
+      ```
+  - Result: pass
+
+- [x] V-07 validates E-07
   - Required evidence: Paste the summary line and the `term-missing` rows for the five target modules from the E-07 command, with exit code `0`. For each line-range condition in the E-07 expected outcome, name the function or block and its line range in the executed tree, and show that no pasted missing range overlaps it. Show that `file_read.py` is above `80%`.
   - Observed evidence:
-  - Result: pending
+    - E-07 combined random-order coverage command (`--randomly-seed=3688252859`, exit 0):
+      ```text
+      Name                                       Stmts   Miss  Cover   Missing
+      ------------------------------------------------------------------------
+      src/pubrun/__main__.py                      3391   2913    14%   29, 34-41, 46-49, 65-71, 76-118, 123-132, 137, 144-156, 161-178, 186-203, 209-215, 220-226, 243-311, 316-325, 349-431, 460-570, 582-584, 595-650, 674-915, 920-923, 933-961, 966-976, 981-992, 1023-1212, 1233-1295, 1307-1330, 1347-1525, 1541-1888, 1901-1997, 2002-2007, 2018-2050, 2060-2064, 2069-2089, 2100-2142, 2169-2506, 2537-2555, 2562-2569, 2584-2596, 2716-2719, 2733-2734, 2737-2741, 2748-2750, 2887-2890, 2893-2895, 2902-2909, 2918-2919, 2934-2935, 2937, 2942-2943, 2946, 2950-2956, 2962-2966, 2972-2975, 2982, 3020, 3025-3026, 3033-3045, 3060-3082, 3129-3130, 3202-3203, 3205-3206, 3208-3209, 3211-3212, 3219-3220, 3229, 3257, 3262-3263, 3266, 3270, 3279-3281, 3288, 3290, 3292, 3294, 3304-3305, 3319, 3338-3340, 3343-3344, 3348-3349, 3353-3356, 3358, 3364-3367, 3387, 3391, 3393, 3403-3404, 3415, 3419-3431, 3436-3440, 3452-3566, 3587-3808, 3830-4169, 4186-4204, 4209-4216, 4237-4428, 4456-4755, 4764-4812, 4817-4899, 4904-4917, 4922-4953, 4958-4972, 4977-5025, 5030-5072, 5079-5093, 5103-5128, 5137-5148, 5153-6594
+      src/pubrun/_bench/workloads/file_read.py     129      6    95%   130-131, 144-145, 204-205
+      src/pubrun/capture/invocation.py             317     26    92%   101-102, 150, 153-154, 163, 168-169, 272-273, 355, 415-416, 419-420, 430, 432-438, 477-483
+      src/pubrun/exec_wrapper/runner.py            731    148    80%   67, 69-72, 110-111, 126-127, 132, 135-139, 150-151, 163-164, 172-179, 187-188, 198, 200-201, 206-207, 211-212, 348, 353-354, 417-419, 429, 435-436, 441-445, 539, 577-580, 616-622, 637-638, 644, 647, 653, 656, 667, 689-690, 692-695, 703-710, 720-721, 723-726, 730-736, 824-826, 855-856, 899-901, 941-943, 955-956, 968-969, 1092-1093, 1119-1124, 1142-1143, 1156-1157, 1191-1192, 1195-1201, 1206-1207, 1214-1215, 1218-1219, 1225-1226, 1238-1239, 1246-1247, 1258-1260, 1271, 1307, 1312-1313, 1320-1321
+      src/pubrun/exec_wrapper/signals.py           220     20    91%   58, 71-72, 111-112, 115, 157-158, 179-180, 185-186, 212, 217, 222-223, 231-232, 270, 311
+      ------------------------------------------------------------------------
+      TOTAL                                       4788   3113    35%
+      ======================= 361 passed in 166.34s (0:02:46) ========================
+      ```
+    - Line-range verification against the executed tree:
+      - `src/pubrun/capture/invocation.py`: `_get_orig_argv` body spans lines 20 to 78; first missing line is 101 (zero overlap).
+      - `src/pubrun/_bench/workloads/file_read.py`: coverage is `95%` (above the `80%` requirement).
+      - `src/pubrun/exec_wrapper/runner.py`: `_passthrough_exec` spans lines 543 to 562 (adjacent missing lines are 539 and 577-580, zero overlap); console-open `except OSError` block spans lines 1005 to 1022 and the three spawn `except` blocks in `run_exec` span lines 1046 to 1057 (adjacent missing lines are 968-969 and 1092-1093, zero overlap).
+      - `src/pubrun/exec_wrapper/signals.py`: `win32` branch of `_forward_signal_to_child` spans lines 139 to 147 (adjacent missing lines are 115 and 157-158, zero overlap); first `except KeyboardInterrupt` block in `wait_child` spans lines 293 to 298, `darwin` memory-unit branch spans lines 320 to 323, and second `except KeyboardInterrupt` block spans lines 340 to 344 (adjacent missing lines are 270 and 311, zero overlap).
+      - `src/pubrun/__main__.py`: `_slurm_job_state` spans lines 3096 to 3131 (`squeue` branch 3106 to 3113 and non-exception `sacct` branch 3115 to 3128; only `sacct`'s `except Exception` at 3129-3130 is listed as missing), `_slurm_wait_and_contribute` spans lines 3134 to 3174, and `_print_slurm_finish_later` spans lines 3177 to 3180 (adjacent missing lines are 3060-3082, 3129-3130, and 3202-3203, zero overlap with any required block).
+    - Full test suite via `aw suite` (exit 0):
+      ```text
+      ================= 3900 passed, 1 skipped in 187.83s (0:03:07) ==================
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 
