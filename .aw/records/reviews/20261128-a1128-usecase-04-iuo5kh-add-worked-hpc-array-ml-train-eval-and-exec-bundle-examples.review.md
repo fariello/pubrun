@@ -3,7 +3,7 @@
 - Subject-Id: iuo5kh
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon)
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -101,5 +101,85 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. E-04 was split (`- Highest E allocated:` advanced to 05, V-05 written), two Scope-Paths were added, and E-01 to E-03 were rewritten, so another pass was required. I re-read the revised plan against R1 to R4 and R7, confirmed each V-item maps to exactly one E-item, re-ran the whole-word identity check on the prototype archive (no hit), and ran `aw ipd lint --phase review-finalize`, which reports clean. No further finding.
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-usecase-04-iuo5kh-add-worked-hpc-array-ml-train-eval-and-exec-bundle-examples.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and Section 11.1 code-citation rules. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, 0 findings) before revision. Writing fixes: expanded HPC, ML, CLI, and UTF-8 on first use (requirement 1), aligned the Mermaid flowchart nodes (`A4`, `C2`, `C4`) with the updated E-01 and E-03 steps (requirement 12(d)-(e)), and kept all structural markers intact.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Goal, Rule 4, E-03 Step 7 | Unexpanded acronyms HPC, ML, CLI, UTF-8 | Expanded on first use | Requirement 1 (PR-204) |
+| Goal, Mermaid diagram, E-01 Step 4, Proposed changes, V-01 | Called `--job` an array rollup and omitted plain `status --json` | Explicitly checks both `status --json` (`array_groups` rollup) and `status --json --job` (per-task drill-down) | Accuracy (PR-201) |
+| E-03 Step 7, Proposed changes | Unconditional `getpass.getuser()`/`socket.gethostname()` raw-text check | Container-safe `try/except`, skips degenerate tokens, checks bundled manifest identity fields and JSON string values | Accuracy and portability (PR-202) |
+| E-04, E-05, V-05 | Hardcoded `16 passed` as the V-05 bar | Re-derived bar from `examples/[0-9]*.py` with 16 noted as authoring-time context | Rubric G re-derivation rule (PR-203) |
+| V-04 | GNU-only `grep -nP` dash check | Portable Python one-liner dash check | Portability (PR-204) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| None | - | No unresolved proofreading ambiguity remains after Round 2 revisions. | None | None | very strong |
+
+### Step T
+
+1. No. The plan adds three example scripts and updates documentation; no spec, CLI option, output format, or configuration key changes.
+2. Yes, in part. E-03 verifies share-safety redaction of a runtime dummy secret, username, and hostname, and committed scripts must not trip `gitleaks` or `check-local-leaks`.
+3. No. Five execution items across two task groups covering three new example scripts, three documentation files, and one existing smoke test file.
+4. Yes. `- Scope-Paths:` lists all seven files accurately.
+5. Yes. Because `examples/verify_all.py` executes every example in one shared temporary directory and `tests/test_examples_smoke.py` runs across three operating systems and Python 3.8 to 3.14, a leaked config file, ambiguous run selector, or brittle identity check can break unrelated examples or CI.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: every cited file, command, symbol, and JSON key against the current checkout: `tests/test_examples_smoke.py::test_example_runs_and_creates_manifest`, `examples/verify_all.py::main`, `examples/` listing (`00`..`12`, 13 scripts), `README.md` lines 49-60 (`"no dedicated worked example yet"`, ``00_*` through `12_*``), `docs/research-use.md` line 45 (`"all 13 numbered scripts"`), `CHANGELOG.md` (`## [Unreleased]` > `### Documentation`), `src/pubrun/core.py::tracked_run` (`run_dir` property), `src/pubrun/core.py::diff`, `src/pubrun/core.py::report` (writes `{name}.json` in `run.run_dir`), `src/pubrun/tracker.py` (`self.run_dir` path creation), `src/pubrun/report/utils.py::_is_meta_ref_allowed`, `src/pubrun/report/diagnostics.py` (`parent_metadata` in `show --json`), `src/pubrun/analysis/regression.py::diff_phase_timings` (`phases[].name`), `src/pubrun/resources/default.toml` (`[diff].ignore_standard`, `[capture.environment].mode = "filtered"`, `[redaction]`), `src/pubrun/bundle/export.py` (`BundleExportResult.to_dict`, `BundleVerifyResult.to_dict`), `src/pubrun/bundle/share_safety.py` (`_DEGENERATE_IDENTITY_LOWER`, `_is_valid_identity_token`, `_matches_identity_needles`, `_is_scrub_skip_key`, `try/except` around `getpass.getuser()` and `socket.gethostname()`), `tests/test_slurm_grouping.py` (`--job` omits `array_groups`), and orchestrator `vyqd2t`.
+
+### Step R2
+
+- Checked: E/V bijection (5 E-items to 5 V-items), scope fence, dependencies, runtime-demonstration reachability, re-derivation convention, and execution contract. Found that Goal/Proposed changes claimed E-01 shows the `pubrun status` array rollup while E-01 Step 4 only ran `--job` (which omits `array_groups`), and Step 5 did not specify resolving `<task 0 run_dir>` to an absolute path when `cwd` is `hpc_project/` (PR-201). Found that E-05 and V-05 hardcoded `"16 passed"` as a V-item bar instead of re-deriving from `examples/[0-9]*.py` at execution time (PR-203). All five V-items are reachable via the scripts and harnesses created/invoked by E-01 through E-05.
+
+### Step R3
+
+- Checked: secret and identity handling in E-03. Confirmed `OPENAI_API_KEY` matches `DEFAULT_SECRET_REGEX` and is redacted under default `[capture.environment].mode = "filtered"`. Found that E-03 Step 7 called `getpass.getuser()`/`socket.gethostname()` without `try/except` and scanned raw JSON text without excluding `_DEGENERATE_IDENTITY_LOWER` (`"unknown"`, `"localhost"`, `"local"`) or JSON schema keys (such as `"user"`, `"host"`, `"run"`), which can cause false failures in containers or on machines with common usernames/hostnames (PR-202).
+
+### Step R4
+
+- Checked: engineering rubric (A, C, D, E, F), portability, idempotency, right-sizing, and doc sync. Found GNU-only `grep -nP` in V-04, missing `--force` for idempotent re-runs of `exec_demo/bundle.zip` in E-03 Step 5, and missing `p["name"]` key detail in E-02 Step 5 (PR-204). Each E-item is one focused, single-pass concern; no split is needed.
+
+### Step R7
+
+- Checked: consistency with orchestrator `vyqd2t` and sibling children `ll3flk`, `1vjfcg`, and `ogpfbh` in Set `a1128-usecase`. Confirmed that Round 1 deferred finding PR-014 is already resolved on disk: `vyqd2t` `- Scope-Paths:` now includes `docs/research-use.md` and `CHANGELOG.md`.
+
+### Step S5
+
+- Checked: open questions (none in the plan), Round 2 findings, and reversibility. All four Round 2 findings were fixed in place with Low Remediation Risk; every decision is reversible (`Reversible: yes`). Round 1 deferred PR-014 is already resolved in `vyqd2t`. No finding remains `OPEN` or `DEFERRED`, and no human question is needed.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | MEDIUM | IN-SCOPE | R1 / R2 E-01 rollup vs drill-down | `iuo5kh` Goal, E-01 Steps 4-5, Proposed changes; `tests/test_slurm_grouping.py:334-338`; `rnh8y4` R-06 (`--job` omits `array_groups`) | Goal and Proposed changes claimed E-01 shows the `pubrun status` array rollup, but E-01 Step 4 only ran `status --json --job <id>` (ungrouped drill-down, which omits `array_groups`). Step 5 also ran `pubrun show <task 0 run_dir>` from `cwd=hpc_project/` without requiring an absolute path. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01 Step 4 (plus Goal, diagram, Proposed changes, and V-01) to check both `status --json` (`array_groups` rollup) and `status --json --job` (per-task drill-down), and Step 5 to pass `str(Path(task0_run_dir).resolve())`. Recommendation strength: strong. |
+| PR-202 | MEDIUM | IN-SCOPE | R3 / R4 E-03 identity check safety | `iuo5kh` E-03 Step 7; `src/pubrun/bundle/share_safety.py:595,753-760,932-945,617-627` (`_DEGENERATE_IDENTITY_LOWER`, `_is_valid_identity_token`, `_is_scrub_skip_key`) | E-03 Step 7 called `getpass.getuser()`/`socket.gethostname()` without `try/except` and scanned raw JSON text without skipping degenerate tokens (`unknown`, `localhost`, `local`) or JSON keys (`user`, `host`, `run`), risking false failures in containers or on common usernames/hostnames. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-03 Step 7 (and Proposed changes) to wrap identity lookups in `try/except Exception`, skip tokens `< 3` chars or in `{"unknown", "localhost", "local"}`, verify bundled `manifest.json` identity fields are redacted, and scan JSON string values (not keys) plus non-JSON text. Recommendation strength: strong. |
+| PR-203 | MEDIUM | IN-SCOPE | R2 re-derivation convention | `iuo5kh` E-05 & V-05 (`16 passed`); `.aw/system/workflows/plan-review/steps/r2-executability.md:65` (collected test counts cannot serve as a V-item bar) | E-05 and V-05 hardcoded `16 passed` as the pass bar for the glob-driven `tests/test_examples_smoke.py`, violating Rubric G's re-derivation rule. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Rewrote E-05 and V-05 to require zero failures and zero skips across every script collected from `examples/[0-9]*.py` at execution time, explicitly naming the three new scripts (with 16 as authoring-time context). Recommendation strength: strong. |
+| PR-204 | LOW | IN-SCOPE | P / R2 / R4 writing and portability | `iuo5kh` Goal, Rule 4, E-02 Step 5, E-03 Step 5, V-04 (`grep -nP`); `src/pubrun/analysis/regression.py:373` (`phases[].name`) | Acronyms HPC, ML, CLI, and UTF-8 were unexpanded on first use; V-04 used GNU-only `grep -nP`; E-02 Step 5 omitted the `"name"` key on `phases` entries; E-03 Step 5 omitted `--force` for idempotent re-runs of `exec_demo/bundle.zip`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Expanded acronyms on first use, replaced `grep -nP` in V-04 with a portable Python one-liner, specified `p["name"]` in E-02 Step 5, and added `--force` in E-03 Step 5. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-201 | Should E-01 check both `status --json` (rollup) and `status --json --job` (drill-down)? | Yes; check both commands | Check only `--job` and drop "array rollup" from Goal | Goal explicitly targets array rollup; `rnh8y4` R-06 specifies `array_groups` is emitted only without `--job` | yes |
+| D-202 | How should E-03 Step 7 check username/hostname redaction without container/key false positives? | Wrap lookups in `try/except`, skip `< 3` chars and `_DEGENERATE_IDENTITY_LOWER`, verify bundled manifest identity fields, and scan JSON string values | Raw-text whole-word scan on all members | `src/pubrun/bundle/share_safety.py` lines 595, 753-760, 932-945 | yes |
+| D-203 | How should V-05 express the smoke-test pass bar? | Require all collected `examples/[0-9]*.py` scripts to pass with zero failures/skips, naming the 3 new scripts (16 noted as context) | Hardcode `16 passed` | `.aw/system/workflows/plan-review/steps/r2-executability.md:65` | yes |
+
+### Step S6
+
+- Checked: whether Round 2 edits require another pass. No `E-*` or `V-*` item was added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. I re-read the entire revised plan (lines 1-242) across Goal, Mermaid diagram, Rules 1-8, E-01..E-05, Proposed changes, Scope check, Spec / documentation sync, V-01..V-05, and the execution gate. The sweep caught one stale phrase in Proposed changes item 3 (still describing raw username/hostname absence without `--force` or non-degenerate qualification), which was reconciled in place. No further findings.
 
 AW-REVIEW: DONE

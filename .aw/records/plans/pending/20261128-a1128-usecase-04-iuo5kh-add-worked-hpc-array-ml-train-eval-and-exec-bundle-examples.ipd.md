@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, README.md, docs/research-use.md, CHANGELOG.md, tests/test_examples_smoke.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: low
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-014 (13 fixed, 1 deferred: PR-014, orchestrator `vyqd2t` Scope-Paths lacks the two added doc paths); split E-04 into E-04 (README and docs) and E-05 (smoke test and harness run); review record `.aw/records/reviews/20261128-a1128-usecase-04-iuo5kh-add-worked-hpc-array-ml-train-eval-and-exec-bundle-examples.review.md`.
 - 2026-11-28 draft (Antigravity): created.
@@ -29,8 +31,8 @@
 
 Add three worked examples to `examples/`. Each example is a self-contained Python script that runs offline with only the Python standard library and `pubrun`. Each one closes a gap that `README.md` names today:
 
-1. `examples/13_hpc_array_meta_ref.py`: a simulated Slurm job array. One parent snapshot (`pubrun meta`) is shared by three array tasks through `PUBRUN_META_REF`. The script then shows the array rollup in `pubrun status`, parent hydration in `pubrun show`, and a task-to-task `pubrun diff`.
-2. `examples/14_ml_train_eval.py`: a pure-Python training and evaluation workflow. A baseline run and a tuned run each use phases, hyperparameter and metric annotations, an evaluation report, and a registered model output. The script then compares the two runs with `pubrun diff`.
+1. `examples/13_hpc_array_meta_ref.py`: a simulated High-Performance Computing (HPC) Slurm job array. One parent snapshot (`pubrun meta`) is shared by three array tasks through `PUBRUN_META_REF`. The script then shows both the array rollup (`pubrun status --json`) and per-task drill-down (`pubrun status --json --job`), parent hydration in `pubrun show`, and a task-to-task `pubrun diff`.
+2. `examples/14_ml_train_eval.py`: a pure-Python Machine Learning (ML) training and evaluation workflow. A baseline run and a tuned run each use phases, hyperparameter and metric annotations, an evaluation report, and a registered model output. The script then compares the two runs with `pubrun diff`.
 3. `examples/15_exec_and_bundle.py`: a pipeline step that is not Python code from pubrun's point of view, wrapped with `pubrun exec` and explicit input, output, and label. The script then exports a share-safe bundle with `pubrun bundle`, checks it with `pubrun bundle --verify`, and confirms that a dummy secret environment variable does not appear in the bundle.
 
 `README.md`, `docs/research-use.md`, and `CHANGELOG.md` then point to the new examples. The existing example harnesses (`tests/test_examples_smoke.py` and `examples/verify_all.py`) find the new scripts automatically and must pass.
@@ -46,7 +48,7 @@ flowchart TD
     subgraph E01["E-01 examples/13_hpc_array_meta_ref.py"]
         A1["Write hpc_project/.pubrun.toml with meta_ref_allowed_dirs"] --> A2["pubrun meta --basic --out hpc_project/meta.json"]
         A2 --> A3["3 child processes: SLURM_ARRAY_* and PUBRUN_META_REF set"]
-        A3 --> A4["pubrun status --json --job ID: 3 runs, array_task_id 0..2"]
+        A3 --> A4["pubrun status --json (array_groups rollup) and --job ID (tasks 0..2)"]
         A4 --> A5["pubrun show --json from hpc_project/: parent_metadata hydrated"]
         A5 --> A6["pubrun diff --json: scheduler.array_task_id differs"]
     end
@@ -55,9 +57,9 @@ flowchart TD
         B2["tuned run: same steps, other learning rate"] --> B3
     end
     subgraph E03["E-03 examples/15_exec_and_bundle.py"]
-        C1["pubrun exec -i -o --label with dummy secret env"] --> C2["pubrun bundle RUN_ID -o file --json"]
+        C1["pubrun exec -i -o --label with dummy secret env"] --> C2["pubrun bundle RUN_ID -o file --force --json"]
         C2 --> C3["pubrun bundle --verify --json: valid and share_safe"]
-        C3 --> C4{"dummy secret, username, hostname absent from archive?"}
+        C3 --> C4{"dummy secret and identity values redacted in archive?"}
         C4 -->|yes| C5["[PASS]"]
         C4 -->|no| C6["exit 1"]
     end
@@ -78,7 +80,7 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
 1. **Harness contract.** `tests/test_examples_smoke.py::test_example_runs_and_creates_manifest` and `examples/verify_all.py::main` run each `examples/[0-9]*.py` as `[sys.executable, <script>]`, remove every `PUBRUN_*` variable from the environment, set `PYTHONPATH` to `src`, set `XDG_CONFIG_HOME` to a temporary directory, and allow 120 seconds. The script must exit 0, print `[PASS]` on stdout, and create at least one new `runs/<run-dir>/manifest.json` under its working directory.
 2. **Shared working directory.** `examples/verify_all.py::main` runs ALL examples in ONE temporary directory, one after another, and the `minimal-research-workflow` example runs last in the same directory. So an example MUST NOT write `.pubrun.toml` into its working directory, and MUST NOT leave files that change how a later example behaves. Write any configuration file into a subdirectory the example owns (for example `hpc_project/`). pubrun looks for `.pubrun.toml` in the current directory and its parents (`src/pubrun/config.py::find_local_config_dir`), so a file in a subdirectory affects only commands run with that subdirectory as their working directory.
 3. **Identify runs exactly.** Other examples have already created runs in the shared `runs/` directory. Select each run this example created by its run directory or run ID. Take it from `tracked_run().run_dir`, from the child process's printed `run_dir`, or from the `--json` output of the command that created it. Never use "the latest run" or a recency index such as `1`.
-4. **Invoke the CLI as a module.** Call pubrun commands as `subprocess.run([sys.executable, "-m", "pubrun", ...], capture_output=True, text=True)`, as `examples/09_cli_methods.py` and `examples/11_cli_report.py` do. Use `--json` and parse stdout with `json.loads` instead of matching human-readable text. Check `returncode` for every call.
+4. **Invoke the Command-Line Interface (CLI) as a module.** Call pubrun commands as `subprocess.run([sys.executable, "-m", "pubrun", ...], capture_output=True, text=True)`, as `examples/09_cli_methods.py` and `examples/11_cli_report.py` do. Use `--json` and parse stdout with `json.loads` instead of matching human-readable text. Check `returncode` for every call.
 5. **Fail loudly.** When a check fails, print the reason and the captured stderr to stderr, and exit non-zero (`sys.exit(1)` or an uncaught `AssertionError`). Print `[PASS]` only after every check passed.
 6. **Portability.** CI runs `examples/verify_all.py` on Ubuntu with Python 3.12 (`.github/workflows/ci.yml` job `extra-suites`, step "Verify examples"). The smoke test runs in the `test` job on Ubuntu, Windows, and macOS with Python 3.8 to 3.14. So: use `os.path` or `pathlib` for paths; use `sys.executable` for every Python command, including the command that `pubrun exec` wraps; use no shell syntax; build `.pubrun.toml` path values with `json.dumps(path)` so Windows backslashes are escaped; and use only syntax valid on Python 3.8 (no `match`, no `X | Y` type unions at runtime).
 7. **No secret-looking literals.** The repository runs `gitleaks` and a local-leak check as pre-commit hooks (`.pre-commit-config.yaml`). Build a dummy secret value at runtime, for example `"demo-" + "not-a-real-key-" + uuid.uuid4().hex`, so no committed line looks like a real key. Write no absolute home path or real username in any committed file.
@@ -92,8 +94,10 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
     1. Create a subdirectory `hpc_project/` under the working directory. Write `hpc_project/.pubrun.toml` containing `[report]` and `meta_ref_allowed_dirs = [<json.dumps of the absolute hpc_project path>]`. This allowlist is required: without it, `src/pubrun/report/utils.py::_is_meta_ref_allowed` refuses a snapshot outside the child run's own directory, and hydration reports `blocked_by_policy` (measured at review).
     2. Run `python -m pubrun meta --basic --out hpc_project/meta.json` and require exit 0. The parent snapshot command is `pubrun meta`; there is no `pubrun snapshot` command.
     3. Start 3 child processes with `subprocess.run([sys.executable, "-c", <code>], env=...)`. Each child gets a copy of `os.environ` with `SLURM_ARRAY_JOB_ID` set to one fixed fake ID (for example `990013`), `SLURM_ARRAY_TASK_ID` set to `0`, `1`, or `2`, `SLURM_JOB_ID` set to a distinct value, and `PUBRUN_META_REF` set to the absolute snapshot path. The child code imports `pubrun.noauto`, runs a tiny task inside `pubrun.tracked_run(capture={"packages": {"mode": "off"}})`, and prints `run_dir`. Turning package capture off stands for the cheap per-task capture that `docs/hpc.md` "Parent snapshots (`meta_ref`)" recommends.
-    4. Run `python -m pubrun status --json --job <fake ID>` from the working directory. Require `matched_runs == 3`, and require that the `scheduler.array_task_id` values of the returned runs are exactly `{"0", "1", "2"}`.
-    5. Run `python -m pubrun show <task 0 run_dir> --json` with `cwd` set to `hpc_project/`, so the allowlist applies. Require `parent_metadata.status == "hydrated"` and `"packages"` in `parent_metadata.inherited_sections`.
+    4. Verify both array rollup and per-task drill-down from the working directory:
+       - Run `python -m pubrun status --json` and require an entry in `array_groups` with `array_job_id == <fake ID>` and `task_count == 3`.
+       - Run `python -m pubrun status --json --job <fake ID>` and require `matched_runs == 3` and that the `scheduler.array_task_id` values of the returned runs are exactly `{"0", "1", "2"}`.
+    5. Run `python -m pubrun show <abs task 0 run_dir> --json` passing `str(Path(task0_run_dir).resolve())` with `cwd` set to `hpc_project/`, so the allowlist applies and the path resolves from the subdirectory. Require `parent_metadata.status == "hydrated"` and `"packages"` in `parent_metadata.inherited_sections`.
     6. Run `python -m pubrun diff <task 0 run_dir> <task 1 run_dir> --json` and require exit 0 and that the changed keys include `scheduler.array_task_id`.
     7. Print a short human-readable summary of steps 4 to 6, then `[PASS]`.
   - Expected outcome: `python examples/13_hpc_array_meta_ref.py`, run in an empty temporary directory with `PYTHONPATH=src`, exits 0 and prints `[PASS]`. Three task manifests exist under `runs/`, and no `.pubrun.toml` exists in the working directory itself. A review prototype of steps 1 to 6 passed in about 2 seconds on CPython 3.12.
@@ -106,7 +110,7 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
     2. Generate a small synthetic dataset in pure Python (for example 50 points on `y = 2x + 1`).
     3. For each variant, baseline (learning rate 0.01) and tuned (learning rate 0.05), run one `pubrun.tracked_run()` block. Inside it: `pubrun.phase("data_prep")`, `pubrun.phase("train")` with `pubrun.annotate("hyperparameters", learning_rate=..., epochs=...)` and a plain gradient-descent loop, and `pubrun.phase("eval")` with `pubrun.annotate("validation", mse=...)`. Write the model parameters to `<variant>/model.json` and call `pubrun.register_output` on that file. Call `pubrun.report("eval_summary", {...})` with the variant name, learning rate, and mean squared error (MSE). Keep each `run_dir`.
     4. Call `pubrun.diff(baseline_dir, tuned_dir)` and require a dict with the keys `added`, `removed`, `modified`, and `same`.
-    5. Run `python -m pubrun diff <baseline_dir> <tuned_dir> --json`. Require exit 0, that `extensions.phase_timing.phases` names `data_prep`, `train`, and `eval`, and that `extensions.data_files.available` is true.
+    5. Run `python -m pubrun diff <baseline_dir> <tuned_dir> --json`. Require exit 0, that `{p["name"] for p in payload["extensions"]["phase_timing"]["phases"]}` contains `data_prep`, `train`, and `eval`, and that `extensions.data_files.available` is true.
     6. Read `eval_summary.json` from both run directories, require that the tuned MSE is lower than the baseline MSE, print both values, then print `[PASS]`.
   - Note: `pubrun.diff` compares manifests. Annotations are stored in each run's `events.jsonl`, not in the manifest, so the hyperparameter difference does not appear in the diff result (measured at review). The script shows the hyperparameters through `eval_summary.json` and must not claim that `diff` reports them.
   - Expected outcome: `python examples/14_ml_train_eval.py` exits 0, prints `[PASS]`, writes two completed manifests under `runs/`, and prints the phase list and both MSE values. A review prototype of steps 2 to 6 passed on CPython 3.12.
@@ -119,9 +123,9 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
     2. Build a dummy secret at runtime (rule 7) and put it in a copy of `os.environ` as `OPENAI_API_KEY`. The default redaction pattern `src/pubrun/capture/redaction.py::DEFAULT_SECRET_REGEX` matches `api_key` and `key`, so this name is redacted.
     3. Run `python -m pubrun exec -i exec_demo/input.csv -o exec_demo/output.csv --label csv-copy-step -- <sys.executable> -c "<copy input to output>"` with that environment. The wrapped command stands for any non-Python tool; the docstring says so. Require exit 0 and that the output file exists.
     4. Find the new run by reading `runs/*/manifest.json` files created after step 3 and selecting the one whose `run.run_label` is `csv-copy-step`. Require `invocation.entrypoint_type == "exec"`, one `data_files.inputs` entry, and one `data_files.outputs` entry. Require the `OPENAI_API_KEY` entry in `environment.variables` to have value `{"representation": "redacted"}`.
-    5. Run `python -m pubrun bundle <run_id> -o exec_demo/bundle.zip --json`. Require exit 0 and `share_safe` true in the JSON.
+    5. Run `python -m pubrun bundle <run_id> -o exec_demo/bundle.zip --force --json` (using `--force` so re-running the example in the same directory stays idempotent). Require exit 0 and `share_safe` true in the JSON.
     6. Run `python -m pubrun bundle --verify exec_demo/bundle.zip --json`. Require exit 0, `valid` true, `share_safe` true, and an empty `share_safety_findings` list.
-    7. Open the archive with `zipfile` and decode each member as UTF-8. Require that no member contains the dummy secret value as a substring. Require that no member matches `getpass.getuser()` or `socket.gethostname()` as a whole word, using the same pattern the bundle validator uses (`src/pubrun/bundle/share_safety.py::_matches_identity_needles`: `(?<![A-Za-z0-9_])` + `re.escape(name)` + `(?![A-Za-z0-9_])`), and check each name only when it is at least 3 characters long. A plain substring test is wrong here: on a CI machine whose username is `runner`, the word appears inside unrelated values, and the validator would not flag it either. Print the member list, then `[PASS]`.
+    7. Open the archive with `zipfile` and decode each member as Unicode Transformation Format 8-bit (UTF-8). Require that no member contains the dummy secret value as a substring. Inspect the bundled `manifest.json` inside the archive and require that `host.hostname` (if present) is `"[REDACTED]"` and `process.user.username` (if present) is redacted. Gather local identity needles by calling `getpass.getuser()` and `socket.gethostname()` inside `try/except Exception` (container-safe), keeping only names with length `>= 3` whose lowercase is not in `{"unknown", "localhost", "local"}` (matching `src/pubrun/bundle/share_safety.py::_DEGENERATE_IDENTITY_LOWER`). For each kept name, require no whole-word match (`(?<![A-Za-z0-9_])` + `re.escape(name)` + `(?![A-Za-z0-9_])`, matching `src/pubrun/bundle/share_safety.py::_matches_identity_needles`) in any JSON string value of `.json`/`.jsonl` members (walking values so JSON schema keys like `"user"` or `"host"` never cause false hits) or in any non-JSON member's text. Print the member list, then `[PASS]`.
   - Expected outcome: `python examples/15_exec_and_bundle.py` exits 0, prints `[PASS]`, creates an `exec` run manifest under `runs/`, and writes a verified share-safe `exec_demo/bundle.zip`. A review prototype of steps 3 to 7 passed on CPython 3.12: the bundle held 5 members and contained neither the secret, the username, nor the hostname, while the raw manifest contained the username and hostname.
   - Execution state: pending
 
@@ -129,8 +133,8 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
 
 - [ ] E-04 Update the user documentation that lists the examples.
   - Depends on: E-01, E-02, E-03
-  - `README.md`, section "Examples": replace the two bullets "**An HPC array job:** no dedicated worked example yet; ..." and "**An ML training and evaluation run:** no dedicated worked example yet; ..." with links to `examples/13_hpc_array_meta_ref.py` and `examples/14_ml_train_eval.py`, keeping the `docs/hpc.md` link on the HPC bullet. Add one bullet for `examples/15_exec_and_bundle.py` (wrapping a non-Python step and sharing the result). Change "(`00_*` through `12_*`, plus a `verify_all.py` harness)" to "`00_*` through `15_*`". Use the same absolute GitHub URL form as the neighbouring bullets.
-  - `docs/research-use.md`: change "(`00_auto_start.py` through `12_external_file_provenance.py`, all 13 numbered scripts)" to name `15_exec_and_bundle.py` and "all 16 numbered scripts".
+  - `README.md`, section "Examples": replace the two bullets "**An HPC array job:** no dedicated worked example yet; ..." and "**An ML training and evaluation run:** no dedicated worked example yet; ..." with links to `examples/13_hpc_array_meta_ref.py` and `examples/14_ml_train_eval.py`, keeping the `docs/hpc.md` link on the HPC bullet. Add one bullet for `examples/15_exec_and_bundle.py` (wrapping a non-Python step and sharing the result). Change "(`00_*` through `12_*`, plus a `verify_all.py` harness)" to "`00_*` through `15_*`" (or the highest numbered example present at execution time). Use the same absolute GitHub URL form as the neighbouring bullets.
+  - `docs/research-use.md`: change "(`00_auto_start.py` through `12_external_file_provenance.py`, all 13 numbered scripts)" to name `15_exec_and_bundle.py` and the current total count of `examples/[0-9]*.py` scripts (16 at authoring time).
   - `CHANGELOG.md`, `## [Unreleased]` > `### Documentation`: add one entry naming the three new examples.
   - Write no em dash and no en dash in any added or changed line (`AGENTS.md` dash rule for user-facing prose).
   - Expected outcome: no "no dedicated worked example yet" text remains in `README.md`; all three files name the new examples; the dash check below finds nothing.
@@ -140,7 +144,7 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
   - Depends on: E-01, E-02, E-03
   - `tests/test_examples_smoke.py` collects `examples/[0-9]*.py` by glob, so it needs no edit to find the new scripts. Edit it only if a run shows that it cannot check one of them; a behavior assertion added there must call the script and check its output, never read the script's source text (`AGENTS.md`, "TEST OUTCOMES, NOT CODE STRUCTURE"). If no edit is needed, acknowledge the declared path at finalization with `--scope-ack`.
   - Run `python -m pytest tests/test_examples_smoke.py -v --no-cov` and `python examples/verify_all.py`.
-  - Expected outcome: pytest reports 16 passed, including the `13_hpc_array_meta_ref.py`, `14_ml_train_eval.py`, and `15_exec_and_bundle.py` cases. `verify_all.py` reports every script, including the three new ones and `minimal-research-workflow/analysis.py`, with no `[FAIL]` line and exit 0.
+  - Expected outcome: every numbered example collected from `examples/[0-9]*.py` at execution time passes under `tests/test_examples_smoke.py` with zero failures and zero skips (16 at authoring time), explicitly including `13_hpc_array_meta_ref.py`, `14_ml_train_eval.py`, and `15_exec_and_bundle.py`. `verify_all.py` reports every script, including the three new ones and `minimal-research-workflow/analysis.py`, with no `[FAIL]` line and exit 0.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -162,9 +166,9 @@ Rules for every example script (E-01, E-02, E-03). The review checked each rule 
 
 ## Proposed changes (ordered, validatable)
 
-1. **`examples/13_hpc_array_meta_ref.py`** (E-01): writes an allowlist into its own `hpc_project/.pubrun.toml`, creates a parent snapshot with `python -m pubrun meta`, runs 3 simulated Slurm array tasks with `PUBRUN_META_REF`, and checks the `pubrun status --json --job` rollup, `pubrun show --json` hydration, and a task-to-task `pubrun diff --json`.
+1. **`examples/13_hpc_array_meta_ref.py`** (E-01): writes an allowlist into its own `hpc_project/.pubrun.toml`, creates a parent snapshot with `python -m pubrun meta`, runs 3 simulated Slurm array tasks with `PUBRUN_META_REF`, and checks the `pubrun status --json` array rollup, the `pubrun status --json --job` per-task drill-down, `pubrun show --json` hydration, and a task-to-task `pubrun diff --json`.
 2. **`examples/14_ml_train_eval.py`** (E-02): runs a pure-Python linear-model training and evaluation for a baseline and a tuned variant with `pubrun.tracked_run`, `pubrun.phase`, `pubrun.annotate`, `pubrun.register_output`, and `pubrun.report`, then compares them with `pubrun.diff` and `pubrun diff --json`.
-3. **`examples/15_exec_and_bundle.py`** (E-03): wraps a stand-in command with `python -m pubrun exec -i -o --label`, exports it with `python -m pubrun bundle`, verifies it with `python -m pubrun bundle --verify`, and checks that a dummy `OPENAI_API_KEY` value, the username, and the hostname are absent from the archive.
+3. **`examples/15_exec_and_bundle.py`** (E-03): wraps a stand-in command with `python -m pubrun exec -i -o --label`, exports it with `python -m pubrun bundle --force`, verifies it with `python -m pubrun bundle --verify`, and checks that the dummy `OPENAI_API_KEY` value is absent from the archive and that identity fields and non-degenerate username/hostname values are redacted.
 4. **`README.md`, `docs/research-use.md`, `CHANGELOG.md`** (E-04): link and count the new examples, with no em or en dashes.
 5. **`tests/test_examples_smoke.py` and `examples/verify_all.py`** (E-05): run both harnesses; edit the smoke test only if needed.
 
@@ -202,7 +206,7 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
 - [ ] V-01 validates E-01
-  - Required evidence: paste the output of `python <repo>/examples/13_hpc_array_meta_ref.py` run in an empty temporary directory with `PYTHONPATH=<repo>/src`, showing the status, hydration, and diff summary lines, `[PASS]`, and exit code 0. Paste `ls runs` (3 run directories) and the result of checking that no `.pubrun.toml` exists in that working directory. Paste `grep -n "pubrun snapshot" examples/13_hpc_array_meta_ref.py` with no match.
+  - Required evidence: paste the output of `python <repo>/examples/13_hpc_array_meta_ref.py` run in an empty temporary directory with `PYTHONPATH=<repo>/src`, showing the array rollup (`array_groups`), `--job` drill-down, hydration, and diff summary lines, `[PASS]`, and exit code 0. Paste `ls runs` (3 run directories) and the result of checking that no `.pubrun.toml` exists in that working directory. Paste `grep -n "pubrun snapshot" examples/13_hpc_array_meta_ref.py` with no match.
   - Observed evidence:
   - Result: pending
 
@@ -217,12 +221,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: paste `git diff -- README.md docs/research-use.md CHANGELOG.md`. Paste `grep -n "no dedicated worked example yet" README.md` with no match. Paste `git diff -U0 -- README.md docs/research-use.md CHANGELOG.md | grep "^+" | grep -nP "\x{2014}|\x{2013}"` with no match.
+  - Required evidence: paste `git diff -- README.md docs/research-use.md CHANGELOG.md`. Paste `grep -n "no dedicated worked example yet" README.md` with no match. Paste the output of a portable dash check (`git diff -U0 -- README.md docs/research-use.md CHANGELOG.md | python -c 'import sys; bad = [l for l in sys.stdin if l.startswith("+") and not l.startswith("+++") and ("\u2014" in l or "\u2013" in l)]; print("".join(bad)); sys.exit(1 if bad else 0)'`) showing no match and exit 0.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: paste the actual output of `python -m pytest tests/test_examples_smoke.py -v --no-cov` showing 16 passed, including `13_hpc_array_meta_ref.py`, `14_ml_train_eval.py`, and `15_exec_and_bundle.py`. Paste the actual output of `python examples/verify_all.py` showing each new script and `minimal-research-workflow/analysis.py`, no `[FAIL]` line, and exit code 0. State that the CI matrix confirmation is outstanding until a maintainer pushes.
+  - Required evidence: paste the actual output of `python -m pytest tests/test_examples_smoke.py -v --no-cov` showing zero failures and zero skips across every numbered example collected from `examples/[0-9]*.py` at execution time (re-derived from disk; 16 at authoring time), explicitly including `13_hpc_array_meta_ref.py`, `14_ml_train_eval.py`, and `15_exec_and_bundle.py`. Paste the actual output of `python examples/verify_all.py` showing each new script and `minimal-research-workflow/analysis.py`, no `[FAIL]` line, and exit code 0. State that the CI matrix confirmation is outstanding until a maintainer pushes.
   - Observed evidence:
   - Result: pending
 
