@@ -727,7 +727,14 @@ class SlurmReconciliationAdapter:
 
     def _run_slurm_cmd(self, cmd: List[str]) -> Any:
         """Invoke a Slurm CLI command with ``shell=False``, UTC locale, and spy bypass."""
-        env = {**os.environ, "TZ": "UTC", "LC_ALL": "C"}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("SQUEUE_", "SACCT_"))
+        }
+        env["TZ"] = "UTC"
+        env["LC_ALL"] = "C"
+        env["SLURM_TIME_FORMAT"] = "%Y-%m-%dT%H:%M:%S"
         subproc_mod = sys.modules.get("pubrun.capture.subprocesses")
         disable_spy = (
             getattr(subproc_mod, "disable_spy", None)
@@ -969,7 +976,7 @@ class SlurmReconciliationAdapter:
                 obs = _build_sacct_observation(self.name, matched_group)
                 if obs is not None:
                     observations[cand.run_dir] = obs
-                continue
+                    continue
 
             fallback = squeue_terminal_fallbacks.get(cand.run_dir)
             if fallback is not None:

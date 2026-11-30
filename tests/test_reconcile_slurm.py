@@ -560,6 +560,70 @@ class TestSlurmBatchingAndTwoPhaseFlow:
         assert obs.signal is None
         assert obs.signal_name is None
 
+    def test_squeue_terminal_fallback_when_sacct_returns_only_extern_row(
+        self, tmp_path: Path
+    ) -> None:
+        cand = _slurm_candidate(
+            tmp_path, "squeue-extern-only", {"kind": "slurm", "job_id": "40001"}
+        )
+
+        def fake_runner(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            if cmd[0] == "/fake/squeue":
+                return _completed(
+                    cmd,
+                    stdout="40001|CANCELLED by 1000|None|2026-11-28T11:00:00\n",
+                    returncode=0,
+                )
+            if cmd[0] == "/fake/sacct":
+                return _completed(
+                    cmd,
+                    stdout=_sacct_line("40001.extern", "40001.extern", "COMPLETED") + "\n",
+                    returncode=0,
+                )
+            raise AssertionError(f"Unexpected cmd: {cmd}")
+
+        adapter = SlurmReconciliationAdapter(
+            squeue_bin="/fake/squeue",
+            sacct_bin="/fake/sacct",
+            runner=fake_runner,
+        )
+        result = adapter.reconcile_batch([cand])
+        assert result.warnings == ()
+        assert len(result.observations) == 1
+        obs = result.observations[cand.run_dir]
+        assert obs.terminal is True
+        assert obs.status == "interrupted"
+        assert obs.reason == "cancelled"
+        assert obs.confidence == "medium"
+        assert obs.evidence["query_source"] == "squeue"
+
+    def test_sacct_extern_only_without_squeue_row_leaves_unresolved_without_warning(
+        self, tmp_path: Path
+    ) -> None:
+        cand = _slurm_candidate(
+            tmp_path, "sacct-extern-only", {"kind": "slurm", "job_id": "40001"}
+        )
+
+        def fake_runner(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            if cmd[0] == "/fake/squeue":
+                return _completed(cmd, stdout="", returncode=0)
+            if cmd[0] == "/fake/sacct":
+                return _completed(
+                    cmd,
+                    stdout=_sacct_line("40001.extern", "40001.extern", "COMPLETED") + "\n",
+                    returncode=0,
+                )
+            raise AssertionError(f"Unexpected cmd: {cmd}")
+
+        adapter = SlurmReconciliationAdapter(
+            squeue_bin="/fake/squeue",
+            sacct_bin="/fake/sacct",
+            runner=fake_runner,
+        )
+        result = adapter.reconcile_batch([cand])
+        assert cand.run_dir not in result.observations
+        assert result.warnings == ()
+
 
 # ---------------------------------------------------------------------------
 # 4. Terminal state mappings, multi-row OOM elevation, and JobIDRaw matching
@@ -1034,6 +1098,50 @@ class TestSlurmTimestampsEnvAndFailures:
         assert obs1.confidence == "medium"
         assert obs1.evidence["query_source"] == "squeue"
         assert c2.run_dir not in result.observations
+
+    def test_slurm_cmd_env_strips_squeue_and_sacct_vars_and_pins_time_format(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SQUEUE_STATES", "RUNNING")
+        monkeypatch.setenv("SQUEUE_USERS", "bob")
+        monkeypatch.setenv("SACCT_FEDERATION", "1")
+        monkeypatch.setenv("SACCT_FORMAT", "JobID")
+        monkeypatch.setenv("SLURM_TIME_FORMAT", "relative")
+        monkeypatch.setenv("SLURM_CONF", "/etc/slurm/test.conf")
+
+        cand = _slurm_candidate(
+            tmp_path, "env-check", {"kind": "slurm", "job_id": "93001"}
+        )
+        recorded_envs: List[Tuple[str, Dict[str, str]]] = []
+
+        def fake_runner(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess:
+            recorded_envs.append((cmd[0], dict(kwargs["env"])))
+            if cmd[0] == "/fake/squeue":
+                return _completed(cmd, stdout="", returncode=0)
+            if cmd[0] == "/fake/sacct":
+                return _completed(
+                    cmd,
+                    stdout=_sacct_line("93001", "93001", "COMPLETED") + "\n",
+                    returncode=0,
+                )
+            raise AssertionError(f"Unexpected cmd: {cmd}")
+
+        adapter = SlurmReconciliationAdapter(
+            squeue_bin="/fake/squeue",
+            sacct_bin="/fake/sacct",
+            runner=fake_runner,
+        )
+        result = adapter.reconcile_batch([cand])
+        assert cand.run_dir in result.observations
+        assert [tool for tool, _ in recorded_envs] == ["/fake/squeue", "/fake/sacct"]
+        for tool, env in recorded_envs:
+            assert not any(k.startswith(("SQUEUE_", "SACCT_")) for k in env), (
+                f"Unexpected SQUEUE_/SACCT_ var passed to {tool}"
+            )
+            assert env["SLURM_TIME_FORMAT"] == "%Y-%m-%dT%H:%M:%S"
+            assert env["TZ"] == "UTC"
+            assert env["LC_ALL"] == "C"
+            assert env["SLURM_CONF"] == "/etc/slurm/test.conf"
 
 
 # ---------------------------------------------------------------------------

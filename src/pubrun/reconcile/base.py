@@ -216,7 +216,8 @@ def register_adapter(
     adapter: ReconciliationAdapter, *, replace: bool = False
 ) -> None:
     """Register an adapter on the default reconciliation registry."""
-    _DEFAULT_REGISTRY.register(adapter, replace=replace)
+    with _DEFAULT_REGISTRY_LOCK:
+        _DEFAULT_REGISTRY.register(adapter, replace=replace)
 
 
 def get_default_registry(*, include_entry_points: bool = True) -> AdapterRegistry:

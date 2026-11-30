@@ -262,6 +262,11 @@ def _extract_raw_script(
                 basename = _as_optional_str(script_sec.get("basename"))
                 if basename is not None:
                     return basename
+            exec_sec = inv.get("executable")
+            if isinstance(exec_sec, dict):
+                exec_basename = _as_optional_str(exec_sec.get("basename"))
+                if exec_basename is not None:
+                    return exec_basename
             argv = inv.get("argv")
             if isinstance(argv, list) and argv:
                 first = _as_optional_str(argv[0])
@@ -439,19 +444,16 @@ def reconcile_runs(
                 )
             continue
 
-        lock_path = run_dir / _LOCK_FILENAME
-        has_any_lock = lock_path.is_symlink() or lock_path.exists()
-        if not has_any_lock:
-            manifest_data = _read_json_dict_readonly(run_dir / _MANIFEST_FILENAME)
-            manifest_outcome = _extract_manifest_outcome(manifest_data)
-            if manifest_outcome in _FINALIZED_MANIFEST_OUTCOMES:
-                outcomes_by_key[key] = RunReconciliationOutcome(
-                    run_dir=run_dir,
-                    run_id=_extract_run_id(None, manifest_data),
-                    action="skipped_finalized",
-                    status=manifest_outcome,
-                )
-                continue
+        manifest_data = _read_json_dict_readonly(run_dir / _MANIFEST_FILENAME)
+        manifest_outcome = _extract_manifest_outcome(manifest_data)
+        if manifest_outcome in _FINALIZED_MANIFEST_OUTCOMES:
+            outcomes_by_key[key] = RunReconciliationOutcome(
+                run_dir=run_dir,
+                run_id=_extract_run_id(None, manifest_data),
+                action="skipped_finalized",
+                status=manifest_outcome,
+            )
+            continue
 
         candidate = candidate_from_run_dir(run_dir)
         if candidate is None:
@@ -535,6 +537,18 @@ def reconcile_runs(
 
             if obs.terminal is True:
                 resolved_keys.add(key)
+                manifest_data = _read_json_dict_readonly(
+                    cand.run_dir / _MANIFEST_FILENAME
+                )
+                manifest_outcome = _extract_manifest_outcome(manifest_data)
+                if manifest_outcome in _FINALIZED_MANIFEST_OUTCOMES:
+                    outcomes_by_key[key] = RunReconciliationOutcome(
+                        run_dir=cand.run_dir,
+                        run_id=_extract_run_id(None, manifest_data) or cand.run_id,
+                        action="skipped_finalized",
+                        status=manifest_outcome,
+                    )
+                    continue
                 try:
                     record = build_reconciliation_record(
                         cand, obs, reconciled_at_utc=now_utc
@@ -566,7 +580,7 @@ def reconcile_runs(
                             adapter=obs.adapter,
                             detail=msg,
                         )
-                except (ReconciliationWriteError, OSError, ValueError) as exc:
+                except (ReconciliationWriteError, OSError, ValueError, TypeError) as exc:
                     msg = (
                         f"Failed to write {RECONCILIATION_FILENAME} for "
                         f"{cand.run_dir}: {exc}"

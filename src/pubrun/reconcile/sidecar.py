@@ -248,6 +248,12 @@ def load_reconciliation(run_dir: Path) -> Optional[Dict[str, Any]]:
         return None
     if not _is_finite_number(data.get("reconciled_at_utc")):
         return None
+    adapter = data.get("adapter")
+    if not isinstance(adapter, str) or not _ADAPTER_NAME_RE.match(adapter):
+        return None
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not _REASON_TOKEN_RE.match(reason):
+        return None
     return data
 
 

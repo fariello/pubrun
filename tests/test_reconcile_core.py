@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import jsonschema
 import pytest
@@ -460,6 +460,31 @@ class TestSidecarWriteOnceAndSymlinks:
             rd.mkdir()
             (rd / RECONCILIATION_FILENAME).write_text(raw, encoding="utf-8")
             assert load_reconciliation(rd) is None
+
+    def test_load_reconciliation_rejects_missing_or_malformed_adapter_and_reason(
+        self, tmp_path: Path
+    ) -> None:
+        base_dir = tmp_path / "valid-base"
+        base_dir.mkdir()
+        base_record = self._sample_record(base_dir)
+        _write_json(base_dir / RECONCILIATION_FILENAME, base_record)
+        assert load_reconciliation(base_dir) == base_record
+
+        variants: List[Tuple[str, Callable[[Dict[str, Any]], None]]] = [
+            ("adapter-missing", lambda r: r.pop("adapter", None)),
+            ("adapter-int", lambda r: r.__setitem__("adapter", 5)),
+            ("adapter-empty", lambda r: r.__setitem__("adapter", "")),
+            ("adapter-bad-pattern", lambda r: r.__setitem__("adapter", "Bad Name")),
+            ("reason-missing", lambda r: r.pop("reason", None)),
+            ("reason-bad-pattern", lambda r: r.__setitem__("reason", "OOM-Killed")),
+        ]
+        for label, mutate in variants:
+            rd = tmp_path / f"invalid-{label}"
+            rd.mkdir()
+            rec = dict(base_record)
+            mutate(rec)
+            _write_json(rd / RECONCILIATION_FILENAME, rec)
+            assert load_reconciliation(rd) is None, f"expected None for {label}"
 
 
 # ---------------------------------------------------------------------------
@@ -931,6 +956,231 @@ class TestReconciliationEngineAndRegistry:
         assert any("broken_ep" in w for w in ep_warnings)
         assert any("bad_obj_ep" in w for w in ep_warnings)
 
+    def test_stale_lock_with_finalized_manifest_skips_reconciliation(
+        self, tmp_path: Path
+    ) -> None:
+        run_dir = tmp_path / "run-stale-lock"
+        _write_json(run_dir / ".pubrun.lock", {"run_id": "st1", "pid": 4242})
+        _write_json(
+            run_dir / "manifest.json",
+            {"run": {"run_id": "st1"}, "status": {"outcome": "completed"}},
+        )
+        adapter = _StubAdapter(
+            "stub",
+            10,
+            batch_fn=lambda cands: AdapterBatchResult(
+                observations={
+                    c.run_dir: ReconciliationObservation(
+                        adapter="stub",
+                        terminal=True,
+                        status="crashed",
+                        reason="process_missing",
+                        confidence="high",
+                        detail="Dead process.",
+                    )
+                    for c in cands
+                }
+            ),
+        )
+        reg = AdapterRegistry()
+        reg.register(adapter)
+
+        summary = reconcile_runs([run_dir], registry=reg, now_utc=1732800500.0)
+        assert summary.skipped_finalized == 1
+        assert summary.reconciled == 0
+        assert summary.outcomes[0].action == "skipped_finalized"
+        assert summary.outcomes[0].status == "completed"
+        assert adapter.batch_calls == []
+        assert not (run_dir / RECONCILIATION_FILENAME).exists()
+
+    def test_in_band_finalization_during_adapter_work_skips_sidecar_write(
+        self, tmp_path: Path
+    ) -> None:
+        run_dir = tmp_path / "run-race-finalize"
+        _write_json(run_dir / ".pubrun.lock", {"run_id": "rf1", "pid": 4343})
+        manifest_path = _write_json(
+            run_dir / "manifest.json",
+            {"run": {"run_id": "rf1"}, "status": {"outcome": "running"}},
+        )
+        written_bytes: List[bytes] = []
+
+        def _finalize_and_report_crashed(
+            cands: Sequence[ReconciliationCandidate],
+        ) -> AdapterBatchResult:
+            _write_json(
+                manifest_path,
+                {"run": {"run_id": "rf1"}, "status": {"outcome": "completed"}},
+            )
+            written_bytes.append(manifest_path.read_bytes())
+            return AdapterBatchResult(
+                observations={
+                    c.run_dir: ReconciliationObservation(
+                        adapter="stub",
+                        terminal=True,
+                        status="crashed",
+                        reason="process_missing",
+                        confidence="high",
+                        detail="Process gone after finalizing.",
+                    )
+                    for c in cands
+                }
+            )
+
+        adapter = _StubAdapter("stub", 10, batch_fn=_finalize_and_report_crashed)
+        reg = AdapterRegistry()
+        reg.register(adapter)
+
+        summary = reconcile_runs([run_dir], registry=reg, now_utc=1732800500.0)
+        assert summary.reconciled == 0
+        assert summary.skipped_finalized == 1
+        assert summary.outcomes[0].action == "skipped_finalized"
+        assert summary.outcomes[0].status == "completed"
+        assert not (run_dir / RECONCILIATION_FILENAME).exists()
+        assert len(written_bytes) == 1
+        assert manifest_path.read_bytes() == written_bytes[0]
+
+    def test_unserializable_evidence_type_error_is_isolated_per_run(
+        self, tmp_path: Path
+    ) -> None:
+        run_a = tmp_path / "a"
+        run_bad = tmp_path / "bad"
+        run_c = tmp_path / "c"
+        for rd, rid in ((run_a, "ra"), (run_bad, "rbad"), (run_c, "rc")):
+            _write_json(rd / ".pubrun.lock", {"run_id": rid, "pid": 1001})
+
+        def _batch(cands: Sequence[ReconciliationCandidate]) -> AdapterBatchResult:
+            obs: Dict[Path, ReconciliationObservation] = {}
+            for cand in cands:
+                if cand.run_dir == run_bad:
+                    evidence: Dict[Any, Any] = {"p": Path("x")}
+                elif cand.run_dir == run_c:
+                    evidence = {1: "a", "b": 2}
+                else:
+                    evidence = {}
+                obs[cand.run_dir] = ReconciliationObservation(
+                    adapter="stub",
+                    terminal=True,
+                    status="crashed",
+                    reason="process_missing",
+                    confidence="high",
+                    detail="Dead.",
+                    evidence=evidence,
+                )
+            return AdapterBatchResult(observations=obs)
+
+        adapter = _StubAdapter("stub", 10, batch_fn=_batch)
+        reg = AdapterRegistry()
+        reg.register(adapter)
+
+        summary = reconcile_runs([run_a, run_bad, run_c], registry=reg, now_utc=1732800500.0)
+        assert summary.reconciled == 1
+        assert summary.errors == 2
+        assert summary.outcomes[0].action == "reconciled"
+        assert load_reconciliation(run_a) is not None
+        assert summary.outcomes[1].action == "error"
+        assert summary.outcomes[1].detail is not None
+        assert "Failed to write" in summary.outcomes[1].detail
+        assert summary.outcomes[2].action == "error"
+        assert summary.outcomes[2].detail is not None
+        assert "Failed to write" in summary.outcomes[2].detail
+        assert any(str(run_bad) in w for w in summary.warnings)
+        assert any(str(run_c) in w for w in summary.warnings)
+        assert sorted(p.name for p in run_bad.iterdir()) == [".pubrun.lock"]
+        assert sorted(p.name for p in run_c.iterdir()) == [".pubrun.lock"]
+
+    def test_candidate_from_run_dir_extracts_exec_executable_basename(
+        self, tmp_path: Path
+    ) -> None:
+        run_exec = tmp_path / "run-exec"
+        _write_json(
+            run_exec / "manifest.json",
+            {
+                "run": {"run_id": "ex1"},
+                "status": {"outcome": "running"},
+                "invocation": {
+                    "argv": ["/usr/bin/env", "python3", "x.py"],
+                    "script": {},
+                    "executable": {"basename": "env"},
+                },
+            },
+        )
+        cand_exec = candidate_from_run_dir(run_exec)
+        assert cand_exec is not None
+        assert cand_exec.raw_script == "env"
+
+        run_lock_precedence = tmp_path / "run-exec-lock"
+        _write_json(
+            run_lock_precedence / "manifest.json",
+            {
+                "run": {"run_id": "ex2"},
+                "status": {"outcome": "running"},
+                "invocation": {
+                    "argv": ["/usr/bin/env", "python3", "x.py"],
+                    "script": {},
+                    "executable": {"basename": "env"},
+                },
+            },
+        )
+        _write_json(
+            run_lock_precedence / ".pubrun.lock",
+            {"run_id": "ex2", "pid": 123, "script": "train.py"},
+        )
+        cand_lock = candidate_from_run_dir(run_lock_precedence)
+        assert cand_lock is not None
+        assert cand_lock.raw_script == "train.py"
+
+        run_blank_exec = tmp_path / "run-exec-blank"
+        _write_json(
+            run_blank_exec / "manifest.json",
+            {
+                "run": {"run_id": "ex3"},
+                "status": {"outcome": "running"},
+                "invocation": {
+                    "argv": ["/usr/bin/env", "python3", "x.py"],
+                    "script": {},
+                    "executable": {"basename": "  "},
+                },
+            },
+        )
+        cand_blank = candidate_from_run_dir(run_blank_exec)
+        assert cand_blank is not None
+        assert cand_blank.raw_script == "/usr/bin/env"
+
+    def test_engine_refuses_sidecar_missing_adapter_without_calling_adapters(
+        self, tmp_path: Path
+    ) -> None:
+        run_dir = tmp_path / "run-missing-adapter-sidecar"
+        _write_json(run_dir / ".pubrun.lock", {"run_id": "ma1", "pid": 777})
+        rec = build_reconciliation_record(
+            ReconciliationCandidate(run_dir=run_dir, run_id="ma1"),
+            ReconciliationObservation(
+                adapter="local",
+                terminal=True,
+                status="crashed",
+                reason="process_missing",
+                confidence="high",
+                detail="Dead.",
+            ),
+            reconciled_at_utc=1732800100.0,
+        )
+        rec.pop("adapter")
+        sidecar_path = _write_json(run_dir / RECONCILIATION_FILENAME, rec)
+        original_bytes = sidecar_path.read_bytes()
+
+        adapter = _StubAdapter("stub", 10)
+        reg = AdapterRegistry()
+        reg.register(adapter)
+
+        summary = reconcile_runs([run_dir], registry=reg)
+        assert summary.errors == 1
+        assert summary.already_reconciled == 0
+        assert summary.outcomes[0].action == "error"
+        assert summary.outcomes[0].detail is not None
+        assert "malformed or invalid" in summary.outcomes[0].detail
+        assert sidecar_path.read_bytes() == original_bytes
+        assert adapter.can_handle_calls == []
+        assert adapter.batch_calls == []
+
 
 # ---------------------------------------------------------------------------
 # 4. Startup .pubrun.lock Linux identity capture
@@ -1132,6 +1382,67 @@ class TestHostPathImportIsolation:
             "pubrun.stop()\n"
             "assert 'pubrun.reconcile' not in sys.modules, "
             "'pubrun.reconcile loaded on pubrun.stop()'\n"
+            "print('OK')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=tmp_path,
+            env=clean_env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        assert "OK" in proc.stdout
+
+    def test_register_adapter_holds_default_registry_lock(
+        self, tmp_path: Path
+    ) -> None:
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
+        src_dir = str(Path(__file__).resolve().parents[1] / "src")
+        existing_pythonpath = clean_env.get("PYTHONPATH", "")
+        clean_env["PYTHONPATH"] = (
+            f"{src_dir}{os.pathsep}{existing_pythonpath}"
+            if existing_pythonpath
+            else src_dir
+        )
+        code = (
+            "import threading\n"
+            "import pubrun.reconcile.base as base\n"
+            "from pubrun.reconcile.base import AdapterBatchResult, get_default_registry, register_adapter\n"
+            "class _CustomSlurm:\n"
+            "    name = 'slurm'\n"
+            "    priority = 1\n"
+            "    def can_handle(self, candidate):\n"
+            "        return False\n"
+            "    def reconcile_batch(self, candidates):\n"
+            "        return AdapterBatchResult()\n"
+            "custom_slurm = _CustomSlurm()\n"
+            "orig_get = base._DEFAULT_REGISTRY.get\n"
+            "triggered = [False]\n"
+            "thread_errors = []\n"
+            "worker_holder = []\n"
+            "def _worker():\n"
+            "    try:\n"
+            "        register_adapter(custom_slurm, replace=True)\n"
+            "    except BaseException as exc:\n"
+            "        thread_errors.append(exc)\n"
+            "def _wrapped_get(name):\n"
+            "    res = orig_get(name)\n"
+            "    if name == 'slurm' and not triggered[0]:\n"
+            "        triggered[0] = True\n"
+            "        t = threading.Thread(target=_worker)\n"
+            "        worker_holder.append(t)\n"
+            "        t.start()\n"
+            "        t.join(0.5)\n"
+            "    return res\n"
+            "base._DEFAULT_REGISTRY.get = _wrapped_get\n"
+            "reg = get_default_registry(include_entry_points=False)\n"
+            "assert len(worker_holder) == 1\n"
+            "worker_holder[0].join(5.0)\n"
+            "assert not worker_holder[0].is_alive(), 'worker thread did not finish'\n"
+            "assert not thread_errors, f'worker raised: {thread_errors!r}'\n"
+            "assert reg.get('slurm') is custom_slurm\n"
             "print('OK')\n"
         )
         proc = subprocess.run(
