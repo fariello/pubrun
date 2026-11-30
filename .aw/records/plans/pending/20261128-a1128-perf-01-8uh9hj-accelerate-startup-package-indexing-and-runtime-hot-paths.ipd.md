@@ -156,6 +156,7 @@ The assessment measured these at commit `43ca5b7f503e` on the author's machine. 
   - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-edge-01-8g5pa9-harden-runtime-lifecycle-signals-events-and-exec-wrapper-edg.ipd.md
 - The `-1` failure return of the Linux tree helpers is changed by sibling `kvwplo`. E-05 keeps whatever return contract is current when it runs.
   - Carrier: kvwplo
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-edge-03-kvwplo-harden-console-resource-polling-liveness-hardware-and-filesy.ipd.md
 - Fixing hashing and byte counting in `hash_file_checked` and `_inspect_local_target` (`BUG-09`, `BUG-13`) is owned by sibling `ohej4n`.
   - Carrier: ohej4n
   - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md
