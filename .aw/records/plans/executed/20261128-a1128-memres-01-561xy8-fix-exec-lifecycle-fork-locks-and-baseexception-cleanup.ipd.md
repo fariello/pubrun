@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/capture/console.py, tests/test_exec_runner.py, tests/test_runtime_safety.py, tests/test_writer.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,12 +16,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: 561xy8
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 561xy8 verified (set a1128-memres, attempt 1). [Scope reconciliation - in-scope-unmodified src/pubrun/writer.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004, PR-005, PR-006, PR-007, PR-008, PR-009; review record `.aw/records/reviews/20261128-a1128-memres-01-561xy8-fix-exec-lifecycle-fork-locks-and-baseexception-cleanup.review.md`
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
