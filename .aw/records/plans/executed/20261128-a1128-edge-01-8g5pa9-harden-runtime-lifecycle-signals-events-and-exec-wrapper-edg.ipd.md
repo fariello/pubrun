@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/signals.py, src/pubrun/tracker.py, src/pubrun/config.py, src/pubrun/events.py, src/pubrun/core.py, src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, docs/api.md, docs/functional_spec.md, docs/configuration.md, tests/test_core_lifecycle_bugs.py, tests/test_exec_runner.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,12 +16,12 @@
 - Highest E allocated: 09
 - Author: Antigravity
 - Id: 8g5pa9
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 8g5pa9 verified (set a1128-edge, attempt 1).
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-015, PR-016, PR-017, PR-018, PR-019, PR-020, PR-021, PR-022
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
