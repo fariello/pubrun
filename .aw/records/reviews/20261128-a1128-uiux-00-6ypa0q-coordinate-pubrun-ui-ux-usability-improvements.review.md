@@ -2,8 +2,8 @@
 
 - Subject-Id: 6ypa0q
 - Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Gemini 4 Neon (Low)
+- Reviewed-At: 2026-11-30
+- Reviewer: Antigravity / Gemini 4 Neon (High)
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -55,3 +55,61 @@
 | ID | Question | Chosen | Alternatives considered | Basis | Reversible |
 |---|---|---|---|---|---|
 | (none) | - | - | - | - | - |
+
+
+## Round 2
+
+### Step P
+
+- Checked: `.aw/records/plans/pending/20261128-a1128-uiux-00-6ypa0q-coordinate-pubrun-ui-ux-usability-improvements.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `steps/p-proofread.md` (including Sections 6.1 and 11.1).
+- Found: first-use acronyms (`IPD`, `API`, `TTY`, `RO-Crate`, `CI`) were unexpanded; `## Goal` and `## Completion criteria` packed multiple clauses into dense sentences; and `## Child IPDs` used bare class/function names (`ActionsPanel`, `DiffView`, `ConfigPanel`, `pubrun.diff()`) instead of Section 11.1 `path::Symbol` citations (`PR-006`). Recorded user resolution text in `OQ-01` was preserved verbatim.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `## Goal` and Mermaid diagram (lines 29-38) | Single 45-word sentence with unexpanded `API`; Mermaid `C3` omitted docs sync | Split into three concise sentences expanding `IPD`, `UI/UX`, and `API`; updated Mermaid `C3` label to include `docs sync` | Technical writing Reqs 1, 2, 12 and R7 sync (`PR-003`, `PR-006`) |
+| `## Child IPDs, sequence, and dependencies` (lines 65-67) | Bare symbol names (`ActionsPanel`, `DiffView`, `ConfigPanel`, `pubrun.diff()`); omitted `call_after_refresh`, `ConfigPanel` preservation, and `docs/cli.md`/`docs/api.md` | Section 11.1 `path::Symbol` citations, expanded `non-teletypewriter (non-TTY)`, and synced Round 2 child deliverables | Check P Section 11.1 and R7 cross-plan sync (`PR-003`, `PR-006`) |
+| `## Completion criteria`, `## Cross-IPD validation`, `## Required tests / validation`, `V-03` | Described `ycln5u` loading feedback as "worker feedback"/"async-feedback"; omitted `docs/cli.md`/`docs/api.md`, `no-tui` import safety, `-p randomly`, child `mypy` checks, and post-push CI matrix boundary | Aligned with Round 2 `dri5dn`, `ycln5u` (`call_after_refresh`, `no-tui`), and `26vvpj` (`docs/cli.md`, `docs/api.md`, `tests/ -p randomly`, post-push CI matrix), expanding `CI` | R7 cross-plan sync and Technical writing Reqs 1, 2 (`PR-003`, `PR-006`) |
+| `## Deferred / out of scope (with reason)` (line 83) | Unexpanded `RO-Crate` | Expanded `Research Object Crate (RO-Crate)` | Technical writing Req 1 (`PR-006`) |
+| `## Approval and execution gate` (lines 130-134) | Did not state that orchestrator makes no direct code/test/doc edits; omitted never-tag and `pre-transition` lint check | Clarified orchestrator scope vs. per-child `- Scope-Paths:`, added never-tag, and added `aw ipd lint --phase pre-transition` before standalone `aw ipd finalize 6ypa0q` | R2 / S7 execution contract (`PR-005`) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step R1
+
+- Checked: `.aw/records/plans/pending/20261128-a1128-uiux-00-6ypa0q-coordinate-pubrun-ui-ux-usability-improvements.ipd.md`, all three child plans in Set `a1128-uiux` (`dri5dn`, `ycln5u`, `26vvpj`), all 19 paths in the child `- Scope-Paths:` union (`src/pubrun/tui/...`, `src/pubrun/__main__.py`, `src/pubrun/status.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/core.py`, `docs/cli.md`, `docs/api.md`, `tests/test_*.py`), and cited symbols (`ActionsPanel`, `DiffView`, `ConfigPanel`, `RunDetailsView`, `RunResourcesView`, `parse_duration`, `diff`).
+- Verified: every child filename/ID, all 19 file paths, and all cited symbols exist at HEAD.
+
+### Step R2
+
+- Checked: preflight `aw ipd lint --phase author --agent` (exit `0`, `0` findings), `aw ipd coverage 6ypa0q --no-commit` (before and after revisions: `Orchestrator 6ypa0q is ready for review.`, updated fingerprint `d3c7f8f5bacf`), `IPD-S407` child-tracking rows (`E-01`..`E-03`), 1:1 `E-*`/`V-*` bijection (`Highest E allocated: 03`), `- Item-Dependencies: executed:dri5dn, executed:ycln5u, executed:26vvpj`, front matter, and `## Approval and execution gate`.
+- Verified: all three child-tracking rows conform to `IPD-S407` and semantic coverage passes `IPD-S408` with zero repair-loop attempts needed. Performed an S6 self-re-review pass after updating `- Scope-Paths:` (adding `docs/cli.md` and `docs/api.md`); zero new issues found. Post-revision `aw ipd lint --phase review-finalize --agent` exits `0` with `0` findings.
+- Found: front matter omitted `- Review-Depth: orchestrator` (`PR-004`), and `## Approval and execution gate` omitted explicit non-editing orchestrator scope, never-tag, and `aw ipd lint --phase pre-transition` before standalone finalization (`PR-005`).
+
+### Step R7
+
+- Checked: all three child plans in Set `a1128-uiux` after their Round 2 reviews (`dri5dn`, `ycln5u`, `26vvpj`), verifying `- Status:`, `- Readiness:`, `- Item-Dependencies:`, `- Scope-Paths:` union, `## Findings` (`UX-01`..`UX-16`), `## Deferred / out of scope` carriers (`UX-17`, `UX-18`), `OQ-01` resolution alignment, and whole-Set validation ownership (`26vvpj` E-05/V-05).
+- Verified: all three children are `Status: reviewed` and `Readiness: go-pending-approval` with zero open questions; `UX-01` through `UX-16` partition cleanly across Orders 01 through 03; `OQ-01` is consistently `resolved` (exit `2` on positional `RUN` + run-filter flags) in both `6ypa0q` and `26vvpj`.
+- Found: `6ypa0q` drifted from Round 2 child revisions: `- Scope-Paths:` and prose omitted `docs/cli.md` and `docs/api.md` (`26vvpj`); `E-02`/`## Cross-IPD validation` described `ycln5u` as "worker feedback"/"async-feedback" contradicting `ycln5u` E-04's explicit prohibition of `run_worker(..., thread=True)` in favor of `call_after_refresh`; `## Completion criteria` omitted `ConfigPanel` preservation and `no-tui` import safety (`ycln5u`); and validation sections omitted `-p randomly`, `dri5dn`/`ycln5u` `mypy` and dependent test files, and `26vvpj`'s post-push CI matrix boundary (`PR-003`).
+
+### Step S5
+
+- Checked: `OQ-01` (`- Status: resolved`, `- Blocking: no`, `- Owner: maintainer`, resolved 2026-11-29 by user via `/askme`), deferred items `UX-17` and `UX-18` (both carry valid `- Carrier-Declined:` meeting the Medium-High Remediation Risk Fix Bar), and Round 2 findings `PR-003`..`PR-006` (all Low Remediation Risk and fixed in place). Zero open questions or human decisions remain.
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|----|----------|-------|------|----------|---------|------------------|----------|------------|
+| PR-003 | MEDIUM | IN-SCOPE | `r7-cross-plan.md` | `.aw/records/plans/pending/20261128-a1128-uiux-00-6ypa0q-coordinate-pubrun-ui-ux-usability-improvements.ipd.md:7,36,53,58,67,72-79,95,121` vs `dri5dn:126-127`, `ycln5u:70,77,116,131-133`, `26vvpj:7,66-80,148,191` | After Round 2 child reviews, `6ypa0q` drifted from Set `a1128-uiux`: `- Scope-Paths:` and `E-03`/`V-03` omitted `docs/cli.md` and `docs/api.md` (`26vvpj`); `E-02` and `## Cross-IPD validation` called `ycln5u` loading feedback "async-feedback"/"worker feedback" contradicting `ycln5u` E-04's ban on `run_worker(..., thread=True)` in favor of `call_after_refresh`; `ycln5u`'s criteria omitted `ConfigPanel` env-override preservation and `no-tui` import safety; and validation sections omitted `-p randomly`, `dri5dn`/`ycln5u` `mypy` and dependent tests, and `26vvpj`'s post-push 3-OS by Python 3.8 to 3.14 CI matrix boundary. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `docs/cli.md` and `docs/api.md` to `- Scope-Paths:` (verified exact 19-path union) and `E-03`/`## Child IPDs`/`## Completion criteria`/`V-03`/Mermaid, replaced "worker feedback"/"async-feedback" with `call_after_refresh` deferred loading feedback, added `ConfigPanel` preservation and `no-tui` safety, and aligned all test, `-p randomly`, `mypy`, and post-push CI matrix statements across Set `a1128-uiux` (recommendation strength: `very strong`). |
+| PR-004 | MEDIUM | IN-SCOPE | `s7-finalize.md` front matter | `.aw/records/plans/pending/20261128-a1128-uiux-00-6ypa0q-coordinate-pubrun-ui-ux-usability-improvements.ipd.md:8-13` | Front matter omitted `- Review-Depth: orchestrator`, which `steps/s7-finalize.md` requires beside `- Readiness:`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `- Review-Depth: orchestrator` beside `- Readiness: go-pending-approval` in front matter (recommendation strength: `very strong`). |
+| PR-005 | LOW | UNDER-SCOPE | `r2-executability.md` / `s7-finalize.md` | `.aw/records/plans/pending/20261128-a1128-uiux-00-6ypa0q-coordinate-pubrun-ui-ux-usability-improvements.ipd.md:130-134` (`## Approval and execution gate`) | `## Approval and execution gate` did not explicitly state that this orchestrator makes no direct code/test/doc edits (only children edit their own `- Scope-Paths:`), omitted never-tag, and omitted `aw ipd lint --phase pre-transition` before standalone `aw ipd finalize 6ypa0q`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Clarified orchestrator scope vs. per-child `- Scope-Paths:`, added never-tag, and added `aw ipd lint --phase pre-transition` before standalone `aw ipd finalize 6ypa0q` (recommendation strength: `strong`). |
+| PR-006 | LOW | IN-SCOPE | `p-proofread.md` / `technical-writing.md` Reqs 1, 2, 11.1 | `.aw/records/plans/pending/20261128-a1128-uiux-00-6ypa0q-coordinate-pubrun-ui-ux-usability-improvements.ipd.md:31,65-67,73,83` | First-use acronyms (`IPD`, `API`, `TTY`, `RO-Crate`, `CI`) were unexpanded, `## Goal` and `## Completion criteria` had dense run-on sentences, and `## Child IPDs` used bare symbol names instead of Section 11.1 `path::Symbol` citations. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Expanded first-use acronyms, split dense sentences, and upgraded `## Child IPDs` citations to `path::Symbol` while keeping `OQ-01` verbatim (recommendation strength: `strong`). |
