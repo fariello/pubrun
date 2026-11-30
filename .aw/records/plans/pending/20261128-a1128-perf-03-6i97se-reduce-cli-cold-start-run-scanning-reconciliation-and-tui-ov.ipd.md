@@ -145,6 +145,7 @@ Sibling overlap rule (applies to every item): pending plans outside Set `a1128-p
   - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-perf-01-8uh9hj-accelerate-startup-package-indexing-and-runtime-hot-paths.ipd.md
 - Bundle redaction and share-safety scanning (PERF-02, PERF-09): handled in sibling child IPD `d30p1u`.
   - Carrier: d30p1u
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-perf-02-d30p1u-optimize-bundle-redaction-and-share-safety-scanning.ipd.md
 - Faster `_extract_legacy_slurm_env` scanning (part of PERF-04 as assessed). The list format that `capture/environment.py` writes needs a full scan to prove that no Slurm variable is present, and manifests carry no marker that shows whether a `scheduler` section would have been written. A review probe of a micro-optimized loop with identical results was 21% slower than the current function (10.5 versus 8.7 microseconds per 80-variable manifest), and the whole scan is 7.2% of `scan_runs` time without a profiler.
   - Carrier-Declined: no mechanism with identical results was demonstrated, and the measured share is small; reopen only with a demonstrated mechanism.
 - Replacing the `.exists()` checks in `RunInfo._classify` with try-and-open logic, and touching the symlink and `is_file` guards in `_load_reconciliation_sidecar`. The guards enforce the read-only, no-symlink sidecar rule, and restructuring the lock and manifest branches risks wrong run status for at most one saved `stat` call per run. E-01 keeps one probe and records it as `has_manifest`.
