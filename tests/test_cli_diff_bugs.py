@@ -172,7 +172,31 @@ class TestDiffManifestPath:
         with pytest.raises(SystemExit) as ei:
             m._run_diff([str(d / "manifest.json")], None, True)
         assert ei.value.code == 1
-        assert "no other runs" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "Only one run was provided, and no other runs with a manifest.json were found to compare against." in err
+        assert "pass a second run directory" in err
+
+    def test_unfiltered_default_diff_fewer_than_two_runs_hints(self, tmp_path):
+        empty_runs = tmp_path / "empty_runs"
+        empty_runs.mkdir()
+        res_zero = run_pubrun("diff", "--dir", str(empty_runs), cwd=tmp_path)
+        assert res_zero.returncode == 1
+        assert "Need at least 2 runs with manifest.json to perform default diff (found 0)." in res_zero.stderr
+        assert "--dir" in res_zero.stderr
+        assert "two run directories explicitly" in res_zero.stderr
+
+        one_run_dir = tmp_path / "one_run"
+        run_a = _make_run(one_run_dir, "only222", time.time() - 10)
+        res_one = run_pubrun("diff", "--dir", str(one_run_dir), cwd=tmp_path)
+        assert res_one.returncode == 1
+        assert "Need at least 2 runs with manifest.json to perform default diff (found 1)." in res_one.stderr
+        assert "--dir" in res_one.stderr
+        assert "two run directories explicitly" in res_one.stderr
+
+        res_single_arg = run_pubrun("diff", str(run_a), "--dir", str(one_run_dir), cwd=tmp_path)
+        assert res_single_arg.returncode == 1
+        assert "Only one run was provided, and no other runs with a manifest.json were found to compare against." in res_single_arg.stderr
+        assert "pass a second run directory" in res_single_arg.stderr
 
     def test_single_manifest_path_compares_against_other_run(self, runs_cwd, capsys):
         now = time.time()

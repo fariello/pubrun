@@ -1880,6 +1880,15 @@ def draw_ascii_chart(
     print(f"{prefix2}{row2_vals}", file=stream)
 
 
+_NO_RESOURCE_SAMPLES_HINT = (
+    "Likely causes: the run ended before the first sample "
+    "([capture.resources].sample_interval_seconds defaults to 15 seconds), "
+    'resource sampling was off ([capture.resources].depth = "off"), '
+    "or event logging was off ([events].enabled = false). "
+    "Lower sample_interval_seconds in .pubrun.toml (or pass pubrun exec --sample-interval for an exec run)."
+)
+
+
 def print_resources_report(
     manifest_path: str,
     average: bool = False,
@@ -2068,7 +2077,11 @@ def print_resources_report(
                       f"wrote {_fmt_bytes(wc_val)} (incl. cache)", file=stream)
 
     if not _events_path.exists():
-        print(f"\n{yellow}No events.jsonl file found. Cannot generate utilization graphs.{rst}\n", file=stream)
+        print(
+            f"\n{yellow}No events.jsonl file found. Cannot generate utilization graphs.{rst}\n"
+            f"{_NO_RESOURCE_SAMPLES_HINT}\n",
+            file=stream,
+        )
         return
 
     # Reuse the series already read for the summary above (single read of events.jsonl).
@@ -2082,7 +2095,11 @@ def print_resources_report(
     rss_values = _tree_rss if plot_tree else list(series["rss"])
     cpu_values = list(series["cpu"])
     if not timestamps:
-        print(f"\n{yellow}No resource samples found in events.jsonl.{rst}\n", file=stream)
+        print(
+            f"\n{yellow}No resource samples found in events.jsonl.{rst}\n"
+            f"{_NO_RESOURCE_SAMPLES_HINT}\n",
+            file=stream,
+        )
         return
 
     if last_seconds is not None and timestamps:
@@ -2110,7 +2127,11 @@ def print_resources_report(
     cpu_values = [t[2] for t in finite_triples]
 
     if not rss_values:
-        print(f"\n{yellow}No resource samples found in events.jsonl.{rst}\n", file=stream)
+        print(
+            f"\n{yellow}No resource samples found in events.jsonl.{rst}\n"
+            f"{_NO_RESOURCE_SAMPLES_HINT}\n",
+            file=stream,
+        )
         return
 
     if len(rss_values) < 2:

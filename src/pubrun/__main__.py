@@ -13,7 +13,7 @@ import time
 import tempfile
 import subprocess
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterator, List, NoReturn, Optional, Sequence, Set, Tuple
 
 from pubrun.report import output as _out
@@ -81,8 +81,15 @@ def _format_no_runs_error(all_runs_count: int, output_dir: Optional[str] = None)
     """Distinguish an empty runs directory from a filter that matched zero runs."""
     if all_runs_count == 0:
         runs_dir = _resolve_output_base_dir(output_dir)
-        return f"No runs found in '{runs_dir}'."
-    return f"0 of {all_runs_count} runs matched the filter criteria."
+        return (
+            f"No runs found in '{runs_dir}'. "
+            "Record a run by adding 'import pubrun' to a Python script or running "
+            "'pubrun exec -- <command>', or pass --dir <PATH> to inspect another runs directory."
+        )
+    return (
+        f"0 of {all_runs_count} runs matched the filter criteria. "
+        "Run 'pubrun status' to list all runs, or relax the filter options."
+    )
 
 
 def _dump_strict_json(payload: Any, *, indent: Optional[int] = 2) -> str:
@@ -1123,7 +1130,10 @@ def _run_diff(
                         if has_filter:
                             _print_error("Only one run was provided, and no other runs matching the filter were found to compare against. Widen the filter or pass a second run directory.")
                         else:
-                            _print_error("Only one run was provided, and no other runs with a manifest.json were found to compare against.")
+                            _print_error(
+                                "Only one run was provided, and no other runs with a manifest.json were found to compare against. "
+                                "Record another run or pass a second run directory."
+                            )
                         sys.exit(1)
 
                     _out.info(f"Comparing {run_dir_a_path.name} against most recent other run: {run_dir_b_path.name}")
@@ -1134,7 +1144,10 @@ def _run_diff(
                         if has_filter:
                             _print_error(f"diff needs two runs, but only {len(valid_runs)} matched the filter. Widen the filter or pass two run directories explicitly.")
                         else:
-                            _print_error(f"Need at least 2 runs with manifest.json to perform default diff (found {len(valid_runs)}).")
+                            _print_error(
+                                f"Need at least 2 runs with manifest.json to perform default diff (found {len(valid_runs)}). "
+                                "Record another run, pass two run directories explicitly, or pass --dir <PATH> to inspect another runs directory."
+                            )
                         sys.exit(1)
                     _out.info(f"Auto-detected last two runs for comparison: {valid_runs[1].run_dir.name} vs {valid_runs[0].run_dir.name}")
                     manifest_path_a = str(valid_runs[1].run_dir / "manifest.json")
@@ -1917,6 +1930,16 @@ def _run_report(
     except DiagnosticsError as e:
         _print_error(e.message)
         sys.exit(e.exit_code)
+
+    except FileNotFoundError as e:
+        valid_sections = ", ".join(SHOW_SECTIONS)
+        detail = str(e)
+        sep = " " if detail.endswith(".") else ". "
+        _print_error(
+            f"{detail}{sep}Use 'pubrun status' to list available runs, "
+            f"or pass a valid section ({valid_sections}) or 'config'."
+        )
+        sys.exit(1)
 
     except OSError as e:
         from pubrun.report.json_output import _is_broken_pipe_error
@@ -4688,6 +4711,7 @@ def _run_bundle(
         BundleError,
         BundleExportOptions,
         BundleShareSafetyError,
+        _LOG_FILENAMES,
         export_bundle,
     )
     from pubrun.status import AmbiguousRunSelectorError, filter_runs, scan_runs
@@ -4774,9 +4798,25 @@ def _run_bundle(
             f"Bundle export refused by fail-closed share-safety gate "
             f"({len(exc.report.findings)} finding(s)); zero archive files were written."
         )
+        member_names: Set[str] = set()
         for finding in exc.report.findings:
             print(
                 f"  - [{finding.rule_id}] {finding.member} ({finding.location}): {finding.message}",
+                file=sys.stderr,
+            )
+            member_names.add(PurePosixPath(finding.member).name)
+        print(
+            "Hint: pass --redact-literal TEXT or --redact-pattern REGEX to scrub a project-specific sensitive string.",
+            file=sys.stderr,
+        )
+        if include_logs and any(name in _LOG_FILENAMES for name in member_names):
+            print(
+                "Hint: rerun without --include-logs to exclude captured log files from the bundle.",
+                file=sys.stderr,
+            )
+        if not no_events and "events.jsonl" in member_names:
+            print(
+                "Hint: pass --no-events to exclude events.jsonl from the bundle.",
                 file=sys.stderr,
             )
         sys.exit(1)

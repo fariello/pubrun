@@ -719,7 +719,112 @@ def test_real_gate_share_safety_refusal_in_process(
         assert captured.out == ""
         assert "zero archive files were written" in captured.err.lower()
         assert "manifest.json" in captured.err
+        assert "--redact-literal" in captured.err
+        assert "--redact-pattern" in captured.err
+        assert "--include-logs" not in captured.err
+        assert "--no-events" not in captured.err
         assert fake_secret not in captured.out
         assert fake_secret not in captured.err
         assert fake_home not in captured.out
         assert fake_home not in captured.err
+
+
+def test_real_gate_share_safety_refusal_log_finding_hints(
+    tracked_project: Tuple[Path, List[Path]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import pubrun.bundle.export as bundle_export
+
+    project_dir, runs = tracked_project
+    original_redact_text = bundle_export.redact_text_for_bundle
+
+    fake_secret = "sk-proj-" + "L" * 28
+    fake_home = "/" + "home" + "/logleakperson/private_workspace"
+
+    def _injecting_log_redact(text: str, **kwargs: Any) -> str:
+        redacted = original_redact_text(text, **kwargs)
+        if "training metric=" in text or "progress epoch=" in text:
+            return f"{redacted}\n{fake_secret}\n{fake_home}\n"
+        return redacted
+
+    monkeypatch.setattr(bundle_export, "redact_text_for_bundle", _injecting_log_redact)
+
+    dest = tmp_path / "refused_logs.zip"
+    with pytest.raises(SystemExit) as exc_info:
+        _run_bundle(
+            [str(runs[0])],
+            output_dir=str(project_dir / "runs"),
+            output_path=str(dest),
+            include_logs=True,
+        )
+    assert exc_info.value.code == 1
+    assert not dest.exists()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "zero archive files were written" in captured.err.lower()
+    assert "stdout.log" in captured.err
+    assert "--redact-literal" in captured.err
+    assert "--redact-pattern" in captured.err
+    assert "--include-logs" in captured.err
+    assert captured.err.count("--include-logs") == 1
+    assert "--no-events" not in captured.err
+    assert fake_secret not in captured.out
+    assert fake_secret not in captured.err
+    assert fake_home not in captured.out
+    assert fake_home not in captured.err
+
+
+def test_real_gate_share_safety_refusal_events_finding_hints(
+    tracked_project: Tuple[Path, List[Path]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import pubrun.bundle.export as bundle_export
+
+    project_dir, runs = tracked_project
+    original_redact_events = bundle_export.redact_events_jsonl_for_bundle
+
+    fake_secret = "sk-proj-" + "E" * 28
+    fake_home = "/" + "home" + "/eventleakperson/private_workspace"
+
+    def _injecting_events_redact(raw_text: str, **kwargs: Any) -> str:
+        redacted = original_redact_events(raw_text, **kwargs)
+        leaked_event = json.dumps(
+            {
+                "type": "annotation",
+                "payload": {"token": fake_secret, "path": fake_home},
+            }
+        )
+        prefix = redacted if not redacted or redacted.endswith("\n") else f"{redacted}\n"
+        return f"{prefix}{leaked_event}\n"
+
+    monkeypatch.setattr(bundle_export, "redact_events_jsonl_for_bundle", _injecting_events_redact)
+
+    dest = tmp_path / "refused_events.zip"
+    with pytest.raises(SystemExit) as exc_info:
+        _run_bundle(
+            [str(runs[0])],
+            output_dir=str(project_dir / "runs"),
+            output_path=str(dest),
+            no_events=False,
+        )
+    assert exc_info.value.code == 1
+    assert not dest.exists()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "zero archive files were written" in captured.err.lower()
+    assert "events.jsonl" in captured.err
+    assert "--redact-literal" in captured.err
+    assert "--redact-pattern" in captured.err
+    assert "--no-events" in captured.err
+    assert captured.err.count("--no-events") == 1
+    assert "--include-logs" not in captured.err
+    assert fake_secret not in captured.out
+    assert fake_secret not in captured.err
+    assert fake_home not in captured.out
+    assert fake_home not in captured.err

@@ -116,6 +116,10 @@ class TestDiagnosticsNegativePaths:
         res = run_pubrun(subcmd, str(run_dir), cwd=str(tmp_path), env=_CLI_ENV)
         assert res.returncode == 0
         assert "No resource samples found in events.jsonl." in res.stdout
+        assert "sample_interval_seconds" in res.stdout
+        assert "depth" in res.stdout
+        assert "[events].enabled" in res.stdout
+        assert "--sample-interval" in res.stdout
 
     def test_methods_all_rejects_specific_run_dir(self, tmp_path):
         run_dir = _write_run(tmp_path / "runs", "pubrun-good", manifest=_good_manifest())
@@ -145,6 +149,9 @@ class TestDiagnosticsNegativePaths:
             res = run_pubrun(*cmd, cwd=str(tmp_path), env=_CLI_ENV)
             assert res.returncode == 1
             assert "No runs found in" in res.stderr
+            assert "import pubrun" in res.stderr
+            assert "pubrun exec" in res.stderr
+            assert "--dir" in res.stderr
 
         pop_runs = tmp_path / "pop_runs"
         _write_run(pop_runs, "pubrun-good", manifest=_good_manifest())
@@ -152,6 +159,24 @@ class TestDiagnosticsNegativePaths:
             res = run_pubrun(*cmd, cwd=str(tmp_path), env=_CLI_ENV)
             assert res.returncode == 1
             assert "0 of 1 runs matched the filter criteria." in res.stderr
+            assert "pubrun status" in res.stderr
+
+    @pytest.mark.parametrize(
+        "extra_args",
+        [[], ["--json"], ["--jsonl"]],
+        ids=["default", "json", "jsonl"],
+    )
+    def test_show_missing_run_selector_exits_1_with_actionable_hint(self, tmp_path, extra_args):
+        runs_dir = tmp_path / "runs"
+        _write_run(runs_dir, "pubrun-good", manifest=_good_manifest())
+        res = run_pubrun("show", "bogus_token", "--dir", str(runs_dir), *extra_args, cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 1
+        assert res.stdout == ""
+        assert "does not exist or does not contain a manifest.json" in res.stderr
+        assert "Failed to generate diagnostic report" not in res.stderr
+        assert "pubrun status" in res.stderr
+        assert "logs, env, packages" in res.stderr
+        assert "Traceback" not in res.stderr
 
     def test_methods_all_only_corrupt_runs(self, tmp_path):
         _write_run(tmp_path / "runs", "pubrun-bad", raw_manifest="{bad")

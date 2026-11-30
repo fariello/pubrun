@@ -46,29 +46,29 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Actionable CLI errors and empty-state guidance
 
-- [ ] E-01 Add recovery hints to `_format_no_runs_error` and to the unfiltered `_run_diff` insufficient-runs errors in `src/pubrun/__main__.py`, with tests in `tests/test_cli_negative_paths.py` and `tests/test_cli_diff_bugs.py`
+- [x] E-01 Add recovery hints to `_format_no_runs_error` and to the unfiltered `_run_diff` insufficient-runs errors in `src/pubrun/__main__.py`, with tests in `tests/test_cli_negative_paths.py` and `tests/test_cli_diff_bugs.py`
   - Depends on: none
   - Expected outcome:
     1. `_format_no_runs_error(0, ...)` keeps `No runs found in '<dir>'.` and appends a hint that names all three recovery paths: record a run (add `import pubrun` to a Python script, or run `pubrun exec -- <command>`, the wording sibling `3x0j7d` E-03 adds to `pubrun.status._NO_RUNS_GUIDANCE`), or point to another runs directory with `--dir <PATH>`. Every command that calls this function accepts `--dir`.
     2. `_format_no_runs_error(n, ...)` for `n > 0` keeps `0 of <n> runs matched the filter criteria.` and appends `Run 'pubrun status' to list all runs, or relax the filter options.` The first part matches the filtered empty-state text that `pubrun.status` already prints.
     3. In `_run_diff`, the two messages printed when no filter option is given gain a hint: (a) 1-positional-run branch (`Only one run was provided, and no other runs with a manifest.json were found to compare against.`) appends a hint to record another run or pass a second run directory; (b) 0-positional-run branch (`Need at least 2 runs with manifest.json to perform default diff (found <n>).`) appends a hint to record another run, pass two run directories explicitly, or point to another runs directory with `--dir <PATH>`. The two filtered messages already contain a hint and stay unchanged. Exit code stays `1`.
     4. Tests: extend `TestDiagnosticsNegativePaths.test_empty_dir_vs_zero_match_messages` in `tests/test_cli_negative_paths.py` to assert exit code `1`, the original sentence, and the tokens `import pubrun`, `pubrun exec`, and `--dir` in the empty-directory case, and `pubrun status` in the zero-match case. In `tests/test_cli_diff_bugs.py`, cover both unfiltered `_run_diff` branches: (i) add a test running `pubrun diff --dir <dir>` against a directory with zero runs and with one run, asserting exit code `1`, `Need at least 2 runs with manifest.json`, `--dir`, and the explicit run-directories hint; and (ii) extend `TestDiffManifestPath.test_single_manifest_path_alone_exits_1` (or add a companion CLI test passing one positional run against a one-run directory) to assert exit code `1`, `Only one run was provided, and no other runs with a manifest.json were found to compare against.`, and the second-run-directory hint.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Report a missing run selector cleanly in `src/pubrun/__main__.py::_run_report`, with a test in `tests/test_cli_negative_paths.py`
+- [x] E-02 Report a missing run selector cleanly in `src/pubrun/__main__.py::_run_report`, with a test in `tests/test_cli_negative_paths.py`
   - Depends on: E-01
   - Expected outcome: `_run_report` adds `except FileNotFoundError as e:` before its final `except Exception as e:` handler. The new handler prints `str(e)` through `_print_error` without the `Failed to generate diagnostic report:` prefix, then the hint `Use 'pubrun status' to list available runs, or pass a valid section (<sections>) or 'config'.`, where `<sections>` is built from `pubrun.report.diagnostics.SHOW_SECTIONS` (today `logs, env, packages`). Exit code stays `1`, and stdout stays empty (including with `--json` and `--jsonl`). The `DiagnosticsError` and generic handlers are unchanged. A test in `tests/test_cli_negative_paths.py` runs `pubrun show bogus_token` with `--dir` pointing at a runs directory that holds one run across default, `--json`, and `--jsonl` modes, and asserts exit code `1`, empty stdout (`res.stdout == ""`), the text `does not exist or does not contain a manifest.json`, the absence of `Failed to generate diagnostic report`, and the presence of `pubrun status` and `logs, env, packages` on stderr.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Add recovery hints to the `BundleShareSafetyError` refusal in `src/pubrun/__main__.py::_run_bundle`, with tests in `tests/test_bundle_cli.py`
+- [x] E-03 Add recovery hints to the `BundleShareSafetyError` refusal in `src/pubrun/__main__.py::_run_bundle`, with tests in `tests/test_bundle_cli.py`
   - Depends on: E-02
   - Expected outcome: after the existing refusal line and the per-finding lines, `_run_bundle` prints to stderr (deduplicated so each hint prints at most once across all findings): (a) always, one line suggesting `--redact-literal TEXT` or `--redact-pattern REGEX` to scrub a project-specific sensitive string; (b) only when `--include-logs` was given and at least one finding's member basename (`PurePosixPath(finding.member).name`) is in `pubrun.bundle.export._LOG_FILENAMES` (`stdout.log`, `stderr.log`, `console.log`), one line suggesting to rerun without `--include-logs`; (c) only when `--no-events` was not given and at least one finding's member basename is `"events.jsonl"`, one line suggesting `--no-events`. The hint lines are static text and print no finding value, path, username, or hostname. Exit code stays `1`, zero archive files are written, and stdout stays empty in both human and `--json` modes. Tests in `tests/test_bundle_cli.py`: (1) extend `test_real_gate_share_safety_refusal_in_process` to assert that stderr contains `--redact-literal` and `--redact-pattern` in both modes, does not contain `--no-events` or `--include-logs` for its manifest-only finding, and still does not contain the injected secret or home path; (2) add behavioral tests covering a log-file finding with `include_logs=True` (asserting exit code `1`, zero archive files, empty stdout, `--redact-literal`, `--redact-pattern`, and `--include-logs` in stderr, `--no-events` absent, and no leaked value echoed) and an `events.jsonl` finding (asserting exit code `1`, zero archive files, empty stdout, `--redact-literal`, `--redact-pattern`, and `--no-events` in stderr, `--include-logs` absent, and no leaked value echoed).
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Explain empty resource data in `src/pubrun/report/diagnostics.py::print_resources_report`, with tests in `tests/test_reports.py` and `tests/test_cli_negative_paths.py`
+- [x] E-05 Explain empty resource data in `src/pubrun/report/diagnostics.py::print_resources_report`, with tests in `tests/test_reports.py` and `tests/test_cli_negative_paths.py`
   - Depends on: E-03
   - Expected outcome: the text notices `No events.jsonl file found. Cannot generate utilization graphs.` and `No resource samples found in events.jsonl.` (both sites) keep their first sentence and gain the likely causes: the run ended before the first sample (`[capture.resources].sample_interval_seconds`, default 15 seconds in `src/pubrun/resources/default.toml`), sampling was off (`[capture.resources].depth = "off"`), or events were off (`[events].enabled = false`). The notice suggests lowering `sample_interval_seconds` in `.pubrun.toml` (or `pubrun exec --sample-interval` for an `exec` run). The notices still go to the same stream, and the command still exits `0`. The JSON warnings that `build_resources_payload` returns stay unchanged. Tests: extend `tests/test_reports.py::TestResourceMonitoring.test_print_resources_report_no_samples` (the `print_resources_report` test that writes a manifest without `events.jsonl`) and `tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths.test_resource_commands_empty_events_jsonl` (for `res`, `cpu`, and `mem`) to assert the original sentence, `sample_interval_seconds`, `depth`, `[events].enabled`, and `--sample-interval`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -125,25 +125,103 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting, name the code path that produces the observation or the sibling `E-*` that creates it.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: (1) Pasted stderr and exit codes of `python -m pubrun show --dir <empty_dir>` and `python -m pubrun diff --dir <empty_dir>`, run in a temporary directory where `<empty_dir>` exists and holds no runs, each showing exit code `1`, the original first sentence, and the recovery hint (`import pubrun`, `pubrun exec`, `--dir` for `show`; `--dir` and explicit run directories for `diff`; code paths: `main` show branch -> `_format_no_runs_error`; `_run_diff` unfiltered 0-arg branch). (2) The same for `python -m pubrun show --dir <dir_with_one_run> -f nomatch`, showing `0 of 1 runs matched the filter criteria.` and `pubrun status`, and for `python -m pubrun diff <run_dir> --dir <dir_with_one_run>` (code path: `_run_diff` unfiltered 1-arg branch), showing `Only one run was provided, and no other runs with a manifest.json were found to compare against.` and its recovery hint. (3) Pasted output of `python -m pytest tests/test_cli_negative_paths.py tests/test_cli_diff_bugs.py -v` with the E-01 tests passing.
   - Observed evidence:
-  - Result: pending
+    ```text
+    === CMD: python -m pubrun show --dir /tmp/tmpdap1nkvl/empty_dir ===
+    EXIT: 1
+    STDOUT: ''
+    STDERR: "[ERROR] No runs found in '/tmp/tmpdap1nkvl/empty_dir'. Record a run by adding 'import pubrun' to a Python script or running 'pubrun exec -- <command>', or pass --dir <PATH> to inspect another runs directory.\n"
+    === CMD: python -m pubrun diff --dir /tmp/tmpdap1nkvl/empty_dir ===
+    EXIT: 1
+    STDOUT: ''
+    STDERR: '[ERROR] Need at least 2 runs with manifest.json to perform default diff (found 0). Record another run, pass two run directories explicitly, or pass --dir <PATH> to inspect another runs directory.\n'
+    === CMD: python -m pubrun show --dir /tmp/tmpdap1nkvl/one_run_dir -f nomatch ===
+    EXIT: 1
+    STDOUT: ''
+    STDERR: "[ERROR] 0 of 1 runs matched the filter criteria. Run 'pubrun status' to list all runs, or relax the filter options.\n"
+    === CMD: python -m pubrun diff /tmp/tmpdap1nkvl/one_run_dir/pubrun-20261130-120000-abc12345 --dir /tmp/tmpdap1nkvl/one_run_dir ===
+    EXIT: 1
+    STDOUT: ''
+    STDERR: '[ERROR] Only one run was provided, and no other runs with a manifest.json were found to compare against. Record another run or pass a second run directory.\n'
 
-- [ ] V-02 validates E-02
+    python3 -m pytest tests/test_cli_negative_paths.py tests/test_cli_diff_bugs.py -v:
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_empty_dir_vs_zero_match_messages PASSED [ 15%]
+    tests/test_cli_diff_bugs.py::TestDiffManifestPath::test_single_manifest_path_alone_exits_1 PASSED [ 49%]
+    tests/test_cli_diff_bugs.py::TestDiffManifestPath::test_unfiltered_default_diff_fewer_than_two_runs_hints PASSED [ 50%]
+    ============================= 125 passed in 11.82s =============================
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted stderr, stdout, and exit code of `python -m pubrun show bogus_token --dir <dir_with_one_run>` (code path: `_run_report` -> `_get_manifest_path` raises `FileNotFoundError`), showing exit code `1`, empty stdout, no `Failed to generate diagnostic report:` text, and the `pubrun status` and `logs, env, packages` hint. Also paste the passing E-02 test from `python -m pytest tests/test_cli_negative_paths.py -v` verifying default, `--json`, and `--jsonl` modes all exit `1` with empty stdout and the clean stderr hint.
   - Observed evidence:
-  - Result: pending
+    ```text
+    === CMD: python -m pubrun show bogus_token --dir /tmp/tmpdap1nkvl/one_run_dir ===
+    EXIT: 1
+    STDOUT: ''
+    STDERR: "[ERROR] Run directory 'bogus_token' does not exist or does not contain a manifest.json. Use 'pubrun status' to list available runs, or pass a valid section (logs, env, packages) or 'config'.\n"
 
-- [ ] V-03 validates E-03
+    python3 -m pytest tests/test_cli_negative_paths.py tests/test_cli_diff_bugs.py -v:
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_missing_run_selector_exits_1_with_actionable_hint[default] PASSED [ 16%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_missing_run_selector_exits_1_with_actionable_hint[json] PASSED [ 16%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_missing_run_selector_exits_1_with_actionable_hint[jsonl] PASSED [ 17%]
+    ============================= 125 passed in 11.82s =============================
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of `python -m pytest tests/test_bundle_cli.py -v` showing passing tests for all three refusal hint shapes: (1) manifest-only refusal (`test_real_gate_share_safety_refusal_in_process`) with `--redact-literal` and `--redact-pattern` present in stderr in human and `--json` modes and neither `--no-events` nor `--include-logs` printed; (2) log-file finding with `include_logs=True` showing `--include-logs` present and `--no-events` absent; (3) `events.jsonl` finding showing `--no-events` present and `--include-logs` absent; all three asserting exit code `1`, zero archive files written, empty stdout, and no leaked secret or home path echoed in either stream.
   - Observed evidence:
-  - Result: pending
+    ```text
+    python3 -m pytest tests/test_bundle_cli.py -v:
+    tests/test_bundle_cli.py::test_real_gate_share_safety_refusal_in_process PASSED [ 93%]
+    tests/test_bundle_cli.py::test_real_gate_share_safety_refusal_log_finding_hints PASSED [ 96%]
+    tests/test_bundle_cli.py::test_real_gate_share_safety_refusal_events_finding_hints PASSED [100%]
+    ============================= 29 passed in 11.07s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: (1) Pasted stdout and exit code of `python -m pubrun res <run_dir>` for a run whose `events.jsonl` is empty (code path: `_run_resources` -> `print_resources_report`), showing exit code `0`, `No resource samples found in events.jsonl.`, `sample_interval_seconds`, `depth`, `[events].enabled`, and `--sample-interval`. (2) Pasted output of a portable Python check over added lines of `git diff src/pubrun/__main__.py src/pubrun/report/diagnostics.py` confirming ASCII-only new CLI strings and zero em/en dashes (`U+2013`/`U+2014`). (3) Pasted output of `python -m pytest tests/test_cli_negative_paths.py tests/test_bundle_cli.py tests/test_cli_diff_bugs.py tests/test_reports.py tests/test_cli.py tests/test_json_cli_output.py -v` with every test passing (skips reported as skips). (4) Pasted output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with no errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    === CMD: python -m pubrun res /tmp/tmpdap1nkvl/one_run_dir/pubrun-20261130-120000-abc12345 ===
+    EXIT: 0
+    STDOUT:
+    =================================================
+                   RESOURCE MONITORING
+    =================================================
+    Run ID      : abc12345
+    Script      : train.py
+    Status      : completed
+    RSS (main)   : peak 10.00 MB
+    CPU (main)   : peak 12.5%
+
+    No resource samples found in events.jsonl.
+    Likely causes: the run ended before the first sample ([capture.resources].sample_interval_seconds defaults to 15 seconds), resource sampling was off ([capture.resources].depth = "off"), or event logging was off ([events].enabled = false). Lower sample_interval_seconds in .pubrun.toml (or pass pubrun exec --sample-interval for an exec run).
+
+    ASCII check over git diff -U0 src/pubrun/__main__.py src/pubrun/report/diagnostics.py:
+    added_lines=69 non_ascii=0 em_or_en_dashes=0
+    OK: all added lines in src/pubrun/__main__.py and src/pubrun/report/diagnostics.py are ASCII-only with zero em/en dashes.
+
+    python3 -m pytest tests/test_cli_negative_paths.py tests/test_bundle_cli.py tests/test_cli_diff_bugs.py tests/test_reports.py tests/test_cli.py tests/test_json_cli_output.py -v:
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_resource_commands_empty_events_jsonl[res] PASSED [  3%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_resource_commands_empty_events_jsonl[cpu] PASSED [  3%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_resource_commands_empty_events_jsonl[mem] PASSED [  3%]
+    tests/test_reports.py::TestResourceMonitoring::test_print_resources_report_no_samples PASSED [ 47%]
+    ======================== 421 passed in 90.18s (0:01:30) ========================
+
+    mypy && mypy --platform win32 && mypy --platform darwin:
+    Success: no issues found in 93 source files
+    Success: no issues found in 93 source files
+    Success: no issues found in 93 source files
+
+    Full suite (aw suite):
+    ================= 4044 passed, 2 skipped in 193.97s (0:03:13) ==================
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

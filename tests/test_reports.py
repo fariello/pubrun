@@ -461,7 +461,11 @@ class TestResourceMonitoring:
         assert "test_res" in output
         assert "50.00 MB" in output
         assert "15.0%" in output
-        assert "No events.jsonl file found" in output
+        assert "No events.jsonl file found. Cannot generate utilization graphs." in output
+        assert "sample_interval_seconds" in output
+        assert "depth" in output
+        assert "[events].enabled" in output
+        assert "--sample-interval" in output
 
     def test_print_resources_report_with_samples(self, tmp_path, capsys, monkeypatch):
         from pubrun.report.diagnostics import print_resources_report
