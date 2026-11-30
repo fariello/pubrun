@@ -184,8 +184,10 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - **`bytes` arguments and `cwd` in `SubprocessSpy._safe_shlex_split` (`EC-03`, `subprocesses.py` part):** not fixed here. Sibling plan `gjtlc8` E-03 (`BUG-20`) decodes them with `os.fsdecode`. E-01 here only hardens `redact_argv` (matching `gjtlc8` E-01 Change 3).
   - Carrier: gjtlc8
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md
 - **Value-heuristic redaction in `_extract_inline_code` (`EC-11`, `invocation.py` part):** not fixed here. Sibling plan `gjtlc8` E-02 (`BUG-21`) applies `_redact_value_string_heuristics` to `python -c` code.
   - Carrier: gjtlc8
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md
 - **`ProvenanceFileProxy` path anchoring across `os.chdir()` (`EC-04` part):** not fixed here, so two plans do not add the same `self._abs_path` field differently. Sibling plan `ohej4n` E-01 (`BUG-09`) captures the absolute path at open time and uses it at close.
   - Carrier: ohej4n
   - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md

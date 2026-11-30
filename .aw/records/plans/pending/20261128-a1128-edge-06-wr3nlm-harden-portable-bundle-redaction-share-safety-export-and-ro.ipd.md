@@ -148,6 +148,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - **Multi-line PEM private-key redaction and `END`/PGP detection (`EC-43`):** Duplicates `BUG-17` in already-reviewed sibling plan `gjtlc8` (E-04, E-05, E-06).
   - Carrier: gjtlc8
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md
 - **Unbounded in-memory reads of `events.jsonl` and multi-run archives in `export_bundle` (`EC-51`):** Deferred (`Medium-High` Remediation Risk on `complexity` and `functionality`; tracked in orchestrator `q0ncqb` and bounded caps addressed in sibling plan `15v5mh`).
   - Carrier: q0ncqb
 - **`CHANGELOG.md`:** Not edited in this child plan.

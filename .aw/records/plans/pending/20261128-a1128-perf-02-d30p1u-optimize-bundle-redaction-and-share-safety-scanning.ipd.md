@@ -189,6 +189,7 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
   - Carrier: 6i97se
 - Multi-line PEM private-key block redaction in `_scrub_string` is owned by `gjtlc8` (E-04); this plan only keeps such a step in place if it already exists.
   - Carrier: gjtlc8
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md
 
 ## Scope check
 
