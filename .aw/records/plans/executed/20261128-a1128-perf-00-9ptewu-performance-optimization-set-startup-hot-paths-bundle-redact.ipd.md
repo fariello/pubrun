@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun); coordinates child IPDs 8uh9hj, d30p1u, and 6i97se with zero direct code edits
 - Scope-Paths: .aw/records/plans/pending/20261128-a1128-perf-00-9ptewu-performance-optimization-set-startup-hot-paths-bundle-redact.ipd.md
 - Item-Dependencies: executed:8uh9hj, executed:d30p1u, executed:6i97se
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,12 +19,12 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: 9ptewu
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-perf reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 8uh9hj, d30p1u, 6i97se.
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-007
 - 2026-11-30 coverage pass (aw oc run): fingerprint 0407c9cdf309, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -53,6 +53,9 @@ flowchart LR
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
