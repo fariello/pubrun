@@ -3,7 +3,7 @@
 - Subject-Id: 3x0j7d
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -92,5 +92,80 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. No `E-*` or `V-*` item was added or removed, and `- Item-Dependencies:` did not change. `- Scope-Paths:` changed (added `docs/cli.md` and `tests/test_status.py`), so another pass was required. I re-read the full revised plan against R1 to R4 and swept for stale terms ("effective" capture mode, `mypy src/pubrun/__main__.py`, "N/A for external docs", the old `--no-submit` wording, and every `E-0n` reference in Proposed changes, dependencies, and V-items). No further findings. `aw ipd lint --phase review-finalize` reports `conforming`.
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: Complete text, front matter, `E-01`..`E-04`, `Project conventions`, `Findings`, `Proposed changes`, `Deferred / out of scope`, `Scope check`, `Required tests / validation`, `Spec / documentation sync`, `Open questions`, `V-01`..`V-04`, and `Approval and execution gate` of `.aw/records/plans/pending/20261128-a1128-sdoc-01-3x0j7d-clarify-cli-help-exec-flags-onboarding-and-info-output.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`. Confirmed technical writing quality is strong, requirement 12(c) justifies no diagram for four independent text/parser edits, and tightened two executability/robustness details in E-01, E-04, and V-04.
+
+### Proofreading
+
+#### Changes
+
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| E-01 | Asserted `"where the new run folder is written"` in `pubrun exec --help` without collapsing whitespace | Collapses whitespace in `stdout` before matching multi-word help phrase (consistent with E-02) | PR-013; Requirement 6 |
+| E-04, V-04 | Used `resolve_config().get("console", {}).get(...)` without inner `try`/`except` or `_section`, and did not check ASCII/no-dash rule in V-04 | Uses `pubrun.config._section(pubrun.config.resolve_config(), "console").get("capture_mode", "off")` inside its own inner `try`/`except Exception:`, and adds a portable Python ASCII/no-dash check over added lines in V-04 plus the subtitle assertion | PR-012; Requirements 5 and 6 |
+
+#### Issues
+
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| (none) | - | No unresolved ambiguities remain after in-place revisions. | None | None | very strong |
+
+### Step T
+
+1. Yes. Adds `sample_hash` to `pubrun exec --file-level` choices and updates user-visible CLI help, onboarding, and `pubrun --info` text.
+2. No. Does not touch code guarding private data, commits, worktree isolation, merges to main, or the sandbox.
+3. No. Four focused items across two source files (`src/pubrun/__main__.py`, `src/pubrun/status.py`), one doc (`docs/cli.md`), and four test files.
+4. Yes. `- Scope-Paths:` explicitly lists all 7 files.
+5. No. Pure text and additive parser choice; easily reversible.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: Re-verified every cited symbol, parser option, doc row, test assertion, and sibling plan directly against the tree: `src/pubrun/__main__.py` (`_show_info:4518-4557`, top-level `parser` epilog:4936-4941, `_DIR_HELP:4964`, `bench_parser` `--no-contribute`:5117 / `--no-submit`:5125, `diff_parser` `--wrap`/`--no-wrap`/`--max-length`:5327-5330, `report_parser`:5407-5426, `exec_parser` `--dir`:5527 / `--file-level`:5533, `init` guidance:6190-6201, bare-`pubrun` empty state:6247-6270, `_run_bench` and `_slurm_wait_and_contribute`:2915-3213), `src/pubrun/exec_wrapper/runner.py:653,713-714,838,851` (confirmed no secondary `file_level` allowlist rejects `sample_hash`), `src/pubrun/status.py::_NO_RUNS_GUIDANCE:1916-1920`, `src/pubrun/analysis/render.py` (`_fmt:171`, `_summarize_change:728`, `_render_table:769`), `docs/cli.md` (`bench`:410,414; `diff`:637-638; `exec`:696; `--info`:1209-1215), `tests/test_cli.py` (`test_report_help:60`, `test_diff_help:69`, `test_info_prints_system_info:112`, `test_pbr_exe_help_and_init_copy:2425`), `tests/test_exec_cli.py`, `tests/test_cli_negative_paths.py`, `tests/test_status.py:1681-1703`, `tests/test_roots.py:505-516`, and sibling plans `39h53h`, `ykk38s`, `499yzi`, `x4ggi3`, `h3m06z`, `cs3zg3`, `26vvpj`, `1vjfcg`. Confirmed `tests/test_cli.py:114` is the only test in the repo asserting `"pubrun Hardware Diagnostics"` and no test asserts `"Invocation Details"`.
+
+### Step R2
+
+- Checked: Ran `aw ipd lint --phase author --agent` (clean, 0 findings) before edits; verified 1:1 `E-01`..`E-04` -> `V-01`..`V-04` bijection, runtime-demonstration reachability, `- Scope-Paths:` completeness, `- Item-Dependencies: none`, and the 5-point execution contract. Caught missing whitespace-collapse instruction in E-01 `--help` assertion (PR-013) and missing ASCII/no-dash verification and subtitle check in V-04 (PR-012).
+
+### Step R3
+
+- Checked: Full security and privacy rubric. `pubrun --info` adds one read-only config lookup (`pubrun.config.resolve_config`) printing only the `capture_mode` enum (no paths, usernames, hostnames, or secrets). Hardened E-04 to wrap config lookup in its own inner `try/except Exception:` and use `pubrun.config._section(...)` so a malformed or unreadable `.pubrun.toml` cannot suppress `signal_hooks`/`env override` or raise `AttributeError` (PR-012).
+
+### Step R4
+
+- Checked: Engineering rubric across E-01..E-04. Verified `_run_bench` (`--no-submit` local vs `--submit-file` vs Slurm wait), `analysis/render.py` (`_fmt` vs `_render_table` vs `_summarize_change`), `runner.py` (`file_level="sample_hash"` passthrough), `docs/cli.md` row alignment, and `tests/test_cli.py:2438` (`test_pbr_exe_help_and_init_copy` no-em-dash check). Verified right-sizing (4 focused items) and truthful `Spec / documentation sync`.
+
+### Step R7
+
+- Checked: Cross-plan consistency across Set `a1128-sdoc` (`39h53h`, `3x0j7d`, `ykk38s`, `499yzi`, `x4ggi3`) and overlapping plans (`h3m06z`, `1vjfcg`, `26vvpj`, `cs3zg3`). Verified `ykk38s` depends on `executed:3x0j7d` and reuses `3x0j7d`'s `pubrun exec -- <command>` onboarding wording, `x4ggi3` depends on `executed:3x0j7d`, and the sibling overlap rule accurately coordinates `--file-level sample_hash` and `h3m06z`'s `force_console` line in `_show_info`.
+
+### Step S5
+
+- Checked: Open questions (none), all Round 2 findings (`PR-012`, `PR-013`), and carrier obligations on all Deferred items. Both findings had Low remediation risk and were fixed in place; all decisions are reversible (`Reversible: yes`). Zero open or blocking questions remain for the human.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-012 | MEDIUM | IN-SCOPE | R4/R2 E-04 error isolation & verification | `src/pubrun/__main__.py::_show_info:4529-4550`; `src/pubrun/config.py::_section:90`; `3x0j7d:83,174` | E-04 read `resolve_config().get("console", {}).get("capture_mode", "off")` without specifying an inner `try/except Exception:` inside `_show_info`'s enclosing `try` block or using `pubrun.config._section(...)`, so a config error would skip `signal_hooks`/`env override` and a malformed non-dict `[console]` would raise `AttributeError`. V-04 also omitted checking the ASCII-only / no-em-en-dash rule on changed lines of `docs/cli.md` and CLI strings and omitted the live-probe subtitle check. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-04 to use `pubrun.config._section(pubrun.config.resolve_config(), "console").get("capture_mode", "off")` inside its own inner `try/except Exception:`, and updated V-04 to verify the live-probe subtitle and run a portable Python ASCII/no-dash check over added lines of `docs/cli.md`, `src/pubrun/__main__.py`, and `src/pubrun/status.py`. Recommendation strength: strong. |
+| PR-013 | LOW | IN-SCOPE | R2 E-01 test robustness | `3x0j7d:52` vs `3x0j7d:66` | E-01 asserted the multi-word phrase `"where the new run folder is written"` in `pubrun exec --help` without collapsing whitespace, unlike E-02 which explicitly collapses whitespace to avoid `argparse` line-wrap splits under narrow `COLUMNS`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01's test instruction to collapse whitespace in `stdout` before matching `"where the new run folder is written"`. Recommendation strength: medium. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-8 | How to read `[console].capture_mode` safely in `_show_info` | `pubrun.config._section(pubrun.config.resolve_config(), "console").get("capture_mode", "off")` inside an inner `try/except Exception:` | Bare `.get("console", {}).get(...)` in the outer `try` | Matches `core.py:168`, `events.py:40`, `writer.py:85` and prevents skipping `signal_hooks`/`env override` on config failure | yes |
+
+### Step S6
+
+- Checked: Whether Round 2 edits require another pass. No `E-*` or `V-*` items were added or removed, `- Scope-Paths:` and `- Item-Dependencies:` did not change, both Round 2 findings are `FIXED` and swept into matching V-items, and `aw ipd lint --phase review-finalize --agent` will be verified before committing.
 
 AW-REVIEW: DONE

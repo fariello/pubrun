@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/__main__.py, src/pubrun/status.py, docs/cli.md, tests/test_exec_cli.py, tests/test_cli.py, tests/test_cli_negative_paths.py, tests/test_status.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-012, PR-013
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-011
 - 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 4 changes (SD-01, SD-02, SD-03 CLI slice, SD-05)
@@ -49,7 +51,7 @@ Text rule (applies to every item): all new help, onboarding, and `--info` string
   - Depends on: none
   - `--file-level`: set `choices` to `["none", "name", "stat", "realpath", "sample_hash", "hash"]`, matching `pubrun.capture.file_io.FILE_IO_LEVELS`. Set the help to: `Override [capture.file_io].level for --input and --output registrations. Levels add detail in this order: none, name, stat, realpath, sample_hash (bounded sampled digest: three 1 MiB windows, or the whole file when it is 3 MiB or smaller), hash (full SHA-256).`
   - `--dir`: stop reusing `_DIR_HELP` ("Override the output directory to scan ..."). Set the help to: `Override the output directory where the new run folder is written (default: configured output_dir, PUBRUN_OUTPUT_DIR, or ./runs).` `pubrun.exec_wrapper.runner.run_exec` passes this value as the `output_dir` override, so the run is written there. Leave `_DIR_HELP` unchanged for the read commands.
-  - Tests: run `pubrun exec --dir <tmp>/runs -i <file> --file-level sample_hash --no-version-probe --quiet -- <python one-liner>` as a subprocess (the `run_pubrun` helper in `tests/test_exec_cli.py`). Assert exit code 0, and that `manifest["data_files"]["inputs"][0]` has `hash_status == "sampled"` and `hash_algorithm == "sampled_3x1mib_v1"`. Also assert that `pubrun exec --help` contains `sample_hash` and `where the new run folder is written`.
+  - Tests: run `pubrun exec --dir <tmp>/runs -i <file> --file-level sample_hash --no-version-probe --quiet -- <python one-liner>` as a subprocess (the `run_pubrun` helper in `tests/test_exec_cli.py`). Assert exit code 0, and that `manifest["data_files"]["inputs"][0]` has `hash_status == "sampled"` and `hash_algorithm == "sampled_3x1mib_v1"`. Also assert that `pubrun exec --help` (with whitespace collapsed so `argparse` line wrapping cannot split phrases) contains `sample_hash` and `where the new run folder is written`.
   - Expected outcome: `pubrun exec --file-level sample_hash` is accepted and records a sampled digest, and `pubrun exec --help` shows both new help strings.
   - Execution state: pending
 
@@ -80,7 +82,7 @@ Text rule (applies to every item): all new help, onboarding, and `--info` string
 - [ ] E-04 Clarify `pubrun --info` output in `src/pubrun/__main__.py::_show_info`, add assertions to `tests/test_cli.py`, and update the `docs/cli.md` rows this plan changes.
   - Depends on: E-03
   - Banner: change `pubrun Hardware Diagnostics` to `pubrun Environment & Hardware Diagnostics`, centered in the existing 50-character frame. Update the existing assertion in `tests/test_cli.py::test_info_prints_system_info`, which checks the old banner text.
-  - Console capture mode: after the `patch_console` line (and the `force_console` line, if plan `h3m06z` already added it), print `  console capture_mode: <value>`. Read `<value>` from `pubrun.config.resolve_config().get("console", {}).get("capture_mode", "off")`, which is the configured value. Do not call `pubrun.capture.console.resolve_console_mode`: it applies the non-TTY override of the `--info` process, which says nothing about the user's script. If config resolution raises, print `  console capture_mode: (unavailable)`. Then print the note `  note: patch_console only permits the console tee; output is recorded only when capture_mode is not "off" or the "full" import mode forces it on.` This matches `docs/functional_spec.md` section 3, which explains that the mode flags permit hooks and per-feature config enables them.
+  - Console capture mode: after the `patch_console` line (and the `force_console` line, if plan `h3m06z` already added it), print `  console capture_mode: <value>`. Read `<value>` inside its own inner `try`/`except Exception:` block (so a config failure never skips `signal_hooks` or `env override` in the enclosing block) using `pubrun.config._section(pubrun.config.resolve_config(), "console").get("capture_mode", "off")`, which handles malformed non-dict `[console]` sections safely and returns the configured value. Do not call `pubrun.capture.console.resolve_console_mode`: it applies the non-TTY override of the `--info` process, which says nothing about the user's script. If config resolution raises, print `  console capture_mode: (unavailable)`. Then print the note `  note: patch_console only permits the console tee; output is recorded only when capture_mode is not "off" or the "full" import mode forces it on.` This matches `docs/functional_spec.md` section 3, which explains that the mode flags permit hooks and per-feature config enables them.
   - Invocation header: rename `--- [ Invocation Details ] ---` to `--- [ Live Probe Invocation ] ---`, and print the line `(this pubrun --info process, not a recorded run)` under it. Keep the JSON block and its keys (`invocation`, `hardware`) unchanged.
   - Tests in `tests/test_cli.py`: run `pubrun --info` with `cwd` set to a temporary directory holding a `.pubrun.toml` that sets `[console]` `capture_mode = "standard"`. Assert exit code 0, the new banner, `console capture_mode: standard`, and `Live Probe Invocation`.
   - `docs/cli.md`: update the `pubrun --info` paragraph to name the console capture mode line and the live-probe label; replace the `pubrun diff` `--wrap` / `--no-wrap` and `--max-length N` rows, and the `pubrun bench` `--no-contribute` and `--no-submit` rows, with the E-02 wording; and, if the `pubrun exec` `--file-level` row still omits `sample_hash`, add it.
@@ -171,7 +173,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: paste output of `python -m pubrun --info` run in a directory whose `.pubrun.toml` sets `capture_mode = "standard"`, showing the new banner, `console capture_mode: standard`, the note line, and `--- [ Live Probe Invocation ] ---`. Paste `git diff --stat` showing `docs/cli.md`. Paste the full-suite summary line and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
+  - Required evidence: paste output of `python -m pubrun --info` run in a directory whose `.pubrun.toml` sets `capture_mode = "standard"`, showing the new banner, `console capture_mode: standard`, the note line, `--- [ Live Probe Invocation ] ---`, and `(this pubrun --info process, not a recorded run)`. Paste `git diff --stat` showing `docs/cli.md`, and paste a portable Python check over added lines of `git diff docs/cli.md src/pubrun/__main__.py src/pubrun/status.py` confirming zero em/en dashes (`U+2013`/`U+2014`) and ASCII-only new CLI strings. Paste the full-suite summary line (`python -m pytest tests/ -v -p randomly`) and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`.
   - Observed evidence:
   - Result: pending
 
