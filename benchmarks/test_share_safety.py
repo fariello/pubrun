@@ -311,3 +311,141 @@ def test_scaling_bench_validate_share_safety_still_rejects_real_leak(
     )
     assert ok_host is False
     assert any("identifying substring remains in JSON payload" in r for r in reasons_host)
+
+
+@pytest.fixture(scope="module")
+def bench_harness():
+    mod, restore = _load_scoped("harness", _HERE / "harness.py")
+    try:
+        yield mod
+    finally:
+        restore()
+
+
+def test_unicode_home_path_rejected(ss):
+    r = copy.deepcopy(_SAFE)
+    r["notes"] = "ran from /home/\u592a\u90ce/secret"
+    ok, reasons = ss.check_share_safe(r)
+    assert not ok
+    assert any("home or user-profile path" in x for x in reasons)
+
+
+def test_home_slash_followed_by_whitespace_not_false_positive(ss):
+    r = copy.deepcopy(_SAFE)
+    r["notes"] = "/home/ is unset"
+    ok, reasons = ss.check_share_safe(r)
+    assert ok, reasons
+
+
+@pytest.mark.parametrize(
+    "bad_sys_path",
+    ["/opt/custom/site-packages", {"path": "/opt/lib"}, 123],
+)
+def test_non_list_sys_path_rejected(ss, bad_sys_path):
+    r = copy.deepcopy(_SAFE)
+    r["machine"]["python"]["sys_path"] = bad_sys_path
+    ok, reasons = ss.check_share_safe(r)
+    assert not ok
+    assert any("machine.python.sys_path" in x for x in reasons)
+
+
+@pytest.mark.parametrize(
+    "bad_filesystem,expected_fragment",
+    [
+        ("/mnt/secret/scratch", "machine.filesystem"),
+        (42, "machine.filesystem"),
+        ([{"path": "/mnt/secret/scratch"}], "machine.filesystem[0].path"),
+        ({"mounts": [{"mount_point": "/mnt/secret"}]}, "machine.filesystem.mounts[0].mount_point"),
+        ({"nested": [[{"path": "/var/private"}]]}, "machine.filesystem.nested[0][0].path"),
+    ],
+)
+def test_filesystem_list_nested_and_scalar_rejected(ss, bad_filesystem, expected_fragment):
+    r = copy.deepcopy(_SAFE)
+    r["machine"]["filesystem"] = bad_filesystem
+    ok, reasons = ss.check_share_safe(r)
+    assert not ok
+    assert any(expected_fragment in x for x in reasons)
+
+
+def test_filesystem_redacted_list_is_safe(ss):
+    r = copy.deepcopy(_SAFE)
+    r["machine"]["filesystem"] = [
+        {"path": "<redacted>", "mount_point": "<redacted>", "fstype": "ext4"}
+    ]
+    ok, reasons = ss.check_share_safe(r)
+    assert ok, reasons
+
+
+@pytest.mark.parametrize(
+    "container_path,mutate",
+    [
+        ("machine", lambda r: r.__setitem__("machine", "secret-host")),
+        ("machine.host", lambda r: r["machine"].__setitem__("host", "secret-host")),
+        ("machine.python", lambda r: r["machine"].__setitem__("python", ["/opt/py"])),
+        ("machine.slurm", lambda r: r["machine"].__setitem__("slurm", "node-07")),
+    ],
+)
+def test_non_dict_intermediate_containers_rejected(ss, container_path, mutate):
+    r = copy.deepcopy(_SAFE)
+    mutate(r)
+    ok, reasons = ss.check_share_safe(r)
+    assert not ok
+    assert any(container_path in x for x in reasons)
+    assert all("secret-host" not in x and "node-07" not in x for x in reasons)
+
+
+def test_harness_redact_result_scrubs_symlinked_home_realpath(
+    bench_harness, monkeypatch, tmp_path
+):
+    import os
+
+    real_home = tmp_path / "n_home05" / "bench_alice"
+    real_home.mkdir(parents=True)
+    link_home = tmp_path / "home_link"
+    try:
+        link_home.symlink_to(real_home, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported in this environment")
+
+    monkeypatch.setattr(os.path, "expanduser", lambda p: str(link_home))
+    monkeypatch.setattr(getpass, "getuser", lambda: "unrelated_user")
+    monkeypatch.setattr(platform, "node", lambda: "localhost")
+
+    payload = {
+        "schema": "pubrun-benchmark/5",
+        "notes_link": f"ran at {link_home}/work",
+        "notes_real": f"mounted at {os.path.realpath(str(link_home))}/work",
+    }
+    redacted = bench_harness.redact_result(payload)
+    assert str(link_home) not in redacted["notes_link"]
+    assert str(real_home) not in redacted["notes_real"]
+    assert redacted["notes_link"] == "ran at <redacted>/work"
+    assert redacted["notes_real"] == "mounted at <redacted>/work"
+
+
+def test_harness_redact_result_windows_posix_slash_and_root_guard(bench_harness, monkeypatch):
+    import os
+
+    win_home = "C:" + "\\Users\\carol"
+    posix_home = win_home.replace("\\", "/")
+    monkeypatch.setattr(os.path, "expanduser", lambda p: win_home)
+    monkeypatch.setattr(os.path, "realpath", lambda p: p)
+    monkeypatch.setattr(getpass, "getuser", lambda: "unrelated_user")
+    monkeypatch.setattr(platform, "node", lambda: "localhost")
+
+    payload = {
+        "schema": "pubrun-benchmark/5",
+        "win_path": f"dir {win_home}\\proj",
+        "posix_path": f"dir {posix_home}/proj",
+    }
+    redacted = bench_harness.redact_result(payload)
+    assert redacted["win_path"] == r"dir <redacted>\proj"
+    assert redacted["posix_path"] == "dir <redacted>/proj"
+
+    for root_needle in ("", "~", "/", "\\"):
+        monkeypatch.setattr(os.path, "expanduser", lambda p, v=root_needle: v)
+        monkeypatch.setattr(os.path, "realpath", lambda p, v=root_needle: v)
+        out = bench_harness.redact_result(
+            {"schema": "pubrun-benchmark/5", "note": "a/b\\c ~ kept"}
+        )
+        assert out["note"] == "a/b\\c ~ kept"

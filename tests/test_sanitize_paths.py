@@ -227,3 +227,174 @@ def test_load_config_warns_when_toml_unavailable(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert ".sanitize-allow.toml" in err
     assert "TOML parser" in err
+
+
+# ---- EC-66 / EC-67 hardening regressions (E-03) ---------------------------
+
+def _init_git_repo(repo_dir: Path) -> None:
+    import subprocess
+
+    def _git(*args: str) -> None:
+        subprocess.run(
+            ["git", *args],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+
+    _git("init")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "Test User")
+    _git("config", "core.quotePath", "true")
+
+
+def test_non_ascii_filename_scanned_under_quotepath_and_c_locale(tmp_path, monkeypatch):
+    import subprocess
+
+    _init_git_repo(tmp_path)
+    cafe = tmp_path / "caf\u00e9.txt"
+    cafe.write_text("leaked /home/alice/secret\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", str(cafe.name)], cwd=tmp_path, check=True)
+
+    monkeypatch.setenv("LC_ALL", "C")
+    rc_staged = sp.main(["--check", "--scrub", "home-any", "--repo-root", str(tmp_path)])
+    assert rc_staged == 1
+
+    rc_all = sp.main(["--check", "--all", "--scrub", "home-any", "--repo-root", str(tmp_path)])
+    assert rc_all == 1
+
+    rc_fix = sp.main(["--fix", "--scrub", "home-any", "--repo-root", str(tmp_path)])
+    assert rc_fix == 0
+    assert cafe.read_text(encoding="utf-8") == "leaked ~/secret\n"
+
+
+def test_git_failure_fails_closed_nonzero(tmp_path, monkeypatch, capsys):
+    # Non-git directory fails closed for both staged and --all modes.
+    rc_staged = sp.main(["--check", "--scrub", "home-any", "--repo-root", str(tmp_path)])
+    assert rc_staged != 0
+    assert "sanitize-paths:" in capsys.readouterr().err
+
+    rc_all = sp.main(["--check", "--all", "--scrub", "home-any", "--repo-root", str(tmp_path)])
+    assert rc_all != 0
+    assert "sanitize-paths:" in capsys.readouterr().err
+
+    # OSError launching git also fails closed.
+    import subprocess
+
+    def _raise_oserror(*a, **kw):
+        raise OSError("git executable missing")
+
+    monkeypatch.setattr(subprocess, "run", _raise_oserror)
+    rc_err = sp.main(["--check", "--scrub", "home-any", "--repo-root", str(tmp_path)])
+    assert rc_err != 0
+    assert "git" in capsys.readouterr().err.lower()
+
+
+def test_fix_preserves_latin1_file_untouched(tmp_path):
+    latin1_path = tmp_path / "latin1.txt"
+    raw = b"caf\xe9 at /home/alice/data\n"
+    latin1_path.write_bytes(raw)
+
+    rc = sp.main(["--fix", "--scrub", "home-any", str(latin1_path)])
+    assert rc == 0
+    assert latin1_path.read_bytes() == raw
+
+
+def test_fix_skips_working_tree_symlink_and_refuses_staged_symlink(tmp_path):
+    import subprocess
+
+    target = tmp_path / "target.txt"
+    original = "see /home/alice/secret\n"
+    target.write_text(original, encoding="utf-8")
+    link = tmp_path / "link.txt"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported in this environment")
+
+    # Direct file arg: working-tree symlink skipped, target untouched.
+    rc_wt = sp.main(["--fix", "--scrub", "home-any", str(link)])
+    assert rc_wt == 0
+    assert link.is_symlink()
+    assert target.read_text(encoding="utf-8") == original
+
+    # Staged symlink whose target string itself matches /home/<user>: flagged and left unfixed.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_git_repo(repo)
+    staged_link = repo / "leak_link"
+    staged_link.symlink_to("/home/alice/secret")
+    subprocess.run(["git", "add", "--", "leak_link"], cwd=repo, check=True)
+
+    rc_staged_fix = sp.main(["--fix", "--scrub", "home-any", "--repo-root", str(repo)])
+    assert rc_staged_fix == 1
+    assert staged_link.is_symlink()
+    assert os.readlink(staged_link) == "/home/alice/secret"
+
+
+def test_build_rules_uidless_container_safe_when_home_and_user_fail(monkeypatch):
+    import getpass
+
+    monkeypatch.delenv("HOME", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: (_ for _ in ()).throw(RuntimeError("no home"))))
+    monkeypatch.setattr(getpass, "getuser", lambda: (_ for _ in ()).throw(KeyError("no uid")))
+
+    cfg = sp.Config(enabled=["home-user", "home-any"])
+    rules = sp.build_rules(cfg)
+    assert any(r.name == "home-any" for r in rules)
+    findings, new = sp.scan_text("at /home/alice/x", "a.txt", rules, cfg)
+    assert findings and new == "at ~/x"
+
+
+def test_backslash_replacements_literal_glob_regex_and_custom_match(tmp_path):
+    # Literal and glob blacklist entries keep backslashes verbatim (no \n/\t or \1 expansion).
+    bl_lit = [("literal", "SECRET_WIN", r"C:\new\tab\1")]
+    findings, new = _scan("path SECRET_WIN end", enabled=(), blacklist=bl_lit)
+    assert findings
+    assert new == r"path C:\new\tab\1 end"
+
+    bl_glob = [("glob", "TOK_*", r"\1\new")]
+    findings_g, new_g = _scan("val TOK_123 end", enabled=(), blacklist=bl_glob)
+    assert findings_g
+    assert new_g == r"val \1\new end"
+
+    # Regex blacklist: valid group expands; invalid backreference or escape falls back to literal.
+    bl_rx_ok = [("regex", r"id=(\d+)", r"id:[\1]")]
+    _, new_rx_ok = _scan("id=42", enabled=(), blacklist=bl_rx_ok)
+    assert new_rx_ok == "id:[42]"
+
+    bl_rx_bad_group = [("regex", r"SECRET", r"\1")]
+    _, new_rx_bad_group = _scan("SECRET", enabled=(), blacklist=bl_rx_bad_group)
+    assert new_rx_bad_group == r"\1"
+
+    bl_rx_bad_esc = [("regex", r"SECRET", r"C:\users\redacted")]
+    _, new_rx_bad_esc = _scan("SECRET", enabled=(), blacklist=bl_rx_bad_esc)
+    assert new_rx_bad_esc == r"C:\users\redacted"
+
+    # --match custom rule falls back cleanly on invalid backreference.
+    f = tmp_path / "custom.txt"
+    f.write_text("SECRET\n", encoding="utf-8")
+    rc = sp.main(["--fix", "--match", "SECRET", "--replace", r"\1", str(f)])
+    assert rc == 0
+    assert f.read_text(encoding="utf-8") == "\\1\n"
+
+
+@pytest.mark.parametrize(
+    "toml_body",
+    [
+        '[rules]\nenabled = "home-any"\n',
+        '[rules]\nenabled = ["home-any", 42]\n',
+        'rules = "bad"\n',
+        'ip = true\n',
+    ],
+)
+def test_load_config_and_main_fail_closed_on_invalid_config(tmp_path, capsys, toml_body):
+    (tmp_path / ".sanitize-local.toml").write_text(toml_body, encoding="utf-8")
+    with pytest.raises(ValueError):
+        sp.load_config(tmp_path)
+
+    sample = tmp_path / "clean.txt"
+    sample.write_text("hello\n", encoding="utf-8")
+    rc = sp.main(["--check", "--repo-root", str(tmp_path), str(sample)])
+    assert rc == 1
+    assert "config error" in capsys.readouterr().err

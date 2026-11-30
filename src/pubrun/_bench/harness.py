@@ -774,9 +774,22 @@ def redact_result(result: Dict[str, Any]) -> Dict[str, Any]:
                 slurm[key] = _REDACTED
     needles: List[str] = []
     try:
-        home = _clean_home_needle(os.path.expanduser("~"))
+        raw_home = os.path.expanduser("~")
+        home = _clean_home_needle(raw_home)
         if home:
-            needles.append(home)
+            home_candidates = [home]
+            try:
+                real_home = _clean_home_needle(os.path.realpath(home))
+                if real_home:
+                    home_candidates.append(real_home)
+            except Exception:
+                pass
+            for cand in home_candidates:
+                needles.append(cand)
+                if "\\" in cand:
+                    posix_cand = _clean_home_needle(cand.replace("\\", "/"))
+                    if posix_cand:
+                        needles.append(posix_cand)
     except Exception:
         pass
     try:

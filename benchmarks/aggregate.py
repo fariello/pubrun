@@ -20,11 +20,46 @@ import argparse
 import csv
 import glob
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
+
+_CSV_FIELDS = (
+    "machine",
+    "pubrun_version",
+    "group",
+    "scenario",
+    "mode",
+    "workload",
+    "median_ms",
+    "p95_ms",
+    "stdev_ms",
+    "n",
+    "vs_baseline",
+    "overhead_ms",
+    "overhead_pct",
+)
+
+
+def _reject_non_finite_constant(token: str) -> None:
+    """Reject non-standard JSON constants (NaN, Infinity, -Infinity)."""
+    raise ValueError(f"non-finite JSON constant not allowed: {token}")
+
+
+def _finite_round(value, ndigits: int):
+    """Return round(value, ndigits) when value and rounded result are finite, else None."""
+    if value is None:
+        return None
+    try:
+        if not math.isfinite(value):
+            return None
+        rounded = round(value, ndigits)
+        return rounded if math.isfinite(rounded) else None
+    except (OverflowError, TypeError, ValueError):
+        return None
 
 
 def _stats(samples: list) -> dict:
@@ -41,14 +76,21 @@ def _stats(samples: list) -> dict:
         idx = min(n - 1, int(round(p * (n - 1))))
         return s[idx]
 
+    def _safe(fn):
+        try:
+            val = fn()
+        except (OverflowError, ValueError, statistics.StatisticsError):
+            return None
+        return _num(val)
+
     return {
         "n": n,
-        "min_s": s[0] if s else None,
-        "median_s": statistics.median(s) if s else None,
-        "mean_s": statistics.fmean(s) if s else None,
-        "p95_s": _pct(0.95) if s else None,
-        "max_s": s[-1] if s else None,
-        "stdev_s": statistics.pstdev(s) if n > 1 else 0.0,
+        "min_s": _num(s[0]) if s else None,
+        "median_s": _safe(lambda: statistics.median(s)) if s else None,
+        "mean_s": _safe(lambda: statistics.fmean(s)) if s else None,
+        "p95_s": _num(_pct(0.95)) if s else None,
+        "max_s": _num(s[-1]) if s else None,
+        "stdev_s": _safe(lambda: statistics.pstdev(s)) if n > 1 else 0.0,
     }
 
 
@@ -79,8 +121,7 @@ def _scenarios_view(run: dict) -> dict:
             if name in skipped:
                 entry["skipped"] = skipped[name]
             elif isinstance(timings.get(name), list):
-                samples = [t for t in timings[name]
-                           if isinstance(t, (int, float)) and not isinstance(t, bool)]
+                samples = [t for t in timings[name] if _num(t) is not None]
                 entry.update(_stats(samples))
             view[name] = entry
         return view
@@ -121,7 +162,10 @@ def _load(paths: list[str]) -> list[dict]:
     runs = []
     for p in paths:
         try:
-            doc = json.loads(Path(p).read_text(encoding="utf-8"))
+            doc = json.loads(
+                Path(p).read_text(encoding="utf-8"),
+                parse_constant=_reject_non_finite_constant,
+            )
         except Exception as e:
             print(f"warning: skipping {p}: {e}", file=sys.stderr)
             continue
@@ -161,13 +205,41 @@ def build_rows(runs: list[dict]) -> list[dict]:
             base_name = _baseline_for(name, group)
             base = _as_dict(scns.get(base_name)) if base_name else {}
             med = _num(s.get("median_s"))
+            p95 = _num(s.get("p95_s"))
+            stdev = _num(s.get("stdev_s"))
             base_med = _num(base.get("median_s"))
             overhead_ms = None
             overhead_pct = None
             if med is not None and base_med is not None and base_name != name:
-                overhead_ms = (med - base_med) * 1000.0
+                try:
+                    raw_overhead_ms = (med - base_med) * 1000.0
+                except OverflowError:
+                    raw_overhead_ms = float("inf")
+                overhead_ms = _finite_round(raw_overhead_ms, 2)
                 if base_med > 0:
-                    overhead_pct = (med - base_med) / base_med * 100.0
+                    try:
+                        raw_overhead_pct = (med - base_med) / base_med * 100.0
+                    except OverflowError:
+                        raw_overhead_pct = float("inf")
+                    overhead_pct = _finite_round(raw_overhead_pct, 1)
+            median_ms = None
+            if med is not None:
+                try:
+                    median_ms = _finite_round(med * 1000, 2)
+                except OverflowError:
+                    median_ms = None
+            p95_ms = None
+            if p95 is not None:
+                try:
+                    p95_ms = _finite_round(p95 * 1000, 2)
+                except OverflowError:
+                    p95_ms = None
+            stdev_ms = None
+            if stdev is not None:
+                try:
+                    stdev_ms = _finite_round(stdev * 1000, 2)
+                except OverflowError:
+                    stdev_ms = None
             rows.append({
                 "machine": label,
                 "pubrun_version": pubrun_version,
@@ -175,22 +247,25 @@ def build_rows(runs: list[dict]) -> list[dict]:
                 "scenario": name,
                 "mode": s.get("mode"),
                 "workload": s.get("workload"),
-                "median_ms": None if med is None else round(med * 1000, 2),
-                "p95_ms": None if _num(s.get("p95_s")) is None else round(s["p95_s"] * 1000, 2),
-                "stdev_ms": (None if _num(s.get("stdev_s")) is None
-                             else round(s["stdev_s"] * 1000, 2)),
+                "median_ms": median_ms,
+                "p95_ms": p95_ms,
+                "stdev_ms": stdev_ms,
                 "n": s.get("n"),
                 "vs_baseline": base_name if base_name != name else "",
-                "overhead_ms": None if overhead_ms is None else round(overhead_ms, 2),
-                "overhead_pct": None if overhead_pct is None else round(overhead_pct, 1),
+                "overhead_ms": overhead_ms,
+                "overhead_pct": overhead_pct,
             })
     return rows
 
 
 def _num(value):
-    """Return value when it is a real number (not bool), else None."""
+    """Return value when it is a finite real number (not bool), else None."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return value
+        try:
+            if math.isfinite(value):
+                return value
+        except OverflowError:
+            return None
     return None
 
 
@@ -211,9 +286,7 @@ def _sanitize_md_cell(value) -> str:
 
 
 def write_csv(rows: list[dict], path: Path) -> None:
-    if not rows:
-        return
-    fields = list(rows[0].keys())
+    fields = list(rows[0].keys()) if rows else list(_CSV_FIELDS)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
@@ -237,7 +310,9 @@ def write_markdown(rows: list[dict], path: Path) -> None:
     for r in sorted(rows, key=lambda x: (str(x["machine"]), str(x["group"]), str(x["scenario"]))):
         lines.append(
             f"| {_sanitize_md_cell(r['machine'])} | {_sanitize_md_cell(r['group'])} | {_sanitize_md_cell(r['scenario'])} | "
-            f"{_sanitize_md_cell(r['median_ms'])} | {_sanitize_md_cell(r['p95_ms'])} | {_sanitize_md_cell(r['vs_baseline'] or '-')} | "
+            f"{'-' if r['median_ms'] is None else _sanitize_md_cell(r['median_ms'])} | "
+            f"{'-' if r['p95_ms'] is None else _sanitize_md_cell(r['p95_ms'])} | "
+            f"{_sanitize_md_cell(r['vs_baseline'] or '-')} | "
             f"{'-' if r['overhead_ms'] is None else _sanitize_md_cell(r['overhead_ms'])} | "
             f"{'-' if r['overhead_pct'] is None else _sanitize_md_cell(r['overhead_pct'])} |"
         )

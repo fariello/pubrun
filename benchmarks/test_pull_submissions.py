@@ -337,3 +337,243 @@ def test_repo_slug_injection_rejected(ps):
     # A shell-metachar repo slug is refused by the CLI guard (never reaches gh).
     rc = ps.main(["--repo", "$(touch /tmp/pwn)", "--limit", "1"])
     assert rc == 2
+
+
+# ------------------------------------------- aggregate.py hardening (EC-69 / E-02)
+
+@pytest.mark.parametrize("bad_const", ["NaN", "Infinity", "-Infinity"])
+def test_aggregate_load_rejects_non_finite_json_constants(ps, tmp_path, capsys, bad_const):
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text(f'{{"schema": "pubrun-benchmark/5", "val": {bad_const}}}', encoding="utf-8")
+    runs = ps._agg._load([str(bad_file)])
+    assert runs == []
+    err = capsys.readouterr().err
+    assert "skipping" in err
+
+
+def test_aggregate_build_rows_filters_non_finite_and_extreme_floats(ps):
+    run5 = {
+        "schema": "pubrun-benchmark/5",
+        "machine": {"pubrun_version": "1.0.0"},
+        "scenario_defs": {
+            "baseline-noop": {"group": "startup", "mode": "baseline", "workload": "noop.py"},
+            "import-auto": {"group": "startup", "mode": "auto", "workload": "noop.py"},
+            "extreme": {"group": "startup", "mode": "auto", "workload": "noop.py"},
+        },
+        "pass_results": [{
+            "pass": 1,
+            "timings": {
+                "baseline-noop": [0.01, float("nan"), float("inf")],
+                "import-auto": [float("nan"), float("-inf")],
+                "extreme": [1e308, 1e308],
+            },
+        }],
+    }
+    run4 = {
+        "schema": "pubrun-benchmark/4",
+        "machine": {"pubrun_version": "1.0.0"},
+        "scenarios": {
+            "baseline-noop": {
+                "group": "startup", "mode": "baseline", "workload": "noop.py",
+                "median_s": 1e-308, "p95_s": float("inf"), "stdev_s": float("nan"), "n": 1,
+            },
+            "import-auto": {
+                "group": "startup", "mode": "auto", "workload": "noop.py",
+                "median_s": 1e308, "p95_s": 1e308, "stdev_s": 1e308, "n": 1,
+            },
+        },
+    }
+    rows5 = {r["scenario"]: r for r in ps._agg.build_rows([run5])}
+    assert rows5["baseline-noop"]["median_ms"] == 10.0
+    assert rows5["baseline-noop"]["n"] == 1
+    assert rows5["import-auto"]["median_ms"] is None
+    assert rows5["import-auto"]["p95_ms"] is None
+    assert rows5["import-auto"]["overhead_ms"] is None
+    assert rows5["extreme"]["median_ms"] is None
+    assert rows5["extreme"]["p95_ms"] is None
+    assert rows5["extreme"]["overhead_ms"] is None
+    assert rows5["extreme"]["overhead_pct"] is None
+
+    rows4 = {r["scenario"]: r for r in ps._agg.build_rows([run4])}
+    assert rows4["baseline-noop"]["p95_ms"] is None
+    assert rows4["baseline-noop"]["stdev_ms"] is None
+    assert rows4["import-auto"]["median_ms"] is None
+    assert rows4["import-auto"]["p95_ms"] is None
+    assert rows4["import-auto"]["stdev_ms"] is None
+    assert rows4["import-auto"]["overhead_ms"] is None
+    assert rows4["import-auto"]["overhead_pct"] is None
+
+
+def test_aggregate_write_csv_empty_overwrites_stale_file_with_headers(ps, tmp_path):
+    csv_path = tmp_path / "nested" / "summary.csv"
+    csv_path.parent.mkdir(parents=True)
+    csv_path.write_text("stale,data\n1,2\n", encoding="utf-8")
+
+    ps._agg.write_csv([], csv_path)
+    lines = csv_path.read_text(encoding="utf-8").splitlines()
+    assert lines == [",".join(ps._agg._CSV_FIELDS)]
+
+
+def test_aggregate_write_markdown_renders_none_median_and_p95_as_dash(ps, tmp_path):
+    md_path = tmp_path / "summary.md"
+    rows = [{
+        "machine": "Linux/TestCPU/4c",
+        "pubrun_version": "1.0.0",
+        "group": "startup",
+        "scenario": "import-auto",
+        "mode": "auto",
+        "workload": "noop.py",
+        "median_ms": None,
+        "p95_ms": None,
+        "stdev_ms": None,
+        "n": 0,
+        "vs_baseline": "baseline-noop",
+        "overhead_ms": None,
+        "overhead_pct": None,
+    }]
+    ps._agg.write_markdown(rows, md_path)
+    text = md_path.read_text(encoding="utf-8")
+    assert "| Linux/TestCPU/4c | startup | import-auto | - | - | baseline-noop | - | - |" in text
+    assert "| None |" not in text
+
+
+# -------------------------------------- pull_submissions.py hardening (EC-70 / E-02)
+
+def test_run_gh_passes_utf8_replace_decoding_kwargs(ps, monkeypatch):
+    seen = {}
+
+    class _Proc:
+        returncode = 0
+        stdout = "emoji \U0001f680"
+        stderr = ""
+
+    def _fake(argv, **kw):
+        seen.update(kw)
+        return _Proc()
+
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", _fake)
+    out = ps._run_gh(["issue", "list"])
+    assert out == "emoji \U0001f680"
+    assert seen["text"] is True
+    assert seen["encoding"] == "utf-8"
+    assert seen["errors"] == "replace"
+
+
+def test_retag_failures_warn_stderr_and_surface_in_report_errors(ps, monkeypatch, tmp_path, capsys):
+    def _always_fail(args, **kw):
+        if args[:2] == ["issue", "view"]:
+            return '{"comments": []}'
+        raise ps.PullError("HTTP 403 forbidden")
+
+    monkeypatch.setattr(ps, "_run_gh", _always_fail)
+
+    # Accepted issue where all edit attempts fail still records report["accepted"] and adds error.
+    acc_issue = {
+        "number": 51,
+        "url": "https://x/i/51",
+        "author": "octocat",
+        "body": _valid_body_inline(ps),
+        "labels": ["type:benchmark-submission", "status:pending"],
+    }
+    report = {"accepted": [], "rejected": [], "deduped": [], "errors": []}
+    ps._process_issue("fariello/pubrun", acc_issue, tmp_path, apply=True, report=report)
+    assert len(report["accepted"]) == 1
+    assert any(e["issue"] == 51 and "retag edit failed" in e["reason"] for e in report["errors"])
+    err_out = capsys.readouterr().err
+    assert "warning: issue #51" in err_out
+
+    # Rejected issue where both edit and comment fail records both errors and report["rejected"].
+    rej_issue = {
+        "number": 52,
+        "url": "https://x/i/52",
+        "author": "octocat",
+        "body": "no submission here",
+        "labels": ["type:benchmark-submission", "status:pending"],
+    }
+    ps._process_issue("fariello/pubrun", rej_issue, tmp_path, apply=True, report=report)
+    assert len(report["rejected"]) == 1
+    issue52_errors = [e["reason"] for e in report["errors"] if e["issue"] == 52]
+    assert any("retag edit failed" in r for r in issue52_errors)
+    assert any("retag comment failed" in r for r in issue52_errors)
+    err_out = capsys.readouterr().err
+    assert "warning: issue #52" in err_out
+
+
+def test_process_issue_tolerates_monkeypatched_retag_returning_none(ps, monkeypatch, tmp_path):
+    monkeypatch.setattr(ps, "_retag", lambda *a, **k: None)
+    issue = {
+        "number": 55,
+        "url": "https://x/i/55",
+        "author": "octocat",
+        "body": _valid_body_inline(ps),
+        "labels": ["type:benchmark-submission"],
+    }
+    report = {"accepted": [], "rejected": [], "deduped": []}
+    ps._process_issue("fariello/pubrun", issue, tmp_path, apply=True, report=report)
+    assert len(report["accepted"]) == 1
+    assert report.get("errors", []) == []
+
+
+@pytest.mark.parametrize(
+    "bad_meta_text",
+    [
+        "{not valid json",
+        '["not", "a", "dict"]',
+        '{"sources": "not-a-list"}',
+        '{"sources": ["bad-entry", 123, {"issue_number": 77}]}',
+    ],
+)
+def test_store_accepted_recovers_from_malformed_meta_sidecar(ps, tmp_path, bad_meta_text):
+    body = _valid_body_inline(ps)
+    src, _, _ = ps._materialize_source(body, tmp_path)
+    sha = ps._sha256_file(src)
+    acc = tmp_path / "accepted"
+    acc.mkdir(parents=True)
+    meta_path = acc / f"{sha}.meta.json"
+    meta_path.write_text(bad_meta_text, encoding="utf-8")
+
+    out_sha, stored, deduped = _store(ps, tmp_path, src, 88, apply=True)
+    assert out_sha == sha
+    assert stored is True and deduped is False
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert isinstance(meta, dict)
+    assert isinstance(meta["sources"], list)
+    assert all(isinstance(s, dict) for s in meta["sources"])
+    nums = [s["issue_number"] for s in meta["sources"]]
+    assert 88 in nums
+    if '"issue_number": 77' in bad_meta_text:
+        assert 77 in nums
+
+
+def test_store_accepted_atomic_write_and_cleanup_on_replace_failure(ps, tmp_path, monkeypatch):
+    import os
+
+    body = _valid_body_inline(ps)
+    src, _, _ = ps._materialize_source(body, tmp_path)
+    sha = ps._sha256_file(src)
+    acc = tmp_path / "accepted"
+    acc.mkdir(parents=True)
+    meta_path = acc / f"{sha}.meta.json"
+    original_meta = '{"sources": [{"issue_number": 1}]}\n'
+    meta_path.write_text(original_meta, encoding="utf-8")
+    (acc / f"{sha}.redacted.json").write_bytes(src.read_bytes())
+
+    seen_replace = []
+    real_replace = os.replace
+
+    def _fail_meta_replace(src_p, dst_p):
+        seen_replace.append((Path(src_p), Path(dst_p)))
+        if Path(dst_p) == meta_path:
+            assert Path(src_p).parent == acc
+            raise OSError("simulated atomic replace failure")
+        return real_replace(src_p, dst_p)
+
+    monkeypatch.setattr(os, "replace", _fail_meta_replace)
+    with pytest.raises(OSError, match="simulated atomic replace failure"):
+        _store(ps, tmp_path, src, 99, apply=True)
+
+    assert seen_replace
+    # Original sidecar must remain intact and temp files must be cleaned up.
+    assert meta_path.read_text(encoding="utf-8") == original_meta
+    assert list(acc.glob("*.tmp")) == []

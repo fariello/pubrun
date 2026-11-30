@@ -31,8 +31,17 @@ REDACTED = "<redacted>"
 # The scan runs over the JSON-serialized document, where a single backslash is escaped to
 # two, so the Windows pattern tolerates one-or-more backslashes (\\+) between segments.
 _HOME_PATH_RE = re.compile(
-    r"(?:/home|/Users)/[A-Za-z0-9._-]+"            # POSIX: /home/<x> or /Users/<x>
+    r"(?:/home|/Users)/[^/\\\"\s]+"                 # POSIX: /home/<x> or /Users/<x> (Unicode-safe)
     r"|[A-Za-z]:(?:\\+|/)[Uu]sers(?:\\+|/)[^/\\\"]+"  # Windows: C:\Users\<x> or C:/Users/<x>
+)
+
+# Intermediate dict containers that must not be non-dict non-null values (otherwise nested
+# sensitive keys inside them would be silently skipped by `_get`).
+_CONTAINER_DICT_PATHS = (
+    "machine",
+    "machine.host",
+    "machine.python",
+    "machine.slurm",
 )
 
 # Dotted paths (into the result dict) whose leaf value MUST equal the redaction marker when
@@ -74,6 +83,11 @@ def check_share_safe(result: Dict[str, Any]) -> Tuple[bool, List[str]]:
     """
     reasons: List[str] = []
 
+    for dotted in _CONTAINER_DICT_PATHS:
+        val = _get(result, dotted)
+        if val is not _MISSING and val is not None and not isinstance(val, dict):
+            reasons.append(f"field `{dotted}` must be an object or null")
+
     for dotted in _MUST_BE_REDACTED:
         val = _get(result, dotted)
         if val is _MISSING or val is None:
@@ -84,32 +98,43 @@ def check_share_safe(result: Dict[str, Any]) -> Tuple[bool, List[str]]:
 
     # List-typed sensitive paths (machine.python.sys_path)
     sys_path_val = _get(result, "machine.python.sys_path")
-    if isinstance(sys_path_val, list):
-        for entry in sys_path_val:
-            if entry is not None and (not isinstance(entry, str) or entry != REDACTED):
-                reasons.append(
-                    f'field `machine.python.sys_path` contains an unredacted entry (must equal "{REDACTED}")'
-                )
-                break
+    if sys_path_val is not _MISSING and sys_path_val is not None:
+        if not isinstance(sys_path_val, list):
+            reasons.append("field `machine.python.sys_path` must be a list or null")
+        else:
+            for entry in sys_path_val:
+                if entry is not None and (not isinstance(entry, str) or entry != REDACTED):
+                    reasons.append(
+                        f'field `machine.python.sys_path` contains an unredacted entry (must equal "{REDACTED}")'
+                    )
+                    break
 
     # Filesystem path / mount_point fields anywhere under machine.filesystem
     fs_val = _get(result, "machine.filesystem")
-    if isinstance(fs_val, dict):
-        def _check_fs(obj: Any, prefix: str) -> None:
-            if isinstance(obj, dict):
-                for k, v in obj.items():
-                    if k in ("path", "mount_point") and v is not None:
-                        if not isinstance(v, str) or v != REDACTED:
-                            reasons.append(
-                                f'field `{prefix}.{k}` is not redacted (must equal "{REDACTED}")'
-                            )
-                    elif isinstance(v, dict):
-                        _check_fs(v, f"{prefix}.{k}")
+    if fs_val is not _MISSING and fs_val is not None:
+        if not isinstance(fs_val, (dict, list)):
+            reasons.append("field `machine.filesystem` must be an object, list, or null")
+        else:
+            def _check_fs(obj: Any, prefix: str) -> None:
+                if isinstance(obj, dict):
+                    for k, v in obj.items():
+                        if k in ("path", "mount_point") and v is not None:
+                            if not isinstance(v, str) or v != REDACTED:
+                                reasons.append(
+                                    f'field `{prefix}.{k}` is not redacted (must equal "{REDACTED}")'
+                                )
+                        elif isinstance(v, (dict, list)):
+                            _check_fs(v, f"{prefix}.{k}")
+                elif isinstance(obj, list):
+                    for idx, item in enumerate(obj):
+                        if isinstance(item, (dict, list)):
+                            _check_fs(item, f"{prefix}[{idx}]")
 
-        _check_fs(fs_val, "machine.filesystem")
+            _check_fs(fs_val, "machine.filesystem")
 
-    # Whole-document scan for home/user-profile paths. Serialize once.
-    blob = _json.dumps(result)
+    # Whole-document scan for home/user-profile paths. Serialize once with ensure_ascii=False
+    # so non-ASCII usernames remain literal instead of \uXXXX escapes.
+    blob = _json.dumps(result, ensure_ascii=False)
     if _HOME_PATH_RE.search(blob):
         reasons.append("an absolute home or user-profile path is present somewhere in the result")
 

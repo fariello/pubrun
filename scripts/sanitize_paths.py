@@ -26,6 +26,7 @@ import getpass
 import os
 import re
 import socket
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -83,6 +84,7 @@ class Rule:
     name: str
     pattern: re.Pattern
     replace: str
+    expand: bool = True
 
 
 @dataclass
@@ -135,11 +137,21 @@ def load_config(repo_root: Path) -> Config:
             continue
         with path.open("rb") as fh:
             data = _toml.load(fh)
-        rules = data.get("rules", {})
-        if "enabled" in rules:
-            cfg.enabled = list(rules["enabled"])
-        if "ip" in data and "enabled" in data["ip"]:
-            cfg.ip_enabled = bool(data["ip"]["enabled"])
+        if "rules" in data:
+            rules = data["rules"]
+            if not isinstance(rules, dict):
+                raise ValueError(f"{name}: [rules] must be a table")
+            if "enabled" in rules:
+                enabled = rules["enabled"]
+                if not isinstance(enabled, list) or not all(isinstance(x, str) for x in enabled):
+                    raise ValueError(f"{name}: rules.enabled must be a list of strings")
+                cfg.enabled = list(enabled)
+        if "ip" in data:
+            ip_cfg = data["ip"]
+            if not isinstance(ip_cfg, dict):
+                raise ValueError(f"{name}: [ip] must be a table")
+            if "enabled" in ip_cfg:
+                cfg.ip_enabled = bool(ip_cfg["enabled"])
         cfg.whitelist.extend(_entry_list(data.get("whitelist")))
         cfg.blacklist.extend(_entry_list(data.get("blacklist")))
         cfg.exclude.extend(_entry_list(data.get("exclude")))
@@ -219,8 +231,16 @@ def _glob_to_regex(pat: str) -> str:
 def build_rules(cfg: Config) -> list:
     rules: list = []
     enabled = set(cfg.enabled)
-    home = os.environ.get("HOME") or str(Path.home())
-    user = getpass.getuser()
+    home = os.environ.get("HOME")
+    if not home:
+        try:
+            home = str(Path.home())
+        except (RuntimeError, KeyError, OSError):
+            home = ""
+    try:
+        user = getpass.getuser()
+    except (KeyError, OSError, ImportError):
+        user = ""
 
     if "home-user" in enabled:
         # HOME plus the canonical /home/<user> form, longest first. The prefix must end at
@@ -232,16 +252,16 @@ def build_rules(cfg: Config) -> list:
                 bases.append(base)
         for base in sorted(bases, key=len, reverse=True):
             rx = re.compile(re.escape(base) + r"((?:/[A-Za-z0-9_.+-]+)*)(?![A-Za-z0-9_.-])")
-            rules.append(Rule("home-user", rx, r"~\1"))
+            rules.append(Rule("home-user", rx, r"~\1", expand=True))
     if "home-any" in enabled:
         # \1 keeps the sub-path tail: /home/alice/docs -> ~/docs
-        rules.append(Rule("home-any", _HOME_ANY_RE, r"~\1"))
+        rules.append(Rule("home-any", _HOME_ANY_RE, r"~\1", expand=True))
     if "hostname" in enabled:
         for needle in _hostname_needles():
-            rules.append(Rule("hostname", re.compile(re.escape(needle)), "<host>"))
+            rules.append(Rule("hostname", re.compile(re.escape(needle)), "<host>", expand=False))
     if "ip" in enabled and cfg.ip_enabled:
-        rules.append(Rule("ip", _IPV4_RE, "<ip>"))
-        rules.append(Rule("ip", _IPV6_RE, "<ip>"))
+        rules.append(Rule("ip", _IPV4_RE, "<ip>", expand=False))
+        rules.append(Rule("ip", _IPV6_RE, "<ip>", expand=False))
 
     # Blacklist entries are always-scrub, appended last.
     for kind, pat, repl in cfg.blacklist:
@@ -250,7 +270,7 @@ def build_rules(cfg: Config) -> list:
                             else _glob_to_regex(pat))
         except re.error:
             continue
-        rules.append(Rule("blacklist", rx, repl))
+        rules.append(Rule("blacklist", rx, repl, expand=(kind == "regex")))
     return rules
 
 
@@ -288,36 +308,82 @@ def scan_text(text: str, path: str, rules: list, cfg: Config):
                 if _whitelisted(m.group(0), cfg):
                     return m.group(0)
                 findings.append(Finding(path, i, rule.name, rule.name))
-                return m.expand(rule.replace)
+                if not rule.expand:
+                    return rule.replace
+                try:
+                    return m.expand(rule.replace)
+                except (re.error, IndexError):
+                    return rule.replace
             new_line = rule.pattern.sub(_sub, new_line)
         new_lines.append(new_line)
     return findings, "".join(new_lines)
 
 
+def _git_nul_paths(args: list, repo_root=None) -> list:
+    """Run a git path-listing command with -z in binary mode; fail closed on errors."""
+    try:
+        out = subprocess.run(args, capture_output=True, cwd=repo_root)
+    except OSError as exc:
+        raise RuntimeError(f"git command failed ({' '.join(args)}): {exc}") from exc
+    if out.returncode != 0:
+        err = out.stderr.decode("utf-8", errors="replace").strip()
+        detail = f": {err}" if err else f" (exit {out.returncode})"
+        raise RuntimeError(f"git command failed ({' '.join(args)}){detail}")
+    return [
+        raw.decode("utf-8", errors="surrogateescape")
+        for raw in out.stdout.split(b"\x00")
+        if raw
+    ]
+
+
 def _staged_files(repo_root=None):
-    out = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
-        capture_output=True, text=True, cwd=repo_root,
+    return _git_nul_paths(
+        ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACM"],
+        repo_root=repo_root,
     )
-    return [f for f in out.stdout.splitlines() if f]
 
 
 def _unstaged_files(repo_root=None):
     """Paths whose working-tree copy differs from the index (unstaged edits)."""
-    out = subprocess.run(
-        ["git", "diff", "--name-only"], capture_output=True, text=True, cwd=repo_root,
-    )
-    return [f for f in out.stdout.splitlines() if f]
+    return _git_nul_paths(["git", "diff", "--name-only", "-z"], repo_root=repo_root)
 
 
 def _tracked_files(repo_root=None):
-    out = subprocess.run(["git", "ls-files"], capture_output=True, text=True, cwd=repo_root)
-    return [f for f in out.stdout.splitlines() if f]
+    return _git_nul_paths(["git", "ls-files", "-z"], repo_root=repo_root)
+
+
+def _read_worktree(path: Path):
+    """Read a regular working-tree file strictly as UTF-8, or return None.
+
+    Skips symlinks, non-regular files, NUL-containing binary blobs, and non-UTF-8 files.
+    """
+    if path.is_symlink():
+        return None
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    if b"\x00" in raw:
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _read_staged(path: str, repo_root=None):
     """The staged (index) blob as text, or None when it is missing, binary, or not UTF-8."""
-    out = subprocess.run(["git", "show", f":{path}"], capture_output=True, cwd=repo_root)
+    try:
+        out = subprocess.run(["git", "show", f":{path}"], capture_output=True, cwd=repo_root)
+    except OSError as exc:
+        raise RuntimeError(f"git show failed for {path}: {exc}") from exc
     if out.returncode != 0 or b"\x00" in out.stdout:
         return None
     try:
@@ -352,33 +418,39 @@ def main(argv=None) -> int:
         args.check = True  # default mode
 
     repo_root = Path(args.repo_root).resolve()
-    cfg = load_config(repo_root)
+    try:
+        cfg = load_config(repo_root)
+    except (ValueError, OSError) as exc:
+        print(f"sanitize-paths: config error: {exc}", file=sys.stderr)
+        return 1
     if args.scrub:
         cfg.enabled = list(args.scrub)
         if "ip" in cfg.enabled:
             cfg.ip_enabled = True
 
     if args.match:
-        rules = [Rule("custom", re.compile(args.match), args.replace)]
+        rules = [Rule("custom", re.compile(args.match), args.replace, expand=True)]
     else:
         rules = build_rules(cfg)
 
     staged_mode = not args.files and not args.all
     writing = args.fix and not args.dry_run
-    if args.files:
-        targets = args.files
-        read = lambda p: (Path(p).read_text(encoding="utf-8", errors="replace")
-                          if Path(p).is_file() else None)
-    elif args.all:
-        targets = _tracked_files(repo_root)
-        read = lambda p: (Path(repo_root / p).read_text(encoding="utf-8", errors="replace")
-                          if (repo_root / p).is_file() else None)
-    else:
-        targets = _staged_files(repo_root)
-        read = lambda p: _read_staged(p, repo_root)
-    # A staged fix writes the fixed INDEX blob over the working tree, so it is only safe
-    # when the working tree has no unstaged edits to that file.
-    unstaged = set(_unstaged_files(repo_root)) if (writing and staged_mode) else set()
+    try:
+        if args.files:
+            targets = args.files
+            read = lambda p: _read_worktree(Path(p))
+        elif args.all:
+            targets = _tracked_files(repo_root)
+            read = lambda p: _read_worktree(repo_root / p)
+        else:
+            targets = _staged_files(repo_root)
+            read = lambda p: _read_staged(p, repo_root)
+        # A staged fix writes the fixed INDEX blob over the working tree, so it is only safe
+        # when the working tree has no unstaged edits to that file.
+        unstaged = set(_unstaged_files(repo_root)) if (writing and staged_mode) else set()
+    except (RuntimeError, OSError) as exc:
+        print(f"sanitize-paths: {exc}", file=sys.stderr)
+        return 1
 
     all_findings = []
     fixed_paths = []
@@ -386,7 +458,11 @@ def main(argv=None) -> int:
     for path in targets:
         if _path_excluded(path, cfg):
             continue
-        content = read(path)
+        try:
+            content = read(path)
+        except (RuntimeError, OSError) as exc:
+            print(f"sanitize-paths: {exc}", file=sys.stderr)
+            return 1
         if content is None or _looks_binary(content):
             continue
         findings, new_text = scan_text(content, path, rules, cfg)
@@ -404,7 +480,7 @@ def main(argv=None) -> int:
                 unfixed_paths.append(path)
                 continue
             fp = Path(path) if args.files else (repo_root / path)
-            if new_text != content and fp.is_file():
+            if new_text != content and not fp.is_symlink() and fp.is_file():
                 fp.write_text(new_text, encoding="utf-8")
                 fixed_paths.append(path)
             else:
@@ -433,8 +509,11 @@ def main(argv=None) -> int:
     if writing:
         restaged = True
         if fixed_paths and staged_mode:
-            restaged = subprocess.run(["git", "add", "--"] + fixed_paths,
-                                      cwd=repo_root).returncode == 0
+            try:
+                restaged = subprocess.run(["git", "add", "--"] + fixed_paths,
+                                          cwd=repo_root).returncode == 0
+            except OSError:
+                restaged = False
             if not restaged:
                 print("sanitize-paths: `git add` of the fixed files failed", file=sys.stderr)
         if unfixed_paths:

@@ -79,7 +79,14 @@ def _run_gh(args, *, timeout=60):
     """Run `gh` with an argv list (never a shell). Return stdout. Raise PullError on failure.
     Never prints tokens; callers must not pass secrets in argv."""
     try:
-        proc = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
     except FileNotFoundError:
         raise PullError("GitHub CLI (gh) is not installed")
     except Exception as e:
@@ -166,6 +173,29 @@ def _confined(base: Path, name: str) -> Path:
     return target
 
 
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Write data to target atomically via a same-directory temp file closed before os.replace."""
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        try:
+            fh = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with fh:
+            fh.write(data)
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def store_accepted(src: Path, data_dir: Path, *, issue_number, issue_url, submitter,
                    kind, host, apply: bool) -> tuple:
     """Store the validated result content-addressed; append this issue to the meta sidecar's
@@ -185,15 +215,16 @@ def store_accepted(src: Path, data_dir: Path, *, issue_number, issue_url, submit
         return (sha, False, deduped)
     acc.mkdir(parents=True, exist_ok=True)
     if not deduped:
-        json_path.write_bytes(Path(src).read_bytes())
+        _atomic_write_bytes(json_path, Path(src).read_bytes())
     # Merge/append the source into the sidecar (keep all contributing issues; PR-002).
+    meta: dict = {}
     if meta_path.exists():
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except ValueError:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                meta = loaded
+        except (ValueError, OSError):
             meta = {}
-    else:
-        meta = {}
     meta.setdefault("sha256", sha)
     meta.setdefault("kind", kind)
     if host:
@@ -201,11 +232,18 @@ def store_accepted(src: Path, data_dir: Path, *, issue_number, issue_url, submit
     meta.setdefault("fetched_utc", datetime.datetime.now(datetime.timezone.utc).isoformat())
     meta["validator_version"] = getattr(_v, "SCHEMA_MARKER", "pubrun-benchmark/5")
     meta["share_safety_version"] = _v.share_safety.SHARE_SAFETY_VERSION
-    sources = meta.get("sources", [])
+    raw_sources = meta.get("sources")
+    sources = (
+        [s for s in raw_sources if isinstance(s, dict)]
+        if isinstance(raw_sources, list)
+        else []
+    )
     if not any(s.get("issue_number") == issue_number for s in sources):
         sources.append(source_entry)
     meta["sources"] = sources
-    meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _atomic_write_bytes(
+        meta_path, (json.dumps(meta, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
     return (sha, not deduped, deduped)
 
 
@@ -259,14 +297,15 @@ def _retag(
     *,
     apply: bool,
     current_labels: Optional[Sequence[str]] = None,
-) -> None:
+) -> List[str]:
     """Set the decision label, always dropping status:pending (PR-003). Comment ONLY on
     rejection, and only once per distinct reason. All writes are the maintainer's own gh
-    actions; no-op unless apply."""
+    actions; no-op unless apply. Returns a list of payload-free error messages for any failed
+    label edit or rejection comment."""
     add = _LABEL_ACCEPTED if accepted else _LABEL_NEEDS_FIX
     remove = _LABEL_NEEDS_FIX if accepted else _LABEL_ACCEPTED
     if not apply:
-        return
+        return []
     # issue_number is an int; labels are fixed constants; never a shell.
     num = str(int(issue_number))
     attempts: Tuple[List[str], ...]
@@ -287,26 +326,39 @@ def _retag(
             if label in present:
                 targeted.extend(["--remove-label", label])
         attempts = (targeted, ["--add-label", add]) if len(targeted) > 2 else (targeted,)
+    errors: List[str] = []
+    edited = False
+    last_edit_err: Optional[PullError] = None
     for extra in attempts:
         try:
             _run_gh(["issue", "edit", num, "--repo", repo, *extra], timeout=30)
+            edited = True
             break
-        except PullError:
+        except PullError as exc:
+            last_edit_err = exc
             continue
+    if not edited:
+        detail = str(last_edit_err).strip() if last_edit_err is not None else ""
+        msg = f"retag edit failed: {detail}" if detail else "retag edit failed"
+        print(f"warning: issue #{num}: {msg}", file=sys.stderr)
+        errors.append(msg)
     if not accepted:
-        if _already_commented(repo, issue_number, reason):
-            return
-        body = (f"{_REJECT_MARKER}\n"
-                "Automated (maintainer-run) benchmark check: needs fix.\n\n"
-                f"- reason: {reason}\n\n"
-                "Re-run `pubrun bench` (which writes a redacted file and share-checks it), then "
-                "re-run `pubrun bench --contribute` or attach the redacted file, and edit the "
-                "issue to resubmit.")
-        try:
-            _run_gh(["issue", "comment", num, "--repo", repo,
-                     "--body", body], timeout=30)
-        except PullError:
-            pass
+        if not _already_commented(repo, issue_number, reason):
+            body = (f"{_REJECT_MARKER}\n"
+                    "Automated (maintainer-run) benchmark check: needs fix.\n\n"
+                    f"- reason: {reason}\n\n"
+                    "Re-run `pubrun bench` (which writes a redacted file and share-checks it), then "
+                    "re-run `pubrun bench --contribute` or attach the redacted file, and edit the "
+                    "issue to resubmit.")
+            try:
+                _run_gh(["issue", "comment", num, "--repo", repo,
+                         "--body", body], timeout=30)
+            except PullError as exc:
+                detail = str(exc).strip()
+                msg = f"retag comment failed: {detail}" if detail else "retag comment failed"
+                print(f"warning: issue #{num}: {msg}", file=sys.stderr)
+                errors.append(msg)
+    return errors
 
 
 def _process_issue(repo: str, issue: dict, data_dir: Path, apply: bool, report: dict) -> None:
@@ -324,14 +376,22 @@ def _process_issue(repo: str, issue: dict, data_dir: Path, apply: bool, report: 
             sha, stored, deduped = store_accepted(
                 src, data_dir, issue_number=num, issue_url=issue["url"],
                 submitter=issue["author"], kind=kind, host=host, apply=apply)
-            _retag(repo, num, True, "", apply=apply, current_labels=issue.get("labels"))
+            retag_errors = _retag(
+                repo, num, True, "", apply=apply, current_labels=issue.get("labels")
+            )
+            for err in retag_errors or ():
+                report.setdefault("errors", []).append({"issue": num, "reason": err})
             entry = {"issue": num, "sha": sha, "stored": stored, "deduped": deduped}
             report["accepted"].append(entry)
             if deduped:
                 report["deduped"].append(entry)
         else:
             reason = f"{verdict.get('stage', '?')}: {verdict.get('reason', 'invalid')}"
-            _retag(repo, num, False, reason, apply=apply, current_labels=issue.get("labels"))
+            retag_errors = _retag(
+                repo, num, False, reason, apply=apply, current_labels=issue.get("labels")
+            )
+            for err in retag_errors or ():
+                report.setdefault("errors", []).append({"issue": num, "reason": err})
             report["rejected"].append({"issue": num, "reason": reason})
 
 

@@ -49,37 +49,37 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Benchmark share-safety, redaction, aggregation, and intake
 
-- [ ] E-01 Close Unicode home-path, non-dict container, non-list `sys_path`, and list-nested `filesystem` bypasses in `src/pubrun/_bench/share_safety.py`, and include `os.path.realpath(home)` with root-needle guards in `src/pubrun/_bench/harness.py`.
+- [x] E-01 Close Unicode home-path, non-dict container, non-list `sys_path`, and list-nested `filesystem` bypasses in `src/pubrun/_bench/share_safety.py`, and include `os.path.realpath(home)` with root-needle guards in `src/pubrun/_bench/harness.py`.
   - Depends on: none
   - Expected outcome: `src/pubrun/_bench/share_safety.py::check_share_safe` serializes with `ensure_ascii=False`, updates `src/pubrun/_bench/share_safety.py::_HOME_PATH_RE` to match `(?:/home|/Users)/[^/\\\"\s]+` (catching Unicode usernames such as `/home/太郎/secret` without false-positiving on whitespace like `"/home/ is unset"`), rejects non-dict non-`None` intermediate containers (`machine`, `machine.host`, `machine.python`, `machine.slurm`), rejects non-list non-`None` `machine.python.sys_path`, recursively checks both `dict` and `list` structures under `machine.filesystem` (including a top-level `list`), and rejects non-dict/non-list non-`None` `machine.filesystem`. `src/pubrun/_bench/harness.py::redact_result` adds `os.path.realpath(home)` alongside `os.path.expanduser("~")`, adds the Portable Operating System Interface (POSIX)-slash variant (`\` replaced with `/`) for any home needle containing `"\\"`, and excludes trivial root or sentinel needles (`""`, `"~"`, `"/"`, `"\\"`).
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Harden `benchmarks/aggregate.py` against non-finite floats, overflow on extreme finite floats, stale empty Comma-Separated Values (CSV) files, and `"None"` Markdown cells, and harden `benchmarks/pull_submissions.py` encoding, `_retag` reporting, sidecar validation, and atomic writes.
+- [x] E-02 Harden `benchmarks/aggregate.py` against non-finite floats, overflow on extreme finite floats, stale empty Comma-Separated Values (CSV) files, and `"None"` Markdown cells, and harden `benchmarks/pull_submissions.py` encoding, `_retag` reporting, sidecar validation, and atomic writes.
   - Depends on: none
   - Expected outcome: `benchmarks/aggregate.py::_load` rejects `NaN`, `Infinity`, and `-Infinity` via `parse_constant`; `benchmarks/aggregate.py::_scenarios_view`, `_num`, and `build_rows` enforce `math.isfinite` (including on derived values before `round()`); `benchmarks/aggregate.py::write_csv` defines canonical `_CSV_FIELDS` (`machine, pubrun_version, group, scenario, mode, workload, median_ms, p95_ms, stdev_ms, n, vs_baseline, overhead_ms, overhead_pct`) and writes a header-only CSV (creating parent directories and replacing any stale file) when `rows` is empty; and `benchmarks/aggregate.py::write_markdown` renders `None` values in `median_ms` and `p95_ms` as `"-"`. `benchmarks/pull_submissions.py::_run_gh` passes `encoding="utf-8", errors="replace"`; `benchmarks/pull_submissions.py::_retag` keeps its existing parameter signature unchanged, emits a payload-free warning to `sys.stderr`, and returns a `list[str]` of payload-free error messages when all `gh issue edit` attempts fail or `gh issue comment` fails; `benchmarks/pull_submissions.py::_process_issue` treats a `None` return from `_retag` as empty and appends returned errors to `report.setdefault("errors", [])` as `{"issue": num, "reason": ...}` without suppressing the `report["accepted"]` or `report["rejected"]` entry; and `benchmarks/pull_submissions.py::store_accepted` catches `(ValueError, OSError)` on `<sha>.meta.json`, resets non-dict metadata to `{}`, filters `sources` to dict entries (resetting non-list `sources` to `[]`), and writes both `<sha>.redacted.json` and `<sha>.meta.json` atomically via a same-directory temporary file closed before `os.replace()` with cleanup on failure.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Path-sanitizer fail-closed and file-safety hardening
 
-- [ ] E-03 Fix non-ASCII git path quoting (`-z`), fail-closed git exit checks, strict UTF-8 decoding, symlink skipping at both read and `--fix` write sites, `Path.home()` and `getpass.getuser()` guards, explicit literal-vs-regex replacement handling, and `load_config` validation in `scripts/sanitize_paths.py`.
+- [x] E-03 Fix non-ASCII git path quoting (`-z`), fail-closed git exit checks, strict UTF-8 decoding, symlink skipping at both read and `--fix` write sites, `Path.home()` and `getpass.getuser()` guards, explicit literal-vs-regex replacement handling, and `load_config` validation in `scripts/sanitize_paths.py`.
   - Depends on: none
   - Expected outcome: `scripts/sanitize_paths.py::_staged_files`, `_unstaged_files`, and `_tracked_files` run `git` with `-z` in binary mode, raise on `returncode != 0` or `OSError` (caught in `main` to print an error to `sys.stderr` and exit non-zero), and decode NUL-delimited path bytes with `.decode("utf-8", errors="surrogateescape")` so non-ASCII filenames such as `café.txt` are scanned under `core.quotePath=true` and `LC_ALL=C`. Working-tree reads use a strict helper that skips symlinks (`is_symlink()`) and non-regular files, skips NUL-containing binary blobs, decodes strictly as UTF-8 (skipping non-UTF-8 files as `_read_staged` does), and normalizes `\r\n`/`\r` to `\n`; `--fix` also checks `not fp.is_symlink()` before writing so staged symlinks are never followed or overwritten (routing flagged staged symlinks to `unfixed_paths` with a non-zero exit). `scripts/sanitize_paths.py::build_rules` guards both `Path.home()` against `(RuntimeError, KeyError, OSError)` and `getpass.getuser()` against `(KeyError, OSError, ImportError)`. `scripts/sanitize_paths.py::load_config` validates that `rules` and `ip` (when present) are dicts and that `rules["enabled"]` (when present) is a `list` of `str`, raising `ValueError` otherwise (caught in `main` to print an error to `sys.stderr` and exit non-zero). `scripts/sanitize_paths.py::Rule` adds `expand: bool = True` (`True` only for `home-user` and `home-any`, `False` for `hostname`, `ip`, and `literal`/`glob` blacklist entries so replacements containing backslashes such as `C:\new\tab` or `\1` are returned verbatim), and `scan_text` falls back to literal `rule.replace` on `(re.error, IndexError)` for `regex` blacklist and `--match` custom rules.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Targeted regression tests and whole-Set verification
 
-- [ ] E-04 Add behavior-based regression tests in `benchmarks/test_share_safety.py`, `benchmarks/test_pull_submissions.py`, and `tests/test_sanitize_paths.py`.
+- [x] E-04 Add behavior-based regression tests in `benchmarks/test_share_safety.py`, `benchmarks/test_pull_submissions.py`, and `tests/test_sanitize_paths.py`.
   - Depends on: E-01, E-02, E-03
   - Expected outcome:
     - `benchmarks/test_share_safety.py` verifies Unicode home-path rejection (`"/home/\u592a\u90ce/secret"`), non-whitespace prose safety (`"/home/ is unset"`), non-list `sys_path`, list-nested and scalar `machine.filesystem`, non-dict intermediate containers (`machine.host`, `machine.python`, `machine.slurm`), and `harness.redact_result` symlinked `HOME` realpath, Windows POSIX-slash, and root `"/"` needle guards (loading `harness` via `_load_scoped("harness", _HERE / "harness.py")` so `pubrun.minimal` is selected first without triggering `pubrun` auto-start, and using `tmp_path` symlinks with no hardcoded machine paths).
     - `benchmarks/test_pull_submissions.py` verifies `aggregate.py` (`NaN`/`Infinity` rejection in `_load` and `build_rows`, extreme finite float safety, header-only empty CSV overwriting a stale file, `"-"` Markdown cells for `None` median/p95) and `pull_submissions.py` (`_run_gh` UTF-8/replace decoding kwargs, surfaced `_retag` edit and comment failures in `report["errors"]` and stderr without breaking accepted/rejected recording or existing `_retag` monkeypatch compatibility, malformed `.meta.json` non-dict / non-list `sources` / non-dict `sources` element handling, and atomic file replacement).
     - `tests/test_sanitize_paths.py` verifies `café.txt` scanning under `core.quotePath=true`, fail-closed non-zero exit when `git` fails, untouched Latin-1/CP1252 files and working-tree or staged symlinks under `--fix`, user-identifier (UID)-less container safety when both `Path.home()` and `getpass.getuser()` fail, literal/glob/regex backslash replacements (including `\1` and `C:\new\tab`), and fail-closed validation when `rules.enabled` is a string.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Execute whole-Set verification across the combined `a1128-edge` changes (`python -m pytest`, `python -m pytest .github/scripts/ benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py benchmarks/test_benchmarks.py`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`).
+- [x] E-05 Execute whole-Set verification across the combined `a1128-edge` changes (`python -m pytest`, `python -m pytest .github/scripts/ benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py benchmarks/test_benchmarks.py`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`).
   - Depends on: E-04
   - Expected outcome: All five verification commands (`python -m pytest`, `python -m pytest .github/scripts/ benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py benchmarks/test_benchmarks.py`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`) pass with exit code 0 across the combined Set `a1128-edge`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -132,30 +132,263 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff src/pubrun/_bench/share_safety.py src/pubrun/_bench/harness.py` and pasted `pytest` output confirming `/home/太郎/secret` rejection, non-whitespace prose safety, non-dict container rejection, string `sys_path` rejection, list-nested and scalar `filesystem` handling, and symlinked `HOME` realpath plus Windows POSIX-slash and root `"/"` guards.
   - Observed evidence:
-  - Result: pending
+    1. `git diff src/pubrun/_bench/share_safety.py src/pubrun/_bench/harness.py`:
+       ```diff
+       diff --git a/src/pubrun/_bench/harness.py b/src/pubrun/_bench/harness.py
+       --- a/src/pubrun/_bench/harness.py
+       +++ b/src/pubrun/_bench/harness.py
+       @@ -774,9 +774,22 @@ def redact_result(result: Dict[str, Any]) -> Dict[str, Any]:
+                        slurm[key] = _REDACTED
+            needles: List[str] = []
+            try:
+       -        home = _clean_home_needle(os.path.expanduser("~"))
+       +        raw_home = os.path.expanduser("~")
+       +        home = _clean_home_needle(raw_home)
+                if home:
+       -            needles.append(home)
+       +            home_candidates = [home]
+       +            try:
+       +                real_home = _clean_home_needle(os.path.realpath(home))
+       +                if real_home:
+       +                    home_candidates.append(real_home)
+       +            except Exception:
+       +                pass
+       +            for cand in home_candidates:
+       +                needles.append(cand)
+       +                if "\\" in cand:
+       +                    posix_cand = _clean_home_needle(cand.replace("\\", "/"))
+       +                    if posix_cand:
+       +                        needles.append(posix_cand)
+            except Exception:
+                pass
+       diff --git a/src/pubrun/_bench/share_safety.py b/src/pubrun/_bench/share_safety.py
+       --- a/src/pubrun/_bench/share_safety.py
+       +++ b/src/pubrun/_bench/share_safety.py
+       @@ -31,10 +31,19 @@ REDACTED = "<redacted>"
+        _HOME_PATH_RE = re.compile(
+       -    r"(?:/home|/Users)/[A-Za-z0-9._-]+"            # POSIX: /home/<x> or /Users/<x>
+       +    r"(?:/home|/Users)/[^/\\\"\s]+"                 # POSIX: /home/<x> or /Users/<x> (Unicode-safe)
+            r"|[A-Za-z]:(?:\\+|/)[Uu]sers(?:\\+|/)[^/\\\"]+"  # Windows: C:\Users\<x> or C:/Users/<x>
+        )
+       +_CONTAINER_DICT_PATHS = ("machine", "machine.host", "machine.python", "machine.slurm")
+       @@ -74,6 +83,11 @@ def check_share_safe(result: Dict[str, Any]) -> Tuple[bool, List[str]]:
+            reasons: List[str] = []
+       +    for dotted in _CONTAINER_DICT_PATHS:
+       +        val = _get(result, dotted)
+       +        if val is not _MISSING and val is not None and not isinstance(val, dict):
+       +            reasons.append(f"field `{dotted}` must be an object or null")
+       @@ -84,32 +98,43 @@ def check_share_safe(result: Dict[str, Any]) -> Tuple[bool, List[str]]:
+            sys_path_val = _get(result, "machine.python.sys_path")
+       +    if sys_path_val is not _MISSING and sys_path_val is not None:
+       +        if not isinstance(sys_path_val, list):
+       +            reasons.append("field `machine.python.sys_path` must be a list or null")
+       ...
+            fs_val = _get(result, "machine.filesystem")
+       +    if fs_val is not _MISSING and fs_val is not None:
+       +        if not isinstance(fs_val, (dict, list)):
+       +            reasons.append("field `machine.filesystem` must be an object, list, or null")
+       +        else:
+       +            # recursive dict/list check for path and mount_point
+       -    blob = _json.dumps(result)
+       +    blob = _json.dumps(result, ensure_ascii=False)
+       ```
+    2. `python -m pytest benchmarks/test_share_safety.py` (standalone, exit 0, no stray `runs/`):
+       ```text
+       collected 30 items
+       benchmarks/test_share_safety.py ..............................           [100%]
+       ============================== 30 passed in 0.11s ==============================
+       STANDALONE_OK_NO_RUNS
+       ```
+       Verbose test IDs verified passing: `test_unicode_home_path_rejected`, `test_home_slash_followed_by_whitespace_not_false_positive`, `test_non_list_sys_path_rejected[/opt/custom/site-packages|bad_sys_path1|123]`, `test_filesystem_list_nested_and_scalar_rejected[5 cases]`, `test_filesystem_redacted_list_is_safe`, `test_non_dict_intermediate_containers_rejected[machine|machine.host|machine.python|machine.slurm]`, `test_harness_redact_result_scrubs_symlinked_home_realpath`, `test_harness_redact_result_windows_posix_slash_and_root_guard`.
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff benchmarks/aggregate.py benchmarks/pull_submissions.py` and pasted `pytest` output confirming `NaN`/`Infinity` and extreme-float handling, header-only empty CSV overwriting a stale file, `"-"` Markdown cells for `None` median/p95, UTF-8/replace `_run_gh`, surfaced `_retag` failures in `report["errors"]` and stderr without breaking existing `_retag` test monkeypatches, and atomic `store_accepted` with malformed `.meta.json`/`sources` guards.
   - Observed evidence:
-  - Result: pending
+    1. `git diff benchmarks/aggregate.py benchmarks/pull_submissions.py` (key hunks):
+       ```diff
+       diff --git a/benchmarks/aggregate.py b/benchmarks/aggregate.py
+       +_CSV_FIELDS = (
+       +    "machine", "pubrun_version", "group", "scenario", "mode", "workload",
+       +    "median_ms", "p95_ms", "stdev_ms", "n", "vs_baseline", "overhead_ms", "overhead_pct",
+       +)
+       +def _reject_non_finite_constant(token: str) -> None:
+       +    raise ValueError(f"non-finite JSON constant not allowed: {token}")
+       +def _finite_round(value, ndigits: int): ...
+       @@ _scenarios_view
+       -                samples = [t for t in timings[name]
+       -                           if isinstance(t, (int, float)) and not isinstance(t, bool)]
+       +                samples = [t for t in timings[name] if _num(t) is not None]
+       @@ _load
+       -            doc = json.loads(Path(p).read_text(encoding="utf-8"))
+       +            doc = json.loads(
+       +                Path(p).read_text(encoding="utf-8"),
+       +                parse_constant=_reject_non_finite_constant,
+       +            )
+       @@ write_csv
+       -    if not rows:
+       -        return
+       -    fields = list(rows[0].keys())
+       +    fields = list(rows[0].keys()) if rows else list(_CSV_FIELDS)
+       @@ write_markdown
+       -            f"{_sanitize_md_cell(r['median_ms'])} | {_sanitize_md_cell(r['p95_ms'])} | {_sanitize_md_cell(r['vs_baseline'] or '-')} | "
+       +            f"{'-' if r['median_ms'] is None else _sanitize_md_cell(r['median_ms'])} | "
+       +            f"{'-' if r['p95_ms'] is None else _sanitize_md_cell(r['p95_ms'])} | "
+       +            f"{_sanitize_md_cell(r['vs_baseline'] or '-')} | "
+       diff --git a/benchmarks/pull_submissions.py b/benchmarks/pull_submissions.py
+       @@ _run_gh
+       -        proc = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+       +        proc = subprocess.run(
+       +            ["gh", *args], capture_output=True, text=True,
+       +            encoding="utf-8", errors="replace", timeout=timeout,
+       +        )
+       @@ _atomic_write_bytes / store_accepted
+       +def _atomic_write_bytes(target: Path, data: bytes) -> None: ...
+       +    if not deduped:
+       +        _atomic_write_bytes(json_path, Path(src).read_bytes())
+       +    meta: dict = {}
+       +    if meta_path.exists():
+       +        try:
+       +            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+       +            if isinstance(loaded, dict):
+       +                meta = loaded
+       +        except (ValueError, OSError):
+       +            meta = {}
+       +    raw_sources = meta.get("sources")
+       +    sources = [s for s in raw_sources if isinstance(s, dict)] if isinstance(raw_sources, list) else []
+       +    _atomic_write_bytes(meta_path, (json.dumps(meta, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+       @@ _retag / _process_issue
+       -) -> None:
+       +) -> List[str]:
+       +    # warns to sys.stderr and returns payload-free error strings;
+       +    # _process_issue iterates `retag_errors or ()` into `report.setdefault("errors", [])`.
+       ```
+    2. `python -m pytest -v benchmarks/test_pull_submissions.py` (run as part of targeted suite, exit 0):
+       ```text
+       benchmarks/test_pull_submissions.py::test_aggregate_load_rejects_non_finite_json_constants[NaN|Infinity|-Infinity] PASSED
+       benchmarks/test_pull_submissions.py::test_aggregate_build_rows_filters_non_finite_and_extreme_floats PASSED
+       benchmarks/test_pull_submissions.py::test_aggregate_write_csv_empty_overwrites_stale_file_with_headers PASSED
+       benchmarks/test_pull_submissions.py::test_aggregate_write_markdown_renders_none_median_and_p95_as_dash PASSED
+       benchmarks/test_pull_submissions.py::test_run_gh_passes_utf8_replace_decoding_kwargs PASSED
+       benchmarks/test_pull_submissions.py::test_retag_failures_warn_stderr_and_surface_in_report_errors PASSED
+       benchmarks/test_pull_submissions.py::test_process_issue_tolerates_monkeypatched_retag_returning_none PASSED
+       benchmarks/test_pull_submissions.py::test_store_accepted_recovers_from_malformed_meta_sidecar[4 cases] PASSED
+       benchmarks/test_pull_submissions.py::test_store_accepted_atomic_write_and_cleanup_on_replace_failure PASSED
+       ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `git diff scripts/sanitize_paths.py` and pasted `pytest` output confirming `café.txt` detection under `core.quotePath=true`, fail-closed non-zero exit when `git` fails, untouched Latin-1/CP1252 files and working-tree or staged symlinks under `--fix`, UID-less container safety when both `Path.home()` and `getpass.getuser()` fail, literal/glob/regex backslash replacements (including `\1` and `C:\new\tab`), and fail-closed `load_config`/`main` rejection of string `rules.enabled`.
   - Observed evidence:
-  - Result: pending
+    1. `git diff scripts/sanitize_paths.py` (key hunks):
+       ```diff
+       diff --git a/scripts/sanitize_paths.py b/scripts/sanitize_paths.py
+       +import stat
+       @@ class Rule
+       +    expand: bool = True
+       @@ load_config
+       +        if "rules" in data:
+       +            rules = data["rules"]
+       +            if not isinstance(rules, dict):
+       +                raise ValueError(f"{name}: [rules] must be a table")
+       +            if "enabled" in rules:
+       +                enabled = rules["enabled"]
+       +                if not isinstance(enabled, list) or not all(isinstance(x, str) for x in enabled):
+       +                    raise ValueError(f"{name}: rules.enabled must be a list of strings")
+       +                cfg.enabled = list(enabled)
+       +        if "ip" in data:
+       +            ip_cfg = data["ip"]
+       +            if not isinstance(ip_cfg, dict):
+       +                raise ValueError(f"{name}: [ip] must be a table")
+       @@ build_rules
+       +    home = os.environ.get("HOME")
+       +    if not home:
+       +        try:
+       +            home = str(Path.home())
+       +        except (RuntimeError, KeyError, OSError):
+       +            home = ""
+       +    try:
+       +        user = getpass.getuser()
+       +    except (KeyError, OSError, ImportError):
+       +        user = ""
+       +    # expand=True for home-user/home-any and regex blacklist; expand=False for hostname/ip/literal/glob
+       @@ scan_text
+       +                if not rule.expand:
+       +                    return rule.replace
+       +                try:
+       +                    return m.expand(rule.replace)
+       +                except (re.error, IndexError):
+       +                    return rule.replace
+       @@ _git_nul_paths / _staged_files / _unstaged_files / _tracked_files / _read_worktree
+       +def _git_nul_paths(args: list, repo_root=None) -> list: ... # -z binary mode, surrogateescape, fail-closed
+       +def _read_worktree(path: Path): ... # skips symlinks, non-regular, NUL bytes, non-UTF-8; normalizes newlines
+       @@ main
+       +            if new_text != content and not fp.is_symlink() and fp.is_file():
+       ```
+    2. `python -m pytest -v tests/test_sanitize_paths.py` (run as part of targeted suite, exit 0):
+       ```text
+       tests/test_sanitize_paths.py::test_non_ascii_filename_scanned_under_quotepath_and_c_locale PASSED
+       tests/test_sanitize_paths.py::test_git_failure_fails_closed_nonzero PASSED
+       tests/test_sanitize_paths.py::test_fix_preserves_latin1_file_untouched PASSED
+       tests/test_sanitize_paths.py::test_fix_skips_working_tree_symlink_and_refuses_staged_symlink PASSED
+       tests/test_sanitize_paths.py::test_build_rules_uidless_container_safe_when_home_and_user_fail PASSED
+       tests/test_sanitize_paths.py::test_backslash_replacements_literal_glob_regex_and_custom_match PASSED
+       tests/test_sanitize_paths.py::test_load_config_and_main_fail_closed_on_invalid_config[4 cases] PASSED
+       ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted `python -m pytest benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py tests/test_sanitize_paths.py` output showing exit code 0 with all new regression tests passing and no stray `runs/` directory created.
   - Observed evidence:
-  - Result: pending
+    1. `python -m pytest benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py tests/test_sanitize_paths.py && test ! -e runs && echo "V04_CLEAN_NO_STRAY_RUNS"` (exit 0):
+       ```text
+       collected 96 items
 
-- [ ] V-05 validates E-05
+       benchmarks/test_share_safety.py ..............................           [ 31%]
+       benchmarks/test_pull_submissions.py .................................... [ 68%]
+                                                                                [ 68%]
+       tests/test_sanitize_paths.py ..............................              [100%]
+
+       ======================== 96 passed, 1 warning in 0.67s =========================
+       V04_CLEAN_NO_STRAY_RUNS
+       ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Pasted runner outputs for `python -m pytest`, `python -m pytest .github/scripts/ benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py benchmarks/test_benchmarks.py`, `mypy`, `mypy --platform win32`, and `mypy --platform darwin`, all exiting with code 0.
   - Observed evidence:
-  - Result: pending
+    1. Full `tests/` suite via `aw suite --thorough` (exit 0):
+       ```text
+       created: 6/6 workers
+       6 workers [4022 items]
+       ================= 4020 passed, 2 skipped in 205.87s (0:03:25) ==================
+       ```
+    2. `python -m pytest .github/scripts/ benchmarks/test_share_safety.py benchmarks/test_pull_submissions.py benchmarks/test_benchmarks.py` (exit 0):
+       ```text
+       collected 149 items
+
+       .github/scripts/test_benchmark_intake_workflow.py ...................... [ 14%]
+       ..                                                                       [ 16%]
+       .github/scripts/test_benchmark_issue_form.py .....                       [ 19%]
+       .github/scripts/test_extract_attachment_url.py ...................       [ 32%]
+       .github/scripts/test_validate_benchmark_submission.py ................   [ 42%]
+       benchmarks/test_share_safety.py ..............................           [ 63%]
+       benchmarks/test_pull_submissions.py .................................... [ 87%]
+                                                                                [ 87%]
+       benchmarks/test_benchmarks.py ................sss                        [100%]
+
+       ======================= 146 passed, 3 skipped in 38.79s ========================
+       ```
+    3. Three-platform `mypy` (`mypy && mypy --platform win32 && mypy --platform darwin`, exit 0):
+       ```text
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       Success: no issues found in 92 source files
+       ```
+  - Result: pass
 
 ## Approval and execution gate
 
