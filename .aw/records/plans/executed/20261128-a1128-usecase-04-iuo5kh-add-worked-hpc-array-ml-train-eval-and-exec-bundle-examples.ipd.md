@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, README.md, docs/research-use.md, CHANGELOG.md, tests/test_examples_smoke.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -16,12 +16,12 @@
 - Highest E allocated: 05
 - Author: Antigravity
 - Id: iuo5kh
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: iuo5kh verified (set a1128-usecase, attempt 1). [Scope reconciliation - in-scope-unmodified tests/test_examples_smoke.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
