@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/resources.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/core.py, docs/cli.md, docs/api.md, tests/test_tui_widgets.py, tests/test_tui_bugs.py, tests/test_cli_negative_paths.py, tests/test_cli_seams.py, tests/test_combined.py, tests/test_explicit_api.py
 - Item-Dependencies: executed:dri5dn, executed:ycln5u, executed:26vvpj
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,10 +19,10 @@
 - Highest E allocated: 03
 - Author: Antigravity
 - Id: 6ypa0q
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-uiux reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: dri5dn, ycln5u, 26vvpj.
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-006
 - 2026-11-30 coverage pass (aw oc run): fingerprint d3c7f8f5bacf, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -44,6 +44,9 @@ flowchart LR
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
