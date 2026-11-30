@@ -3,7 +3,7 @@
 - Subject-Id: 7q60g8
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -162,5 +162,108 @@ AW-REVIEW: AGAIN
 ### Step S6
 
 - Checked: Round 2 changed no E-item, V-item, Scope-Path, or dependency. Ready to finalize.
+
+AW-REVIEW: DONE
+
+
+## Round 3
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-edge-04-7q60g8-harden-out-of-band-reconciliation-and-run-root-registry-edge.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 after demotion to `to-review`. The Goal Mermaid diagram used unquoted node and edge labels containing commas, question marks, and `$VAR`; the sibling reference to `t2hiym` in E-03 item 4 was stale (`E-04` instead of `E-08`); and E-04 omitted the no-em/en-dash rule checked by V-04.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `## Goal` Mermaid diagram | Unquoted node/edge labels; blank check placed before manual expansion | Quoted all Mermaid node/edge labels; placed manual expansion before the blank check so empty-expanded env vars are caught | Requirements 5, 12 (`PR-018`, `PR-020`) |
+| `E-01` items 3, 5 & `V-01` | Did not specify `bool`-before-`int`/`float` key check or order-independent explicit-`str` precedence; omitted cross-plan compatibility with `hm25wu` E-01's `TypeError` isolation test | Specified `bool` check order, non-finite float key fallback, order-independent `str`-key precedence (`{"1": "str", 1: "int"}`), and updating `hm25wu` E-01's `TypeError` isolation test if present | Cross-plan test safety and edge-case completeness (`PR-016`) |
+| `E-03` items 1, 2, 4, 5 & `V-03` | Blank check before manual expansion; stale `t2hiym` E-04 ref | Check blankness after manual expansion (`$PUBRUN_EMPTY_ROOT` test case added); updated sibling ref to `t2hiym` E-08 (`BUG-08`) | Catch empty-expanded env vars; cross-plan parity (`PR-017`, `PR-018`) |
+| `E-04`, `## Spec / documentation sync`, `V-04`, `E-05`, `V-05` | Missing `hm25wu` E-07 coexistence note on `docs/hpc.md`; missing no-dash rule in E-04 and `grep` exit code `1` note in V-04; E-05 omitted `--no-cov -p randomly` | Added `hm25wu` E-07 preservation note, E-04 item 3 no-dash rule (renumbering item 4 + sync ref), V-04 `grep` exit code `1` / `HEAD~1` note, and `--no-cov -p randomly` in E-05/V-05 | Cross-plan doc parity and CI verification parity (`PR-017`, `PR-019`) |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-edge`, `- Order: 4`, `- Item-Dependencies: none`, 5 E-items, 8 Scope-Paths, orchestrator `q0ncqb`).
+- Re-verified all five tier questions independently:
+  1. Yes: changes `load_reconciliation` acceptance rules, sidecar `evidence` normalization, and `register_root` / `remove_root` Python API behavior.
+  2. No: does not touch git, worktree, or sandbox code.
+  3. Yes: three production modules (`sidecar.py`, `slurm.py`, `roots.py`) and two user-facing docs (`docs/manifest.md`, `docs/hpc.md`).
+  4. Yes: direct cross-plan test and code interactions with `hm25wu` (`a1128-bugs` Order 04) and `t2hiym` (`a1128-bugs` Order 01).
+  5. Yes: `reconciliation.json` is write-once and immutable; a loader or serialization defect affects crash classification permanently.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked: independently read all three production modules (`src/pubrun/reconcile/sidecar.py`, `src/pubrun/reconcile/slurm.py`, `src/pubrun/roots.py`), `src/pubrun/writer.py` (`_sanitize_json_value`), `schemas/reconciliation.schema.json`, `docs/manifest.md`, `docs/hpc.md`, and existing tests (`tests/test_reconcile_core.py`, `tests/test_reconcile_slurm.py`, `tests/test_reconcile_cli.py`, `tests/test_reconcile_local.py`, `tests/test_roots.py`).
+- Found and fixed:
+  - `src/pubrun/reconcile/sidecar.py:203` vs `hm25wu` E-01: normalizing `Path` and mixed-key `evidence` in `build_reconciliation_record` prevents `TypeError` in `json.dumps`, which directly breaks `hm25wu` E-01's `TypeError` isolation test in `tests/test_reconcile_core.py` (which uses `evidence={"p": Path("x")}` and `{1: "a", "b": 2}` to assert `action == "error"` and `summary.errors == 2`). Also clarified `isinstance(k, bool)` before `int`/`float` and insertion-order-independent explicit-`str` precedence in `_normalize_evidence` (`PR-016`).
+  - `src/pubrun/roots.py:35-44,216-226`: checking `raw.strip()` only before `_expand_path_str(raw)` allows `"$PUBRUN_EMPTY_ROOT"` (when `PUBRUN_EMPTY_ROOT=""`) to expand to `""` and canonicalize to CWD via `os.path.realpath("")`. Checking blankness after manual expansion closes the hole (`PR-018`).
+  - Confirmed all existing valid sidecar fixtures in `tests/test_reconcile_*.py` include valid `confidence` and `detail`, so E-01's stricter `load_reconciliation` does not break existing tests.
+
+### Step R2
+
+- Checked: `E-01`..`E-05` and `V-01`..`V-05` bijection holds (`Highest E allocated: 05`). Updated V-01 (`hm25wu` `TypeError` test compatibility and both key-collision orders), V-03 (`$PUBRUN_EMPTY_ROOT`), V-04 (`grep` exit code `1` / `HEAD~1`), and V-05 (`--no-cov -p randomly` and seed). Confirmed `aw ipd lint --phase review-finalize --agent` exits `0` (`outcome: "clean"`, 0 errors, 0 warnings).
+
+### Step R3
+
+- Checked: security and privacy effects. Stricter `load_reconciliation` refuses tampered/corrupt sidecars without overwriting them; `register_root` refuses blank and empty-expanded manual paths and non-UTF-8 paths before touching the registry directory; Slurm replacement decoding feeds existing `_sanitize_slurm_text`. No new egress.
+
+### Step R4
+
+- Checked: Python 3.8-3.14 compatibility, stdlib-only `reconcile/` and `roots.py`, CI `pytest -p randomly` (`pyproject.toml:106`, `.github/workflows/ci.yml:45`), and 3-platform `mypy`. Added `--no-cov -p randomly` to E-05/V-05 (`PR-019`). Confirmed `remove_root` with lone-surrogate paths skips `_marker_filename` cleanly on POSIX without raising `UnicodeEncodeError`.
+
+### Step R5
+
+- Checked: all eight reviewer personas against the revised plan:
+  - QA / QC: caught cross-plan `hm25wu` `TypeError` test breakage (`PR-016`), empty-expanded env var bypassing blank check (`PR-018`), and insertion-order key-collision nuance (`PR-016`).
+  - Testing & regression: added `--no-cov -p randomly` (`PR-019`), both `{1: "int", "1": "str"}` and `{"1": "str", 1: "int"}` (`PR-016`), and `$PUBRUN_EMPTY_ROOT` (`PR-018`).
+  - Software engineer: clear `bool`-before-`int`/`float` ordering in `_normalize_evidence`, clean post-expansion blank check in `_do_register`, and `hm25wu` E-07 coexistence note on `docs/hpc.md`.
+  - Architect: clean separation of concerns between `7q60g8` (sidecar normalization + strict `confidence`/`detail` load + UTF-8 Slurm decode + roots validation) and `hm25wu` (engine finalized check + `TypeError` catch + `.extern` fallback + `adapter`/`reason` load).
+  - UI / UX & docs: explicit no-em/en-dash rule in E-04 matching V-04 (`PR-019`); quoted Mermaid labels (`PR-020`).
+  - Operations / HPC user: non-UTF-8 bytes in `squeue`/`sacct` no longer drop whole batches.
+  - Novice: clear Goal outcomes and accurate `register_root` flowchart.
+  - Release manager / stakeholder: `CHANGELOG.md` declined per release-notes convention; whole-Set validation stays with `386ej4`.
+
+### Step R6
+
+- Checked: 5 E-items and 8 Scope-Paths sit squarely within `IPD-Z603` guidance (`- Size assessment: standard`, 0 `IPD-Z603` advisories). No split needed.
+
+### Step R7
+
+- Checked: Set `a1128-edge` orchestrator `q0ncqb` and verifier `386ej4` (`- Item-Dependencies: ..., executed:7q60g8, ...`), plus cross-Set overlapping plans `hm25wu` (`a1128-bugs` Order 04, status `reviewed`, `Priority: high`), `t2hiym` (`a1128-bugs` Order 01, status `reviewed`, `Priority: high`), and `z1mzab` (`a1128-test` Order 03).
+- Found and fixed:
+  - `hm25wu` E-01 (`BUG-26`) `TypeError` isolation test conflict resolved in E-01 item 5 and V-01 (`PR-016`).
+  - `t2hiym` stale reference `E-04` updated to `E-08` (`BUG-08`) in E-03 item 4, and `hm25wu` E-07 coexistence note added on `docs/hpc.md` in E-04 item 2 (`PR-017`).
+
+### Step S5
+
+- Checked: `## Open questions` is `None.`. All five Round 3 findings (`PR-016`..`PR-020`) have Low overall Remediation Risk and were fixed in place from repository evidence. All Round 3 decisions (`D-9`..`D-10`) are reversible (`Reversible: yes`). Zero blocking or human-only questions remain; lane outcome JSON carries `"questions": []`.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-016 | HIGH | IN-SCOPE | R7 / R4 | `hm25wu` E-01 Change 3 & Test 3; `src/pubrun/reconcile/sidecar.py:203`; `tests/test_reconcile_core.py` | `hm25wu` E-01 (`Priority: high`, `reviewed`) adds a `TypeError` isolation test in `tests/test_reconcile_core.py` passing `evidence={"p": Path("x")}` and `{1: "a", "b": 2}` through `reconcile_runs` and asserting `action == "error"` and `summary.errors == 2`; once `7q60g8` E-01 normalizes those exact shapes, `hm25wu`'s test fails unless updated to inject `TypeError` directly. E-01 item 3 also omitted `bool`-before-`int`/`float` ordering and insertion-order-independent `str`-key precedence. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-01 items 3 and 5 and V-01 to clarify key conversion/precedence (testing both `{1: "int", "1": "str"}` and `{"1": "str", 1: "int"}`) and instruct updating `hm25wu` E-01's `TypeError` isolation test (if present) to inject `TypeError` directly via monkeypatched `write_reconciliation` / `build_reconciliation_record` (recommendation strength: `very strong`). |
+| PR-017 | MEDIUM | IN-SCOPE | R1 / R7 | `t2hiym` E-08 (`BUG-08`); `hm25wu` E-07; `docs/hpc.md:220`; plan E-03 item 4, E-04 item 2 | E-03 item 4 cited stale `t2hiym` E-04 instead of `t2hiym` E-08 for `_is_auto_registration_enabled`, and E-04 item 2 edited the same `docs/hpc.md` sentence as `hm25wu` E-07 without noting to preserve `hm25wu`'s `SLURM_TIME_FORMAT` / `SQUEUE_*` / `SACCT_*` text. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated E-03 item 4 to `t2hiym` E-08 (`BUG-08`) and added the `hm25wu` E-07 preservation note to E-04 item 2 (recommendation strength: `very strong`). |
+| PR-018 | MEDIUM | IN-SCOPE | R4 / EC-29 | `src/pubrun/roots.py:35-44`, `:216-226`; plan E-03 items 1-2, 5 | Checking `raw.strip()` only before `_expand_path_str(raw)` in manual mode lets an empty env var (`"$PUBRUN_EMPTY_ROOT"` with `PUBRUN_EMPTY_ROOT=""`) expand to `""` and canonicalize to the current working directory. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated Goal diagram, E-03 items 1, 2, 5, and V-03 to check blankness after manual expansion and test `$PUBRUN_EMPTY_ROOT` (recommendation strength: `strong`). |
+| PR-019 | MEDIUM | UNDER-SCOPE | R2 / R4 | `pyproject.toml:106`; `.github/workflows/ci.yml:45`; plan E-04, V-04, E-05, V-05 | E-05 omitted `--no-cov -p randomly` (CI runs `-p randomly`); E-04 omitted the no-dash requirement checked by V-04; and V-04 omitted `grep` exit code `1` / `HEAD~1`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `--no-cov -p randomly` to E-05/V-05, added the no-dash requirement to E-04 item 3 (updating the sync ref to item 4), and clarified V-04's `grep` exit code `1` / `HEAD~1` (recommendation strength: `strong`). |
+| PR-020 | LOW | IN-SCOPE | Step P | plan Goal Mermaid diagram lines 40-53 | Unquoted Mermaid node and edge labels containing commas, question marks, and `$VAR`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Quoted all Mermaid node and edge labels in the Goal diagram (recommendation strength: `strong`). |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-9 | How to keep `hm25wu` E-01's `TypeError` isolation test green after `7q60g8` E-01 normalizes evidence (`PR-016`) | Instruct E-01 to update `hm25wu`'s test (if present) to inject `TypeError` directly via monkeypatched `write_reconciliation` or `build_reconciliation_record` | Drop evidence normalization here; accept a failing `hm25wu` test | Preserves both guarantees: normal adapter evidence types (`Path`, mixed keys) succeed via normalization, and unexpected `TypeError` in write/build still isolates to one run. | yes |
+| D-10 | Whether to check blankness before or after `_expand_path_str` in manual `register_root` (`PR-018`) | Check blankness after manual expansion (and directly on raw string in auto mode) | Check only before expansion | Prevents `"$EMPTY_VAR"` from silently registering CWD while keeping auto mode free of expansion. | yes |
+
+### Step S6
+
+- Checked: whether Round 3 edits require another full pass. No `E-*` or `V-*` items were added or removed, and neither `- Scope-Paths:` nor `- Item-Dependencies:` changed. Re-read modified sections and ran `aw ipd lint --phase review-finalize --agent` (`outcome: "clean"`, exit `0`). No stale tokens or contradictions remain.
 
 AW-REVIEW: DONE

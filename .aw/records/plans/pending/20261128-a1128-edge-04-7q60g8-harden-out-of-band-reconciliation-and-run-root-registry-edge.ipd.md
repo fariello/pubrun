@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/slurm.py, src/pubrun/roots.py, docs/manifest.md, docs/hpc.md, tests/test_reconcile_core.py, tests/test_reconcile_slurm.py, tests/test_roots.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
 - Priority: medium
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-016, PR-017, PR-018, PR-019, PR-020
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (OpenCode / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014, PR-015
 - 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering out-of-band reconciliation and run-root registry boundaries.
@@ -39,17 +41,18 @@ Run-root registration in `register_root` after E-03:
 
 ```mermaid
 flowchart TD
-    START[register_root path, source] --> BLANK{path string is blank or whitespace?}
-    BLANK -->|Yes, manual| ERR[raise ValueError]
-    BLANK -->|Yes, auto| SKIP[return False, no marker]
-    BLANK -->|No| EXP{source is manual?}
-    EXP -->|Yes| EXPAND[expand tilde and $VAR]
-    EXP -->|No| CANON
-    EXPAND --> CANON[canonicalize with realpath]
-    CANON --> UTF{canonical path encodes as strict UTF-8?}
-    UTF -->|No, manual| ERR
-    UTF -->|No, auto| SKIP
-    UTF -->|Yes| REST[existing auto-mode checks, then write marker]
+    START["register_root(path, source)"] --> EXP{"source is manual?"}
+    EXP -->|Yes| EXPAND["expand tilde and $VAR"]
+    EXP -->|No| RAW["keep raw path string"]
+    EXPAND --> BLANK{"resulting path string is blank or whitespace?"}
+    RAW --> BLANK
+    BLANK -->|"Yes, manual"| ERR["raise ValueError"]
+    BLANK -->|"Yes, auto"| SKIP["return False, no marker"]
+    BLANK -->|No| CANON["canonicalize with realpath"]
+    CANON --> UTF{"canonical path encodes as strict UTF-8?"}
+    UTF -->|"No, manual"| ERR
+    UTF -->|"No, auto"| SKIP
+    UTF -->|Yes| REST["existing auto-mode checks, then write marker"]
 ```
 
 ## Detailed Implementation Checklist (TODO)
@@ -63,12 +66,13 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Expected outcome:
     1. `load_reconciliation` returns `None` when `confidence` is missing, is not a string, or is not in `CONFIDENCE_LEVELS` (`"high"`, `"medium"`, `"low"`, imported from `pubrun.reconcile.base` and already used by `build_reconciliation_record`), and when `detail` is missing, is not a string, or is longer than `_DETAIL_MAX_LENGTH` (500, the schema `maxLength`). Add these checks after the existing `reconciled_at_utc` check. Sibling plan `hm25wu` E-03 adds `adapter` and `reason` checks to the same function; keep both changes.
     2. Effect on callers: `reconcile_runs` in `src/pubrun/reconcile/engine.py` already treats a sidecar that `load_reconciliation` rejects as malformed ("is malformed or invalid; refusing to overwrite.") and never rewrites it. `pubrun status` reads sidecars through its own `_load_reconciliation_sidecar` in `src/pubrun/status.py`, which this item does not change.
-    3. A new module-level helper `_normalize_evidence(value)` in `sidecar.py` is applied to the result of `_sanitize_json_value(observation.evidence)` in `build_reconciliation_record`. It returns `str`, `int`, `float`, `bool`, and `None` unchanged; turns a `list` or `tuple` into a list of normalized items; turns a `dict` into a dict whose keys are strings (a `str` key unchanged, `True`/`False` as `"true"`/`"false"`, `None` as `"null"`, an `int` or `float` as `json.dumps` writes it, any other key as `str(key)`) and whose values are normalized; and turns any other value into `str(value)`. When a converted key equals a key that was already a string, keep the entry with the string key. A review probe showed that `json.dumps(..., sort_keys=True, allow_nan=False)`, as `write_reconciliation` calls it, raises `TypeError` for `{"p": Path("x")}` and for `{1: "a", "b": 2}`, because `_sanitize_json_value` in `src/pubrun/writer.py` returns non-float objects untouched. Do not change `writer.py`.
+    3. A new module-level helper `_normalize_evidence(value)` in `sidecar.py` is applied to the result of `_sanitize_json_value(observation.evidence)` in `build_reconciliation_record`. It returns `str`, `int`, `float`, `bool`, and `None` unchanged; turns a `list` or `tuple` into a list of normalized items; turns a `dict` into a dict whose keys are strings (checking `str` unchanged first, then `isinstance(k, bool)` before `int`/`float` so `True`/`False` become `"true"`/`"false"`, then `None` as `"null"`, then `int` or `float` as `json.dumps(k, allow_nan=False)` writes it with `"null"` fallback if non-finite, and any other key as `str(k)`) and whose values are normalized; and turns any other value into `str(value)`. When a converted non-string key equals a key that was already an explicit `str` key in the input dict, keep the entry with the explicit `str` key regardless of dict insertion order. A review probe showed that `json.dumps(..., sort_keys=True, allow_nan=False)`, as `write_reconciliation` calls it, raises `TypeError` for `{"p": Path("x")}` and for `{1: "a", "b": 2}`, because `_sanitize_json_value` in `src/pubrun/writer.py` returns non-float objects untouched. Do not change `writer.py`.
     4. The existing rule that a non-`dict` `evidence` raises `ValueError` stays.
     5. Tests in `tests/test_reconcile_core.py`:
        - A record from `build_reconciliation_record`, written to `reconciliation.json` with `json.dumps`, loads as not `None`. The same record with `confidence` removed, set to `"certain"`, or set to `1`, or with `detail` removed, set to `5`, or set to a 501-character string, loads as `None`.
        - `reconcile_runs` on a run directory holding `.pubrun.lock` and a sidecar whose `confidence` is `"certain"` returns an outcome with `action == "error"`, and the sidecar bytes are unchanged afterwards.
-       - `build_reconciliation_record` with evidence `{"path": Path("x"), 1: "a", "b": 2, "nested": {"t": (1, Path("y"))}}` returns evidence `{"path": str(Path("x")), "1": "a", "b": 2, "nested": {"t": [1, str(Path("y"))]}}`; `write_reconciliation` with that record succeeds and `load_reconciliation` returns the same evidence. Evidence `{1: "int", "1": "str"}` becomes `{"1": "str"}`.
+       - `build_reconciliation_record` with evidence `{"path": Path("x"), 1: "a", "b": 2, "nested": {"t": (1, Path("y"))}}` returns evidence `{"path": str(Path("x")), "1": "a", "b": 2, "nested": {"t": [1, str(Path("y"))]}}`; `write_reconciliation` with that record succeeds and `load_reconciliation` returns the same evidence. Both `{1: "int", "1": "str"}` and `{"1": "str", 1: "int"}` become `{"1": "str"}`.
+       - Cross-plan compatibility with `hm25wu` E-01 (`BUG-26`): if `hm25wu` E-01 has already landed and added a `TypeError` isolation test in `tests/test_reconcile_core.py` that relies on `evidence={"p": Path("x")}` or `{1: "a", "b": 2}` raising `TypeError` during `reconcile_runs`, update that test to inject `TypeError` directly via a monkeypatched `write_reconciliation` (or `build_reconciliation_record`) for the failing run directories so `reconcile_runs`'s `TypeError` isolation continues to be verified alongside E-01's evidence normalization.
   - Execution state: pending
 
 - [ ] E-02 Decode Slurm command output as UTF-8 with replacement in `src/pubrun/reconcile/slurm.py` (`SlurmReconciliationAdapter._run_slurm_cmd`); add regression tests to `tests/test_reconcile_slurm.py`.
@@ -86,14 +90,14 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 - [ ] E-03 Make `register_root` expand manual paths, refuse blank paths, and refuse paths that are not UTF-8-encodable, and make `remove_root` report such a path as not registered, in `src/pubrun/roots.py`; add regression tests to `tests/test_roots.py`.
   - Depends on: none
   - Expected outcome:
-    1. In `register_root`, `_do_register` first reads `raw = os.fspath(root_path)`. When `raw.strip()` is empty it raises `ValueError("Run root path is empty")`. The existing `if is_auto:` wrapper already turns that into a debug log and `False`; in manual mode it propagates.
-    2. When `source == "manual"`, `_do_register` passes `_expand_path_str(raw)` to `_canonical_path`; in `auto` mode it passes `raw` unchanged. Auto callers (`Run` in `src/pubrun/tracker.py` with `self.output_base_dir`, and `run_exec` in `src/pubrun/exec_wrapper/runner.py` with `base_dir`) pass a directory the configuration loader already expanded, so expanding again would register the wrong directory when a path contains a literal `$`. The CLI `pubrun roots add` already expands before it calls `register_root`, so its behavior does not change.
+    1. In `register_root`, `_do_register` reads `raw = os.fspath(root_path)`, expands it via `_expand_path_str(raw)` when `source == "manual"` (leaving `raw` unchanged in `auto` mode), and checks `if not candidate_raw.strip(): raise ValueError("Run root path is empty")`. Checking after manual expansion ensures both blank inputs (`""`, `"   "`) and manual environment variables that expand to empty or whitespace (for example `"$PUBRUN_EMPTY_ROOT"` when `PUBRUN_EMPTY_ROOT=""`) are refused instead of canonicalizing to the current working directory. The existing `if is_auto:` wrapper turns that into a debug log and `False`; in manual mode it propagates.
+    2. In `auto` mode, `_do_register` passes `raw` unchanged to `_canonical_path` (no `_expand_path_str`). Auto callers (`Run` in `src/pubrun/tracker.py` with `self.output_base_dir`, and `run_exec` in `src/pubrun/exec_wrapper/runner.py` with `base_dir`) pass a directory the configuration loader already expanded, so expanding again would register the wrong directory when a path contains a literal `$`. The CLI `pubrun roots add` already expands before it calls `register_root`, so its behavior does not change.
     3. A new helper `_is_utf8_encodable(text)` returns `True` when `text.encode("utf-8")` succeeds and `False` on `UnicodeEncodeError`. `_do_register` raises `ValueError(f"Run root path cannot be encoded as UTF-8: {canonical!r}")` when the canonical path fails it, before it reads the registry directory. In `remove_root`, the first loop skips `_marker_filename` for a candidate that fails it; the second loop, which compares paths read from existing markers, needs no change, so such a path returns `False` because no marker can hold it. A review probe with a POSIX directory whose name contains byte `0xff`: `pubrun roots add` exited `1` with "surrogates not allowed", and `pubrun roots remove` exited `1` with a `UnicodeEncodeError` traceback from `_marker_filename`. Do not make `_marker_filename` accept such paths: the same probe, with hashing made surrogate-safe, registered the root, and `pubrun roots` then exited `1` with a `UnicodeEncodeError` traceback from `print(render_roots_table(entries))`.
-    4. Sibling plan `t2hiym` E-04 changes `_is_auto_registration_enabled` in the same module; keep both changes.
+    4. Sibling plan `t2hiym` E-08 (`BUG-08`) changes `_is_auto_registration_enabled` in the same module; keep both changes.
     5. Tests in `tests/test_roots.py` `TestRootsRegistryStore`, setting `PUBRUN_STATE_DIR`, removing `PYTEST_CURRENT_TEST`, and patching `roots.is_ephemeral_root` to return `False`, as `test_register_root_markers_idempotency_and_permissions` does:
        - With `PUBRUN_TEST_ROOT` set to an existing directory, `register_root("$PUBRUN_TEST_ROOT", source="manual")` returns `True`, `list_roots()` holds one entry whose `path` equals `os.path.realpath` of that directory, and `remove_root("$PUBRUN_TEST_ROOT")` returns `True`.
        - `register_root(d, source="auto")` for an existing directory `d` whose name contains the literal text `$PUBRUN_TEST_ROOT` (with that variable set) records `os.path.realpath(d)` unchanged.
-       - `register_root("", source="manual")` and `register_root("   ", source="manual")` raise `ValueError`; `register_root("   ", source="auto")` returns `False`; the registry directory holds no marker afterwards.
+       - `register_root("", source="manual")`, `register_root("   ", source="manual")`, and `register_root("$PUBRUN_EMPTY_ROOT", source="manual")` (with `PUBRUN_EMPTY_ROOT=""`) raise `ValueError`; `register_root("   ", source="auto")` returns `False`; the registry directory holds no marker afterwards.
        - Skipped on Windows: for `bad = str(tmp_path / "runs") + "\udcff"`, `register_root(bad, source="manual")` raises `ValueError` whose message contains `"UTF-8"`, `register_root(bad, source="auto")` returns `False`, and, with one other root registered, `remove_root(bad)` returns `False` and `list_roots()` still holds that other root.
   - Execution state: pending
 
@@ -103,13 +107,14 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Depends on: E-01, E-02
   - Expected outcome:
     1. `docs/manifest.md` reconciliation field table, `evidence` row: add that evidence keys are always strings and that a value JSON cannot represent is stored as its string form.
-    2. `docs/hpc.md` "Out-of-band reconciliation" section, the "Batched Slurm queries" bullet: after `(TZ=UTC, LC_ALL=C)`, add that command output is decoded as UTF-8 and bytes that are not valid UTF-8 are replaced, so one unusual job name or reason does not stop reconciliation.
-    3. No change to `docs/cli.md`: its `pubrun roots add PATH` row and the CLI already expand and refuse blank paths, and E-03 changes only direct Python calls and the refusal of non-UTF-8 paths, which the CLI already reports as an error. No change to `docs/functional_spec.md`: it states the Slurm environment, not how output is decoded, and it lists no `load_reconciliation` field rules.
+    2. `docs/hpc.md` "Out-of-band reconciliation" section, the "Batched Slurm queries" bullet: after the environment note (`TZ=UTC`, `LC_ALL=C`, preserving sibling plan `hm25wu` E-07's `SLURM_TIME_FORMAT` and `SQUEUE_*`/`SACCT_*` text if already present), add that command output is decoded as UTF-8 and bytes that are not valid UTF-8 are replaced, so one unusual job name or reason does not stop reconciliation.
+    3. Write no em or en dashes (`—`, `–`) in any line added to `docs/manifest.md` or `docs/hpc.md` (user-facing prose contract).
+    4. No change to `docs/cli.md`: its `pubrun roots add PATH` row and the CLI already expand and refuse blank paths, and E-03 changes only direct Python calls and the refusal of non-UTF-8 paths, which the CLI already reports as an error. No change to `docs/functional_spec.md`: it states the Slurm environment, not how output is decoded, and it lists no `load_reconciliation` field rules.
   - Execution state: pending
 
-- [ ] E-05 Run the targeted test suites and the three `mypy` platform checks.
+- [ ] E-05 Run the targeted randomized test suites and the three `mypy` platform checks.
   - Depends on: E-01, E-02, E-03, E-04
-  - Expected outcome: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_roots.py tests/test_status.py tests/test_bundle_export.py` exits `0` (303 tests were collected before this plan), and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` each exit `0`.
+  - Expected outcome: `python -m pytest tests/test_reconcile_core.py tests/test_reconcile_local.py tests/test_reconcile_slurm.py tests/test_reconcile_cli.py tests/test_roots.py tests/test_status.py tests/test_bundle_export.py --no-cov -p randomly` exits `0`, and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` each exit `0`.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -182,7 +187,7 @@ E-04 changes two user-facing documents:
 - `docs/manifest.md`: the `evidence` row of the reconciliation field table (string keys, string form for non-JSON values).
 - `docs/hpc.md`: the "Batched Slurm queries" bullet (UTF-8 decoding with replacement).
 
-`docs/cli.md` and `docs/functional_spec.md` need no change (E-04 item 3). `schemas/reconciliation.schema.json` does not change: E-01 enforces rules the schema already states. No `.spec.md` file is amended.
+`docs/cli.md` and `docs/functional_spec.md` need no change (E-04 item 4). `schemas/reconciliation.schema.json` does not change: E-01 enforces rules the schema already states. No `.spec.md` file is amended.
 
 ## Open questions
 
@@ -193,7 +198,7 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands `pass`.
 
 - [ ] V-01 validates E-01
-  - Required evidence: pasted `git diff src/pubrun/reconcile/sidecar.py`, and pasted `pytest` output for the E-01 tests with test names showing: (1) the unmodified record loads and each of the six `confidence`/`detail` variants loads as `None`; (2) `reconcile_runs` reports `action == "error"` and leaves the invalid sidecar's bytes unchanged; (3) the mixed evidence is returned, written, and reloaded with string keys and string paths; (4) `{1: "int", "1": "str"}` becomes `{"1": "str"}`. Also paste the passing result lines for `test_load_reconciliation_rejects_invalid_payloads_safely` and `test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence`.
+  - Required evidence: pasted `git diff src/pubrun/reconcile/sidecar.py`, and pasted `pytest` output for the E-01 tests with test names showing: (1) the unmodified record loads and each of the six `confidence`/`detail` variants loads as `None`; (2) `reconcile_runs` reports `action == "error"` and leaves the invalid sidecar's bytes unchanged; (3) the mixed evidence is returned, written, and reloaded with string keys and string paths; (4) both `{1: "int", "1": "str"}` and `{"1": "str", 1: "int"}` become `{"1": "str"}`; (5) if `hm25wu` E-01's `TypeError` isolation test was present, it was updated to inject `TypeError` directly and still passes. Also paste the passing result lines for `test_load_reconciliation_rejects_invalid_payloads_safely` and `test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence`.
   - Observed evidence:
   - Result: pending
 
@@ -203,17 +208,17 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: pasted `git diff src/pubrun/roots.py`, and pasted `pytest` output for the E-03 tests showing: (1) the `$PUBRUN_TEST_ROOT` manual register, list, and remove round trip; (2) the auto path containing a literal `$PUBRUN_TEST_ROOT` is recorded unchanged; (3) blank manual paths raise `ValueError` and a blank auto path returns `False` with no marker; (4) the non-UTF-8 path is refused by `register_root` in both modes and `remove_root` returns `False` while the other root stays listed (or the skip line on Windows). Also paste the passing result line for `test_register_root_markers_idempotency_and_permissions`.
+  - Required evidence: pasted `git diff src/pubrun/roots.py`, and pasted `pytest` output for the E-03 tests showing: (1) the `$PUBRUN_TEST_ROOT` manual register, list, and remove round trip; (2) the auto path containing a literal `$PUBRUN_TEST_ROOT` is recorded unchanged; (3) blank manual paths (including `$PUBRUN_EMPTY_ROOT` expanding to `""`) raise `ValueError` and a blank auto path returns `False` with no marker; (4) the non-UTF-8 path is refused by `register_root` in both modes and `remove_root` returns `False` while the other root stays listed (or the skip line on Windows). Also paste the passing result line for `test_register_root_markers_idempotency_and_permissions`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: pasted `git diff docs/manifest.md docs/hpc.md` showing the two changes listed in E-04 items 1 and 2. Also paste the command `git diff docs/manifest.md docs/hpc.md | grep -n "^+.*[–—]"` with its empty output, showing that no added line contains an em or en dash.
+  - Required evidence: pasted `git diff docs/manifest.md docs/hpc.md` showing the two changes listed in E-04 items 1 and 2. Also paste the command `git diff docs/manifest.md docs/hpc.md | grep -n "^+.*[–—]"` (or against `HEAD~1` after committing) showing empty output (exit code `1`), confirming no added line contains an em or en dash.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: pasted final summary line of the `python -m pytest` command in E-05 with exit code `0` and the passed and skipped counts, plus the skip list; and the pasted final line of each of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with exit code `0`.
+  - Required evidence: pasted final summary line (including randomized seed) of the `python -m pytest ... --no-cov -p randomly` command in E-05 with exit code `0` and the passed and skipped counts, plus the skip list; and the pasted final line of each of `mypy`, `mypy --platform win32`, and `mypy --platform darwin` with exit code `0`.
   - Observed evidence:
   - Result: pending
 
