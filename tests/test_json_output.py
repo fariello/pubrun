@@ -1,5 +1,6 @@
 """Unit tests for ``pubrun.report.json_output``."""
 
+import errno
 import io
 import json
 import os
@@ -14,6 +15,8 @@ import pubrun
 from pubrun.analysis.diff import compare_manifests
 from pubrun.report.json_output import (
     CLI_JSON_SCHEMA_VERSION,
+    _is_broken_pipe_error,
+    _neutralize_broken_stdout,
     build_json_envelope,
     dumps_strict_json,
     dumps_strict_jsonl_line,
@@ -640,3 +643,184 @@ class TestStdlibOnlyImportIsolation:
         )
         assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
         assert "ISOLATED_OK 1.0" in result.stdout
+
+
+class TestBrokenPipeHelpers:
+    @pytest.mark.parametrize("platform", ["linux", "win32"])
+    def test_is_broken_pipe_error_broken_pipe_instance(
+        self, monkeypatch: pytest.MonkeyPatch, platform: str
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", platform)
+        assert _is_broken_pipe_error(BrokenPipeError()) is True
+
+    @pytest.mark.parametrize("platform", ["linux", "win32"])
+    def test_is_broken_pipe_error_non_broken_pipe_epipe_oserror(
+        self, monkeypatch: pytest.MonkeyPatch, platform: str
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", platform)
+        exc = OSError("x")
+        exc.errno = errno.EPIPE
+        assert not isinstance(exc, BrokenPipeError)
+        assert _is_broken_pipe_error(exc) is True
+
+    @pytest.mark.parametrize(
+        ("platform", "expected"),
+        [("win32", True), ("linux", False)],
+    )
+    def test_is_broken_pipe_error_einval_platform_specific(
+        self, monkeypatch: pytest.MonkeyPatch, platform: str, expected: bool
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", platform)
+        assert _is_broken_pipe_error(OSError(errno.EINVAL, "x")) is expected
+
+    @pytest.mark.parametrize("platform", ["linux", "win32"])
+    def test_is_broken_pipe_error_eacces_false(
+        self, monkeypatch: pytest.MonkeyPatch, platform: str
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", platform)
+        assert _is_broken_pipe_error(OSError(errno.EACCES, "x")) is False
+
+    def test_neutralize_broken_stdout_ignores_non_stdout_stream(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sentinel_stdout = io.StringIO()
+        other_stream = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", sentinel_stdout)
+        _neutralize_broken_stdout(other_stream)
+        assert sys.stdout is sentinel_stdout
+        assert not other_stream.closed
+
+    def test_neutralize_broken_stdout_leaves_stream_without_fileno_in_place(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stream = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", stream)
+        with pytest.raises(io.UnsupportedOperation):
+            stream.fileno()
+        _neutralize_broken_stdout(stream)
+        assert sys.stdout is stream
+        assert not stream.closed
+
+    def test_neutralize_broken_stdout_redirects_fd_to_devnull_on_linux(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+        out_file = tmp_path / "out.txt"
+        with open(out_file, "w", encoding="utf-8") as fh:
+            monkeypatch.setattr(sys, "stdout", fh)
+            fh.write("before")
+            fh.flush()
+            _neutralize_broken_stdout(fh)
+            fh.write("after")
+            fh.flush()
+            assert sys.stdout is fh
+            assert not fh.closed
+        assert out_file.read_text(encoding="utf-8") == "before"
+
+    def test_neutralize_broken_stdout_closes_and_replaces_stdout_on_win32(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        out_file = tmp_path / "out_win.txt"
+        fh = open(out_file, "w", encoding="utf-8")
+        try:
+            monkeypatch.setattr(sys, "stdout", fh)
+            _neutralize_broken_stdout(fh)
+            assert isinstance(sys.stdout, io.StringIO)
+            assert sys.stdout is not fh
+            assert fh.closed is True
+        finally:
+            if not fh.closed:
+                fh.close()
+
+    def test_neutralize_broken_stdout_replaces_stdout_when_flush_fails_on_linux(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+        out_file = tmp_path / "out_flush_fail.txt"
+        raw_fh = open(out_file, "w", encoding="utf-8")
+
+        class _FlushFailWrapper:
+            def __init__(self, inner: Any) -> None:
+                self._inner = inner
+                self.closed = False
+
+            def fileno(self) -> int:
+                return self._inner.fileno()
+
+            def flush(self) -> None:
+                raise BrokenPipeError("broken on flush")
+
+            def close(self) -> None:
+                self.closed = True
+                self._inner.close()
+
+        wrapper = _FlushFailWrapper(raw_fh)
+        try:
+            monkeypatch.setattr(sys, "stdout", wrapper)
+            _neutralize_broken_stdout(wrapper)  # type: ignore[arg-type]
+            assert isinstance(sys.stdout, io.StringIO)
+            assert wrapper.closed is True
+        finally:
+            if not raw_fh.closed:
+                raw_fh.close()
+
+    def test_neutralize_broken_stdout_tolerates_dup2_devnull_close_and_stream_close_errors(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+        out_file = tmp_path / "out_os_errors.txt"
+        raw_fh = open(out_file, "w", encoding="utf-8")
+
+        real_open = os.open
+        real_dup2 = os.dup2
+        real_close = os.close
+        target_fd = raw_fh.fileno()
+        opened_devnull_fd: List[int] = []
+
+        def _tracking_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            fd = real_open(path, flags, *args, **kwargs)
+            if path == os.devnull:
+                opened_devnull_fd.append(fd)
+            return fd
+
+        def _failing_dup2(fd1: int, fd2: int) -> int:
+            if fd2 == target_fd:
+                raise OSError(errno.EBADF, "simulated dup2 error")
+            return real_dup2(fd1, fd2)
+
+        def _failing_close(fd: int) -> None:
+            real_close(fd)
+            if fd in opened_devnull_fd:
+                raise OSError(errno.EBADF, "simulated devnull close error")
+
+        class _CloseFailWrapper:
+            def __init__(self, inner: Any) -> None:
+                self._inner = inner
+                self.closed = False
+
+            def fileno(self) -> int:
+                return self._inner.fileno()
+
+            def flush(self) -> None:
+                raise BrokenPipeError("broken on flush")
+
+            def close(self) -> None:
+                self.closed = True
+                self._inner.close()
+                raise OSError(errno.EBADF, "simulated stream close error")
+
+        wrapper = _CloseFailWrapper(raw_fh)
+        try:
+            with monkeypatch.context() as mp:
+                mp.setattr(os, "open", _tracking_open)
+                mp.setattr(os, "dup2", _failing_dup2)
+                mp.setattr(os, "close", _failing_close)
+                mp.setattr(sys, "stdout", wrapper)
+                _neutralize_broken_stdout(wrapper)  # type: ignore[arg-type]
+                assert isinstance(sys.stdout, io.StringIO)
+            assert wrapper.closed is True
+            assert len(opened_devnull_fd) == 1
+        finally:
+            if not raw_fh.closed:
+                raw_fh.close()

@@ -994,6 +994,110 @@ class TestReconciliationEngineAndRegistry:
             "array_task_id": "3",
         }
 
+    @pytest.mark.parametrize(
+        ("case_id", "env_vars", "manifest_scheduler", "lock_scheduler", "expected_scheduler"),
+        [
+            (
+                "dict_form_plain_and_wrapped",
+                {
+                    "SLURM_JOB_ID": "777",
+                    "SLURM_JOB_PARTITION": {"representation": "plain", "value": "gpu"},
+                    "HOME": "/x",
+                },
+                None,
+                None,
+                {"job_id": "777", "partition": "gpu", "kind": "slurm"},
+            ),
+            (
+                "dict_form_array_job_id_stripped",
+                {"SLURM_ARRAY_JOB_ID": " 55 "},
+                None,
+                None,
+                {"array_job_id": "55", "kind": "slurm"},
+            ),
+            (
+                "list_form_non_dict_redacted_and_name_only",
+                [
+                    "junk",
+                    {"name": "SLURM_JOB_ID", "value": {"representation": "redacted"}},
+                    {"name": "SLURM_JOB_NAME", "value": "train"},
+                ],
+                None,
+                None,
+                None,
+            ),
+            (
+                "list_form_whitespace_job_id",
+                [{"name": "SLURM_JOB_ID", "value": "   "}],
+                None,
+                None,
+                None,
+            ),
+            (
+                "variables_as_string",
+                "SLURM_JOB_ID=777",
+                None,
+                None,
+                None,
+            ),
+            (
+                "manifest_scheduler_precedence_over_env",
+                {"SLURM_JOB_ID": "2"},
+                {"kind": "slurm", "job_id": "1"},
+                None,
+                {"kind": "slurm", "job_id": "1"},
+            ),
+            (
+                "lock_scheduler_precedence_over_env",
+                {"SLURM_JOB_ID": "2"},
+                None,
+                {"kind": "slurm", "job_id": "9"},
+                {"kind": "slurm", "job_id": "9"},
+            ),
+        ],
+        ids=[
+            "dict_form_plain_and_wrapped",
+            "dict_form_array_job_id_stripped",
+            "list_form_non_dict_redacted_and_name_only",
+            "list_form_whitespace_job_id",
+            "variables_as_string",
+            "manifest_scheduler_precedence_over_env",
+            "lock_scheduler_precedence_over_env",
+        ],
+    )
+    def test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence(
+        self,
+        tmp_path: Path,
+        case_id: str,
+        env_vars: Any,
+        manifest_scheduler: Optional[Dict[str, Any]],
+        lock_scheduler: Optional[Dict[str, Any]],
+        expected_scheduler: Optional[Dict[str, Any]],
+    ) -> None:
+        run_dir = tmp_path / f"run-{case_id}"
+        manifest_doc: Dict[str, Any] = {
+            "run": {"run_id": f"rid-{case_id}"},
+            "status": {"outcome": "running"},
+            "environment": {"variables": env_vars},
+        }
+        if manifest_scheduler is not None:
+            manifest_doc["scheduler"] = manifest_scheduler
+        _write_json(run_dir / "manifest.json", manifest_doc)
+
+        if lock_scheduler is not None:
+            _write_json(
+                run_dir / ".pubrun.lock",
+                {
+                    "run_id": f"rid-{case_id}",
+                    "pid": 12345,
+                    "scheduler": lock_scheduler,
+                },
+            )
+
+        cand = candidate_from_run_dir(run_dir)
+        assert cand is not None
+        assert cand.scheduler == expected_scheduler
+
     def test_registry_validation_replace_unregister_and_entry_points(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

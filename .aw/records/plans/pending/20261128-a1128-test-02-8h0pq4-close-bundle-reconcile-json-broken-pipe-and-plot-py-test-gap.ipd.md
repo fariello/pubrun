@@ -55,7 +55,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Bundle, reconcile, JSON output, and benchmark plotting tests
 
-- [ ] E-01 Add `.tar.gz` rejection tests to `tests/test_bundle_export.py` for the `verify_bundle` paths in `_inspect_gzip_header` and `_read_targz_in_memory` that no test reaches today.
+- [x] E-01 Add `.tar.gz` rejection tests to `tests/test_bundle_export.py` for the `verify_bundle` paths in `_inspect_gzip_header` and `_read_targz_in_memory` that no test reaches today.
   - Depends on: none
   - Expected outcome:
     - Do not duplicate cases already in `test_verify_bundle_detects_tar_and_gzip_header_and_link_violations`: symlink, hardlink, non-empty `uname`/`gname`, non-zero `uid`/`gid`, gzip `FNAME`, decompression bomb, and PAX `uname`. Reuse that test's archive-building approach (`gzip.GzipFile(filename="", mtime=0)` wrapping `tarfile.open(mode="w", format=tarfile.PAX_FORMAT)`), as a module-level helper or a local copy.
@@ -70,9 +70,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Two members with `verify_bundle(path, max_members=1)`: `"Archive member count exceeds max_members (1)"`.
     - After all cases, the set of entries in `tmp_path` equals the set of archive files the test wrote. This shows that verification extracted nothing to disk.
     - The streamed-decompression cap (`_DecompressionLimitError`) is not required here, because reaching it needs more than 1 MiB of tar headers.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Add run-ID derivation, de-duplication, and graph-rejection tests to `tests/test_bundle_rocrate.py` for `_normalize_redacted_runs` (through `build_rocrate_metadata`) and `validate_rocrate_graph`.
+- [x] E-02 Add run-ID derivation, de-duplication, and graph-rejection tests to `tests/test_bundle_rocrate.py` for `_normalize_redacted_runs` (through `build_rocrate_metadata`) and `validate_rocrate_graph`.
   - Depends on: none
   - Expected outcome:
     - Existing tests pass manifests only as a `{run_id: manifest}` mapping or as `(run_id, manifest)` pairs, so the list-of-manifests branch and the collision suffixing are untested. Build manifests with the file's `_sample_redacted_manifest` helper, call `build_rocrate_metadata(bundle_manifest, manifests, [], created_at_utc=1732800000.0)`, and assert on the list of graph `@id` values that start with `#run-`. A review probe gave these results:
@@ -89,9 +89,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - The metadata descriptor with `about` changed: `"about must reference"`.
       - The root `./` node removed: `"Missing RO-Crate Root Data Entity"`.
       - A reference `{"@id": ""}`: `"must have a non-empty string @id"`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Add tests to `tests/test_reconcile_core.py` for Slurm metadata read from older manifests through `candidate_from_run_dir`, covering `_extract_legacy_slurm_env` and the precedence rules in `_extract_scheduler`.
+- [x] E-03 Add tests to `tests/test_reconcile_core.py` for Slurm metadata read from older manifests through `candidate_from_run_dir`, covering `_extract_legacy_slurm_env` and the precedence rules in `_extract_scheduler`.
   - Depends on: none
   - Expected outcome:
     - `test_candidate_from_run_dir_extracts_lock_manifest_and_legacy_slurm` already covers the list form with `{"representation": "plain"}` values. Do not repeat it.
@@ -103,9 +103,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - `environment.variables` given as a string: `None`.
       - A manifest that has `"scheduler": {"kind": "slurm", "job_id": "1"}` and also dict-form `SLURM_JOB_ID` `"2"`: `{"kind": "slurm", "job_id": "1"}`. The `scheduler` section wins.
       - A lock file with `"scheduler": {"kind": "slurm", "job_id": "9"}` and a manifest with dict-form `SLURM_JOB_ID` `"2"` and no `scheduler`: `{"kind": "slurm", "job_id": "9"}`. Environment variables are read only when neither file has a `scheduler` section.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Add broken-pipe tests to `tests/test_json_output.py` for `_is_broken_pipe_error` and `_neutralize_broken_stdout`, with the platform fixed in every case so the results are the same on Linux, macOS, and Windows CI.
+- [x] E-04 Add broken-pipe tests to `tests/test_json_output.py` for `_is_broken_pipe_error` and `_neutralize_broken_stdout`, with the platform fixed in every case so the results are the same on Linux, macOS, and Windows CI.
   - Depends on: none
   - Expected outcome:
     - `_is_broken_pipe_error` cases. Set the platform with `monkeypatch.setattr(sys, "platform", ...)` in every case that depends on it:
@@ -119,9 +119,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - A real file opened on `tmp_path / "out.txt"` (closed in a `with` or `finally` block so no file descriptor leaks on Windows or POSIX), with the platform set to `"linux"`: write `"before"` and flush, call the function, then write `"after"` and flush. `sys.stdout` is still the same file object, and the file contains exactly `"before"`, because the descriptor now points at `os.devnull`.
       - The same file with the platform set to `"win32"`: after the call, `sys.stdout` is a new `io.StringIO`, and the file object is closed.
       - A small wrapper class whose `fileno()` returns the descriptor of a `tmp_path` file and whose `flush()` raises `BrokenPipeError`, with the platform set to `"linux"` (closing the underlying file in `wrapper.close()` or `finally`): after the call, `sys.stdout` is a new `io.StringIO`, and the wrapper's `close()` was called.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Create `benchmarks/test_plot.py` with tests of `benchmarks/plot.py` (`_fnum`, `plot_group`, and `main`).
+- [x] E-05 Create `benchmarks/test_plot.py` with tests of `benchmarks/plot.py` (`_fnum`, `plot_group`, and `main`).
   - Depends on: none
   - Expected outcome:
     - Load `benchmarks/plot.py` with `importlib.util.spec_from_file_location`, as `benchmarks/test_benchmarks.py` does. `benchmarks/` is not a package.
@@ -135,7 +135,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - A CSV with only blank or non-numeric `overhead_ms` values: `main()` returns normally, stderr contains `"No plottable rows found in the CSV."`, and no PNG is written.
       - A CSV path that does not exist: `main()` raises `SystemExit` with code `1`, and stderr contains `"No such CSV"`.
       - `matplotlib` cannot be imported: with `monkeypatch.setitem(sys.modules, "matplotlib", None)` and a CSV that exists, `main()` raises `SystemExit` with code `2`, and stderr contains `"matplotlib is required for plotting"`. The CSV must exist because `main()` checks the path before it imports `matplotlib`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -202,30 +202,336 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v1 python -m pytest tests/test_bundle_export.py -v -p randomly --cov=pubrun.bundle.export --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, each new case (invalid header, method `7`, truncated, directory, FIFO, duplicate, PAX `uid`, `../` path, absolute path, `max_members`) passing, and a `Missing` column for `export.py` that no longer lists lines 1061, 1063, 1095-1099, 1108-1111, 1115-1116, 1119-1120, 1141, or 1173-1174 (or the same branches after a source move). Quote the assertion that compares the `tmp_path` entries with the archives written.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: 54 passed (exit code `0`); all 10 new `.tar.gz` rejection cases passed and none of the target branches in `src/pubrun/bundle/export.py` remain missing.
+    - Command: `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v1 python -m pytest tests/test_bundle_export.py -v -p randomly --cov=pubrun.bundle.export --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4` (exit code `0`, `--randomly-seed=35570132`):
+      ```text
+      collected 54 items
 
-- [ ] V-02 validates E-02
+      tests/test_bundle_export.py::test_fail_closed_gate_refuses_injected_leak_and_writes_zero_files[token] PASSED [  1%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[False-max_uncompressed_bytes] PASSED [  3%]
+      tests/test_bundle_export.py::test_export_refuses_dangling_symlink_at_explicit_and_default_output_paths PASSED [  5%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[-1-max_uncompressed_bytes] PASSED [  7%]
+      tests/test_bundle_export.py::test_single_run_export_and_verify_roundtrip[True-zip] PASSED [  9%]
+      tests/test_bundle_export.py::test_allowlist_rejects_symlink_escape_and_oversized_logs PASSED [ 11%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[1.5-max_events_bytes] PASSED [ 12%]
+      tests/test_bundle_export.py::test_export_bundle_enforces_pass1_and_pass34_max_uncompressed_bytes PASSED [ 14%]
+      tests/test_bundle_export.py::test_export_targz_clamps_mtime_above_uint32_and_rejects_extreme_timestamp PASSED [ 16%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[1.5-max_uncompressed_bytes] PASSED [ 18%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[-1-max_events_bytes] PASSED [ 20%]
+      tests/test_bundle_export.py::test_fail_closed_gate_refuses_injected_leak_and_writes_zero_files[home_path] PASSED [ 22%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[dotdot_path] PASSED [ 24%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[1.5-max_log_bytes] PASSED [ 25%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[-1-max_log_bytes] PASSED [ 27%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[directory] PASSED [ 29%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[pax_uid] PASSED [ 31%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[True-max_log_bytes] PASSED [ 33%]
+      tests/test_bundle_export.py::test_export_strips_full_pem_private_key_block_from_stdout_log PASSED [ 35%]
+      tests/test_bundle_export.py::test_verify_bundle_handles_nul_byte_path_without_raising PASSED [ 37%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[False-max_log_bytes] PASSED [ 38%]
+      tests/test_bundle_export.py::test_export_bundle_enforces_max_events_bytes_and_writes_zero_files PASSED [ 40%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[method_7] PASSED [ 42%]
+      tests/test_bundle_export.py::test_verify_bundle_detects_tar_and_gzip_header_and_link_violations PASSED [ 44%]
+      tests/test_bundle_export.py::test_multi_run_colliding_run_id_and_no_events_option PASSED [ 46%]
+      tests/test_bundle_export.py::test_verify_rejects_tampered_uppercase_manifest_member PASSED [ 48%]
+      tests/test_bundle_export.py::test_single_run_export_and_verify_roundtrip[False-tar.gz] PASSED [ 50%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[1024-max_events_bytes] PASSED [ 51%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[truncated] PASSED [ 53%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[1024-max_log_bytes] PASSED [ 55%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[False-max_events_bytes] PASSED [ 57%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[absolute_path] PASSED [ 59%]
+      tests/test_bundle_export.py::test_verify_rejects_tampered_hashed_custom_env_var_without_integrity_error PASSED [ 61%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[True-max_uncompressed_bytes] PASSED [ 62%]
+      tests/test_bundle_export.py::test_verify_bundle_catches_corrupt_deflate_zlib_error PASSED [ 64%]
+      tests/test_bundle_export.py::test_verify_bundle_detects_integrity_rocrate_and_security_failures PASSED [ 66%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[invalid_header] PASSED [ 68%]
+      tests/test_bundle_export.py::test_single_run_export_and_verify_roundtrip[False-zip] PASSED [ 70%]
+      tests/test_bundle_export.py::test_export_bundle_releases_collected_run_raw_buffers PASSED [ 72%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[duplicate] PASSED [ 74%]
+      tests/test_bundle_export.py::test_parent_meta_ref_hydration_strips_is_hydrated_and_scrubs_both_hosts PASSED [ 75%]
+      tests/test_bundle_export.py::test_degenerate_mismatch_hostnames_do_not_poison_identity_context PASSED [ 77%]
+      tests/test_bundle_export.py::test_export_redacts_empty_password_uri_in_stdout_log PASSED [ 79%]
+      tests/test_bundle_export.py::test_custom_redaction_literals_patterns_and_result_to_dict PASSED [ 81%]
+      tests/test_bundle_export.py::test_overwrite_protection_format_inference_and_default_filename PASSED [ 83%]
+      tests/test_bundle_export.py::test_verify_rejects_tampered_pem_end_only_stdout_log PASSED [ 85%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[max_members] PASSED [ 87%]
+      tests/test_bundle_export.py::test_single_run_export_and_verify_roundtrip[True-tar.gz] PASSED [ 88%]
+      tests/test_bundle_export.py::test_export_with_remote_url_sensitive_keys_regex_succeeds_and_validates_schema PASSED [ 90%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[True-max_events_bytes] PASSED [ 92%]
+      tests/test_bundle_export.py::test_export_bundle_rejects_invalid_size_limit_options[1024-max_uncompressed_bytes] PASSED [ 94%]
+      tests/test_bundle_export.py::test_policy_blocked_external_meta_ref_is_not_read_and_stays_share_safe PASSED [ 96%]
+      tests/test_bundle_export.py::test_verify_bundle_rejects_concatenated_gzip_fname_in_member_two_and_bounds_bomb PASSED [ 98%]
+      tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction[fifo] PASSED [100%]
+
+      Name                          Stmts   Miss  Cover   Missing
+      -----------------------------------------------------------
+      src/pubrun/bundle/export.py     888    110    88%   96, 196, 207, 248, 265, 299, 301-302, 307, 312-313, 324-325, 330, 336, 343-346, 383, 385, 445, 453-456, 460-462, 496, 569, 578, 591-592, 595-596, 598, 627-628, 630, 645-646, 662-663, 676-677, 690-691, 787-792, 832-833, 966, 1017, 1019, 1027, 1050, 1052, 1057, 1060, 1088-1089, 1101, 1133-1134, 1143-1146, 1226-1228, 1231-1232, 1235-1238, 1260, 1288-1291, 1296-1298, 1302-1303, 1389-1390, 1394-1395, 1410-1414, 1461, 1463, 1477, 1505-1506, 1509-1510, 1548-1549, 1554-1557, 1559-1562, 1570-1574, 1576-1580, 1607-1609, 1614-1615
+      -----------------------------------------------------------
+      TOTAL                           888    110    88%
+      ============================== 54 passed in 3.23s ==============================
+      ```
+    - Branch line-number shift note (executed plan `wr3nlm` edited `src/pubrun/bundle/export.py`): target branches moved to `_inspect_gzip_header` lines `1215` (invalid header) and `1242` (method `7`), and `_read_targz_in_memory` lines `1338-1342` (`max_members`), `1351-1354` (non-regular), `1358-1359` (unsafe path), `1362-1363` (duplicate member), `1384-1386` (PAX `uid`), and `1423-1424` (corrupt/unreadable tar.gz). None of these lines appear in `Missing`.
+    - Quoted assertion comparing `tmp_path` entries with the written archive(s) in `tests/test_bundle_export.py::test_verify_bundle_targz_rejections_and_no_disk_extraction`:
+      ```python
+      written_archives = {archive_path.name}
+      ...
+      assert {p.name for p in tmp_path.iterdir()} == written_archives
+      ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v2 python -m pytest tests/test_bundle_rocrate.py -v -p randomly --cov=pubrun.bundle.rocrate --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, the three derivation cases and the nine rejection cases passing, and a `Missing` column for `rocrate.py` that no longer lists lines 146-158, 167-168, 522, 529-530, 535-536, 539-540, 542, 565, 570, 575, or 588-589 (or the same branches after a source move). Quote the three expected `#run-` lists from the test.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: 48 passed (exit code `0`); all 3 derivation cases and all 9 structural rejection cases passed and none of the target branches in `src/pubrun/bundle/rocrate.py` remain missing.
+    - Command: `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v2 python -m pytest tests/test_bundle_rocrate.py -v -p randomly --cov=pubrun.bundle.rocrate --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4` (exit code `0`, `--randomly-seed=3852480018`):
+      ```text
+      collected 48 items
 
-- [ ] V-03 validates E-03
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_redacted_bracket] PASSED [  2%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[partial-https://schema.org/PotentialActionStatus] PASSED [  4%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[descriptor_missing_conforms_to] PASSED [  6%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[unknown-https://schema.org/PotentialActionStatus] PASSED [  8%]
+      tests/test_bundle_rocrate.py::test_normalize_redacted_runs_derivation_and_deduplication[fallback_run_index_without_run_ids] PASSED [ 10%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[completed-https://schema.org/CompletedActionStatus] PASSED [ 12%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[node_missing_id] PASSED [ 14%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[path_dotdot_slash] PASSED [ 16%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[not-a-num] PASSED [ 18%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_dotdot] PASSED [ 20%]
+      tests/test_bundle_rocrate.py::test_normalize_redacted_runs_derivation_and_deduplication[collision_suffixing_for_duplicate_pairs] PASSED [ 22%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[missing_root_entity] PASSED [ 25%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_redacted_angle] PASSED [ 27%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[crashed-https://schema.org/FailedActionStatus] PASSED [ 29%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[ghost-https://schema.org/PotentialActionStatus] PASSED [ 31%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[path_dot] PASSED [ 33%]
+      tests/test_bundle_rocrate.py::test_single_run_rocrate_metadata_validates_and_links_all_entities PASSED [ 35%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[failed-https://schema.org/FailedActionStatus] PASSED [ 37%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_home_dot_slash] PASSED [ 39%]
+      tests/test_bundle_rocrate.py::test_multi_run_rocrate_and_collision_safe_ids PASSED [ 41%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[unexpected_value-https://schema.org/PotentialActionStatus] PASSED [ 43%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[path_dotdot] PASSED [ 45%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[interrupted-https://schema.org/FailedActionStatus] PASSED [ 47%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[non_dict_graph_entry] PASSED [ 50%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_strips_drive_prefix_on_valid_label PASSED [ 52%]
+      tests/test_bundle_rocrate.py::test_rocrate_from_redacted_manifest_is_share_safe PASSED [ 54%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[non_dict_doc] PASSED [ 56%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[path_win_dot] PASSED [ 58%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_dot] PASSED [ 60%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[False] PASSED [ 62%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[descriptor_wrong_about] PASSED [ 64%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[node_empty_type] PASSED [ 66%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[inf] PASSED [ 68%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[-inf] PASSED [ 70%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[empty_graph] PASSED [ 72%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_win_dotdot] PASSED [ 75%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[1e+30] PASSED [ 77%]
+      tests/test_bundle_rocrate.py::test_license_id_omitted_url_and_spdx_forms PASSED [ 79%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[path_dot_slash] PASSED [ 81%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_structural_rejections[empty_reference_id] PASSED [ 83%]
+      tests/test_bundle_rocrate.py::test_action_status_mapping_covers_all_outcomes[running-https://schema.org/ActiveActionStatus] PASSED [ 85%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_win_drive_dot] PASSED [ 87%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[True] PASSED [ 89%]
+      tests/test_bundle_rocrate.py::test_normalize_redacted_runs_derivation_and_deduplication[precedence_archive_dir_bundle_manifest] PASSED [ 91%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_home_dot] PASSED [ 93%]
+      tests/test_bundle_rocrate.py::test_contextual_file_name_rejects_dot_segments_and_unsafe_labels[label_var_secret_dotdot] PASSED [ 95%]
+      tests/test_bundle_rocrate.py::test_validate_rocrate_graph_negative_cases PASSED [ 97%]
+      tests/test_bundle_rocrate.py::test_non_finite_bool_and_invalid_timestamps_are_omitted_safely[nan] PASSED [100%]
+
+      Name                           Stmts   Miss  Cover   Missing
+      ------------------------------------------------------------
+      src/pubrun/bundle/rocrate.py     394     34    91%   50, 70-71, 107, 110, 115, 117, 135, 211, 238, 242, 251, 254, 257, 275, 403-405, 443, 490-492, 498-500, 521, 533-535, 585, 591, 608, 631, 640
+      ------------------------------------------------------------
+      TOTAL                            394     34    91%
+      ============================== 48 passed in 0.42s ==============================
+      ```
+    - Branch line-number shift note (executed plan `wr3nlm` added safe contextual-file helpers above `_normalize_redacted_runs`): target branches moved to `_normalize_redacted_runs` lines `177-189` and `198-199`, and `validate_rocrate_graph` lines `553`, `560-561`, `566-567`, `570-571`, `573`, `596`, `601`, `606`, and `619-620`. None of these lines appear in `Missing`.
+    - Quoted expected `#run-` lists from `tests/test_bundle_rocrate.py::test_normalize_redacted_runs_derivation_and_deduplication`:
+      ```python
+      expected_ids = ["#run-dirA", "#run-r2", "#run-mc", "#run-md"]
+      expected_ids = ["#run-run-1", "#run-run-2", "#run-run-3"]
+      expected_ids = ["#run-same", "#run-same-2", "#run-same-3"]
+      ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v3 python -m pytest tests/test_reconcile_core.py -v -p randomly --cov=pubrun.reconcile.engine --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, all seven new cases passing, and a `Missing` column for `engine.py` that no longer lists lines 173-174, 190, 196-201, 216, or 220 (or the same branches after a source move).
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: 55 passed (exit code `0`); all 7 new legacy Slurm environment and scheduler precedence cases passed and none of lines 173-174, 190, 196-201, 216, or 220 in `src/pubrun/reconcile/engine.py` remain missing.
+    - Command: `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v3 python -m pytest tests/test_reconcile_core.py -v -p randomly --cov=pubrun.reconcile.engine --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4` (exit code `0`, `--randomly-seed=3122741811`):
+      ```text
+      collected 55 items
 
-- [ ] V-04 validates E-04
+      tests/test_reconcile_core.py::TestHostPathImportIsolation::test_bare_import_pubrun_never_imports_pubrun_reconcile PASSED [  1%]
+      tests/test_reconcile_core.py::TestHostPathImportIsolation::test_register_adapter_holds_default_registry_lock PASSED [  3%]
+      tests/test_reconcile_core.py::TestHostPathImportIsolation::test_reconcile_subpackage_exports_expected_public_api PASSED [  5%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_exclusive_fallback_cleans_up_partial_file_on_write_error PASSED [  7%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_rejects_non_dict_and_non_directory PASSED [  9%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_falls_back_to_o_creat_o_excl_when_os_link_unsupported[1] PASSED [ 10%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_and_load_refuse_symlinks_and_dangling_symlinks PASSED [ 12%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_load_reconciliation_rejects_missing_or_malformed_adapter_and_reason PASSED [ 14%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_load_reconciliation_rejects_missing_or_invalid_confidence_and_detail PASSED [ 16%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_once_immutability_and_load_roundtrip PASSED [ 18%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_write_falls_back_to_o_creat_o_excl_when_os_link_unsupported[18] PASSED [ 20%]
+      tests/test_reconcile_core.py::TestSidecarWriteOnceAndSymlinks::test_load_reconciliation_rejects_invalid_payloads_safely PASSED [ 21%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>8] PASSED [ 23%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>9] PASSED [ 25%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>3] PASSED [ 27%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>2] PASSED [ 29%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_rejects_bools_ranges_non_terminal_and_non_dict_evidence PASSED [ 30%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>0] PASSED [ 32%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>1] PASSED [ 34%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>4] PASSED [ 36%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>5] PASSED [ 38%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_is_valid_draft_2020_12_and_accepts_local_and_slurm_records PASSED [ 40%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_normalizes_non_json_evidence_values_and_mixed_keys PASSED [ 41%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>7] PASSED [ 43%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_schema_rejects_invalid_records[<lambda>6] PASSED [ 45%]
+      tests/test_reconcile_core.py::TestReconciliationSchemaAndBuilder::test_builder_strips_ansi_control_redacts_secrets_and_caps_detail_after_redaction PASSED [ 47%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_refuses_sidecar_missing_adapter_without_calling_adapters PASSED [ 49%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[list_form_non_dict_redacted_and_name_only] PASSED [ 50%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[lock_scheduler_precedence_over_env] PASSED [ 52%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_handles_concurrent_file_exists_race_valid_and_invalid PASSED [ 54%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[manifest_scheduler_precedence_over_env] PASSED [ 56%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_isolates_adapter_exceptions_without_aborting PASSED [ 58%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_handles_symlinked_run_dir_dangling_and_malformed_sidecars PASSED [ 60%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[dict_form_array_job_id_stripped] PASSED [ 61%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_registry_validation_replace_unregister_and_entry_points PASSED [ 63%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_unserializable_evidence_type_error_is_isolated_per_run PASSED [ 65%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[list_form_whitespace_job_id] PASSED [ 67%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_extracts_exec_executable_basename PASSED [ 69%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[variables_as_string] PASSED [ 70%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_extracts_lock_manifest_and_legacy_slurm PASSED [ 72%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_in_band_finalization_during_adapter_work_skips_sidecar_write PASSED [ 74%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_engine_refuses_sidecar_with_invalid_confidence_without_overwriting PASSED [ 76%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_priority_dispatch_fallthrough_still_running_and_adapters_used PASSED [ 78%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_stale_lock_with_finalized_manifest_skips_reconciliation PASSED [ 80%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_candidate_from_run_dir_legacy_slurm_env_and_scheduler_precedence[dict_form_plain_and_wrapped] PASSED [ 81%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_manifest_never_mutated_and_lock_only_creates_no_manifest PASSED [ 83%]
+      tests/test_reconcile_core.py::TestReconciliationEngineAndRegistry::test_already_reconciled_finalized_and_empty_dirs_make_zero_adapter_calls PASSED [ 85%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_cgroup_v1_and_hybrid_v1_v2_fallback PASSED [ 87%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_non_linux_platforms_return_empty_dict[darwin] PASSED [ 89%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_path_traversal_and_nul_bytes_are_rejected PASSED [ 90%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_non_linux_platforms_return_empty_dict[win32] PASSED [ 92%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_cgroup_v2_without_readable_counters_still_records_path PASSED [ 94%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_cgroup_v2_and_boot_id_capture_with_leading_slash PASSED [ 96%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_run_lock_captures_linux_identity_and_never_writes_to_manifest PASSED [ 98%]
+      tests/test_reconcile_core.py::TestLinuxLockIdentityCapture::test_mountinfo_fallback_for_non_default_cgroup2_mount PASSED [100%]
+
+      Name                             Stmts   Miss  Cover   Missing
+      --------------------------------------------------------------
+      src/pubrun/reconcile/engine.py     356     16    96%   132-133, 149, 168, 243, 282, 307, 501-502, 504-505, 509-512, 535-536, 626
+      --------------------------------------------------------------
+      TOTAL                              356     16    96%
+      ============================== 55 passed in 2.41s ==============================
+      ```
+    - None of target lines `173-174`, `190`, `196-201`, `216`, or `220` appear in `Missing`.
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Paste the output and exit code of `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v4 python -m pytest tests/test_json_output.py -v -p randomly --cov=pubrun.report.json_output --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`. It must show exit code `0`, each `_is_broken_pipe_error` and `_neutralize_broken_stdout` case passing, and a `Missing` column for `json_output.py` that no longer lists lines 187-191 or 205-227 (or the same branches after a source move). Quote the line that builds the non-`BrokenPipeError` `EPIPE` error.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: 54 passed (exit code `0`); all `_is_broken_pipe_error` and `_neutralize_broken_stdout` cases passed and none of lines 187-191 or 205-227 in `src/pubrun/report/json_output.py` remain missing.
+    - Command: `COVERAGE_FILE=/tmp/.coverage_8h0pq4_v4 python -m pytest tests/test_json_output.py -v -p randomly --cov=pubrun.report.json_output --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4` (exit code `0`, `--randomly-seed=3841713162`):
+      ```text
+      collected 54 items
 
-- [ ] V-05 validates E-05
+      tests/test_json_output.py::TestSanitizeAndDumpsStrictJson::test_rejects_circular_references PASSED [  1%]
+      tests/test_json_output.py::TestSanitizeAndDumpsStrictJson::test_dumps_strict_json_uses_default_str_fallback PASSED [  3%]
+      tests/test_json_output.py::TestSanitizeAndDumpsStrictJson::test_allows_shared_non_circular_dag_references PASSED [  5%]
+      tests/test_json_output.py::TestSanitizeAndDumpsStrictJson::test_sanitizes_non_finite_floats_paths_tuples_and_bools PASSED [  7%]
+      tests/test_json_output.py::TestStdlibOnlyImportIsolation::test_import_and_use_do_not_load_writer_capture_or_tui PASSED [  9%]
+      tests/test_json_output.py::TestResolveOutputFormat::test_rejects_combined_json_and_jsonl PASSED [ 11%]
+      tests/test_json_output.py::TestResolveOutputFormat::test_returns_none_json_or_jsonl PASSED [ 12%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_jsonl_stops_consuming_generator_on_broken_pipe PASSED [ 14%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_jsonl_empty_iterable_writes_zero_bytes PASSED [ 16%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_json_handles_broken_pipe_cleanly PASSED [ 18%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_jsonl_streams_versioned_single_lines PASSED [ 20%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_dumps_strict_jsonl_line_escapes_newlines_separators_and_unicode PASSED [ 22%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_json_writes_indented_trailing_newline_to_stream PASSED [ 24%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_jsonl_real_stdout_broken_pipe_has_clean_stderr PASSED [ 25%]
+      tests/test_json_output.py::TestEmitJsonAndJsonl::test_emit_json_defaults_to_sys_stdout PASSED [ 27%]
+      tests/test_json_output.py::TestFlattenConfigRecords::test_rejects_non_dict_config PASSED [ 29%]
+      tests/test_json_output.py::TestFlattenConfigRecords::test_lexicographic_order_empty_dicts_omitted_and_optional_fields PASSED [ 31%]
+      tests/test_json_output.py::TestFlattenConfigRecords::test_shared_dag_allowed_and_circular_config_rejected PASSED [ 33%]
+      tests/test_json_output.py::TestFlattenConfigRecords::test_omits_run_dir_and_finalized_when_none_and_attaches_provenance PASSED [ 35%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_non_broken_pipe_epipe_oserror[linux] PASSED [ 37%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_non_broken_pipe_epipe_oserror[win32] PASSED [ 38%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_neutralize_broken_stdout_tolerates_dup2_devnull_close_and_stream_close_errors PASSED [ 40%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_neutralize_broken_stdout_closes_and_replaces_stdout_on_win32 PASSED [ 42%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_neutralize_broken_stdout_redirects_fd_to_devnull_on_linux PASSED [ 44%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_neutralize_broken_stdout_ignores_non_stdout_stream PASSED [ 46%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_neutralize_broken_stdout_replaces_stdout_when_flush_fails_on_linux PASSED [ 48%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_eacces_false[linux] PASSED [ 50%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_neutralize_broken_stdout_leaves_stream_without_fileno_in_place PASSED [ 51%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_eacces_false[win32] PASSED [ 53%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_broken_pipe_instance[linux] PASSED [ 55%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_einval_platform_specific[win32-True] PASSED [ 57%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_broken_pipe_instance[win32] PASSED [ 59%]
+      tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_einval_platform_specific[linux-False] PASSED [ 61%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_rejects_non_dict_payload[text] PASSED [ 62%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_explicit_keyword_overrides PASSED [ 64%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_rejects_non_dict_payload[bad_payload1] PASSED [ 66%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_rejects_non_dict_payload[bad_payload2] PASSED [ 68%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_payload_pubrun_version_cannot_overwrite_resolved_header[0.0.0-spoofed] PASSED [ 70%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_rejects_non_dict_payload[42] PASSED [ 72%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_ignores_null_empty_whitespace_or_non_string_schema_version[   ] PASSED [ 74%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_preserves_valid_existing_schema_version PASSED [ 75%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_payload_pubrun_version_cannot_overwrite_resolved_header[   ] PASSED [ 77%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_payload_pubrun_version_cannot_overwrite_resolved_header[] PASSED [ 79%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_rejects_non_dict_payload[bad_payload5] PASSED [ 81%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_payload_pubrun_version_cannot_overwrite_resolved_header[None] PASSED [ 83%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_injects_headers_first_without_mutating_input PASSED [ 85%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_ignores_null_empty_whitespace_or_non_string_schema_version[\t\n] PASSED [ 87%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_rejects_non_dict_payload[None] PASSED [ 88%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_ignores_null_empty_whitespace_or_non_string_schema_version[None] PASSED [ 90%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_ignores_null_empty_whitespace_or_non_string_schema_version[bad_schema5] PASSED [ 92%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_ignores_null_empty_whitespace_or_non_string_schema_version[123] PASSED [ 94%]
+      tests/test_json_output.py::TestBuildJsonEnvelope::test_ignores_null_empty_whitespace_or_non_string_schema_version[] PASSED [ 96%]
+      tests/test_json_output.py::TestIterDiffJsonlRecords::test_skips_missing_or_non_dict_buckets_and_works_with_compare_manifests PASSED [ 98%]
+      tests/test_json_output.py::TestIterDiffJsonlRecords::test_deterministic_bucket_and_key_order_all_detail_kinds PASSED [100%]
+
+      Name                               Stmts   Miss  Cover   Missing
+      ----------------------------------------------------------------
+      src/pubrun/report/json_output.py     188      2    99%   251, 283
+      ----------------------------------------------------------------
+      TOTAL                                188      2    99%
+      ============================== 54 passed in 0.93s ==============================
+      ```
+    - None of lines `187-191` or `205-227` appear in `Missing`.
+    - Quoted non-`BrokenPipeError` `EPIPE` error construction in `tests/test_json_output.py::TestBrokenPipeHelpers::test_is_broken_pipe_error_non_broken_pipe_epipe_oserror`:
+      ```python
+      exc = OSError("x")
+      exc.errno = errno.EPIPE
+      ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Paste the output and exit code of `python -m pytest benchmarks/test_plot.py -v -p randomly -o cache_dir=/tmp/pytest_cache_8h0pq4` with `matplotlib` installed, showing exit code `0` and each case passing: `_fnum`, synthetic-CSV rendering, `summary.csv` rendering, `plot_group` returning `None`, no plottable rows, missing CSV exit `1`, and missing `matplotlib` exit `2`. Report any skipped test with its reason. After E-01 through E-05 are all performed, also paste the summary line and exit code (`0`) of the combined five-file random-order command under `Required tests / validation`.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: 7 passed, 0 skipped (exit code `0`) with `matplotlib` `3.11.0`, and combined five-file random-order run passed with 218 passed (exit code `0`).
+    - Command: `python -m pytest benchmarks/test_plot.py -v -p randomly -o cache_dir=/tmp/pytest_cache_8h0pq4` with `matplotlib` `3.11.0` installed (exit code `0`, `--randomly-seed=3671480753`, 0 skipped):
+      ```text
+      collected 7 items
+
+      benchmarks/test_plot.py::test_main_renders_synthetic_csv_pngs PASSED     [ 14%]
+      benchmarks/test_plot.py::test_main_renders_tracked_summary_csv_from_any_working_directory PASSED [ 28%]
+      benchmarks/test_plot.py::test_main_exits_2_when_matplotlib_cannot_be_imported PASSED [ 42%]
+      benchmarks/test_plot.py::test_main_exits_1_when_csv_does_not_exist PASSED [ 57%]
+      benchmarks/test_plot.py::test_main_reports_no_plottable_rows_and_writes_no_png PASSED [ 71%]
+      benchmarks/test_plot.py::test_fnum_parses_numbers_and_rejects_blank_invalid_and_none PASSED [ 85%]
+      benchmarks/test_plot.py::test_plot_group_returns_none_without_matplotlib_when_no_numeric_rows PASSED [100%]
+
+      ============================== 7 passed in 1.14s ===============================
+      ```
+    - Combined five-file random-order validation (`COVERAGE_FILE=/tmp/.coverage_8h0pq4 python -m pytest tests/test_bundle_export.py tests/test_bundle_rocrate.py tests/test_reconcile_core.py tests/test_json_output.py benchmarks/test_plot.py -v -p randomly --cov=pubrun.bundle.export --cov=pubrun.bundle.rocrate --cov=pubrun.reconcile.engine --cov=pubrun.report.json_output --cov-report=term-missing -o cache_dir=/tmp/pytest_cache_8h0pq4`, exit code `0`, `--randomly-seed=2415868672`):
+      ```text
+      Name                               Stmts   Miss  Cover   Missing
+      ----------------------------------------------------------------
+      src/pubrun/bundle/export.py          888    110    88%   96, 196, 207, 248, 265, 299, 301-302, 307, 312-313, 324-325, 330, 336, 343-346, 383, 385, 445, 453-456, 460-462, 496, 569, 578, 591-592, 595-596, 598, 627-628, 630, 645-646, 662-663, 676-677, 690-691, 787-792, 832-833, 966, 1017, 1019, 1027, 1050, 1052, 1057, 1060, 1088-1089, 1101, 1133-1134, 1143-1146, 1226-1228, 1231-1232, 1235-1238, 1260, 1288-1291, 1296-1298, 1302-1303, 1389-1390, 1394-1395, 1410-1414, 1461, 1463, 1477, 1505-1506, 1509-1510, 1548-1549, 1554-1557, 1559-1562, 1570-1574, 1576-1580, 1607-1609, 1614-1615
+      src/pubrun/bundle/rocrate.py         394     33    92%   50, 70-71, 107, 110, 115, 117, 135, 211, 238, 242, 251, 254, 257, 403-405, 443, 490-492, 498-500, 521, 533-535, 585, 591, 608, 631, 640
+      src/pubrun/reconcile/engine.py       356     16    96%   132-133, 149, 168, 243, 282, 307, 501-502, 504-505, 509-512, 535-536, 626
+      src/pubrun/report/json_output.py     188      2    99%   251, 283
+      ----------------------------------------------------------------
+      TOTAL                               1826    161    91%
+      ============================= 218 passed in 5.88s ==============================
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 

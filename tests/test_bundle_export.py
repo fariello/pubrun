@@ -1706,3 +1706,139 @@ def test_export_bundle_releases_collected_run_raw_buffers(
     assert item.methods_md_raw is None
     assert item.methods_tex_raw is None
     assert item.logs_raw == {}
+
+
+def _build_custom_targz(
+    path: Path,
+    entries: Tuple[Tuple[tarfile.TarInfo, Optional[bytes]], ...],
+    *,
+    gzip_filename: str = "",
+) -> Path:
+    """Write a PAX-format ``.tar.gz`` archive with caller-supplied ``TarInfo`` headers."""
+    with open(path, "wb") as raw_f:
+        with gzip.GzipFile(filename=gzip_filename, mode="wb", fileobj=raw_f, mtime=0) as gz_f:
+            with tarfile.open(fileobj=gz_f, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                for ti, data in entries:
+                    if data is not None:
+                        ti.size = len(data)
+                        tf.addfile(ti, io.BytesIO(data))
+                    else:
+                        tf.addfile(ti)
+    return path
+
+
+def _clean_reg_tarinfo(name: str) -> tarfile.TarInfo:
+    """Return a zeroed regular-file ``TarInfo`` header for ``.tar.gz`` tests."""
+    ti = tarfile.TarInfo(name=name)
+    ti.type = tarfile.REGTYPE
+    ti.mode = 0o644
+    ti.uid = 0
+    ti.gid = 0
+    ti.uname = ""
+    ti.gname = ""
+    return ti
+
+
+@pytest.mark.parametrize(
+    ("case_id", "expected_substring", "max_members"),
+    [
+        ("invalid_header", "Invalid gzip header in .tar.gz archive", None),
+        ("method_7", "Unsupported gzip compression method: 7", None),
+        ("truncated", "Corrupt or unreadable tar.gz archive", None),
+        ("directory", "Tar non-regular member is not allowed", None),
+        ("fifo", "Tar non-regular member is not allowed", None),
+        ("duplicate", "Duplicate archive member name", None),
+        ("pax_uid", "carries PAX uid identity override", None),
+        ("dotdot_path", "unsafe path segment", None),
+        ("absolute_path", "must not be absolute", None),
+        ("max_members", "Archive member count exceeds max_members (1)", 1),
+    ],
+    ids=[
+        "invalid_header",
+        "method_7",
+        "truncated",
+        "directory",
+        "fifo",
+        "duplicate",
+        "pax_uid",
+        "dotdot_path",
+        "absolute_path",
+        "max_members",
+    ],
+)
+def test_verify_bundle_targz_rejections_and_no_disk_extraction(
+    tmp_path: Path,
+    case_id: str,
+    expected_substring: str,
+    max_members: Optional[int],
+) -> None:
+    if case_id == "invalid_header":
+        archive_path = tmp_path / "bad.tar.gz"
+        archive_path.write_bytes(b"not gzip at all")
+    elif case_id == "method_7":
+        archive_path = _build_custom_targz(
+            tmp_path / "method7.tar.gz",
+            ((_clean_reg_tarinfo("bundle_manifest.json"), b'{"schema_version": "1.0"}\n'),),
+        )
+        raw = bytearray(archive_path.read_bytes())
+        assert raw[2] == 8
+        raw[2] = 7
+        archive_path.write_bytes(bytes(raw))
+    elif case_id == "truncated":
+        archive_path = _build_custom_targz(
+            tmp_path / "truncated.tar.gz",
+            ((_clean_reg_tarinfo("bundle_manifest.json"), b'{"schema_version": "1.0"}\n'),),
+        )
+        full_bytes = archive_path.read_bytes()
+        assert len(full_bytes) > 30
+        archive_path.write_bytes(full_bytes[:30])
+    elif case_id == "directory":
+        ti_dir = _clean_reg_tarinfo("runs/dir_entry")
+        ti_dir.type = tarfile.DIRTYPE
+        archive_path = _build_custom_targz(tmp_path / "dir.tar.gz", ((ti_dir, None),))
+    elif case_id == "fifo":
+        ti_fifo = _clean_reg_tarinfo("runs/fifo_entry")
+        ti_fifo.type = tarfile.FIFOTYPE
+        archive_path = _build_custom_targz(tmp_path / "fifo.tar.gz", ((ti_fifo, None),))
+    elif case_id == "duplicate":
+        archive_path = _build_custom_targz(
+            tmp_path / "dup.tar.gz",
+            (
+                (_clean_reg_tarinfo("bundle_manifest.json"), b"{}"),
+                (_clean_reg_tarinfo("bundle_manifest.json"), b"{}"),
+            ),
+        )
+    elif case_id == "pax_uid":
+        ti_pax_uid = _clean_reg_tarinfo("bundle_manifest.json")
+        ti_pax_uid.pax_headers = {"uid": "1000"}
+        archive_path = _build_custom_targz(tmp_path / "pax_uid.tar.gz", ((ti_pax_uid, b"{}"),))
+    elif case_id == "dotdot_path":
+        archive_path = _build_custom_targz(
+            tmp_path / "dotdot.tar.gz",
+            ((_clean_reg_tarinfo("../evil.json"), b"{}"),),
+        )
+    elif case_id == "absolute_path":
+        archive_path = _build_custom_targz(
+            tmp_path / "abs.tar.gz",
+            ((_clean_reg_tarinfo("/abs.json"), b"{}"),),
+        )
+    elif case_id == "max_members":
+        archive_path = _build_custom_targz(
+            tmp_path / "two_members.tar.gz",
+            (
+                (_clean_reg_tarinfo("bundle_manifest.json"), b"{}"),
+                (_clean_reg_tarinfo("runs/r1/manifest.json"), b"{}"),
+            ),
+        )
+    else:
+        raise AssertionError(f"Unhandled case_id: {case_id}")
+
+    written_archives = {archive_path.name}
+    if max_members is None:
+        result = verify_bundle(archive_path)
+    else:
+        result = verify_bundle(archive_path, max_members=max_members)
+
+    assert result.valid is False
+    assert any(expected_substring in err for err in result.errors), result.errors
+    assert {p.name for p in tmp_path.iterdir()} == written_archives

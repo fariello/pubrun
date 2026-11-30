@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -603,3 +603,147 @@ def test_contextual_file_name_strips_drive_prefix_on_valid_label() -> None:
     nodes = _by_id(doc)
     assert nodes[f"#input-{run_id}-1"]["name"] == "dataset.parquet"
     assert nodes[f"#output-{run_id}-1"]["name"] == "clean_output.json"
+
+
+@pytest.mark.parametrize(
+    "case_id",
+    [
+        "precedence_archive_dir_bundle_manifest",
+        "fallback_run_index_without_run_ids",
+        "collision_suffixing_for_duplicate_pairs",
+    ],
+)
+def test_normalize_redacted_runs_derivation_and_deduplication(case_id: str) -> None:
+    if case_id == "precedence_archive_dir_bundle_manifest":
+        bundle_manifest: Dict[str, Any] = {
+            "runs": [
+                {"run_id": "r1", "archive_dir": "runs/dirA"},
+                {"run_id": "r2", "archive_dir": "other/x"},
+                {"run_id": ""},
+            ]
+        }
+        manifests: Any = [
+            _sample_redacted_manifest("ma"),
+            _sample_redacted_manifest("mb"),
+            _sample_redacted_manifest("mc"),
+            _sample_redacted_manifest("md"),
+        ]
+        expected_ids = ["#run-dirA", "#run-r2", "#run-mc", "#run-md"]
+        doc = build_rocrate_metadata(
+            bundle_manifest,
+            manifests,
+            [],
+            created_at_utc=1732800000.0,
+        )
+        run_ids = [n["@id"] for n in doc["@graph"] if n["@id"].startswith("#run-")]
+        assert run_ids == expected_ids
+    elif case_id == "fallback_run_index_without_run_ids":
+        manifests = []
+        for _ in range(3):
+            mf = _sample_redacted_manifest("unused")
+            mf["run"] = {}
+            manifests.append(mf)
+        expected_ids = ["#run-run-1", "#run-run-2", "#run-run-3"]
+        doc = build_rocrate_metadata(
+            {"runs": []},
+            manifests,
+            [],
+            created_at_utc=1732800000.0,
+        )
+        run_ids = [n["@id"] for n in doc["@graph"] if n["@id"].startswith("#run-")]
+        assert run_ids == expected_ids
+    elif case_id == "collision_suffixing_for_duplicate_pairs":
+        manifests = [
+            ("same", _sample_redacted_manifest("m1")),
+            ("same", _sample_redacted_manifest("m2")),
+            ("same", _sample_redacted_manifest("m3")),
+        ]
+        expected_ids = ["#run-same", "#run-same-2", "#run-same-3"]
+        doc = build_rocrate_metadata(
+            {"runs": []},
+            manifests,
+            [],
+            created_at_utc=1732800000.0,
+        )
+        run_ids = [n["@id"] for n in doc["@graph"] if n["@id"].startswith("#run-")]
+        assert run_ids == expected_ids
+        assert validate_rocrate_graph(doc) == (True, [])
+    else:
+        raise AssertionError(f"Unhandled case_id: {case_id}")
+
+
+@pytest.mark.parametrize(
+    ("case_id", "expected_substring"),
+    [
+        ("non_dict_doc", "must be a JSON object"),
+        ("empty_graph", "@graph must be a non-empty list"),
+        ("non_dict_graph_entry", "must be a JSON object"),
+        ("node_missing_id", "must have a non-empty string @id"),
+        ("node_empty_type", "must have a non-empty @type"),
+        ("descriptor_missing_conforms_to", "conformsTo must reference"),
+        ("descriptor_wrong_about", "about must reference"),
+        ("missing_root_entity", "Missing RO-Crate Root Data Entity"),
+        ("empty_reference_id", "must have a non-empty string @id"),
+    ],
+    ids=[
+        "non_dict_doc",
+        "empty_graph",
+        "non_dict_graph_entry",
+        "node_missing_id",
+        "node_empty_type",
+        "descriptor_missing_conforms_to",
+        "descriptor_wrong_about",
+        "missing_root_entity",
+        "empty_reference_id",
+    ],
+)
+def test_validate_rocrate_graph_structural_rejections(
+    case_id: str, expected_substring: str
+) -> None:
+    manifest = _sample_redacted_manifest("run_struct")
+    entries = _file_entries_for_runs(["run_struct"])
+    base_doc = build_rocrate_metadata(
+        {"runs": [{"run_id": "run_struct"}], "files": entries[1:]},
+        [("run_struct", manifest)],
+        entries,
+        created_at_utc=1732800000.0,
+    )
+
+    doc: Any = copy.deepcopy(base_doc)
+    expected_index: Optional[int] = None
+
+    if case_id == "non_dict_doc":
+        doc = ["not-a-dict"]
+    elif case_id == "empty_graph":
+        doc["@graph"] = []
+    elif case_id == "non_dict_graph_entry":
+        expected_index = len(doc["@graph"])
+        doc["@graph"].append("not-a-dict-node")
+    elif case_id == "node_missing_id":
+        doc["@graph"].append({"@type": "Thing"})
+    elif case_id == "node_empty_type":
+        doc["@graph"].append({"@id": "#bad-type", "@type": ""})
+    elif case_id == "descriptor_missing_conforms_to":
+        for node in doc["@graph"]:
+            if node.get("@id") == "ro-crate-metadata.json":
+                node.pop("conformsTo", None)
+    elif case_id == "descriptor_wrong_about":
+        for node in doc["@graph"]:
+            if node.get("@id") == "ro-crate-metadata.json":
+                node["about"] = {"@id": "./other"}
+    elif case_id == "missing_root_entity":
+        doc["@graph"] = [n for n in doc["@graph"] if n.get("@id") != "./"]
+    elif case_id == "empty_reference_id":
+        for node in doc["@graph"]:
+            if node.get("@id") == "./":
+                node["mentions"].append({"@id": ""})
+    else:
+        raise AssertionError(f"Unhandled case_id: {case_id}")
+
+    ok, errs = validate_rocrate_graph(doc)
+    assert ok is False
+    assert any(expected_substring in e for e in errs), errs
+    if expected_index is not None:
+        assert any(
+            f"@graph[{expected_index}]" in e and expected_substring in e for e in errs
+        ), errs
