@@ -205,6 +205,89 @@ class TestConsoleInterceptor:
         assert lines[1] == "line2"
         assert lines[2] == "line3"
 
+    def test_double_start_then_stop_restores_original_streams(self, tmp_path):
+        from pubrun.capture.console import ConsoleInterceptor
+
+        orig_stdout = sys.stdout
+        orig_stderr = sys.stderr
+        interceptor = ConsoleInterceptor(tmp_path, "basic")
+        try:
+            assert interceptor.start() is True
+            first_stdout_log = interceptor.stdout_log
+            assert first_stdout_log is not None
+
+            assert interceptor.start() is True
+            assert interceptor.stdout_log is first_stdout_log
+        finally:
+            interceptor.stop()
+
+        assert sys.stdout is orig_stdout
+        assert sys.stderr is orig_stderr
+
+    def test_stop_without_start_reports_unavailable(self, tmp_path):
+        from pubrun.capture.console import ConsoleInterceptor
+
+        interceptor = ConsoleInterceptor(tmp_path, "basic")
+        result = interceptor.stop()
+
+        assert result["capture_mode"] == "basic"
+        assert result["stdout"] == {"captured": False, "path": None, "lines_captured": None}
+        assert result["stderr"] == {"captured": False, "path": None, "lines_captured": None}
+        assert result["combined"] == {"captured": False, "path": None, "lines_captured": None}
+        assert result["capture_state"] == {
+            "status": "unavailable",
+            "detail": "console interceptor was not started",
+        }
+        assert not (tmp_path / "stdout.log").exists()
+
+    def test_tee_error_log_guard_is_thread_local(self, monkeypatch):
+        import io
+        import pubrun.capture.console as console_mod
+
+        class _FailingLog:
+            closed = False
+
+            def write(self, _data: str) -> int:
+                raise OSError("disk full")
+
+            def flush(self) -> None:
+                pass
+
+        original_stream = io.StringIO()
+        tee = console_mod.TqdmSafeTee(original_stream, _FailingLog())  # type: ignore[arg-type]
+
+        def _spawn_other_thread_write(*_args, **_kwargs) -> None:
+            t = threading.Thread(target=lambda: tee.write("other-thread\n"))
+            t.start()
+            t.join(timeout=5.0)
+            assert not t.is_alive()
+
+        monkeypatch.setattr(console_mod.logger, "debug", _spawn_other_thread_write)
+
+        tee.write("trigger-error\n")
+        assert "other-thread" in original_stream.getvalue()
+
+    def test_unrecognized_and_mixed_case_console_capture_mode_manifests_pass_schema(self, tmp_path):
+        jsonschema = pytest.importorskip("jsonschema")
+        schema_path = Path(__file__).resolve().parent.parent / "schemas" / "manifest.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+        bogus_run = start(output_dir=str(tmp_path / "bogus"), console={"capture_mode": "bogus"})
+        bogus_run.stop()
+        bogus_manifest = json.loads((bogus_run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(bogus_manifest, schema)
+        assert bogus_manifest["capture"]["console_capture_mode"] == "off"
+        assert bogus_manifest["console"]["capture_mode"] == "off"
+
+        mixed_run = start(output_dir=str(tmp_path / "mixed"), console={"capture_mode": "Basic"})
+        sys.stdout.write("mixed-case-ok\n")
+        mixed_run.stop()
+        mixed_manifest = json.loads((mixed_run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(mixed_manifest, schema)
+        assert mixed_manifest["capture"]["console_capture_mode"] == "basic"
+        assert mixed_manifest["console"]["capture_mode"] == "basic"
+        assert (mixed_run.run_dir / "stdout.log").exists()
+
 
 # ==========================================================================
 # SubprocessSpy unit tests: finalize_all, overflow, Popen failure, disable_spy nesting

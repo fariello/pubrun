@@ -683,3 +683,35 @@ def test_amd_and_rocm_smi_timeout_marks_capture_budget(monkeypatch, timed_out_to
 
     assert _get_gpus({}, 1.0, budget=budget) == []
     assert budget.timed_out is True
+
+
+def test_get_gpus_nvidia_replaces_non_utf8_bytes(monkeypatch):
+    raw = b"GPU \xffX, 1024, 535.1\n"
+
+    def fake_check_output(cmd, **kwargs):
+        return raw.decode("utf-8", errors=kwargs.get("errors", "strict"))
+
+    monkeypatch.setattr(hw_mod.sys, "platform", "linux")
+    monkeypatch.setattr(hw_mod.subprocess, "check_output", fake_check_output)
+
+    gpus = _get_gpus({}, 1.0)
+    assert len(gpus) == 1
+    assert gpus[0]["vendor"] == "NVIDIA"
+    assert gpus[0]["model"] == "GPU \ufffdX"
+    assert "\ufffd" in gpus[0]["model"]
+    assert gpus[0]["memory_total_bytes"] == 1024 * 1024 * 1024
+    assert gpus[0]["driver_version"] == "535.1"
+
+
+@pytest.mark.parametrize("cfg", [{"capture": "x"}, {"capture": {"hardware": "x"}}])
+def test_get_hardware_tolerates_non_table_config_sections(monkeypatch, cfg):
+    monkeypatch.setattr(hw_mod, "_get_cpu_model", lambda *a, **kw: "Test CPU")
+    monkeypatch.setattr(hw_mod, "_get_total_memory_bytes", lambda *a, **kw: 1024)
+    monkeypatch.setattr(hw_mod, "_get_gpus", lambda *a, **kw: [])
+
+    result = get_hardware(cfg)
+    assert result["capture_state"]["status"] != "failed"
+    assert result["capture_state"]["status"] == "complete"
+    assert result["cpu"]["model"] == "Test CPU"
+    assert result["memory_total_bytes"] == 1024
+    assert result["gpus"] == []

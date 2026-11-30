@@ -1477,6 +1477,7 @@ class Run:
                 import importlib as _importlib
                 for _preload_mod in (
                     "pubrun.core",
+                    "pubrun.capture.console",
                     "pubrun.capture.redaction",
                     "pubrun.capture.signals",
                     "pubrun.capture.filesystem",
@@ -2657,6 +2658,16 @@ class Run:
         core_cfg = _section(self.config, "core")
         events_cfg = _section(self.config, "events")
         console_cfg = _section(self.config, "console")
+        console_mod: Any = sys.modules.get("pubrun.capture.console")
+        if console_mod is None:
+            from pubrun.capture import console as console_mod
+        normalized_console_mode = (
+            console_mod._normalize_console_mode(
+                console_cfg.get("capture_mode", "off"),
+                ("off", "basic", "standard", "deep"),
+            )
+            or "off"
+        )
 
         run_section: Dict[str, Any] = {
             "run_id": self.run_id,
@@ -2711,7 +2722,7 @@ class Run:
                 "output_base_dir": str(self.run_dir.parent),
                 "run_dir": str(self.run_dir),
                 "event_stream_enabled": events_cfg.get("enabled", False),
-                "console_capture_mode": console_cfg.get("capture_mode", "off"),
+                "console_capture_mode": normalized_console_mode,
                 # Definitive enable flags so `pubrun inspect` can distinguish "feature was
                 # OFF" from "feature was on but produced no records" (empty subprocesses /
                 # data_files lists are otherwise ambiguous). Additive; do not remove.

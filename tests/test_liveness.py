@@ -260,6 +260,63 @@ class TestLivenessHardening:
         # A foreign/edited lock could yield a non-numeric expected start.
         assert lv.is_same_process(12345, "not-a-number") is True  # type: ignore[arg-type]
 
+    def test_nonfinite_timestamps_and_tolerance_stay_conservative(self, monkeypatch):
+        import pubrun.capture.liveness as lv
+
+        monkeypatch.setattr(lv, "is_pid_alive", lambda pid: True)
+        monkeypatch.setattr(lv, "get_process_start_time", lambda pid: 1000.0)
+
+        assert lv.is_same_process(12345, float("nan")) is True
+        assert lv.is_same_process(12345, float("inf")) is True
+        assert lv.is_same_process(12345, 0.0, tolerance=float("nan")) is True
+
+    def test_sampling_helpers_reject_invalid_pids(self):
+        for bad_pid in ("self", -1, 0, True):
+            assert get_rss_bytes(bad_pid) is None  # type: ignore[arg-type]
+            assert get_cpu_percent(bad_pid) is None  # type: ignore[arg-type]
+            assert get_process_start_time(bad_pid) is None  # type: ignore[arg-type]
+
+    def test_linux_zombie_stat_requires_single_thread(self, monkeypatch):
+        import io
+        import pubrun.capture.liveness as lv
+
+        monkeypatch.setattr(lv, "_PLATFORM", "linux")
+        monkeypatch.setattr(lv.os, "kill", lambda pid, sig: None)
+
+        stat_single = "12345 (worker) Z 1 1 1 0 -1 4194304 10 0 0 0 0 0 0 0 20 0 1 0 100"
+        stat_multi = "12345 (worker) Z 1 1 1 0 -1 4194304 10 0 0 0 0 0 0 0 20 0 2 0 100"
+
+        monkeypatch.setattr("builtins.open", lambda *_a, **_kw: io.StringIO(stat_single))
+        assert lv.is_pid_alive(12345) is False
+
+        monkeypatch.setattr("builtins.open", lambda *_a, **_kw: io.StringIO(stat_multi))
+        assert lv.is_pid_alive(12345) is True
+
+    @pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc zombie test")
+    def test_real_linux_zombie_is_reported_not_alive(self):
+        import subprocess
+
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        try:
+            deadline = time.monotonic() + 5.0
+            became_zombie = False
+            while time.monotonic() < deadline:
+                try:
+                    with open(f"/proc/{proc.pid}/stat", "r", encoding="utf-8", errors="replace") as f:
+                        stat_line = f.read()
+                    rparen = stat_line.rfind(")")
+                    if rparen != -1 and stat_line[rparen + 2:].split()[0] == "Z":
+                        became_zombie = True
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.01)
+            assert became_zombie, f"child PID {proc.pid} did not enter zombie state within 5s"
+            assert is_pid_alive(proc.pid) is False
+            assert is_same_process(proc.pid, time.time()) is False
+        finally:
+            proc.wait(timeout=5)
+
 
 class TestGetRssBytes:
     """Tests for RSS memory retrieval."""

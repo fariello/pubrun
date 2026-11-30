@@ -721,6 +721,43 @@ class TestConsoleTeeGhostModeAndErrorCodes:
         assert manifest["run"]["parent_run_id"] == "parent42"
         assert manifest["resources"]["capture_state"]["status"] == "suppressed"
 
+    def test_non_table_console_and_bogus_capture_mode_produce_schema_valid_manifests(
+        self, tmp_path, monkeypatch
+    ):
+        jsonschema = pytest.importorskip("jsonschema")
+
+        non_table_dir = tmp_path / "non_table"
+        non_table_dir.mkdir()
+        (non_table_dir / ".pubrun.toml").write_text('console = "standard"\n', encoding="utf-8")
+        monkeypatch.chdir(non_table_dir)
+        runs_dir_1 = non_table_dir / "runs"
+        rc1 = run_exec(
+            [sys.executable, "-c", "print(1)"],
+            output_dir=str(runs_dir_1),
+            probe_version=False,
+        )
+        assert rc1 == 0
+        manifest1 = json.loads((_single_run_dir(runs_dir_1) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest1, _load_schema())
+        assert manifest1["console"]["capture_mode"] == "off"
+
+        bogus_dir = tmp_path / "bogus_mode"
+        bogus_dir.mkdir()
+        (bogus_dir / ".pubrun.toml").write_text(
+            '[console]\ncapture_mode = "bogus"\n', encoding="utf-8"
+        )
+        monkeypatch.chdir(bogus_dir)
+        runs_dir_2 = bogus_dir / "runs"
+        rc2 = run_exec(
+            [sys.executable, "-c", "print(2)"],
+            output_dir=str(runs_dir_2),
+            probe_version=False,
+        )
+        assert rc2 == 0
+        manifest2 = json.loads((_single_run_dir(runs_dir_2) / "manifest.json").read_text(encoding="utf-8"))
+        jsonschema.validate(manifest2, _load_schema())
+        assert manifest2["capture"]["console_capture_mode"] == "off"
+
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX lingering grandchild pipe test")
     def test_lingering_grandchild_pipe_returns_promptly_with_partial_console(
         self, tmp_path, monkeypatch

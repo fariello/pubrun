@@ -411,6 +411,29 @@ class TestTreeCpuCapture:
         monkeypatch.setattr(R.time, "perf_counter", lambda: 1.0)
         assert w._poll_tree_cpu() == 400.0
 
+    @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux /proc CPU time")
+    def test_tree_cpu_unreadable_sample_preserves_baseline(self, monkeypatch):
+        from pubrun.capture import resources as R
+        w = R.ResourceWatcher(type("T", (), {"event_stream": None})(), interval_seconds=1.0, scope="tree")
+        w._clk_tck = 100
+        samples = iter([1000, -1, 1100])
+        clocks = iter([10.0, 11.0, 12.0])
+        monkeypatch.setattr(R, "_get_tree_cpu_jiffies_linux", lambda: next(samples))
+        monkeypatch.setattr(R.time, "perf_counter", lambda: next(clocks))
+        assert [w._poll_tree_cpu(), w._poll_tree_cpu(), w._poll_tree_cpu()] == [0.0, 0.0, 50.0]
+
+    @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux /proc CPU time")
+    def test_tree_cpu_jiffies_all_unreadable_returns_minus_one(self, monkeypatch):
+        from pubrun.capture import resources as R
+
+        def _fail_stat(path, *args, **kwargs):
+            if str(path).startswith("/proc/") and str(path).endswith("/stat"):
+                raise OSError("unreadable stat")
+            raise AssertionError(f"unexpected open({path!r})")
+
+        monkeypatch.setattr("builtins.open", _fail_stat)
+        assert R._get_tree_cpu_jiffies_linux() == -1
+
 
 class TestResourceSeriesStats:
     """avg/min/max computed from per-sample events; main + tree; peak fallback with no samples."""
@@ -541,3 +564,18 @@ def test_mac_mount_table_bypasses_active_subprocess_spy_and_handles_missing_modu
     assert entries2 == [("/", "apfs"), ("/mnt/nfs", "nfs")]
     assert spy_states == [1, 1]
     assert depth["active"] == 0
+
+
+def test_mac_mount_table_replaces_non_utf8_bytes(monkeypatch):
+    """_mac_mount_table passes errors='replace' so non-UTF-8 mount points do not abort parsing."""
+    import subprocess
+    from pubrun.capture import filesystem as fs
+
+    raw = b"/dev/disk1s1 on / (apfs, local)\n/dev/disk2 on /Volumes/\xffx (msdos, local)\n"
+
+    def _fake_check_output(cmd, **kwargs):
+        return raw.decode("utf-8", errors=kwargs.get("errors", "strict"))
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_check_output)
+    entries = fs._mac_mount_table()
+    assert entries == [("/", "apfs"), ("/Volumes/\ufffdx", "msdos")]

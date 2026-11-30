@@ -2,12 +2,16 @@ import sys
 import logging
 import threading
 from datetime import datetime, timezone
-from typing import Iterable, TextIO, Dict, Any, Optional
+from typing import Any, Collection, Dict, Iterable, Optional, TextIO
 from pathlib import Path
 
 from pubrun.capture.signals import finalization_lock
+from pubrun.config import _section
 
 logger = logging.getLogger("pubrun")
+
+_CONSOLE_MODES = ("off", "basic", "standard", "deep")
+_NON_TTY_MODES = ("inherit", "off", "basic", "standard", "deep")
 
 # Per-thread console-recording pause gate (ref-counted). When depth > 0 on the
 # calling thread, TqdmSafeTee.write still passes data through to the real stream
@@ -51,6 +55,15 @@ def _is_jupyter_kernel() -> bool:
         return False
 
 
+def _normalize_console_mode(value: Any, allowed: Collection[str]) -> Optional[str]:
+    """Return stripped, lower-cased ``value`` when it is a string in ``allowed``, else ``None``."""
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in allowed:
+            return normalized
+    return None
+
+
 def resolve_console_mode(config: Dict[str, Any], force_base: Optional[str] = None) -> str:
     """Resolve the effective console capture mode considering context.
 
@@ -66,24 +79,48 @@ def resolve_console_mode(config: Dict[str, Any], force_base: Optional[str] = Non
     Returns:
         The effective capture mode string ("off", "basic", "standard", "deep").
     """
-    base_mode = force_base if force_base else config.get("console", {}).get("capture_mode", "off")
+    console_cfg = _section(config, "console")
+    raw_base = force_base if force_base else console_cfg.get("capture_mode", "off")
+    base_mode = _normalize_console_mode(raw_base, _CONSOLE_MODES)
+    if base_mode is None:
+        logger.warning(
+            "pubrun: unrecognized [console].capture_mode %r; falling back to 'off'",
+            raw_base,
+        )
+        return "off"
 
     if base_mode == "off":
         return "off"
 
     # Jupyter override
     if _is_jupyter_kernel():
-        jupyter_mode = config.get("console", {}).get("jupyter_mode", "off")
+        raw_jupyter_mode = console_cfg.get("jupyter_mode", "off")
+        jupyter_mode = _normalize_console_mode(raw_jupyter_mode, _CONSOLE_MODES)
+        if jupyter_mode is None:
+            logger.warning(
+                "pubrun: unrecognized [console].jupyter_mode %r; falling back to 'off'",
+                raw_jupyter_mode,
+            )
+            return "off"
         return jupyter_mode
 
     # Non-TTY override
     try:
-        if not sys.stdout.isatty():
-            non_tty_mode = config.get("console", {}).get("non_tty_mode", "inherit")
-            if non_tty_mode != "inherit":
-                return non_tty_mode
+        is_non_tty = not sys.stdout.isatty()
     except Exception:
-        pass  # isatty() can fail on broken streams; ignore
+        is_non_tty = False  # isatty() can fail on broken streams; ignore
+
+    if is_non_tty:
+        raw_non_tty_mode = console_cfg.get("non_tty_mode", "inherit")
+        non_tty_mode = _normalize_console_mode(raw_non_tty_mode, _NON_TTY_MODES)
+        if non_tty_mode is None:
+            logger.warning(
+                "pubrun: unrecognized [console].non_tty_mode %r; falling back to 'off'",
+                raw_non_tty_mode,
+            )
+            return "off"
+        if non_tty_mode != "inherit":
+            return non_tty_mode
 
     return base_mode
 
@@ -109,15 +146,15 @@ class TqdmSafeTee:
         # (for example a logging handler bound to this stream) cannot deadlock.
         self._lock = threading.RLock()
         self._log_write_failed = False
-        self._in_error_log = False
+        self._error_guard = threading.local()
 
     def _handle_log_error(self, exc: BaseException) -> None:
         """Detach a failing log handle once and emit at most one bounded debug message."""
         was_failed = self._log_write_failed
         self._log_write_failed = True
         self.log_file = None
-        if not was_failed and not self._in_error_log:
-            self._in_error_log = True
+        if not was_failed and not getattr(self._error_guard, "active", False):
+            self._error_guard.active = True
             try:
                 from pubrun.capture.redaction import format_safe_error_detail
                 logger.debug(
@@ -127,7 +164,7 @@ class TqdmSafeTee:
             except Exception:
                 pass
             finally:
-                self._in_error_log = False
+                self._error_guard.active = False
 
     def write(self, data: str) -> int:
         """Write data to the original stream and the log file.
@@ -135,7 +172,7 @@ class TqdmSafeTee:
         Carriage returns (``\r``) trigger a buffer squash to prevent
         progress bar redraws from bloating the log file.
         """
-        if self._in_error_log:
+        if getattr(self._error_guard, "active", False):
             return len(data)
 
         # 1. Passthrough exactly what was originally sent to the user's console
@@ -306,7 +343,7 @@ class TqdmSafeTee:
         even when it ended with a deferred carriage return (``_pending_cr``) or
         when console recording is paused on the calling thread.
         """
-        if self._in_error_log:
+        if getattr(self._error_guard, "active", False):
             return
         if self.original_stream is not None:
             try:
@@ -608,6 +645,8 @@ class ConsoleInterceptor:
         """
         if self.mode == "off":
             return True
+        if self._started:
+            return True
 
         self._cached_result = None
         self._failed_detail = None
@@ -664,6 +703,7 @@ class ConsoleInterceptor:
         if self._cached_result is not None:
             return copy.deepcopy(self._cached_result)
 
+        was_started = self._started
         lines_out, lines_err, out_failed, err_failed = self._cleanup_resources()
         self._started = False
 
@@ -698,6 +738,25 @@ class ConsoleInterceptor:
                 },
                 "combined": {"captured": False, "path": None, "lines_captured": None},
                 "capture_state": {"status": "complete"},
+            }
+        elif not was_started:
+            result = {
+                "capture_mode": self.mode,
+                "stdout": {
+                    "captured": False,
+                    "path": None,
+                    "lines_captured": None,
+                },
+                "stderr": {
+                    "captured": False,
+                    "path": None,
+                    "lines_captured": None,
+                },
+                "combined": {"captured": False, "path": None, "lines_captured": None},
+                "capture_state": {
+                    "status": "unavailable",
+                    "detail": "console interceptor was not started",
+                },
             }
         else:
             if out_failed or err_failed:

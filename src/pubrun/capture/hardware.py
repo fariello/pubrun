@@ -10,6 +10,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from pubrun.config import _section
+
 logger = logging.getLogger("pubrun")
 
 _SYS_MODULES = sys.modules
@@ -505,6 +507,7 @@ def _get_cpu_model(
                         out = subprocess.check_output(
                             ["wmic", "cpu", "get", "Name"],
                             text=True,
+                            errors="replace",
                             stderr=subprocess.DEVNULL,
                             timeout=cmd_timeout,
                         )
@@ -530,6 +533,7 @@ def _get_cpu_model(
                 out = subprocess.check_output(
                     ["sysctl", "-n", "machdep.cpu.brand_string"],
                     text=True,
+                    errors="replace",
                     stderr=subprocess.DEVNULL,
                     timeout=cmd_timeout,
                 )
@@ -612,6 +616,7 @@ def _get_total_memory_bytes(
                 out = subprocess.check_output(
                     ["wmic", "OS", "get", "TotalVisibleMemorySize"],
                     text=True,
+                    errors="replace",
                     stderr=subprocess.DEVNULL,
                     timeout=cmd_timeout,
                 )
@@ -626,6 +631,7 @@ def _get_total_memory_bytes(
                 out = subprocess.check_output(
                     ["sysctl", "-n", "hw.memsize"],
                     text=True,
+                    errors="replace",
                     stderr=subprocess.DEVNULL,
                     timeout=cmd_timeout,
                 )
@@ -669,7 +675,11 @@ def _get_gpus(
 
             with _disable_spy_if_loaded():
                 out = subprocess.check_output(
-                    cmd, text=True, stderr=subprocess.DEVNULL, timeout=nvidia_timeout
+                    cmd,
+                    text=True,
+                    errors="replace",
+                    stderr=subprocess.DEVNULL,
+                    timeout=nvidia_timeout,
                 )
 
             for line in out.splitlines():
@@ -769,6 +779,7 @@ def _get_gpus(
                                 "/format:csv",
                             ],
                             text=True,
+                            errors="replace",
                             stderr=subprocess.DEVNULL,
                             timeout=fallback_timeout,
                         )
@@ -796,6 +807,7 @@ def _get_gpus(
                         out = subprocess.check_output(
                             ["system_profiler", "SPDisplaysDataType"],
                             text=True,
+                            errors="replace",
                             stderr=subprocess.DEVNULL,
                             timeout=fallback_timeout,
                         )
@@ -837,7 +849,7 @@ def get_hardware(config: Dict[str, Any]) -> Dict[str, Any]:
     Args:
         config: Resolved pubrun configuration.
     """
-    hw_config_root = config.get("capture", {}).get("hardware", {})
+    hw_config_root = _section(_section(config, "capture"), "hardware")
     depth = hw_config_root.get("depth", "basic")
 
     if depth == "off":

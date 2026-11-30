@@ -164,7 +164,9 @@ Console capture metadata.
 In the startup manifest (written before the run finishes) the `console` section is already
 self-describing: it carries the resolved `capture_mode` plus `capture_state.status = "pending"`. When
 the run finishes, `capture_state.status` is updated to `"complete"`, `"partial"` (with detail
-`"console log write failed during execution"`), or `"failed"` (when the interceptor could not start).
+`"console log write failed during execution"`), `"unavailable"` (with detail
+`"console interceptor was not started"`, when a `ConsoleInterceptor` is stopped without being
+started), or `"failed"` (when the interceptor could not start).
 For `pubrun exec`, if a background process still holds the stdout or stderr pipe after the tee join
 timeout, `pubrun exec` writes `capture_state.status = "partial"` with detail
 `"console capture stopped before a background process closed stdout or stderr"`, and the logs end
@@ -583,7 +585,7 @@ Run-level capture metadata.
 | `output_base_dir` | string | The base output directory (e.g., `"./runs"`). |
 | `run_dir` | string | Full path to this run's directory. |
 | `event_stream_enabled` | bool | Whether `events.jsonl` was active. |
-| `console_capture_mode` | string | The configured `[console].capture_mode` (default `"off"`), read before import-mode forcing (`full`, `noconsole`) and the Jupyter and non-TTY guards. The mode actually used is `console.capture_mode`. |
+| `console_capture_mode` | string | The configured `[console].capture_mode` (default `"off"`), normalized to lower case, read before import-mode forcing (`full`, `noconsole`) and the Jupyter and non-TTY guards. An unrecognized configured value (or a non-table `[console]` section) is recorded as `"off"`. The mode actually used is `console.capture_mode`. |
 | `subprocesses_enabled` | bool | Whether the subprocess spy was installed for this run. Lets tooling distinguish "subprocess tracking was OFF" from "on but no subprocesses ran" (an empty `subprocesses` list is otherwise ambiguous). |
 | `file_provenance_available` | bool | Whether file-open provenance was available (a run was active and `pubrun.open` was importable). `data_files` is filled only by `pubrun.open()`, `pubrun.register_file()`, `pubrun.register_input()`, and `pubrun.register_output()`; an empty `data_files` section means none of those APIs were used, not that provenance was unavailable. |
 | `capture_state` | object | See [Capture State](#capture-state). Reports `{"status": "complete"}` when every enabled section succeeded, or `{"status": "partial", "detail": "capture degraded in: <sorted failed sections>"}` whenever any section failed (covering both escaping exceptions recorded in `errors.records` and self-caught engine returns whose own `capture_state.status` is `"failed"`). |

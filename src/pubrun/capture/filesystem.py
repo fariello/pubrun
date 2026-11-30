@@ -239,7 +239,13 @@ def _mac_mount_table(timeout: float = 2.0) -> List[Tuple[str, str]]:
     import subprocess
     entries: List[Tuple[str, str]] = []
     with _disable_spy_if_loaded():
-        out = subprocess.check_output(["mount"], text=True, stderr=subprocess.DEVNULL, timeout=timeout)
+        out = subprocess.check_output(
+            ["mount"],
+            text=True,
+            errors="replace",
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        )
     for line in out.splitlines():
         # e.g. "/dev/disk1s1 on / (apfs, local, journaled)"
         if " on " not in line or "(" not in line:

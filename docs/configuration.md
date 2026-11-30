@@ -100,13 +100,13 @@ Controls import-time behavior. These settings determine what happens when `impor
 
 ### `[console]`
 
-Controls interception and logging of stdout/stderr.
+Controls interception and logging of stdout and stderr. Mode values are case-insensitive (leading and trailing whitespace is ignored). An unrecognized `capture_mode`, `non_tty_mode`, or `jupyter_mode` value logs a warning and turns console capture off (`"off"`). If `[console]` is not a TOML table, it is ignored and console capture stays `"off"`.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `capture_mode` | string | `"off"` | `"off"` - no capture (default, zero-footprint); `"basic"` - tee stdout/stderr to text files; `"standard"` - tee with timestamps on each line; `"deep"` - reserved for future structured capture (currently same as standard). |
-| `non_tty_mode` | string | `"inherit"` | Override capture behavior when stdout is not a TTY (piped or redirected): `"inherit"` (use the base mode as-is), `"off"`, or `"basic"`. Applies only when the base capture mode is not `"off"` (that is, `capture_mode` is not `"off"`, or `import pubrun.full` forces the base mode to `"standard"`). |
-| `jupyter_mode` | string | `"off"` | Override capture behavior when running inside Jupyter/IPython. Default `"off"` auto-disables capture in notebooks; set to `"standard"` to keep capture active in Jupyter. Applies only when the base capture mode is not `"off"` (that is, `capture_mode` is not `"off"`, or `import pubrun.full` forces the base mode to `"standard"`). |
+| `capture_mode` | string | `"off"` | `"off"` - no capture (default, zero-footprint); `"basic"` - tee stdout/stderr to text files; `"standard"` - tee with timestamps on each line; `"deep"` - reserved for future structured capture (currently same as standard). Values are case-insensitive; an unrecognized value logs a warning and resolves to `"off"`. |
+| `non_tty_mode` | string | `"inherit"` | Override capture behavior when stdout is not a TTY (piped or redirected): `"inherit"` (use the base mode as-is), `"off"`, `"basic"`, `"standard"`, or `"deep"`. Values are case-insensitive; an unrecognized value logs a warning and resolves to `"off"`. Applies only when the base capture mode is not `"off"` (that is, `capture_mode` is not `"off"`, or `import pubrun.full` forces the base mode to `"standard"`). |
+| `jupyter_mode` | string | `"off"` | Override capture behavior when running inside Jupyter/IPython: `"off"`, `"basic"`, `"standard"`, or `"deep"`. Default `"off"` auto-disables capture in notebooks; set to `"standard"` to keep capture active in Jupyter. Values are case-insensitive; an unrecognized value logs a warning and resolves to `"off"`. Applies only when the base capture mode is not `"off"` (that is, `capture_mode` is not `"off"`, or `import pubrun.full` forces the base mode to `"standard"`). |
 
 ### `[events]`
 

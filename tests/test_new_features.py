@@ -355,6 +355,56 @@ class TestResolveConsoleMode:
         }}
         assert resolve_console_mode(config) == "standard"
 
+    def test_non_table_console_section_returns_off(self, monkeypatch):
+        from pubrun.capture.console import resolve_console_mode
+
+        monkeypatch.setattr("pubrun.capture.console._is_jupyter_kernel", lambda: False)
+        assert resolve_console_mode({"console": "standard"}) == "off"
+        assert resolve_console_mode({"console": None}) == "off"
+
+    def test_case_insensitive_capture_mode_with_tty(self, monkeypatch):
+        from pubrun.capture.console import resolve_console_mode
+
+        monkeypatch.setattr("pubrun.capture.console._is_jupyter_kernel", lambda: False)
+        monkeypatch.setattr("sys.stdout", MagicMock(isatty=lambda: True))
+        assert resolve_console_mode({"console": {"capture_mode": "Standard "}}) == "standard"
+
+    def test_unrecognized_console_modes_warn_and_return_off(self, monkeypatch, caplog):
+        from pubrun.capture.console import resolve_console_mode
+
+        monkeypatch.setattr("pubrun.capture.console._is_jupyter_kernel", lambda: False)
+        monkeypatch.setattr("sys.stdout", MagicMock(isatty=lambda: True))
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            caplog.clear()
+            assert resolve_console_mode({"console": {"capture_mode": "bogus"}}) == "off"
+            assert any("capture_mode" in rec.message and "bogus" in rec.message for rec in caplog.records)
+
+        monkeypatch.setattr("pubrun.capture.console._is_jupyter_kernel", lambda: True)
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            caplog.clear()
+            assert resolve_console_mode({
+                "console": {"capture_mode": "standard", "jupyter_mode": "bogus"}
+            }) == "off"
+            assert any("jupyter_mode" in rec.message and "bogus" in rec.message for rec in caplog.records)
+
+        monkeypatch.setattr("pubrun.capture.console._is_jupyter_kernel", lambda: False)
+        monkeypatch.setattr("sys.stdout", MagicMock(isatty=lambda: False))
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            caplog.clear()
+            assert resolve_console_mode({
+                "console": {"capture_mode": "standard", "non_tty_mode": "bogus"}
+            }) == "off"
+            assert any("non_tty_mode" in rec.message and "bogus" in rec.message for rec in caplog.records)
+
+    def test_non_tty_mode_standard_is_preserved(self, monkeypatch):
+        from pubrun.capture.console import resolve_console_mode
+
+        monkeypatch.setattr("pubrun.capture.console._is_jupyter_kernel", lambda: False)
+        monkeypatch.setattr("sys.stdout", MagicMock(isatty=lambda: False))
+        assert resolve_console_mode({
+            "console": {"capture_mode": "basic", "non_tty_mode": "standard"}
+        }) == "standard"
+
 
 # ---------------------------------------------------------------------------
 # TST-06: non-serializable event payload

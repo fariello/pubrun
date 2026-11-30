@@ -495,6 +495,7 @@ def _get_tree_cpu_jiffies_linux(pid: Optional[int] = None) -> int:
     try:
         target_pid = os.getpid() if pid is None else pid
         total = 0
+        parsed_any = False
         to_visit = [target_pid]
         visited = set()
         while to_visit:
@@ -514,10 +515,11 @@ def _get_tree_cpu_jiffies_linux(pid: Optional[int] = None) -> int:
                     utime = int(fields[11])
                     stime = int(fields[12])
                     total += utime + stime
+                    parsed_any = True
             except (OSError, IndexError, ValueError):
                 continue
             to_visit.extend(_get_linux_child_pids(p))
-        return total
+        return total if parsed_any else -1
     except Exception as e:
         logger.debug(f"pubrun failed Linux tree CPU poll: {e}")
         return -1

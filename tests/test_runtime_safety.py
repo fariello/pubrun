@@ -1205,7 +1205,7 @@ def test_resource_watcher_bounds_linux_rparen_and_windows_ctypes_cache(
 
     monkeypatch.setattr("builtins.open", _fake_open)
     monkeypatch.setattr(resources_mod, "_get_linux_child_pids", lambda pid: [])
-    assert resources_mod._get_tree_cpu_jiffies_linux() == 0
+    assert resources_mod._get_tree_cpu_jiffies_linux() == -1
 
     # 5. Windows _PROCESS_MEMORY_COUNTERS single-class reuse and cached private WinDLL.
     monkeypatch.setattr(resources_mod.sys, "platform", "win32")

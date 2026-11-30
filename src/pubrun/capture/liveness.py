@@ -4,6 +4,7 @@ Cross-platform process liveness checking, RSS, and CPU queries.
 All functions use only the Python standard library.  Platform-specific
 branches handle Linux (/proc), macOS (ps), and Windows (ctypes/wmic).
 """
+import math
 import ntpath
 import os
 import platform
@@ -31,6 +32,27 @@ def _sysconf(name: str) -> int:
 # PID liveness
 # --------------------------------------------------------------------------
 
+def _is_valid_pid(pid: Any) -> bool:
+    """Return True if ``pid`` is a positive non-bool integer."""
+    return isinstance(pid, int) and not isinstance(pid, bool) and pid > 0
+
+
+def _is_linux_zombie(pid: int) -> bool:
+    """Return True when ``/proc/<pid>/stat`` reports state Z/X with at most 1 thread."""
+    try:
+        with open(f"/proc/{pid}/stat", "r", encoding="utf-8", errors="replace") as f:
+            stat_line = f.read()
+        right_paren = stat_line.rfind(")")
+        if right_paren == -1:
+            return False
+        fields = stat_line[right_paren + 2:].split()
+        state = fields[0]
+        num_threads = int(fields[17])
+        return state in ("Z", "X") and num_threads <= 1
+    except (OSError, IndexError, ValueError):
+        return False
+
+
 def is_pid_alive(pid: int) -> bool:
     """Check if a process with the given PID exists.
 
@@ -42,7 +64,7 @@ def is_pid_alive(pid: int) -> bool:
     # process the user can reach -- both return without raising, which would be
     # a false "alive" verdict. None/non-positive PIDs come from malformed or
     # foreign lock/manifest files. (IPD 20260705 EC-05.)
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+    if not _is_valid_pid(pid):
         return False
     if _PLATFORM == "win32":
         return _is_pid_alive_windows(pid)
@@ -50,15 +72,17 @@ def is_pid_alive(pid: int) -> bool:
         # Unix (Linux + macOS): signal 0 checks existence without killing.
         try:
             os.kill(pid, 0)
-            return True
         except ProcessLookupError:
             return False
         except PermissionError:
-            # Process exists but we don't own it -- still alive.
-            return True
+            # Process exists but we don't own it -- still alive unless zombie.
+            pass
         except (OSError, OverflowError):
             # OverflowError: an absurdly large PID from a corrupt dir name.
             return False
+        if _PLATFORM == "linux" and _is_linux_zombie(pid):
+            return False
+        return True
 
 
 def get_process_start_time(pid: int) -> Optional[float]:
@@ -67,6 +91,8 @@ def get_process_start_time(pid: int) -> Optional[float]:
     Used to detect PID recycling: if the recorded start time doesn't match
     the actual process creation time, the PID was reused.
     """
+    if not _is_valid_pid(pid):
+        return None
     if _PLATFORM == "linux":
         return _get_start_time_linux(pid)
     elif _PLATFORM == "darwin":
@@ -344,6 +370,12 @@ def is_same_process(
     # Only a readable start time that DIFFERS beyond tolerance is positive
     # mismatch evidence.
     try:
+        if not (
+            math.isfinite(actual_start)
+            and math.isfinite(expected_start_utc)
+            and math.isfinite(tolerance)
+        ):
+            return True
         return abs(actual_start - expected_start_utc) < tolerance
     except (TypeError, ValueError):
         # expected_start_utc was non-numeric (foreign/edited lock) -> can't
@@ -357,6 +389,8 @@ def is_same_process(
 
 def get_rss_bytes(pid: int) -> Optional[int]:
     """Return current RSS (Resident Set Size) in bytes for the given PID."""
+    if not _is_valid_pid(pid):
+        return None
     if _PLATFORM == "linux":
         return _get_rss_linux(pid)
     elif _PLATFORM == "darwin":
@@ -379,6 +413,8 @@ def get_cpu_percent(pid: int) -> Optional[float]:
 
     Note: This is a point-in-time estimate, not a sampled interval.
     """
+    if not _is_valid_pid(pid):
+        return None
     if _PLATFORM == "linux":
         return _get_cpu_linux(pid)
     elif _PLATFORM == "darwin":
