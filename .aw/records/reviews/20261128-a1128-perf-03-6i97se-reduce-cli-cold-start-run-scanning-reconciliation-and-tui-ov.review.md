@@ -3,7 +3,7 @@
 - Subject-Id: 6i97se
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: Claude Opus 5.5
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -122,3 +122,115 @@ AW-REVIEW: DONE
 | D-6 | Manifest probe for `has_manifest` | `is_file()` replacing `exists()` in `_classify` | Keep `exists()`; add a second probe | Matches the diff widget's old filter at no extra `stat`; a directory named `manifest.json` stays `crashed` | yes |
 | D-7 | How E-02 signals "already read" | Pass only a dict; keep the `has_manifest` probe | Private sentinel default | Same results in every non-racing case; keeps the authored signature | yes |
 | D-8 | Performance bars | Same-machine before and after, plus a deterministic `stat` count | Authored absolute baselines and a 35% target | Authored baselines came from another machine; 21.0% re-measured share | yes |
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-perf-03-6i97se-reduce-cli-cold-start-run-scanning-reconciliation-and-tui-ov.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 after Round 1 and the demotion back to `to-review`. The plan was clean in `git status` at HEAD `1e6b4dc`, so no pre-review snapshot commit was needed. `aw ipd lint --phase author --agent` before Round 2 edits reported outcome `clean` (0 errors, 0 warnings, 2 `IPD-Z603` size advisories already addressed by `- Size assessment: exception`).
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Goal & Project conventions | Unexpanded first-use acronyms (`CLI`, `TUI`, `IPD`, `JSON`, `UI`, `HPC`) and omitted `__commit__` parser-time lookup | Expanded first-use acronyms cleanly in prose; noted `pubrun.__commit__` lookup during parser construction and CI `mypy`/randomized pytest commands | PR-019, requirement 3 |
+| Checklist header | No sibling-overlap merge guidance | Added concise sibling-overlap rule naming pending plans editing shared modules (`ycln5u`, `9y3v5i`, `yr2aww`, `h3m06z`, `hm25wu`, `hs7ist`, `8h0pq4`) | PR-019 |
+| E-01 & V-01 | `_populate_artifact_sizes` flag clearing and `_make_degraded` `OSError` isolation unstated | Required unconditional pending-flag clear + backing private fields + `self.run_dir is None` guard, inner `try/except OSError` around `_make_degraded`'s `is_file()`, and repeat-read / `OSError` test cases | PR-014 |
+| E-02 & V-02 | `reconcile_runs` loop variable `manifest_data` could persist across iterations into a locked run | Required per-iteration `prefetched_manifest = None` reset before `if not has_any_lock:` and extended test to a mixed lockless-then-locked batch | PR-013 |
+| E-03 | Custom `--version` `argparse.Action` omitted `nargs=0`, `default=argparse.SUPPRESS`, exact `help`, and stdout/exit contract | Specified `nargs=0`, `default=argparse.SUPPRESS`, `help="show program's version number and exit"`, single-newline stdout write, and `parser.exit()` | PR-015 |
+| E-04 & V-04 | Pending debounce timer not cancelled on `load_runs()` or guarded on unmount / `ycln5u` submit | Required `load_runs()` to cancel pending search timers, callback to guard `self.is_mounted`, optional `ycln5u` flush on submit, and a timer-cancellation test | PR-016, PR-019 |
+| E-06 & V-06 | `call_from_thread` shutdown errors and `self.is_mounted` / `self.run_info is None` not explicitly guarded; V-06 omitted `tests/test_tui_bugs.py` | Required `try/except` around `call_from_thread`, `finally:` in-flight flag cleanup, `self.is_mounted` + non-`None` guard on UI apply, and `tests/test_tui_bugs.py` in V-06 | PR-017 |
+| E-05, Required tests, & V-05 | Whole-Set validation omitted `mypy` (3 platforms), `-p randomly`, `benchmarks/test_*.py`, and CI matrix caveat | Added `mypy`, `mypy --platform win32`, `mypy --platform darwin`, randomized pytest, benchmark/compatibility tests, and explicit CI-matrix outstanding note | PR-018 |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step T
+
+- Checked: front matter (`- Kind: child`, `- Set: a1128-perf`, `- Order: 3`, `- Item-Dependencies: executed:8uh9hj, executed:d30p1u`), 10 Scope-Paths across four subsystems, 6 E-items / 6 V-items, and Round 1's tier determination.
+- Re-confirmed tier: public CLI `--version`/`--help` contract and additive public API (`RunInfo.has_manifest`, `candidate_from_run_dir(..., manifest_data=...)`), four distinct subsystems including threaded TUI worker lifecycle, and whole-Set verification role.
+
+AW-TIER: complex
+
+### Step R1
+
+- Checked against live files at HEAD `1e6b4dc`:
+  - `src/pubrun/status.py` (`RunInfo.__init__` lines 450–505, `_populate_artifact_sizes` lines 520–546, `_make_degraded` lines 548–564, `_classify` lines 640–680, `_load_from_manifest` lines 870–891, `_load_from_lock` lines 892–975, all 4 `Run.LOCK_FILENAME` sites at lines 643, 1189, 1227, 3005, and all `event_count`/`console_log_size` readers across `src/pubrun/`).
+  - `src/pubrun/reconcile/engine.py` (`candidate_from_run_dir` lines 273–354, `reconcile_runs` lines 367–640).
+  - `src/pubrun/__main__.py` (line 18 `from pubrun import __version__`, lines 4187–4516 `_run_bundle` verify/export `"pubrun_version"` sites at lines 4288 and 4503, line 4669 `_run_bug_report`, line 4700 `_add_run_filter_args`, lines 4943–4954 `main()` `--version` and `__commit__`).
+  - `src/pubrun/__init__.py` (`_get_version`, `_resolve_checkout_commit` lines 233–310).
+  - `src/pubrun/tui/widgets/sidebar.py` (full, lines 1–111), `src/pubrun/tui/widgets/details.py` (`RunDetailsView` lines 206–310), `src/pubrun/tui/widgets/diff.py`.
+  - All 12 test files named in `Required tests / validation` (confirmed present via `ls`), plus `tests/test_tui_widgets.py` (lines 323–368, 1356–1520, 1961–2081), `tests/test_cli.py`, `tests/test_status.py`, `pyproject.toml`, and `.github/workflows/ci.yml`.
+- Verified live via narrow foreground probes:
+  - `python3 -X importtime -m pubrun --help` and `--version` confirm `pubrun.status`, `pubrun.tracker`, and `importlib.metadata` are currently imported eagerly as described.
+  - `python3 -m pubrun --help` prints `--version             show program's version number and exit`, and `python3 -m pubrun --version` prints 3 lines ending in a single `\n` on stdout with exit code 0.
+  - `mypy` 2.3.1 is installed in this environment, and `pyproject.toml` checks `files = ["src/pubrun"]` and builds wheels with `packages = ["src/pubrun"]`.
+- Found: `PR-013`, `PR-014`, `PR-015`, `PR-016`, `PR-017`, `PR-018`.
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-06` <-> `V-01`..`V-06`), dependency graph (acyclic; E-03 and E-04 depend on E-01; E-05 depends on all others), Scope-Paths completeness (all 10 declared paths match edits), and reachability of every V-item observation.
+- Found: `PR-015` (custom `--version` `argparse.Action` omitted invariants required to pass V-03's `diff`), `PR-018` (`E-05`/`V-05` omitted CI's 3-platform `mypy` checks, `-p randomly`, `benchmarks/test_*.py`, and the CI-matrix outstanding caveat).
+- Post-revision `aw ipd lint --phase review-finalize --agent`: verified clean (0 errors, 0 warnings).
+
+### Step R3
+
+- Checked: read-only / no-symlink invariants in `reconcile/engine.py` and `status.py`, cross-run data isolation in `reconcile_runs`, and thread/shutdown safety in `details.py`.
+- Found: `PR-013` (a Python loop-variable leak in `reconcile_runs` could pass an unfinalized lockless run's `manifest_data` into a following locked run, corrupting reconciliation decisions). Fixed by per-iteration reset and a mixed-batch regression test. No new trust boundaries, secrets, or network paths.
+
+### Step R4
+
+- Checked: rubric A (correctness, fault tolerance, concurrency/lifecycle), C (reuses existing precedents; zero new dependencies), D (invariants pinned by behavioral tests), E (exact commands and evidence parity with CI and siblings `8uh9hj`/`d30p1u`), F (KISS).
+- Found: `PR-013` (loop leakage), `PR-014` (`_make_degraded` `OSError` isolation and `_populate_artifact_sizes` unconditional flag clear + backing fields), `PR-016` (`load_runs` cancelling pending search timer + unmount guard), `PR-017` (`call_from_thread` shutdown catch, `finally:` cleanup, `is_mounted` + non-`None` guard), `PR-018` (`mypy` + randomized pytest + benchmark tests).
+
+### Step R5
+
+- Checked through QA/QC, Software Engineer, Architect, Concurrency/Reliability, UI/UX, and Release/CI perspectives:
+  - Concurrency/Reliability surfaced `PR-016` (pending debounce timer racing `load_runs` or widget unmount) and `PR-017` (worker thread racing app shutdown or `show_onboarding()`).
+  - Software Engineer surfaced `PR-013` (Python loop-variable persistence across `reconcile_runs` iterations), `PR-014` (`_make_degraded` `OSError` propagation and `_populate_artifact_sizes` backing-field assignment), and `PR-015` (`argparse._VersionAction` parity).
+  - Release/CI surfaced `PR-018` (missing 3-platform `mypy` and `-p randomly` in whole-Set validation).
+
+### Step R6
+
+- Checked: whether Round 2 findings warrant splitting `6i97se`. No split needed (recommendation strength: very strong): every fix tightens an existing E-item without expanding Scope-Paths or adding new E-items, and orchestrator `9ptewu` explicitly binds PERF-04, PERF-06, PERF-08, and whole-Set V-05 to this single child.
+
+### Step R7
+
+- Checked:
+  - Set `a1128-perf` siblings `8uh9hj` (Order 01, `reviewed`, `go-pending-approval`) and `d30p1u` (Order 02, `reviewed`, `go-pending-approval`): verified disjoint Scope-Paths, verified `d30p1u` E-04 adds `bundle_redact_and_verify` to `benchmarks/scaling_bench.py` matching `6i97se` V-05, and aligned `6i97se` V-05 with `8uh9hj`/`d30p1u`'s `mypy` and `-p randomly` checks.
+  - Orchestrator `9ptewu`: its Order 03 row still contains stale prose mentioning "optimizes legacy Slurm env scanning in `status.py`" from before Round 1 dropped that optimization (out of scope for this review of `6i97se`; note for `9ptewu`'s own review, not edited here).
+  - Cross-Set pending plans overlapping `6i97se` Scope-Paths: `ycln5u` E-01 (`sidebar.py` `Escape`/`Enter` and zero-match search text), `9y3v5i` E-02 (`diff.py::populate_dropdowns` and `sidebar.py::_render_tree` markup coercion), `yr2aww` E-04 (`details.py::refresh_live_metrics` completion message + `tests/test_tui_bugs.py` regression test), `h3m06z` (`__main__.py`, `diff.py`, `details.py`), `hm25wu` and `hs7ist` (`reconcile/engine.py`), and `8h0pq4` (`candidate_from_run_dir` tests).
+- Found: `PR-019` (added a concise sibling-overlap merge rule to `6i97se` and noted `ycln5u` `Input.Submitted` flush and `yr2aww` `tests/test_tui_bugs.py` test coverage in V-06).
+
+### Step S5
+
+- Checked: all 7 Round 2 findings (`PR-013`..`PR-019`) were resolved from repository evidence with Low Remediation Risk. No blocking or human-judgment questions exist under `askme`'s three-way sort; `questions[]` in the lane outcome JSON is empty.
+
+### Step S6
+
+- Checked: re-read all revised sections of `6i97se` end to end (Goal, sibling-overlap rule, E-01 through E-06, Project conventions, Required tests, V-01 through V-06) to confirm complete parity between E-items and V-items, zero stale wording, and full compliance with `.aw/system/workflows/technical-writing/technical-writing.md`. Verified `aw ipd lint --phase review-finalize --agent` and `aw check reviews --agent` pass with zero errors and zero warnings.
+
+AW-REVIEW: DONE
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-013 | HIGH | IN-SCOPE | R4 A / R3 correctness | `src/pubrun/reconcile/engine.py:442-456` (`manifest_data` assigned only inside `if not has_any_lock:` in `for run_dir in deduped_dirs:`) | Python loop variables persist across iterations; passing `manifest_data` to `candidate_from_run_dir` without resetting it per iteration leaks an unfinalized lockless run's manifest dict into a following locked run. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-02 requires per-iteration `prefetched_manifest = None` reset before `if not has_any_lock:` and extends the `tests/test_reconcile_core.py` test (and V-02) to a mixed lockless-then-locked batch. |
+| PR-014 | MEDIUM | IN-SCOPE | R4 A correctness | `src/pubrun/status.py:520-564` (`_populate_artifact_sizes` assigns `self.event_count`/`self.console_log_size`; `_make_degraded` wraps auxiliary `run_id` in inner `try/except`) | An unguarded `is_file()` raising `OSError` in `_make_degraded` would return `None` and drop the run from `scan_runs`; and `_populate_artifact_sizes` must clear the pending flag unconditionally at entry and assign backing private fields so runs with no artifact files never re-stat on repeat reads. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-01 and V-01 require unconditional flag clear + backing fields + `run_dir is None` guard, inner `try/except OSError` in `_make_degraded`, and repeat-read / `OSError` test cases. |
+| PR-015 | MEDIUM | IN-SCOPE | R4 A / R2 executability | `src/pubrun/__main__.py:4943-4954`; live `python3 -m pubrun --help` (`--version show program's version number and exit`) and `--version` (3 lines, single `\n`) | E-03 specified a custom `--version` `argparse.Action` without naming `nargs=0`, `default=argparse.SUPPRESS`, the exact help string, or `sys.stdout` + `parser.exit()`, risking a broken V-03 `--help`/`--version` diff or leaked `Namespace.version`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-03 step 4 states all four `argparse._VersionAction` invariants and Python 3.8+ / `mypy` `__call__` typing. |
+| PR-016 | MEDIUM | IN-SCOPE | R4 A concurrency/lifecycle | `src/pubrun/tui/widgets/sidebar.py:53-72, 109-111`; `tests/test_tui_widgets.py:2074-2079` | E-04 cancelled pending search timers only in `on_input_changed`, leaving a stale timer able to fire after `load_runs()` (overwriting a fresh scan or `"Scan failed"` leaf) or during widget teardown. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-04 cancels pending timers in `load_runs()`, clears the handle and guards `self.is_mounted` in the timer callback, and tests cancellation in E-04/V-04. |
+| PR-017 | MEDIUM | IN-SCOPE | R4 A concurrency/teardown | `src/pubrun/tui/widgets/details.py:246-308` (`show_onboarding` sets `run_info = None`; `refresh_live_metrics` updates panes) | App shutdown or widget unmount while the worker thread runs `RunInfo(...)` can cause `self.app.call_from_thread(...)` to raise `RuntimeError`/`NoActiveAppError`, leaking the in-flight marker or raising an unhandled worker error; UI apply also needs `self.is_mounted` and `self.run_info is not None` guards, and V-06 omitted `tests/test_tui_bugs.py`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-06 wraps `call_from_thread` in `try/except Exception`, clears the in-flight marker in `finally:`, guards `self.is_mounted` and `self.run_info is not None`, and V-06 adds `tests/test_tui_bugs.py`. |
+| PR-018 | MEDIUM | UNDER-SCOPE | R2 / R4 E validation | `.github/workflows/ci.yml:45, 61, 257-262`; siblings `8uh9hj` V-05 and `d30p1u` V-02/V-05 | `6i97se` changes types across 7 source modules (including new `src/pubrun/_status_labels.py`, properties, `argparse.Action`, and TUI worker/timer) and owns whole-Set validation (`E-05`/`V-05`), yet omitted 3-platform `mypy`, `-p randomly`, `benchmarks/test_*.py`, and the CI-matrix outstanding note. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `mypy`, `mypy --platform win32`, `mypy --platform darwin`, `-p randomly`, `benchmarks/test_*.py tests/test_compatibility.py`, and CI-matrix caveat to `Required tests`, E-05, and V-05. |
+| PR-019 | LOW | IN-SCOPE | R7 cross-plan / Writing req. 3 | Sibling plans `ycln5u` (`sidebar.py`), `9y3v5i` (`diff.py`/`sidebar.py`), `yr2aww` (`details.py`), `h3m06z`, `hm25wu`, `hs7ist`; `6i97se` Goal and conventions | Plan lacked a sibling-overlap merge rule (including `ycln5u`'s `Input.Submitted` flush interaction on `#runs-search`) and left first-use acronyms (`CLI`, `TUI`, `IPD`, `JSON`, `UI`, `HPC`) unexpanded. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added sibling-overlap merge rule to checklist header, noted `ycln5u` flush in E-04 and `yr2aww` wait in E-06, and expanded first-use acronyms cleanly. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-9 | Add 3-platform `mypy` and `-p randomly` to `E-05`/`V-05`? | Yes (recommendation strength: very strong) | Keep only plain `pytest` | Matches `.github/workflows/ci.yml` and siblings `8uh9hj`/`d30p1u`, and catches typing regressions in new `_status_labels.py`, `RunInfo` properties, `argparse.Action`, and TUI widgets | yes |
+| D-10 | Require per-iteration reset and mixed-batch test in `E-02`? | Yes (recommendation strength: very strong) | Rely on executor noticing Python loop-variable scoping | Prevents silent cross-run manifest corruption in `reconcile_runs` at near-zero cost | yes |
+| D-11 | Keep `6i97se` unsplit in Round 2? | Yes (recommendation strength: very strong) | Split TUI worker or CLI cold-start into a fourth child | Every Round 2 revision tightens existing E-items with no new Scope-Paths or E-items; `9ptewu` binds V-05 to `6i97se` | yes |
