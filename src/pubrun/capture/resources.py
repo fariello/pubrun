@@ -6,7 +6,7 @@ import os
 import sys
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from pubrun.capture.signals import finalization_lock, in_signal_finalization
 
@@ -374,34 +374,50 @@ def _get_linux_child_pids(pid: int) -> list:
     return children
 
 
-def _get_tree_rss_linux(pid: Optional[int] = None) -> int:
+def _collect_linux_tree_pids(pid: Optional[int] = None) -> List[int]:
+    """Collect the root PID and all descendant PIDs on Linux in one walk."""
+    if pid is not None and not _is_valid_pid(pid):
+        return []
+    target_pid = os.getpid() if pid is None else pid
+    collected: List[int] = []
+    to_visit: List[int] = [target_pid]
+    visited: Set[int] = set()
+    while to_visit:
+        p = to_visit.pop()
+        if p in visited:
+            continue
+        visited.add(p)
+        collected.append(p)
+        to_visit.extend(_get_linux_child_pids(p))
+    return collected
+
+
+def _get_tree_rss_linux(
+    pid: Optional[int] = None,
+    *,
+    tree_pids: Optional[Sequence[int]] = None,
+) -> int:
     """Sum RSS across the process tree on Linux via /proc."""
     if pid is not None and not _is_valid_pid(pid):
         return 0
     try:
-        target_pid = os.getpid() if pid is None else pid
+        page_size = _sysconf("SC_PAGE_SIZE")
+        pids = _collect_linux_tree_pids(pid) if tree_pids is None else tree_pids
         total_rss = 0
-        # Collect target + all descendants
-        pids_to_check = [target_pid]
-        visited = set()
-        while pids_to_check:
-            p = pids_to_check.pop()
-            if p in visited:
-                continue
-            visited.add(p)
-            # Read this process's RSS
+        for p in pids:
             try:
                 with open(f'/proc/{p}/statm', 'r') as f:
                     pages = int(f.read().split()[1])
-                    total_rss += pages * _sysconf("SC_PAGE_SIZE")
+                    total_rss += pages * page_size
             except (OSError, IndexError, ValueError):
                 continue
-            # Find children of this process (forked from any of its threads)
-            pids_to_check.extend(_get_linux_child_pids(p))
         return total_rss
     except Exception as e:
         logger.debug(f"pubrun failed Linux tree RSS poll: {e}")
         return 0
+
+
+_ORIG_GET_TREE_RSS_LINUX = _get_tree_rss_linux
 
 
 def _get_tree_rss_darwin(pid: Optional[int] = None) -> int:
@@ -481,7 +497,11 @@ def _get_process_cpu_jiffies_linux(pid: int) -> int:
         return -1
 
 
-def _get_tree_cpu_jiffies_linux(pid: Optional[int] = None) -> int:
+def _get_tree_cpu_jiffies_linux(
+    pid: Optional[int] = None,
+    *,
+    tree_pids: Optional[Sequence[int]] = None,
+) -> int:
     """Sum CPU time (utime+stime, in clock ticks/jiffies) across the process tree on Linux.
 
     Reads fields 14 (utime) + 15 (stime) from /proc/<pid>/stat for root + all descendants.
@@ -493,16 +513,10 @@ def _get_tree_cpu_jiffies_linux(pid: Optional[int] = None) -> int:
     if pid is not None and not _is_valid_pid(pid):
         return -1
     try:
-        target_pid = os.getpid() if pid is None else pid
+        pids = _collect_linux_tree_pids(pid) if tree_pids is None else tree_pids
         total = 0
         parsed_any = False
-        to_visit = [target_pid]
-        visited = set()
-        while to_visit:
-            p = to_visit.pop()
-            if p in visited:
-                continue
-            visited.add(p)
+        for p in pids:
             try:
                 with open(f'/proc/{p}/stat', 'r') as f:
                     # The comm field (2nd) may contain spaces/parens; split on the last ')'.
@@ -518,11 +532,13 @@ def _get_tree_cpu_jiffies_linux(pid: Optional[int] = None) -> int:
                     parsed_any = True
             except (OSError, IndexError, ValueError):
                 continue
-            to_visit.extend(_get_linux_child_pids(p))
         return total if parsed_any else -1
     except Exception as e:
         logger.debug(f"pubrun failed Linux tree CPU poll: {e}")
         return -1
+
+
+_ORIG_GET_TREE_CPU_JIFFIES_LINUX = _get_tree_cpu_jiffies_linux
 
 
 class ResourceWatcher(threading.Thread):
@@ -807,9 +823,15 @@ class ResourceWatcher(threading.Thread):
             logger.debug(f"pubrun failed CPU poll: {e}")
             return 0.0
 
-    def _poll_tree_rss(self) -> int:
+    def _poll_tree_rss(self, *, tree_pids: Optional[Sequence[int]] = None) -> int:
         """Poll the total RSS across the process tree."""
         if self._sys_plat.startswith("linux"):
+            if tree_pids is not None and _get_tree_rss_linux is _ORIG_GET_TREE_RSS_LINUX:
+                return (
+                    _get_tree_rss_linux(tree_pids=tree_pids)
+                    if self._root_pid is None
+                    else _get_tree_rss_linux(pid=self._root_pid, tree_pids=tree_pids)
+                )
             return (
                 _get_tree_rss_linux()
                 if self._root_pid is None
@@ -824,7 +846,7 @@ class ResourceWatcher(threading.Thread):
         # Windows tree not yet implemented; return 0 (graceful fallback).
         return 0
 
-    def _poll_tree_cpu(self) -> float:
+    def _poll_tree_cpu(self, *, tree_pids: Optional[Sequence[int]] = None) -> float:
         """Tree CPU% over the last interval, from the delta of summed CPU-TIME across the
         tree (correct method; see _get_tree_cpu_jiffies_linux). May exceed 100% on
         multi-core (it is "% of one core"); we do NOT clamp it. Returns 0.0 when unavailable
@@ -837,11 +859,23 @@ class ResourceWatcher(threading.Thread):
         if not self._sys_plat.startswith("linux") or not self._clk_tck:
             return 0.0
         try:
-            jiffies = (
-                _get_tree_cpu_jiffies_linux()
-                if self._root_pid is None
-                else _get_tree_cpu_jiffies_linux(pid=self._root_pid)
-            )
+            if (
+                tree_pids is not None
+                and _get_tree_cpu_jiffies_linux is _ORIG_GET_TREE_CPU_JIFFIES_LINUX
+            ):
+                jiffies = (
+                    _get_tree_cpu_jiffies_linux(tree_pids=tree_pids)
+                    if self._root_pid is None
+                    else _get_tree_cpu_jiffies_linux(
+                        pid=self._root_pid, tree_pids=tree_pids
+                    )
+                )
+            else:
+                jiffies = (
+                    _get_tree_cpu_jiffies_linux()
+                    if self._root_pid is None
+                    else _get_tree_cpu_jiffies_linux(pid=self._root_pid)
+                )
             clock = time.perf_counter()
             pct = 0.0
             if jiffies >= 0 and self._last_tree_jiffies is not None and self._last_tree_clock is not None:
@@ -939,13 +973,49 @@ class ResourceWatcher(threading.Thread):
         except Exception as e:
             logger.debug(f"pubrun failed CPU poll: {e}")
             cpu_pct = 0.0
+        tree_pids: Optional[List[int]] = None
+        rss_is_default = False
+        cpu_is_default = False
+        if self._scope == "tree" and self._sys_plat.startswith("linux"):
+            rss_is_default = (
+                getattr(self._poll_tree_rss, "__func__", None) is _ORIG_POLL_TREE_RSS
+            )
+            cpu_is_default = (
+                getattr(self._poll_tree_cpu, "__func__", None) is _ORIG_POLL_TREE_CPU
+            )
+            if (
+                (rss_is_default and _get_tree_rss_linux is _ORIG_GET_TREE_RSS_LINUX)
+                or (
+                    cpu_is_default
+                    and _get_tree_cpu_jiffies_linux is _ORIG_GET_TREE_CPU_JIFFIES_LINUX
+                )
+            ):
+                try:
+                    tree_pids = _collect_linux_tree_pids(self._root_pid)
+                except Exception as e:
+                    logger.debug(f"pubrun failed Linux tree PID walk: {e}")
+                    tree_pids = None
         try:
-            tree_rss = self._poll_tree_rss() if self._scope == "tree" else 0
+            if self._scope == "tree":
+                tree_rss = (
+                    self._poll_tree_rss(tree_pids=tree_pids)
+                    if rss_is_default and tree_pids is not None
+                    else self._poll_tree_rss()
+                )
+            else:
+                tree_rss = 0
         except Exception as e:
             logger.debug(f"pubrun failed tree RSS poll: {e}")
             tree_rss = 0
         try:
-            tree_cpu = self._poll_tree_cpu() if self._scope == "tree" else 0.0
+            if self._scope == "tree":
+                tree_cpu = (
+                    self._poll_tree_cpu(tree_pids=tree_pids)
+                    if cpu_is_default and tree_pids is not None
+                    else self._poll_tree_cpu()
+                )
+            else:
+                tree_cpu = 0.0
         except Exception as e:
             logger.debug(f"pubrun failed tree CPU poll: {e}")
             tree_cpu = 0.0
@@ -1151,3 +1221,7 @@ class ResourceWatcher(threading.Thread):
                     }
                 result["io_counters"] = io_obj
         return result
+
+
+_ORIG_POLL_TREE_RSS = ResourceWatcher._poll_tree_rss
+_ORIG_POLL_TREE_CPU = ResourceWatcher._poll_tree_cpu

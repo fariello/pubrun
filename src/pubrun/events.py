@@ -12,6 +12,71 @@ from pubrun.writer import _sanitize_json_value
 
 logger = logging.getLogger("pubrun")
 
+_CONTAINER_TYPES = (dict, list, tuple)
+_SCALAR_TYPES = frozenset((str, int, float, bool, type(None)))
+_STRICT_JSON_ENCODER = json.JSONEncoder(allow_nan=False)
+
+
+def _make_strict_encode() -> Any:
+    """Return a strict JSON encoder, reusing CPython's C encoder for cycle-free shallow records."""
+    try:
+        import json.encoder as _je
+
+        c_make = getattr(_je, "c_make_encoder", None)
+        encode_str = getattr(_je, "encode_basestring_ascii", None)
+        if callable(c_make) and callable(encode_str):
+            c_enc = c_make(
+                None,
+                _STRICT_JSON_ENCODER.default,
+                encode_str,
+                _STRICT_JSON_ENCODER.indent,
+                _STRICT_JSON_ENCODER.key_separator,
+                _STRICT_JSON_ENCODER.item_separator,
+                _STRICT_JSON_ENCODER.sort_keys,
+                _STRICT_JSON_ENCODER.skipkeys,
+                _STRICT_JSON_ENCODER.allow_nan,
+            )
+            _join = "".join
+            sample = {"a": 1, "b": "x"}
+            if _join(c_enc(sample, 0)) == _STRICT_JSON_ENCODER.encode(sample):
+                def _encode_fast(obj: Any) -> str:
+                    return _join(c_enc(obj, 0))
+
+                return _encode_fast
+    except Exception:
+        pass
+    return _STRICT_JSON_ENCODER.encode
+
+
+_STRICT_JSON_ENCODE = _make_strict_encode()
+
+
+def _is_shallow_event(event_type: Any, name: Any, payload: Any) -> bool:
+    """Return True when the event has at most one container level under payload."""
+    if type(event_type) is not str and isinstance(event_type, _CONTAINER_TYPES):
+        return False
+    if name is not None and type(name) is not str and isinstance(name, _CONTAINER_TYPES):
+        return False
+    if payload is None:
+        return True
+    if type(payload) is not dict and not isinstance(payload, dict):
+        return False
+    scalars = _SCALAR_TYPES
+    containers = _CONTAINER_TYPES
+    for val in payload.values():
+        if type(val) in scalars:
+            continue
+        if isinstance(val, dict):
+            for inner in val.values():
+                if type(inner) not in scalars and isinstance(inner, containers):
+                    return False
+        elif isinstance(val, (list, tuple)):
+            for inner in val:
+                if type(inner) not in scalars and isinstance(inner, containers):
+                    return False
+    return True
+
+
 class EventStream:
     """Manages the ``events.jsonl`` output with buffered writes for throughput.
 
@@ -117,7 +182,13 @@ class EventStream:
 
         # Serialize outside the lock for reduced contention (PERF-06).
         try:
-            line = json.dumps(_sanitize_json_value(record), allow_nan=False) + "\n"
+            if _is_shallow_event(event_type, name, payload):
+                try:
+                    line = _STRICT_JSON_ENCODE(record) + "\n"
+                except ValueError:
+                    line = json.dumps(_sanitize_json_value(record), allow_nan=False) + "\n"
+            else:
+                line = json.dumps(_sanitize_json_value(record), allow_nan=False) + "\n"
         except (TypeError, ValueError, OverflowError, RecursionError) as ser_err:
             # BUG-05: Non-serializable payload -- log at warning so user knows.
             logger.warning(

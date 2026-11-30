@@ -467,3 +467,103 @@ class TestPhaseMonotonicTiming:
         )
         assert end_ev["payload"]["elapsed_seconds"] == pytest.approx(0.25, abs=1e-9)
         assert end_ev["payload"]["duration_clock"] == "monotonic"
+
+
+class TestEventStreamStrictEncoderFastPath:
+    """Tests for E-03 (PERF-05) guarded strict-JSON fast path and sanitizer fallbacks."""
+
+    def test_shallow_record_byte_identical_to_sanitizer_path(self, tmp_path, monkeypatch):
+        import pubrun.events as events_mod
+        from pubrun.writer import _sanitize_json_value
+
+        clock = _FakeClock(wall=1_750_000_123.5, mono=1.0)
+        monkeypatch.setattr(events_mod, "time", clock)
+
+        payload = {
+            "s": "hello",
+            "i": 42,
+            "f": 3.14159,
+            "n": None,
+            "bt": True,
+            "bf": False,
+            "flat_list": [1, "two", 3.5, None, True],
+            "flat_dict": {"k": "v", "num": 7},
+        }
+        stream = EventStream(tmp_path, config={"events": {"enabled": True}})
+        stream.emit("metric", name="shallow", payload=payload)
+        stream.close()
+
+        fast_bytes = (tmp_path / "events.jsonl").read_bytes()
+        expected_record = {
+            "timestamp_utc": 1_750_000_123.5,
+            "type": "metric",
+            "name": "shallow",
+            "payload": payload,
+        }
+        expected_bytes = (
+            json.dumps(_sanitize_json_value(expected_record), allow_nan=False) + "\n"
+        ).encode("utf-8")
+        assert fast_bytes == expected_bytes
+
+    def test_nan_and_infinity_fallback_to_null(self, tmp_path):
+        stream = EventStream(tmp_path, config={"events": {"enabled": True}})
+        stream.emit(
+            "metric",
+            name="nonfinite",
+            payload={
+                "nan_val": float("nan"),
+                "pos_inf": float("inf"),
+                "neg_inf": float("-inf"),
+                "ok": 1.25,
+            },
+        )
+        stream.close()
+
+        lines = (tmp_path / "events.jsonl").read_text("utf-8").splitlines()
+        assert len(lines) == 1
+        rec = json.loads(lines[0])
+        assert rec["payload"] == {
+            "nan_val": None,
+            "pos_inf": None,
+            "neg_inf": None,
+            "ok": 1.25,
+        }
+
+    def test_circular_payload_logs_warning_and_is_dropped(self, tmp_path, caplog):
+        stream = EventStream(tmp_path, config={"events": {"enabled": True}})
+        cyc: dict = {"a": 1}
+        cyc["self"] = cyc
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            stream.emit("metric", name="cyc", payload=cyc)
+        stream.close()
+
+        assert (tmp_path / "events.jsonl").read_text("utf-8") == ""
+        assert any("Circular reference detected" in r.getMessage() for r in caplog.records)
+
+    def test_non_dict_payload_falls_back_cleanly(self, tmp_path):
+        stream = EventStream(tmp_path, config={"events": {"enabled": True}})
+        stream.emit("metric", name="list_payload", payload=[[1, float("nan")], [2, 3]])  # type: ignore[arg-type]
+        stream.close()
+
+        lines = (tmp_path / "events.jsonl").read_text("utf-8").splitlines()
+        assert len(lines) == 1
+        rec = json.loads(lines[0])
+        assert rec["payload"] == [[1, None], [2, 3]]
+
+    def test_deep_2000_level_payload_drops_with_warning_and_writes_zero_lines(
+        self, tmp_path, caplog
+    ):
+        stream = EventStream(tmp_path, config={"events": {"enabled": True}})
+        deep: dict = {}
+        cur = deep
+        for _ in range(2000):
+            nxt: dict = {}
+            cur["n"] = nxt
+            cur = nxt
+
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            stream.emit("metric", name="too_deep", payload=deep)
+        stream.close()
+
+        assert (tmp_path / "events.jsonl").read_text("utf-8") == ""
+        assert any("not JSON-serializable" in r.getMessage() for r in caplog.records)

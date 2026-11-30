@@ -1134,3 +1134,170 @@ class TestValidationInactivePolicyAndSchema:
         assert len(manifest["data_files"]["outputs"]) == 2
         assert len(manifest["data_files"]["mixed"]) == 1
         assert "hashing_summary" in manifest["data_files"]
+
+
+class TestFileIoStatReuseAndConfigCache:
+    """Tests for E-04 (PERF-05): per-run config cache and non-symlink lstat reuse."""
+
+    def test_stat_call_counts_for_regular_file_and_symlink(self, tmp_path, monkeypatch):
+        from pubrun.capture.file_io import hash_file_checked, sample_hash_file_checked
+
+        target = tmp_path / "regular.bin"
+        target.write_bytes(b"regular-payload-bytes")
+        expected_sha = hashlib.sha256(b"regular-payload-bytes").hexdigest()
+
+        subdir = tmp_path / "data_dir"
+        subdir.mkdir()
+        (subdir / "child.txt").write_text("hi", encoding="utf-8")
+
+        link = tmp_path / "link.bin"
+        broken = tmp_path / "broken.bin"
+        has_symlinks = True
+        try:
+            os.symlink(target, link)
+            os.symlink(tmp_path / "does_not_exist.bin", broken)
+        except (OSError, NotImplementedError):
+            has_symlinks = False
+
+        real_stat = os.stat
+        stat_paths = []
+
+        def _counting_stat(path, *args, **kwargs):
+            try:
+                p_str = os.fspath(path)
+            except TypeError:
+                p_str = str(path)
+            stat_paths.append(p_str)
+            return real_stat(path, *args, **kwargs)
+
+        def _count_for(p: Path) -> int:
+            needle = os.path.normcase(str(p))
+            return sum(
+                1 for seen in stat_paths
+                if isinstance(seen, str) and os.path.normcase(seen) == needle
+            )
+
+        monkeypatch.setattr(os, "stat", _counting_stat)
+
+        # Direct hash_file_checked and sample_hash_file_checked on regular file -> 0 os.stat calls
+        stat_paths.clear()
+        h_reg = hash_file_checked(target)
+        assert h_reg["hash_status"] == "completed"
+        assert h_reg["sha256"] == expected_sha
+        assert _count_for(target) == 0
+
+        stat_paths.clear()
+        sh_reg = sample_hash_file_checked(target)
+        assert sh_reg["hash_status"] == "sampled"
+        assert _count_for(target) == 0
+
+        # Direct hash_file_checked and sample_hash_file_checked on symlink -> 1 os.stat call each
+        if has_symlinks:
+            stat_paths.clear()
+            h_link = hash_file_checked(link)
+            assert h_link["hash_status"] == "completed"
+            assert h_link["sha256"] == expected_sha
+            assert h_link["is_symlink"] is True
+            assert _count_for(link) == 1
+
+            stat_paths.clear()
+            sh_link = sample_hash_file_checked(link)
+            assert sh_link["hash_status"] == "sampled"
+            assert sh_link["is_symlink"] is True
+            assert _count_for(link) == 1
+
+            stat_paths.clear()
+            h_broken = hash_file_checked(broken)
+            assert h_broken["hash_status"] == "unavailable"
+            assert h_broken["hash_status_detail"] == "broken symlink"
+            assert h_broken["is_symlink"] is True
+            assert _count_for(broken) == 1
+
+        # register_input at level="stat" and level="hash"
+        def _work(_base, _run):
+            stat_paths.clear()
+            rec_reg_stat = pubrun.register_input(target, level="stat")
+            assert rec_reg_stat["entry_type"] == "file"
+            assert rec_reg_stat["size_bytes"] == len(b"regular-payload-bytes")
+            assert _count_for(target) == 0
+
+            stat_paths.clear()
+            rec_reg_hash = pubrun.register_input(target, level="hash")
+            assert rec_reg_hash["hash_status"] == "completed"
+            assert rec_reg_hash["sha256"] == expected_sha
+            assert _count_for(target) == 0
+
+            stat_paths.clear()
+            rec_dir = pubrun.register_input(subdir, level="stat")
+            assert rec_dir["entry_type"] == "directory"
+            assert _count_for(subdir) == 0
+
+            if has_symlinks:
+                stat_paths.clear()
+                rec_link_stat = pubrun.register_input(link, level="stat")
+                assert rec_link_stat["entry_type"] == "file"
+                assert rec_link_stat["is_symlink"] is True
+                assert _count_for(link) == 1
+
+                stat_paths.clear()
+                rec_link_hash = pubrun.register_input(link, level="hash")
+                assert rec_link_hash["hash_status"] == "completed"
+                assert rec_link_hash["sha256"] == expected_sha
+                assert rec_link_hash["is_symlink"] is True
+                assert _count_for(link) == 2
+
+                stat_paths.clear()
+                rec_broken = pubrun.register_input(broken, level="stat")
+                assert rec_broken["entry_type"] == "missing"
+                assert rec_broken["is_symlink"] is True
+                assert rec_broken["hash_status_detail"] == "broken symlink"
+                assert _count_for(broken) == 1
+
+        _run_manifest(tmp_path, {"level": "stat"}, _work)
+
+    def test_resolve_file_io_config_cache_mid_run_changes_and_mutation_safety(self, tmp_path):
+        from pubrun.capture.file_io import resolve_file_io_config
+
+        f1 = tmp_path / "one.bin"
+        f2 = tmp_path / "two.bin"
+        f3 = tmp_path / "three.bin"
+        f1.write_bytes(b"alpha")
+        f2.write_bytes(b"beta")
+        f3.write_bytes(b"gamma")
+
+        # None and unassignable objects fall back safely without raising
+        assert resolve_file_io_config(None)["level"] == "stat"
+        assert resolve_file_io_config(object())["level"] == "stat"
+
+        def _work(_base, run):
+            # Initial level is "stat"; mutating returned dict must not poison cache.
+            cfg1 = resolve_file_io_config(run)
+            assert cfg1["level"] == "stat"
+            cfg1["level"] = "hash"
+            cfg1["max_tracked_files"] = 1
+            cfg2 = resolve_file_io_config(run)
+            assert cfg2["level"] == "stat"
+            assert cfg2["max_tracked_files"] != 1
+
+            r1 = pubrun.register_input(f1)
+            assert r1["hash_status"] == "disabled"
+
+            # 1. Replace run.config mid-run (as Run._merge_and_migrate does via pubrun.start)
+            pubrun.start(capture={"file_io": {"level": "hash"}})
+            try:
+                assert resolve_file_io_config(run)["level"] == "hash"
+                r2 = pubrun.register_input(f2)
+                assert r2["hash_status"] == "completed"
+                assert r2["sha256"] == hashlib.sha256(b"beta").hexdigest()
+
+                # 2. Edit the raw [capture.file_io] section dictionary in place
+                run.config["capture"]["file_io"]["level"] = "name"
+                assert resolve_file_io_config(run)["level"] == "name"
+                r3 = pubrun.register_input(f3)
+                assert r3["hash_status"] == "disabled"
+                assert r3["evidence_strength"] == "path_only"
+                assert "size_bytes" not in r3
+            finally:
+                pubrun.stop()
+
+        _run_manifest(tmp_path, {"level": "stat"}, _work)

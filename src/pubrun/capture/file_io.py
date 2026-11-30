@@ -221,6 +221,13 @@ def _resolve_max_tracked_files(run_instance: Any) -> int:
 def resolve_file_io_config(run_instance: Any) -> Dict[str, Any]:
     """Extract and validate ``[capture.file_io]`` settings from a run."""
     raw = _raw_file_io_config(run_instance)
+    snapshot: Optional[Tuple[Tuple[str, Any], ...]] = None
+    if run_instance is not None:
+        cached = getattr(run_instance, "_file_io_config_cache", None)
+        if isinstance(cached, tuple) and len(cached) == 3 and cached[0] is raw:
+            snapshot = tuple(raw.items())
+            if cached[1] == snapshot:
+                return dict(cached[2])
 
     raw_level = raw.get("level", "stat")
     level = raw_level if isinstance(raw_level, str) and raw_level in FILE_IO_LEVELS else "stat"
@@ -228,7 +235,7 @@ def resolve_file_io_config(run_instance: Any) -> Dict[str, Any]:
     directory_fingerprint = (
         raw_dir_fp if isinstance(raw_dir_fp, bool) else DEFAULT_DIRECTORY_FINGERPRINT
     )
-    return {
+    resolved: Dict[str, Any] = {
         "level": level,
         "max_tracked_files": validate_non_negative_int(
             raw.get("max_tracked_files", DEFAULT_MAX_TRACKED_FILES),
@@ -269,6 +276,14 @@ def resolve_file_io_config(run_instance: Any) -> Dict[str, Any]:
             DEFAULT_DIR_MAX_SECONDS,
         ),
     }
+    if run_instance is not None:
+        if snapshot is None:
+            snapshot = tuple(raw.items())
+        try:
+            run_instance._file_io_config_cache = (raw, snapshot, resolved)
+        except Exception:
+            pass
+    return dict(resolved)
 
 
 class FileIdentity:
@@ -717,25 +732,27 @@ def hash_file_checked(
             hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
         )
 
-    try:
-        st = os.stat(path)
-    except FileNotFoundError:
-        detail = "broken symlink" if is_symlink else "file does not exist"
-        return _result(
-            hash_status="unavailable",
-            hash_status_detail=detail,
-            entry_type="missing",
-            is_symlink=is_symlink,
-            symlink_target=symlink_target,
-        )
-    except (OSError, ValueError) as exc:
-        _record_outcome("failed")
-        return _result(
-            hash_status="failed",
-            hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
-            is_symlink=is_symlink,
-            symlink_target=symlink_target,
-        )
+    if is_symlink:
+        try:
+            st = os.stat(path)
+        except FileNotFoundError:
+            return _result(
+                hash_status="unavailable",
+                hash_status_detail="broken symlink",
+                entry_type="missing",
+                is_symlink=True,
+                symlink_target=symlink_target,
+            )
+        except (OSError, ValueError) as exc:
+            _record_outcome("failed")
+            return _result(
+                hash_status="failed",
+                hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
+                is_symlink=True,
+                symlink_target=symlink_target,
+            )
+    else:
+        st = lst
 
     st_identity = FileIdentity.from_stat_result(st)
 
@@ -1101,25 +1118,27 @@ def sample_hash_file_checked(
             hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
         )
 
-    try:
-        st = os.stat(path)
-    except FileNotFoundError:
-        detail = "broken symlink" if is_symlink else "file does not exist"
-        return _result(
-            hash_status="unavailable",
-            hash_status_detail=detail,
-            entry_type="missing",
-            is_symlink=is_symlink,
-            symlink_target=symlink_target,
-        )
-    except (OSError, ValueError) as exc:
-        _record_outcome("failed")
-        return _result(
-            hash_status="failed",
-            hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
-            is_symlink=is_symlink,
-            symlink_target=symlink_target,
-        )
+    if is_symlink:
+        try:
+            st = os.stat(path)
+        except FileNotFoundError:
+            return _result(
+                hash_status="unavailable",
+                hash_status_detail="broken symlink",
+                entry_type="missing",
+                is_symlink=True,
+                symlink_target=symlink_target,
+            )
+        except (OSError, ValueError) as exc:
+            _record_outcome("failed")
+            return _result(
+                hash_status="failed",
+                hash_status_detail=f"{type(exc).__name__}: {exc}"[:300],
+                is_symlink=True,
+                symlink_target=symlink_target,
+            )
+    else:
+        st = lst
 
     st_identity = FileIdentity.from_stat_result(st)
 
@@ -2181,41 +2200,42 @@ def _inspect_local_target(
         record["evidence_strength"] = "unavailable"
         return None
 
-    try:
-        st = os.stat(normalized_path)
-    except FileNotFoundError:
-        if is_symlink:
+    if is_symlink:
+        try:
+            st = os.stat(normalized_path)
+        except FileNotFoundError:
             record["is_symlink"] = True
             record["symlink_target"] = symlink_target
-        _populate_non_file_digest_fields(
-            record,
-            entry_type="missing",
-            effective_level=effective_level,
-            digest_val=digest_val,
-            alg=alg,
-            verify_digest=verify_digest,
-            obs_time=obs_time,
-            is_finalization=is_finalization,
-            broken_symlink=is_symlink,
-        )
-        return None
-    except OSError as exc:
-        if is_symlink:
+            _populate_non_file_digest_fields(
+                record,
+                entry_type="missing",
+                effective_level=effective_level,
+                digest_val=digest_val,
+                alg=alg,
+                verify_digest=verify_digest,
+                obs_time=obs_time,
+                is_finalization=is_finalization,
+                broken_symlink=True,
+            )
+            return None
+        except OSError as exc:
             record["is_symlink"] = True
             record["symlink_target"] = symlink_target
-        if effective_level in ("sample_hash", "hash") or verify_digest:
-            get_or_create_budget_tracker(run_instance).record_outcome("failed")
-        record["hash_status"] = "failed"
-        record["hash_status_detail"] = f"{type(exc).__name__}: {exc}"[:300]
-        record["hash_algorithm"] = alg if digest_val is not None else None
-        if digest_val is not None:
-            record["caller_digest"] = {"algorithm": alg, "value": digest_val, "verified": None}
-        record["digest"] = None
-        record["sha256"] = None
-        record["observation_time"] = obs_time
-        record["evidence_source"] = "none"
-        record["evidence_strength"] = "unavailable"
-        return None
+            if effective_level in ("sample_hash", "hash") or verify_digest:
+                get_or_create_budget_tracker(run_instance).record_outcome("failed")
+            record["hash_status"] = "failed"
+            record["hash_status_detail"] = f"{type(exc).__name__}: {exc}"[:300]
+            record["hash_algorithm"] = alg if digest_val is not None else None
+            if digest_val is not None:
+                record["caller_digest"] = {"algorithm": alg, "value": digest_val, "verified": None}
+            record["digest"] = None
+            record["sha256"] = None
+            record["observation_time"] = obs_time
+            record["evidence_source"] = "none"
+            record["evidence_strength"] = "unavailable"
+            return None
+    else:
+        st = lst
 
     st_identity = FileIdentity.from_stat_result(st)
     if stat.S_ISDIR(st.st_mode):

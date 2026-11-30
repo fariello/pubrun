@@ -4,7 +4,6 @@ Uses only the Python standard library and supports Python 3.8 through 3.14.
 This module never imports target modules to identify them.
 """
 from collections import deque
-from dataclasses import dataclass, field
 import importlib.machinery
 import importlib.metadata
 import inspect
@@ -78,7 +77,7 @@ class _DistInfo:
         "normalized_name",
         "version",
         "location",
-        "top_levels",
+        "_top_levels",
         "dist",
         "metadata_error",
         "_editable",
@@ -93,7 +92,7 @@ class _DistInfo:
         normalized_name: str,
         version: Optional[str],
         location: Optional[str],
-        top_levels: Tuple[str, ...],
+        top_levels: Optional[Tuple[str, ...]] = None,
         dist: Any,
         editable: Optional[bool] = None,
         editable_loaded: bool = False,
@@ -104,12 +103,23 @@ class _DistInfo:
         self.normalized_name = normalized_name
         self.version = version
         self.location = location
-        self.top_levels = top_levels
+        self._top_levels: Optional[Tuple[str, ...]] = top_levels
         self.dist = dist
         self.metadata_error = metadata_error
         self._editable = editable
         self._editable_loaded = editable_loaded
         self._requires = requires
+
+    @property
+    def top_levels(self) -> Tuple[str, ...]:
+        cached = self._top_levels
+        if cached is None:
+            try:
+                cached = _extract_top_levels(self.dist)
+            except Exception:
+                cached = ()
+            self._top_levels = cached
+        return cached
 
     @property
     def editable(self) -> Optional[bool]:
@@ -136,20 +146,72 @@ class _DistInfo:
         return cached
 
 
-@dataclass
 class _DistributionIndex:
     """Single-pass index mapping installed distributions and top-level modules."""
 
-    fingerprint: Tuple[Any, ...]
-    by_normalized_name: Dict[str, _DistInfo]
-    module_to_dists: Dict[str, List[_DistInfo]]
-    metadata_errors: Tuple[Dict[str, Any], ...]
-    error_by_module: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
-    error_by_dist_name: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
-    _resolved_files_cache: Dict[int, FrozenSet[str]] = field(
-        default_factory=dict, repr=False
-    )
-    _files_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    def __init__(
+        self,
+        fingerprint: Tuple[Any, ...],
+        by_normalized_name: Dict[str, _DistInfo],
+        module_to_dists: Optional[Dict[str, List[_DistInfo]]] = None,
+        metadata_errors: Tuple[Dict[str, Any], ...] = (),
+        error_by_module: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        error_by_dist_name: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        *,
+        all_dists: Tuple[_DistInfo, ...] = (),
+        error_dist_pairs: Tuple[Tuple[Any, Dict[str, Any]], ...] = (),
+    ) -> None:
+        self.fingerprint = fingerprint
+        self.by_normalized_name = by_normalized_name
+        self.metadata_errors = metadata_errors
+        self.error_by_dist_name: Dict[str, List[Dict[str, Any]]] = (
+            {} if error_by_dist_name is None else error_by_dist_name
+        )
+        self._all_dists: Tuple[_DistInfo, ...] = all_dists
+        self._error_dist_pairs: Tuple[Tuple[Any, Dict[str, Any]], ...] = error_dist_pairs
+        self._module_to_dists: Optional[Dict[str, List[_DistInfo]]] = module_to_dists
+        self._error_by_module: Optional[Dict[str, List[Dict[str, Any]]]] = error_by_module
+        self._module_map_lock = threading.Lock()
+        self._resolved_files_cache: Dict[int, FrozenSet[str]] = {}
+        self._files_lock = threading.Lock()
+
+    @property
+    def module_to_dists(self) -> Dict[str, List[_DistInfo]]:
+        cached = self._module_to_dists
+        if cached is not None:
+            return cached
+        with self._module_map_lock:
+            cached = self._module_to_dists
+            if cached is not None:
+                return cached
+            mapping: Dict[str, List[_DistInfo]] = {}
+            dists = self._all_dists if self._all_dists else tuple(self.by_normalized_name.values())
+            for info in dists:
+                for top in info.top_levels:
+                    bucket = mapping.setdefault(top, [])
+                    if info not in bucket:
+                        bucket.append(info)
+            self._module_to_dists = mapping
+            return mapping
+
+    @property
+    def error_by_module(self) -> Dict[str, List[Dict[str, Any]]]:
+        cached = self._error_by_module
+        if cached is not None:
+            return cached
+        with self._module_map_lock:
+            cached = self._error_by_module
+            if cached is not None:
+                return cached
+            mapping: Dict[str, List[Dict[str, Any]]] = {}
+            for dist_obj, err_entry in self._error_dist_pairs:
+                try:
+                    for top in _extract_top_levels(dist_obj):
+                        mapping.setdefault(top, []).append(err_entry)
+                except Exception:
+                    pass
+            self._error_by_module = mapping
+            return mapping
 
 
 _CACHE_LOCK = threading.Lock()
@@ -598,12 +660,46 @@ def _hint_to_normalized_dist_name(hint: str) -> Optional[str]:
     return normalize_package_name(stem) if stem else None
 
 
+_HEADER_END_RE = re.compile(r"\n\r?\n")
+_METADATA_HEADER_FILES = frozenset({"METADATA", "PKG-INFO", ""})
+
+
+class _HeaderOnlyDistribution(importlib.metadata.Distribution):
+    """Distribution wrapper that trims metadata text at the first blank line."""
+
+    __slots__ = ("_dist",)
+
+    def __init__(self, dist: Any) -> None:
+        self._dist = dist
+
+    def read_text(self, filename: str) -> Optional[str]:
+        text: Optional[str] = self._dist.read_text(filename)
+        if filename in _METADATA_HEADER_FILES and isinstance(text, str) and text:
+            match = _HEADER_END_RE.search(text)
+            if match is not None:
+                return text[: match.start() + 1]
+        return text
+
+    def locate_file(self, path: Any) -> Any:
+        return self._dist.locate_file(path)
+
+
+def _read_dist_metadata(dist: Any) -> Any:
+    """Read distribution metadata using header-only parsing when safe."""
+    if getattr(type(dist), "metadata", None) is importlib.metadata.Distribution.metadata:
+        try:
+            return _HeaderOnlyDistribution(dist).metadata
+        except Exception:
+            pass
+    return dist.metadata
+
+
 def _build_distribution_index(fingerprint: Tuple[Any, ...]) -> _DistributionIndex:
     """Scan ``importlib.metadata.distributions()`` once and build lookup tables."""
     by_normalized_name: Dict[str, _DistInfo] = {}
-    module_to_dists: Dict[str, List[_DistInfo]] = {}
+    all_dists: List[_DistInfo] = []
     metadata_errors: List[Dict[str, Any]] = []
-    error_by_module: Dict[str, List[Dict[str, Any]]] = {}
+    error_dist_pairs: List[Tuple[Any, Dict[str, Any]]] = []
     error_by_dist_name: Dict[str, List[Dict[str, Any]]] = {}
 
     seen_real_paths: Set[str] = set()
@@ -616,11 +712,7 @@ def _build_distribution_index(fingerprint: Tuple[Any, ...]) -> _DistributionInde
         norm_hint = _hint_to_normalized_dist_name(hint)
         if norm_hint:
             error_by_dist_name.setdefault(norm_hint, []).append(err_entry)
-        try:
-            for top in _extract_top_levels(dist_obj):
-                error_by_module.setdefault(top, []).append(err_entry)
-        except Exception:
-            pass
+        error_dist_pairs.append((dist_obj, err_entry))
 
     for dist in importlib.metadata.distributions():
         raw_path = _safe_getattr(dist, "_path", None)
@@ -651,7 +743,7 @@ def _build_distribution_index(fingerprint: Tuple[Any, ...]) -> _DistributionInde
                 continue
 
         try:
-            meta = dist.metadata
+            meta = _read_dist_metadata(dist)
             raw_name = _read_metadata_name(meta)
             if not raw_name or not raw_name.strip():
                 hint = _dist_hint(dist, dist_real_path)
@@ -698,24 +790,19 @@ def _build_distribution_index(fingerprint: Tuple[Any, ...]) -> _DistributionInde
                 elif is_dist_info:
                     initial_requires = ()
 
-            top_levels = _extract_top_levels(dist)
-
             info = _DistInfo(
                 name=name,
                 normalized_name=norm_name,
                 version=version,
                 location=location,
                 requires=initial_requires,
-                top_levels=top_levels,
+                top_levels=None,
                 dist=dist,
                 metadata_error=None,
             )
 
             by_normalized_name.setdefault(norm_name, info)
-            for top in top_levels:
-                bucket = module_to_dists.setdefault(top, [])
-                if info not in bucket:
-                    bucket.append(info)
+            all_dists.append(info)
         except Exception as exc:
             hint = _dist_hint(dist, dist_real_path)
             detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
@@ -732,10 +819,12 @@ def _build_distribution_index(fingerprint: Tuple[Any, ...]) -> _DistributionInde
     return _DistributionIndex(
         fingerprint=fingerprint,
         by_normalized_name=by_normalized_name,
-        module_to_dists=module_to_dists,
+        module_to_dists=None,
         metadata_errors=tuple(metadata_errors),
-        error_by_module=error_by_module,
+        error_by_module=None,
         error_by_dist_name=error_by_dist_name,
+        all_dists=tuple(all_dists),
+        error_dist_pairs=tuple(error_dist_pairs),
     )
 
 

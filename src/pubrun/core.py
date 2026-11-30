@@ -11,14 +11,16 @@ in later phases.
 All public symbols are re-exported at the package root so users always
 access them via ``pubrun.start()``, ``pubrun.stop()``, etc.
 """
+import errno
 import functools
 import logging
 import os
+import stat
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pubrun.tracker import Run
@@ -85,6 +87,12 @@ _LOCAL_CONFIG_PATHS_MEMO: Optional[tuple] = None  # (cwd, deep path, root path)
 _USER_CONFIG_ENV_VARS = (
     "APPDATA", "XDG_CONFIG_HOME", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
 )
+_NO_CONFIG_WALK_TRUE = frozenset({"1", "true", "yes", "on"})
+_MAX_CONFIG_WALK_STEPS = 64
+_IGNORED_GIT_ERRNOS = frozenset(
+    e for e in (errno.ENOENT, errno.ENOTDIR, errno.EBADF, getattr(errno, "ELOOP", None))
+    if e is not None
+)
 
 
 def _stat_identity(path: str) -> Optional[tuple]:
@@ -94,6 +102,152 @@ def _stat_identity(path: str) -> Optional[tuple]:
     except OSError:
         return None
     return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def _stat_regular_identity(path: str) -> Optional[tuple]:
+    """Return (st_ino, st_size, st_mtime_ns) when path is a regular file, else None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def _is_default_find_local_config_dir(func: Any) -> bool:
+    """Return True when ``func`` is the unmodified ``pubrun.config.find_local_config_dir``."""
+    return (
+        getattr(func, "__module__", None) == "pubrun.config"
+        and getattr(func, "__qualname__", None) == "find_local_config_dir"
+        and getattr(func, "__wrapped__", None) is None
+    )
+
+
+def _probe_local_config_signature(
+    cwd: Path,
+    *,
+    home_dir: Optional[Path],
+    user_path: str,
+    user_st: Optional[os.stat_result],
+    no_walk: bool,
+) -> Tuple[Tuple[Tuple[str, Optional[tuple]], ...], str]:
+    """Walk ``cwd`` ancestors with strings and ``os.stat`` to mirror ``find_local_config_dir``."""
+    try:
+        start_str = os.path.abspath(cwd)
+    except OSError:
+        return ((), "abspath-error")
+
+    home_norm: Optional[str] = None
+    home_dev_ino: Optional[Tuple[int, int]] = None
+    if home_dir is not None:
+        try:
+            home_str = os.fspath(home_dir)
+            home_norm = os.path.normcase(os.path.abspath(home_str))
+            try:
+                home_st = os.stat(home_str)
+                home_dev_ino = (home_st.st_dev, home_st.st_ino)
+            except OSError:
+                home_dev_ino = None
+        except OSError:
+            home_norm = None
+            home_dev_ino = None
+
+    user_norm: Optional[str] = None
+    user_dev_ino: Optional[Tuple[int, int]] = None
+    if user_st is not None:
+        user_dev_ino = (user_st.st_dev, user_st.st_ino)
+    else:
+        try:
+            user_norm = os.path.normcase(os.path.abspath(user_path))
+        except OSError:
+            user_norm = None
+
+    probes: list = []
+
+    def _probe_dir(
+        directory: str, dir_st: Optional[os.stat_result]
+    ) -> Tuple[bool, bool]:
+        is_home = False
+        if home_dir is not None:
+            if dir_st is not None and home_dev_ino is not None:
+                is_home = (dir_st.st_dev, dir_st.st_ino) == home_dev_ino
+            elif home_norm is not None:
+                is_home = os.path.normcase(directory) == home_norm
+
+        root_path = os.path.join(directory, ".pubrun.toml")
+        root_id = _stat_regular_identity(root_path)
+        probes.append((root_path, root_id))
+
+        deep_id: Optional[tuple] = None
+        if not is_home:
+            deep_path = os.path.join(directory, ".config", "pubrun", "config.toml")
+            try:
+                deep_st: Optional[os.stat_result] = os.stat(deep_path)
+            except OSError:
+                deep_st = None
+            if deep_st is not None:
+                if user_dev_ino is not None:
+                    is_global = (deep_st.st_dev, deep_st.st_ino) == user_dev_ino
+                elif user_norm is not None:
+                    is_global = os.path.normcase(deep_path) == user_norm
+                else:
+                    is_global = False
+                if not is_global and stat.S_ISREG(deep_st.st_mode):
+                    deep_id = (deep_st.st_ino, deep_st.st_size, deep_st.st_mtime_ns)
+            probes.append((deep_path, deep_id))
+
+        return (root_id is not None or deep_id is not None, is_home)
+
+    if no_walk:
+        try:
+            start_st: Optional[os.stat_result] = os.stat(start_str)
+        except OSError:
+            start_st = None
+        matched, _ = _probe_dir(start_str, start_st)
+        return (tuple(probes), "matched" if matched else "no-walk")
+
+    try:
+        dir_st = os.stat(start_str)
+    except OSError:
+        return ((), "start-stat-error")
+    initial_dev = dir_st.st_dev
+
+    current = start_str
+    is_posix = sys.platform != "win32"
+    for step in range(_MAX_CONFIG_WALK_STEPS + 1):
+        if step > 0:
+            try:
+                dir_st = os.stat(current)
+            except OSError:
+                return (tuple(probes), "stat-error")
+            if dir_st.st_dev != initial_dev:
+                return (tuple(probes), "dev-boundary")
+            if is_posix and bool(dir_st.st_mode & stat.S_IWOTH):
+                return (tuple(probes), "world-writable")
+
+        matched, is_home = _probe_dir(current, dir_st)
+        if matched:
+            return (tuple(probes), "matched")
+
+        if is_home:
+            return (tuple(probes), "home")
+
+        git_path = os.path.join(current, ".git")
+        try:
+            os.stat(git_path)
+        except OSError as exc:
+            if exc.errno not in _IGNORED_GIT_ERRNOS:
+                return (tuple(probes), "git-error")
+        else:
+            return (tuple(probes), "git")
+
+        parent = os.path.dirname(current)
+        if parent == current:
+            return (tuple(probes), "fs-root")
+        current = parent
+
+    return (tuple(probes), "max-steps")
 
 
 def _inactive_policy() -> str:
@@ -106,8 +260,9 @@ def _inactive_policy() -> str:
     so they are not part of the signature.
     """
     global _INACTIVE_POLICY_CACHE, _USER_CONFIG_PATH_MEMO, _LOCAL_CONFIG_PATHS_MEMO
-    from pathlib import Path
-    from pubrun import config as _config
+    _config: Any = sys.modules.get("pubrun.config")
+    if _config is None:
+        from pubrun import config as _config
 
     environ = os.environ
     get_dir = _config.get_global_config_dir
@@ -117,6 +272,15 @@ def _inactive_policy() -> str:
         user_memo = (user_key, str(get_dir() / "config.toml"))
         _USER_CONFIG_PATH_MEMO = user_memo
     user_path = user_memo[1]
+    user_st: Optional[os.stat_result]
+    user_id: Optional[tuple]
+    try:
+        _ust = os.stat(user_path)
+        user_st = _ust
+        user_id = (_ust.st_ino, _ust.st_size, _ust.st_mtime_ns)
+    except OSError:
+        user_st = None
+        user_id = None
 
     try:
         cwd: Optional[Path] = Path.cwd()
@@ -126,14 +290,24 @@ def _inactive_policy() -> str:
     no_walk_val = environ.get("PUBRUN_NO_CONFIG_WALK")
     find_local = _config.find_local_config_dir
     if cwd is None:
-        local_dir: Optional[Path] = None
-        deep_stat = None
-        root_stat = None
+        local_sig: Any = None
+    elif _is_default_find_local_config_dir(find_local):
+        no_walk = (
+            no_walk_val.strip().lower() in _NO_CONFIG_WALK_TRUE
+            if isinstance(no_walk_val, str) and no_walk_val
+            else False
+        )
+        local_sig = _probe_local_config_signature(
+            cwd,
+            home_dir=_config._safe_home_dir(),
+            user_path=user_path,
+            user_st=user_st,
+            no_walk=no_walk,
+        )
     else:
         local_dir = find_local(cwd)
         if local_dir is None:
-            deep_stat = None
-            root_stat = None
+            local_sig = (None, None, None)
         else:
             local_memo = _LOCAL_CONFIG_PATHS_MEMO
             if local_memo is None or local_memo[0] != local_dir:
@@ -144,8 +318,11 @@ def _inactive_policy() -> str:
                     os.path.join(local_str, ".pubrun.toml"),
                 )
                 _LOCAL_CONFIG_PATHS_MEMO = local_memo
-            deep_stat = _stat_identity(local_memo[1])
-            root_stat = _stat_identity(local_memo[2])
+            local_sig = (
+                local_dir,
+                _stat_identity(local_memo[1]),
+                _stat_identity(local_memo[2]),
+            )
 
     resolver = _config.resolve_config
     signature = (
@@ -155,11 +332,9 @@ def _inactive_policy() -> str:
         find_local,
         no_walk_val,
         user_path,
-        _stat_identity(user_path),
+        user_id,
         cwd,
-        local_dir,
-        deep_stat,
-        root_stat,
+        local_sig,
     )
     cached = _INACTIVE_POLICY_CACHE
     if cached is not None and cached[0] == signature:

@@ -411,3 +411,138 @@ def test_resource_subprocess_pollers_bypass_spy_and_fallback_when_unloaded(monke
     assert R._get_rss_windows() == 4096
     assert seen_disabled == [1, 1, 1, 1, 1, 1]
     assert depth["active"] == 0
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux /proc tree polling only")
+def test_linux_tree_sample_walks_children_once_and_matches_separate_helpers(monkeypatch):
+    """E-05 (PERF-07): One scope='tree' sample walks /proc/<pid>/task/*/children once and matches separate helpers."""
+    import builtins
+    import io
+    import os
+    from pubrun.capture import resources as R
+
+    root_pid = 42000
+    child_a = 42001
+    child_b = 42002
+    grandchild = 42003
+    page_size = 4096
+
+    # Build a 4-node /proc tree with statm, stat, and task/*/children entries.
+    stat_by_pid = {
+        root_pid: (100, 10, 5),      # pages, utime, stime
+        child_a: (200, 30, 10),
+        child_b: (150, 20, 15),
+        grandchild: (50, 40, 20),
+    }
+    children_by_pid = {
+        root_pid: f"{child_a} {child_b}",
+        child_a: f"{grandchild}",
+        child_b: "",
+        grandchild: "",
+    }
+    clock = [100.0]
+
+    def _make_stat_line(pid: int, utime: int, stime: int) -> str:
+        # Fields after '(comm)': state(0), ppid(1), ..., utime(11), stime(12)
+        return f"{pid} (worker) S 1 1 1 0 -1 0 0 0 0 0 {utime} {stime} 0 0 20 0 1 0 100"
+
+    proc_files = {}
+    for p, (pages, ut, st) in stat_by_pid.items():
+        proc_files[f"/proc/{p}/statm"] = f"{pages * 2} {pages} 0 0 0 0 0\n"
+        proc_files[f"/proc/{p}/stat"] = _make_stat_line(p, ut, st) + "\n"
+        proc_files[f"/proc/{p}/task/{p}/children"] = children_by_pid[p]
+
+    children_reads = []
+    sysconf_calls = []
+    real_open = builtins.open
+    real_listdir = os.listdir
+
+    def _fake_listdir(path):
+        p_str = str(path)
+        for p in stat_by_pid:
+            if p_str == f"/proc/{p}/task":
+                return [str(p)]
+        return real_listdir(path)
+
+    def _fake_open(path, *args, **kwargs):
+        p_str = str(path)
+        if p_str in proc_files:
+            if p_str.endswith("/children"):
+                children_reads.append(p_str)
+            return io.StringIO(proc_files[p_str])
+        return real_open(path, *args, **kwargs)
+
+    def _fake_sysconf(name: str) -> int:
+        sysconf_calls.append(name)
+        if name == "SC_PAGE_SIZE":
+            return page_size
+        if name == "SC_CLK_TCK":
+            return 100
+        return os.sysconf(name)
+
+    monkeypatch.setattr(builtins, "open", _fake_open)
+    monkeypatch.setattr(os, "listdir", _fake_listdir)
+    monkeypatch.setattr(R, "_sysconf", _fake_sysconf)
+    monkeypatch.setattr(R.time, "perf_counter", lambda: clock[0])
+
+    # Baseline values from calling the two separate helpers directly.
+    expected_rss = R._get_tree_rss_linux(pid=root_pid)
+    expected_jiffies_1 = R._get_tree_cpu_jiffies_linux(pid=root_pid)
+    assert expected_rss == (100 + 200 + 150 + 50) * page_size
+    assert expected_jiffies_1 == (10 + 5) + (30 + 10) + (20 + 15) + (40 + 20)
+
+    # _get_tree_rss_linux read SC_PAGE_SIZE once for all 4 PIDs, not 4 times.
+    assert sysconf_calls.count("SC_PAGE_SIZE") == 1
+
+    class FakeTracker:
+        event_stream = None
+
+    watcher = R.ResourceWatcher(
+        FakeTracker(),
+        interval_seconds=1.0,
+        scope="tree",
+        system_metrics=False,
+        root_pid=root_pid,
+    )
+    monkeypatch.setattr(watcher, "_poll_rss", lambda: 100 * page_size)
+    monkeypatch.setattr(watcher, "_poll_cpu", lambda: 0.0)
+
+    # Sample 1: seeds tree CPU baseline; must walk each of the 4 PIDs' children file exactly once.
+    children_reads.clear()
+    sysconf_calls.clear()
+    watcher._update_metrics()
+    assert sorted(children_reads) == sorted(
+        f"/proc/{p}/task/{p}/children" for p in stat_by_pid
+    )
+    assert len(children_reads) == len(stat_by_pid)
+    assert sysconf_calls.count("SC_PAGE_SIZE") == 1
+    assert watcher.peak_tree_rss_bytes == expected_rss
+    assert watcher._last_tree_jiffies == expected_jiffies_1
+
+    # Advance CPU jiffies by +100 ticks over 1.0 s -> 100.0% tree CPU.
+    clock[0] = 101.0
+    proc_files[f"/proc/{child_a}/stat"] = _make_stat_line(child_a, 130, 10) + "\n"
+    expected_jiffies_2 = R._get_tree_cpu_jiffies_linux(pid=root_pid)
+    assert expected_jiffies_2 == expected_jiffies_1 + 100
+
+    # Sample 2: again walks children once and matches expected RSS and CPU%.
+    children_reads.clear()
+    watcher._update_metrics()
+    assert len(children_reads) == len(stat_by_pid)
+    assert watcher.peak_tree_rss_bytes == expected_rss
+    assert watcher.peak_tree_cpu_percent == 100.0
+    assert watcher._last_tree_jiffies == expected_jiffies_2
+
+    # scope='process' performs zero children walks.
+    proc_watcher = R.ResourceWatcher(
+        FakeTracker(),
+        interval_seconds=1.0,
+        scope="process",
+        system_metrics=False,
+        root_pid=root_pid,
+    )
+    monkeypatch.setattr(proc_watcher, "_poll_rss", lambda: 100 * page_size)
+    monkeypatch.setattr(proc_watcher, "_poll_cpu", lambda: 0.0)
+    children_reads.clear()
+    proc_watcher._update_metrics()
+    assert children_reads == []

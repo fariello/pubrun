@@ -477,3 +477,118 @@ class TestUpwardDiscoveryAndConfigRelativeOutputDir:
         assert core_mod._inactive_policy() == "warn"
         monkeypatch.setenv("PUBRUN_NO_CONFIG_WALK", "1")
         assert core_mod._inactive_policy() == "ignore"
+
+    def test_inactive_policy_fast_probe_invalidation_create_edit_delete_and_dual_file(
+        self, tmp_path, monkeypatch
+    ):
+        from pathlib import Path
+        from pubrun import core as core_mod
+
+        proj = tmp_path / "proj"
+        sub = proj / "sub"
+        sub.mkdir(parents=True)
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        monkeypatch.delenv("PUBRUN_NO_CONFIG_WALK", raising=False)
+
+        # Start clean -> default "ignore"
+        assert core_mod._inactive_policy() == "ignore"
+
+        # Create, edit, and delete .pubrun.toml in CWD
+        cwd_cfg = sub / ".pubrun.toml"
+        cwd_cfg.write_text('[events]\non_inactive_annotate = "warn"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "warn"
+        cwd_cfg.write_text('[events]\non_inactive_annotate = "error"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "error"
+        cwd_cfg.unlink()
+        assert core_mod._inactive_policy() == "ignore"
+
+        # Create, edit, and delete .pubrun.toml in ancestor
+        anc_cfg = proj / ".pubrun.toml"
+        anc_cfg.write_text('[events]\non_inactive_annotate = "warn"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "warn"
+        anc_cfg.write_text('[events]\non_inactive_annotate = "error"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "error"
+        anc_cfg.unlink()
+        assert core_mod._inactive_policy() == "ignore"
+
+        # Dual-file invalidation: .pubrun.toml exists (without [events]) and
+        # .config/pubrun/config.toml in the same directory is created and then edited.
+        cwd_cfg.write_text('[core]\nprofile = "default"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "ignore"
+        deep_cfg = sub / ".config" / "pubrun" / "config.toml"
+        deep_cfg.parent.mkdir(parents=True)
+        deep_cfg.write_text('[events]\non_inactive_annotate = "warn"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "warn"
+        deep_cfg.write_text('[events]\non_inactive_annotate = "error"\n', encoding="utf-8")
+        assert core_mod._inactive_policy() == "error"
+
+    def test_inactive_policy_fast_probe_git_boundary_world_writable_dir_and_monkeypatch(
+        self, tmp_path, monkeypatch
+    ):
+        import stat
+        import sys
+        from pathlib import Path
+        from pubrun import config as cfg_mod
+        from pubrun import core as core_mod
+
+        proj = tmp_path / "proj"
+        mid = proj / "mid"
+        sub = mid / "sub"
+        sub.mkdir(parents=True)
+        (proj / ".pubrun.toml").write_text(
+            '[events]\non_inactive_annotate = "warn"\n', encoding="utf-8"
+        )
+        monkeypatch.chdir(sub)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
+        monkeypatch.delenv("PUBRUN_NO_CONFIG_WALK", raising=False)
+
+        # Directory named .pubrun.toml in CWD must NOT stop the walk to ancestor regular file.
+        (sub / ".pubrun.toml").mkdir()
+        assert core_mod._inactive_policy() == "warn"
+
+        # Appearing .git directory between sub and proj stops the walk.
+        git_marker = mid / ".git"
+        git_marker.mkdir()
+        assert core_mod._inactive_policy() == "ignore"
+        git_marker.rmdir()
+        assert core_mod._inactive_policy() == "warn"
+
+        # Appearing worktree .git file between sub and proj also stops the walk.
+        git_marker.write_text("gitdir: /tmp/fake-gitdir\n", encoding="utf-8")
+        assert core_mod._inactive_policy() == "ignore"
+        git_marker.unlink()
+        assert core_mod._inactive_policy() == "warn"
+
+        # PUBRUN_NO_CONFIG_WALK stops ancestor discovery.
+        monkeypatch.setenv("PUBRUN_NO_CONFIG_WALK", "true")
+        assert core_mod._inactive_policy() == "ignore"
+        monkeypatch.delenv("PUBRUN_NO_CONFIG_WALK", raising=False)
+        assert core_mod._inactive_policy() == "warn"
+
+        # World-writable ancestor stops the walk on POSIX.
+        if sys.platform != "win32":
+            orig_mode = stat.S_IMODE(os.stat(proj).st_mode)
+            try:
+                os.chmod(proj, orig_mode | stat.S_IWOTH)
+                if os.stat(proj).st_mode & stat.S_IWOTH:
+                    assert core_mod._inactive_policy() == "ignore"
+            finally:
+                os.chmod(proj, orig_mode)
+            assert core_mod._inactive_policy() == "warn"
+
+        # Monkeypatching config.find_local_config_dir falls back and still drives _inactive_policy.
+        alt = tmp_path / "alt_proj"
+        alt.mkdir()
+        (alt / ".pubrun.toml").write_text(
+            '[events]\non_inactive_annotate = "error"\n', encoding="utf-8"
+        )
+        patch_calls = []
+
+        def _custom_find(start_dir=None):
+            patch_calls.append(start_dir)
+            return alt
+
+        monkeypatch.setattr(cfg_mod, "find_local_config_dir", _custom_find)
+        assert core_mod._inactive_policy() == "error"
+        assert len(patch_calls) >= 1

@@ -1083,3 +1083,282 @@ def test_fast_path_record_parsing_matches_csv_pureposixpath():
     assert "dot_end_pkg" not in got
     assert ".." not in got
     assert "__pycache__" not in got
+
+
+# ---------------------------------------------------------------------------
+# E-01 (PERF-01): Header-only METADATA parsing and lazy top_levels
+# ---------------------------------------------------------------------------
+
+
+def _reference_dist_summary(dist: importlib.metadata.Distribution):
+    """Extract reference (name, version, requires, top_levels) using stdlib dist.metadata."""
+    meta = dist.metadata
+    raw_name = pkgs._read_metadata_name(meta)
+    name = raw_name.strip() if raw_name and raw_name.strip() else None
+    version = pkgs._read_metadata_version(meta)
+    raw_reqs = meta.get_all("Requires-Dist") if hasattr(meta, "get_all") else None
+    requires = tuple(r for r in raw_reqs if isinstance(r, str)) if raw_reqs else ()
+    top_levels = pkgs._extract_top_levels(dist)
+    return name, version, requires, top_levels
+
+
+def test_header_only_metadata_parity_long_readme_folded_crlf_and_malformed_header(
+    tmp_path, monkeypatch
+):
+    site_dir = tmp_path / "site_header_parity"
+
+    # 1. Long README body after headers (including fake header-looking lines in body)
+    d_readme = _write_dist(
+        site_dir,
+        "synth-readme-pkg",
+        "2.1.0",
+        top_levels=["synth_readme"],
+        files={"synth_readme/__init__.py": "X = 1\n"},
+    )
+    body = ("Name: wrong-body-name\nRequires-Dist: fake-body-dep\n" + ("lorem ipsum " * 80) + "\n") * 200
+    (d_readme / "METADATA").write_text(
+        "Metadata-Version: 2.1\n"
+        "Name: synth-readme-pkg\n"
+        "Version: 2.1.0\n"
+        "Requires-Dist: dep-alpha>=1.0\n"
+        "\n"
+        + body,
+        encoding="utf-8",
+    )
+
+    # 2. Folded Requires-Dist continuation line
+    d_folded = _write_dist(
+        site_dir,
+        "synth-folded-pkg",
+        "1.4.0",
+        top_levels=["synth_folded"],
+        files={"synth_folded/__init__.py": "X = 2\n"},
+    )
+    (d_folded / "METADATA").write_text(
+        "Metadata-Version: 2.1\n"
+        "Name: synth-folded-pkg\n"
+        "Version: 1.4.0\n"
+        "Requires-Dist: dep-folded>=2.0;\n"
+        " python_version >= '3.8'\n"
+        "\n"
+        "Long description body.\n",
+        encoding="utf-8",
+    )
+
+    # 3. CRLF line endings
+    d_crlf = _write_dist(
+        site_dir,
+        "synth-crlf-pkg",
+        "3.0.1",
+        top_levels=["synth_crlf"],
+        files={"synth_crlf/__init__.py": "X = 3\n"},
+    )
+    (d_crlf / "METADATA").write_bytes(
+        b"Metadata-Version: 2.1\r\n"
+        b"Name: synth-crlf-pkg\r\n"
+        b"Version: 3.0.1\r\n"
+        b"Requires-Dist: dep-crlf>=0.5\r\n"
+        b"\r\n"
+        b"CRLF README body\r\n\r\nMore text\r\n"
+    )
+
+    # 4. Header line without a colon before the blank line
+    d_nocolon = _write_dist(
+        site_dir,
+        "synth-nocolon-pkg",
+        "0.9.0",
+        top_levels=["synth_nocolon"],
+        files={"synth_nocolon/__init__.py": "X = 4\n"},
+    )
+    (d_nocolon / "METADATA").write_text(
+        "Metadata-Version: 2.1\n"
+        "Name: synth-nocolon-pkg\n"
+        "Version: 0.9.0\n"
+        "this line has no colon\n"
+        "Requires-Dist: dep-after-nocolon>=1.0\n"
+        "\n"
+        "Body text\n",
+        encoding="utf-8",
+    )
+
+    dists = [
+        importlib.metadata.PathDistribution(p)
+        for p in (d_readme, d_folded, d_crlf, d_nocolon)
+    ]
+    expected = {
+        pkgs.normalize_package_name(ref[0]): ref
+        for ref in (_reference_dist_summary(d) for d in dists)
+        if ref[0] is not None
+    }
+
+    monkeypatch.setattr("importlib.metadata.distributions", lambda: list(dists))
+    idx = pkgs._get_distribution_index(use_cache=False)
+
+    assert set(idx.by_normalized_name.keys()) == set(expected.keys())
+    for norm_name, (exp_name, exp_ver, exp_reqs, exp_tops) in expected.items():
+        info = idx.by_normalized_name[norm_name]
+        assert (info.name, info.version, info.requires, info.top_levels) == (
+            exp_name,
+            exp_ver,
+            exp_reqs,
+            exp_tops,
+        )
+
+
+def test_header_only_leading_blank_line_does_not_fall_through_to_pkg_info(
+    tmp_path, monkeypatch
+):
+    site_dir = tmp_path / "site_leading_blank"
+    dist_dir = _write_dist(
+        site_dir,
+        "synth-leading-blank",
+        "1.0.0",
+        top_levels=["synth_leading_blank"],
+        files={"synth_leading_blank/__init__.py": "X = 1\n"},
+    )
+    (dist_dir / "METADATA").write_text(
+        "\n\nName: synth-leading-blank\nVersion: 1.0.0\n",
+        encoding="utf-8",
+    )
+    # Sibling PKG-INFO with a valid Name must NOT be read when METADATA starts with \n\n.
+    (dist_dir / "PKG-INFO").write_text(
+        "Metadata-Version: 2.1\nName: wrong-pkg-info-fallback\nVersion: 9.9.9\n",
+        encoding="utf-8",
+    )
+
+    path_dist = importlib.metadata.PathDistribution(dist_dir)
+    # Stdlib metadata treats the leading blank line as empty headers -> Name is None.
+    assert pkgs._read_metadata_name(path_dist.metadata) is None
+
+    monkeypatch.setattr("importlib.metadata.distributions", lambda: [path_dist])
+    idx = pkgs._get_distribution_index(use_cache=False)
+
+    assert idx.by_normalized_name == {}
+    assert len(idx.metadata_errors) == 1
+    assert idx.metadata_errors[0]["reason"] == "missing_metadata"
+    assert "synth-leading-blank" in idx.error_by_dist_name
+    assert "synth_leading_blank" in idx.error_by_module
+
+
+def test_header_only_missing_name_and_metadata_override_and_shadowed_dists(
+    tmp_path, monkeypatch
+):
+    site_a = tmp_path / "site_a"
+    site_b = tmp_path / "site_b"
+
+    # Missing Name header
+    d_missing = _write_dist(
+        site_a,
+        "synth-missing-name",
+        "1.0.0",
+        top_levels=["synth_missing_mod"],
+        files={"synth_missing_mod/__init__.py": "X = 1\n"},
+        include_name_header=False,
+    )
+
+    # Distribution whose class overrides metadata property
+    d_override_dir = _write_dist(
+        site_a,
+        "synth-override-pkg",
+        "2.0.0",
+        top_levels=["synth_override_mod"],
+        files={"synth_override_mod/__init__.py": "X = 2\n"},
+        requires=["override-dep>=1.0"],
+    )
+    override_calls = 0
+
+    class _OverrideMetadataDist(importlib.metadata.PathDistribution):
+        @property
+        def metadata(self):
+            nonlocal override_calls
+            override_calls += 1
+            return super().metadata
+
+    # Two shadowed distributions sharing the same normalized name across two site dirs
+    d_shadow_a = _write_dist(
+        site_a,
+        "Synth_Shadow",
+        "1.0.0",
+        top_levels=["shadow_shared", "shadow_only_a"],
+        files={
+            "shadow_shared/__init__.py": "V = 1\n",
+            "shadow_only_a/__init__.py": "A = 1\n",
+        },
+        requires=["dep-a>=1.0"],
+    )
+    d_shadow_b = _write_dist(
+        site_b,
+        "synth-shadow",
+        "2.0.0",
+        top_levels=["shadow_shared", "shadow_only_b"],
+        files={
+            "shadow_shared/__init__.py": "V = 2\n",
+            "shadow_only_b/__init__.py": "B = 2\n",
+        },
+        requires=["dep-b>=2.0"],
+    )
+
+    dists = [
+        importlib.metadata.PathDistribution(d_missing),
+        _OverrideMetadataDist(d_override_dir),
+        importlib.metadata.PathDistribution(d_shadow_a),
+        importlib.metadata.PathDistribution(d_shadow_b),
+    ]
+    monkeypatch.setattr("importlib.metadata.distributions", lambda: list(dists))
+    idx = pkgs._get_distribution_index(use_cache=False)
+
+    # Missing Name recorded eagerly in metadata_errors and error_by_dist_name
+    assert len(idx.metadata_errors) == 1
+    assert idx.metadata_errors[0]["reason"] == "missing_metadata"
+    assert "synth-missing-name" in idx.error_by_dist_name
+
+    # Override metadata property was called directly (not bypassed by wrapper)
+    assert override_calls == 1
+    ov_info = idx.by_normalized_name["synth-override-pkg"]
+    assert ov_info.name == "synth-override-pkg"
+    assert ov_info.version == "2.0.0"
+    assert ov_info.requires == ("override-dep>=1.0",)
+    assert ov_info.top_levels == ("synth_override_mod",)
+
+    # by_normalized_name keeps the first shadowed dist, while module_to_dists keeps both
+    assert idx.by_normalized_name["synth-shadow"].version == "1.0.0"
+    assert [d.version for d in idx.module_to_dists["shadow_shared"]] == ["1.0.0", "2.0.0"]
+    assert [d.version for d in idx.module_to_dists["shadow_only_a"]] == ["1.0.0"]
+    assert [d.version for d in idx.module_to_dists["shadow_only_b"]] == ["2.0.0"]
+    assert "synth_missing_mod" in idx.error_by_module
+
+
+def test_lazy_top_levels_not_extracted_during_index_build(tmp_path, monkeypatch):
+    site_dir = tmp_path / "site_lazy"
+    dist_dir = _write_dist(
+        site_dir,
+        "synth-lazy-pkg",
+        "1.0.0",
+        top_levels=["synth_lazy_mod"],
+        files={"synth_lazy_mod/__init__.py": "X = 1\n"},
+    )
+    top_level_reads = 0
+    record_reads = 0
+
+    class _TrackingPathDist(importlib.metadata.PathDistribution):
+        def read_text(self, filename):
+            nonlocal top_level_reads, record_reads
+            if filename == "top_level.txt":
+                top_level_reads += 1
+            elif filename == "RECORD":
+                record_reads += 1
+            return super().read_text(filename)
+
+    dist = _TrackingPathDist(dist_dir)
+    monkeypatch.setattr("importlib.metadata.distributions", lambda: [dist])
+
+    idx = pkgs._get_distribution_index(use_cache=False)
+    assert "synth-lazy-pkg" in idx.by_normalized_name
+    assert top_level_reads == 0
+    assert record_reads == 0
+
+    # Reading module_to_dists triggers extraction once and caches it.
+    assert "synth_lazy_mod" in idx.module_to_dists
+    assert top_level_reads == 1
+    assert idx.by_normalized_name["synth-lazy-pkg"].top_levels == ("synth_lazy_mod",)
+    assert top_level_reads == 1
