@@ -5,6 +5,7 @@ import json
 import math
 import re
 import shutil
+import stat
 from typing import Deque, Iterator, Optional, Dict, Any, List, TextIO, Tuple
 import os
 import sys
@@ -32,6 +33,8 @@ _CONSOLE_CAPTURE_HINT = (
 
 _MAX_DIAGNOSTIC_DETAIL_LEN = 160
 _MAX_DISPLAYED_CAPTURE_ERRORS = 10
+_MAX_CHART_WIDTH = 1000
+_MAX_CHART_HEIGHT = 200
 
 
 def _is_finite_number(val: Any) -> bool:
@@ -371,7 +374,7 @@ def _format_report_timestamp(ts: Any, utc: bool = False) -> str:
 
 
 def bytes_to_gb(bytes_val: Any) -> float:
-    if not _is_finite_number(bytes_val) or not bytes_val:
+    if not _is_finite_number(bytes_val) or bytes_val <= 0:
         return 0.0
     return round(float(bytes_val) / (1024 ** 3), 1)
 
@@ -404,6 +407,55 @@ def _print_error(message: str) -> None:
     _out.error(message)
 
 
+def _is_regular_file(path: Any) -> bool:
+    """Return True only when ``path`` resolves to a regular file (never a FIFO/device/dir)."""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _load_manifest_json(manifest_path: str) -> Any:
+    """Read and parse a regular manifest JSON file, converting errors to DiagnosticsError."""
+    try:
+        st = os.stat(manifest_path)
+    except FileNotFoundError as e:
+        raise DiagnosticsError(
+            f"Could not find manifest file at '{manifest_path}'.",
+            exit_code=1,
+        ) from e
+    except OSError as e:
+        raise DiagnosticsError(
+            f"Failed to read manifest file at '{manifest_path}': {e}",
+            exit_code=1,
+        ) from e
+
+    if not stat.S_ISREG(st.st_mode):
+        raise DiagnosticsError(
+            f"Manifest path '{manifest_path}' is not a regular file.",
+            exit_code=1,
+        )
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError as e:
+        raise DiagnosticsError(
+            f"Could not find manifest file at '{manifest_path}'.",
+            exit_code=1,
+        ) from e
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise DiagnosticsError(
+            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON.",
+            exit_code=1,
+        ) from e
+    except OSError as e:
+        raise DiagnosticsError(
+            f"Failed to read manifest file at '{manifest_path}': {e}",
+            exit_code=1,
+        ) from e
+
+
 def read_resource_series(events_path) -> Dict[str, Any]:
     """Read per-sample resource series from an events.jsonl.
 
@@ -412,6 +464,8 @@ def read_resource_series(events_path) -> Dict[str, Any]:
     summary, the ASCII charts, and the TUI. Never raises; returns empty lists on any error.
     """
     out: Dict[str, List[Any]] = {"timestamps": [], "rss": [], "cpu": [], "tree_rss": [], "tree_cpu": []}
+    if not _is_regular_file(events_path):
+        return out
     try:
         with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
             for line in ef:
@@ -450,7 +504,11 @@ def _series_stats(values):
     clean = [float(v) for v in (values or []) if _is_finite_number(v)]
     if not clean:
         return None
-    return (max(clean), sum(clean) / len(clean), min(clean))
+    n = len(clean)
+    avg = math.fsum(v / n for v in clean)
+    if not math.isfinite(avg):
+        avg = max(clean)
+    return (max(clean), avg, min(clean))
 
 
 def _sparkline(
@@ -463,6 +521,7 @@ def _sparkline(
     """A tiny sparkline for a numeric series (no color, no deps). Empty or width < 1 -> ''."""
     if width < 1:
         return ""
+    width = min(_MAX_CHART_WIDTH, int(width))
     clean = [float(v) for v in (values or []) if _is_finite_number(v)]
     if not clean:
         return ""
@@ -477,7 +536,13 @@ def _sparkline(
     bars = ascii_bars if use_ascii else unicode_bars
     lo = min(clean)
     hi = max(clean)
-    span = (hi - lo) or 1.0
+    raw_span = hi - lo
+    use_halved = not math.isfinite(raw_span)
+    if use_halved:
+        half_lo = lo * 0.5
+        half_span = (hi * 0.5 - half_lo) or 1.0
+    else:
+        span = raw_span or 1.0
     # Downsample to width by simple bucketed max (keeps spikes visible).
     n = len(clean)
     if n > width:
@@ -486,10 +551,17 @@ def _sparkline(
                    for i in range(width)]
     else:
         sampled = clean
-    return "".join(
-        bars[max(0, min(len(bars) - 1, int((v - lo) / span * (len(bars) - 1))))]
-        for v in sampled
-    )
+    out_chars: List[str] = []
+    max_bar = len(bars) - 1
+    for v in sampled:
+        if use_halved:
+            ratio = ((v * 0.5) - half_lo) / half_span
+        else:
+            ratio = (v - lo) / span
+        if not math.isfinite(ratio):
+            ratio = 0.0
+        out_chars.append(bars[max(0, min(max_bar, int(ratio * max_bar)))])
+    return "".join(out_chars)
 
 
 def format_resource_digest(series, width: int = 40) -> str:
@@ -695,15 +767,7 @@ def print_report(
             exit_code=2,
         )
 
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-    except FileNotFoundError as e:
-        raise DiagnosticsError(f"Could not find manifest file at '{manifest_path}'.") from e
-    except json.JSONDecodeError as e:
-        raise DiagnosticsError(
-            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON."
-        ) from e
+    manifest = _load_manifest_json(manifest_path)
 
     # Hydrate!
     if not isinstance(manifest, dict):
@@ -713,6 +777,8 @@ def print_report(
         manifest = {}
 
     if section == "logs":
+        from pubrun.report.json_output import _is_broken_pipe_error
+
         run_dir = Path(manifest_path).parent
         stdout_path = run_dir / "stdout.log"
         stderr_path = run_dir / "stderr.log"
@@ -727,14 +793,36 @@ def print_report(
             return
         if stdout_path.exists():
             try:
+                if not stat.S_ISREG(stdout_path.stat().st_mode):
+                    raise DiagnosticsError(
+                        f"Failed to read stdout log: '{stdout_path}' is not a regular file.",
+                        exit_code=1,
+                    )
                 with open(stdout_path, "r", encoding="utf-8", errors="replace") as sf:
                     shutil.copyfileobj(sf, stream, length=65536)
+            except DiagnosticsError:
+                raise
+            except OSError as e:
+                if _is_broken_pipe_error(e):
+                    raise
+                raise DiagnosticsError(f"Failed to read stdout log: {e}") from e
             except Exception as e:
                 raise DiagnosticsError(f"Failed to read stdout log: {e}") from e
         if stderr_path.exists():
             try:
+                if not stat.S_ISREG(stderr_path.stat().st_mode):
+                    raise DiagnosticsError(
+                        f"Failed to read stderr log: '{stderr_path}' is not a regular file.",
+                        exit_code=1,
+                    )
                 with open(stderr_path, "r", encoding="utf-8", errors="replace") as se:
                     shutil.copyfileobj(se, stream, length=65536)
+            except DiagnosticsError:
+                raise
+            except OSError as e:
+                if _is_broken_pipe_error(e):
+                    raise
+                raise DiagnosticsError(f"Failed to read stderr log: {e}") from e
             except Exception as e:
                 raise DiagnosticsError(f"Failed to read stderr log: {e}") from e
         return
@@ -995,53 +1083,56 @@ def print_report(
     events_path = Path(manifest_path).parent / "events.jsonl"
     if events_path.exists():
         print(f"\n{blue}{bold}--- Event Timeline ---{rst}", file=stream)
-        try:
-            head_events: List[Dict[str, Any]] = []
-            tail_events: Deque[Dict[str, Any]] = collections.deque(maxlen=10)
-            total_events = 0
-            skipped_lines = 0
-            with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
-                for raw_line in ef:
-                    if not raw_line.strip():
-                        continue
-                    try:
-                        parsed = json.loads(raw_line)
-                    except json.JSONDecodeError:
-                        skipped_lines += 1
-                        continue
-                    if not isinstance(parsed, dict):
-                        skipped_lines += 1
-                        continue
-                    total_events += 1
-                    if len(head_events) < 10:
-                        head_events.append(parsed)
-                    else:
-                        tail_events.append(parsed)
-
-            def _print_ev(e: Dict[str, Any]) -> None:
-                ts_str = _format_report_timestamp(e.get("timestamp_utc"), utc=utc)
-                print(
-                    f"  [{cyan}{ts_str}{rst}] {green}{e.get('type')}{rst}: "
-                    f"{e.get('name', '')} {e.get('payload', '')}",
-                    file=stream,
-                )
-
-            for ev in head_events:
-                _print_ev(ev)
-
-            if total_events > 20:
-                print(f"  ... [ {total_events - 20} events truncated ] ...", file=stream)
-
-            for ev in tail_events:
-                _print_ev(ev)
-
-            if skipped_lines > 0:
-                print(
-                    f"  {yellow}[WARN ] Skipped {skipped_lines} corrupt or non-object event line(s).{rst}",
-                    file=stream,
-                )
-        except Exception:
+        if not _is_regular_file(events_path):
             print("  (Events file corrupt or unreadable)", file=stream)
+        else:
+            try:
+                head_events: List[Dict[str, Any]] = []
+                tail_events: Deque[Dict[str, Any]] = collections.deque(maxlen=10)
+                total_events = 0
+                skipped_lines = 0
+                with open(events_path, "r", encoding="utf-8", errors="replace") as ef:
+                    for raw_line in ef:
+                        if not raw_line.strip():
+                            continue
+                        try:
+                            parsed = json.loads(raw_line)
+                        except json.JSONDecodeError:
+                            skipped_lines += 1
+                            continue
+                        if not isinstance(parsed, dict):
+                            skipped_lines += 1
+                            continue
+                        total_events += 1
+                        if len(head_events) < 10:
+                            head_events.append(parsed)
+                        else:
+                            tail_events.append(parsed)
+
+                def _print_ev(e: Dict[str, Any]) -> None:
+                    ts_str = _format_report_timestamp(e.get("timestamp_utc"), utc=utc)
+                    print(
+                        f"  [{cyan}{ts_str}{rst}] {green}{e.get('type')}{rst}: "
+                        f"{e.get('name', '')} {e.get('payload', '')}",
+                        file=stream,
+                    )
+
+                for ev in head_events:
+                    _print_ev(ev)
+
+                if total_events > 20:
+                    print(f"  ... [ {total_events - 20} events truncated ] ...", file=stream)
+
+                for ev in tail_events:
+                    _print_ev(ev)
+
+                if skipped_lines > 0:
+                    print(
+                        f"  {yellow}[WARN ] Skipped {skipped_lines} corrupt or non-object event line(s).{rst}",
+                        file=stream,
+                    )
+            except Exception:
+                print("  (Events file corrupt or unreadable)", file=stream)
 
     if depth == "basic":
         print(file=stream)
@@ -1266,7 +1357,7 @@ def print_report(
 
     # Read Config
     cfg_path = Path(manifest_path).parent / "config.resolved.json"
-    if cfg_path.exists():
+    if _is_regular_file(cfg_path):
         try:
             with open(cfg_path, "r", encoding="utf-8") as cf:
                 cfg = _as_dict(json.load(cf))
@@ -1415,8 +1506,8 @@ def draw_ascii_chart(
 
     timestamps = [p[0] for p in valid_pairs]
     data = [p[1] for p in valid_pairs]
-    height = max(2, int(height))
-    width = max(1, int(width))
+    height = min(_MAX_CHART_HEIGHT, max(2, int(height)))
+    width = min(_MAX_CHART_WIDTH, max(1, int(width)))
 
     min_val = 0.0
     max_val = max(0.1, max(data))
@@ -1436,14 +1527,33 @@ def draw_ascii_chart(
         t_start = timestamps[0]
         t_end = timestamps[-1]
         total_time = t_end - t_start
+        use_halved_time = not math.isfinite(total_time)
+        half_t_start = t_start * 0.5
+        half_total_time = (t_end * 0.5) - half_t_start
 
         # Initialize bins
         bins: List[List[Any]] = [[] for _ in range(width)]
         for i in range(n):
             t = timestamps[i]
-            if total_time > 0:
-                pct = (t - t_start) / total_time
-                bin_idx = int(pct * width)
+            if not use_halved_time and total_time > 0:
+                dt = t - t_start
+                if math.isfinite(dt):
+                    pct = dt / total_time
+                elif half_total_time > 0 and math.isfinite(half_total_time):
+                    pct = ((t * 0.5) - half_t_start) / half_total_time
+                else:
+                    pct = i / n
+                if math.isfinite(pct):
+                    bin_idx = int(pct * width)
+                else:
+                    bin_idx = int(i * width / n)
+                bin_idx = max(0, min(width - 1, bin_idx))
+            elif use_halved_time and half_total_time > 0 and math.isfinite(half_total_time):
+                pct = ((t * 0.5) - half_t_start) / half_total_time
+                if math.isfinite(pct):
+                    bin_idx = int(pct * width)
+                else:
+                    bin_idx = int(i * width / n)
                 bin_idx = max(0, min(width - 1, bin_idx))
             else:
                 bin_idx = 0
@@ -1458,7 +1568,10 @@ def draw_ascii_chart(
                 val = data[idx]
             else:
                 if average:
-                    val = sum(bin_data) / len(bin_data)
+                    count = len(bin_data)
+                    val = math.fsum(v / count for v in bin_data)
+                    if not math.isfinite(val):
+                        val = max(bin_data)
                 else:
                     val = max(bin_data)
             y_vals.append(val)
@@ -1467,9 +1580,12 @@ def draw_ascii_chart(
 
     char = "█" if _supports_unicode(stream) else "#"
 
+    val_range = max_val - min_val
     for x in range(width):
         y = y_vals[x]
-        pct = (y - min_val) / (max_val - min_val)
+        pct = (y - min_val) / val_range if (val_range > 0 and math.isfinite(val_range)) else 0.0
+        if not math.isfinite(pct):
+            pct = 0.0
         fill_height = int(round(pct * (height - 1)))
         fill_height = max(0, min(height - 1, fill_height))
         for r in range(height - 1, height - 1 - fill_height - 1, -1):
@@ -1500,7 +1616,7 @@ def draw_ascii_chart(
     print(f"\n{bold}{title}{title_suffix}{rst}", file=stream)
 
     for r in range(height):
-        val = max_val - r * (max_val - min_val) / (height - 1)
+        val = max_val - (r / (height - 1)) * (max_val - min_val)
         label_str = f"{val:6.1f} {unit}".rjust(10)
         row_str = "".join(grid[r])
         if use_color and color:
@@ -1538,7 +1654,10 @@ def draw_ascii_chart(
     end_time_str = _fmt_chart_ts(t_end)
 
     # Format elapsed durations
-    duration = max(0.0, t_end - t_start)
+    raw_duration = t_end - t_start
+    duration: Optional[float] = (
+        max(0.0, raw_duration) if math.isfinite(raw_duration) else None
+    )
     elapsed_total_str = _format_elapsed(duration)
     start_elapsed_str = "0d 00:00:00" if "d " in elapsed_total_str else "00:00:00"
 
@@ -1573,8 +1692,13 @@ def draw_ascii_chart(
     for idx in priority_order:
         if idx == 0:
             lbl_str = start_elapsed_str
+        elif duration is None:
+            lbl_str = "unknown"
         else:
-            lbl_str = _format_elapsed((idx / (width - 1)) * duration if width > 1 else 0.0)
+            tick_elapsed = (idx / (width - 1)) * duration if width > 1 else 0.0
+            lbl_str = _format_elapsed(
+                tick_elapsed if math.isfinite(tick_elapsed) else None
+            )
 
         L = len(lbl_str)
         if L > width:
@@ -1637,15 +1761,7 @@ def print_resources_report(
         except ValueError as e:
             raise DiagnosticsError(f"Invalid duration for --last: {e}") from e
 
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-    except FileNotFoundError as e:
-        raise DiagnosticsError(f"Could not find manifest file at '{manifest_path}'.") from e
-    except json.JSONDecodeError as e:
-        raise DiagnosticsError(
-            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON."
-        ) from e
+    manifest = _load_manifest_json(manifest_path)
 
     # Hydrate!
     manifest = _as_dict(manifest)
@@ -1874,13 +1990,13 @@ def print_resources_report(
 
     # Get terminal width for dynamic sizing
     if width is not None:
-        chart_width = max(20, width)
+        chart_width = min(_MAX_CHART_WIDTH, max(20, int(width)))
     else:
         try:
             columns = os.get_terminal_size().columns
         except OSError:
             columns = 80
-        chart_width = max(20, columns - 20)
+        chart_width = min(_MAX_CHART_WIDTH, max(20, columns - 20))
 
     # Scope label names the series actually plotted, so a reader isn't misled into
     # thinking a thin orchestrator's RSS is the whole tree (or vice versa).
@@ -1971,24 +2087,7 @@ def _load_and_hydrate_manifest_with_report(
     manifest_path: str,
 ) -> Tuple[Dict[str, Any], List[str], Any]:
     """Load a manifest JSON file and hydrate any parent ``meta_ref`` snapshot."""
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-    except FileNotFoundError as e:
-        raise DiagnosticsError(
-            f"Could not find manifest file at '{manifest_path}'.",
-            exit_code=1,
-        ) from e
-    except json.JSONDecodeError as e:
-        raise DiagnosticsError(
-            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON.",
-            exit_code=1,
-        ) from e
-    except OSError as e:
-        raise DiagnosticsError(
-            f"Failed to read manifest file at '{manifest_path}': {e}",
-            exit_code=1,
-        ) from e
+    manifest = _load_manifest_json(manifest_path)
 
     if not isinstance(manifest, dict):
         manifest = {}
@@ -2001,12 +2100,12 @@ def _load_and_hydrate_manifest_with_report(
 def _read_lock_run_id(run_dir: Path) -> Optional[str]:
     """Read ``run_id`` from ``.pubrun.lock`` on a best-effort basis."""
     lock_path = run_dir / ".pubrun.lock"
-    if not lock_path.exists():
+    if not _is_regular_file(lock_path):
         return None
     try:
         with open(lock_path, "r", encoding="utf-8") as f:
             lock_data = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
     if not isinstance(lock_data, dict):
         return None
@@ -2023,8 +2122,15 @@ def _read_capped_log_lines(path: Path, stream_label: str) -> Tuple[List[str], bo
     """
     limit = max(0, int(MAX_JSON_LOG_BYTES))
     try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise DiagnosticsError(
+                f"Failed to read {stream_label} log: '{path}' is not a regular file.",
+                exit_code=1,
+            )
         with open(path, "rb") as handle:
             raw = handle.read(limit + 1)
+    except DiagnosticsError:
+        raise
     except OSError as e:
         raise DiagnosticsError(
             f"Failed to read {stream_label} log: {e}",
@@ -2096,6 +2202,18 @@ def _scan_events_summary(events_path: Path) -> Tuple[Dict[str, Any], List[str]]:
                 "samples": [],
             },
             [],
+        )
+
+    if not _is_regular_file(events_path):
+        return (
+            {
+                "present": True,
+                "total_events": 0,
+                "skipped_lines": 0,
+                "truncated": False,
+                "samples": [],
+            },
+            [f"Events file '{events_path}' is not a regular file."],
         )
 
     head_events: List[Dict[str, Any]] = []
@@ -2251,7 +2369,7 @@ def build_show_payload(
     resolved_config: Optional[Dict[str, Any]] = None
     if depth == "deep":
         cfg_path = run_dir_path / "config.resolved.json"
-        if cfg_path.exists():
+        if _is_regular_file(cfg_path):
             try:
                 with open(cfg_path, "r", encoding="utf-8") as cf:
                     loaded_cfg = json.load(cf)
@@ -2346,11 +2464,30 @@ def iter_show_section_jsonl(
             warnings = _dedupe_warnings(warnings + [_CONSOLE_CAPTURE_HINT])
             return iter(()), warnings
 
+        for stream_name, path in (("stdout", stdout_path), ("stderr", stderr_path)):
+            if path.exists():
+                try:
+                    if not stat.S_ISREG(path.stat().st_mode):
+                        raise DiagnosticsError(
+                            f"Failed to read {stream_name} log: '{path}' is not a regular file.",
+                            exit_code=1,
+                        )
+                except OSError as e:
+                    raise DiagnosticsError(
+                        f"Failed to read {stream_name} log: {e}",
+                        exit_code=1,
+                    ) from e
+
         def _stream_logs() -> Iterator[Dict[str, Any]]:
             for stream_name, path in (("stdout", stdout_path), ("stderr", stderr_path)):
                 if not path.exists():
                     continue
                 try:
+                    if not stat.S_ISREG(path.stat().st_mode):
+                        raise DiagnosticsError(
+                            f"Failed to read {stream_name} log: '{path}' is not a regular file.",
+                            exit_code=1,
+                        )
                     with open(path, "r", encoding="utf-8", errors="replace") as handle:
                         for line_number, raw_line in enumerate(handle, start=1):
                             yield {
@@ -2361,6 +2498,8 @@ def iter_show_section_jsonl(
                                 "line_number": line_number,
                                 "line": raw_line.rstrip("\r\n"),
                             }
+                except DiagnosticsError:
+                    raise
                 except OSError as e:
                     raise DiagnosticsError(
                         f"Failed to read {stream_name} log: {e}",
@@ -2390,16 +2529,26 @@ def iter_show_section_jsonl(
 
     def _stream_packages() -> Iterator[Dict[str, Any]]:
         for entry in pkg_records:
+            safe_entry = {
+                k: v
+                for k, v in entry.items()
+                if k not in ("schema_version", "pubrun_version")
+            }
             yield {
-                **entry,
+                **safe_entry,
                 "section": "packages",
                 "run_id": resolved_run_id,
                 "run_dir": run_dir_str,
                 "record_type": "package",
             }
         for entry in pkg_unresolved:
+            safe_entry = {
+                k: v
+                for k, v in entry.items()
+                if k not in ("schema_version", "pubrun_version")
+            }
             yield {
-                **entry,
+                **safe_entry,
                 "section": "packages",
                 "run_id": resolved_run_id,
                 "run_dir": run_dir_str,
@@ -2455,24 +2604,7 @@ def build_resources_payload(
                 exit_code=1,
             ) from e
 
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            raw_manifest = json.load(f)
-    except FileNotFoundError as e:
-        raise DiagnosticsError(
-            f"Could not find manifest file at '{manifest_path}'.",
-            exit_code=1,
-        ) from e
-    except json.JSONDecodeError as e:
-        raise DiagnosticsError(
-            f"The manifest file at '{manifest_path}' is corrupt or contains invalid JSON.",
-            exit_code=1,
-        ) from e
-    except OSError as e:
-        raise DiagnosticsError(
-            f"Failed to read manifest file at '{manifest_path}': {e}",
-            exit_code=1,
-        ) from e
+    raw_manifest = _load_manifest_json(manifest_path)
 
     manifest = _as_dict(raw_manifest)
     manifest, hydration_warnings = hydrate_manifest(manifest_path, manifest)

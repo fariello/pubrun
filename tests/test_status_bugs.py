@@ -705,3 +705,219 @@ class TestCrashCloseoutToctouAndEmptyLockFallback:
         assert manifest["run"]["run_id"] == "deadbeef"
         assert manifest["status"]["outcome"] == "crashed"
         assert abs(manifest["timing"]["started_at_utc"] - fixed_mtime) < 2.0
+
+
+# --------------------------------------------------------------------------
+# IPD nigkvw (E-02): UTF-8, RunInfo field types, Unicode/huge digits,
+# display_limit, timestamp/elapsed boundaries, and UTC epoch 0.0
+# --------------------------------------------------------------------------
+
+class TestStatusEdgeCaseHardening:
+    def test_invalid_utf8_manifest_and_lock_degrade_cleanly(self, runs_base):
+        from pubrun.status import (
+            STATUS_CRASHED,
+            _inspect_run_lock,
+            can_safely_auto_close_crashed_run,
+        )
+
+        bad_manifest_dir = runs_base / "pubrun-badutf8m-20260101T000000Z-1234-utf8m001"
+        bad_manifest_dir.mkdir()
+        (bad_manifest_dir / "manifest.json").write_bytes(b"\xff\xfe\xfd")
+
+        bad_lock_dir = runs_base / "pubrun-badutf8l-20260101T000000Z-1235-utf8l001"
+        bad_lock_dir.mkdir()
+        (bad_lock_dir / ".pubrun.lock").write_bytes(b"\xff\xfe\xfd")
+
+        info_m = RunInfo(bad_manifest_dir)
+        assert info_m.status == STATUS_CRASHED
+        assert info_m.load_manifest() is None
+
+        info_l = RunInfo(bad_lock_dir)
+        assert info_l.status == STATUS_CRASHED
+
+        scanned = scan_runs(str(runs_base))
+        assert len(scanned) == 2
+
+        assert can_safely_auto_close_crashed_run(bad_lock_dir, None) is False
+        assert _inspect_run_lock(bad_lock_dir) == ("unreadable", None)
+
+        # close_out_crashed_run must not raise when lock or manifest has invalid UTF-8.
+        close_out_crashed_run(bad_lock_dir, {})
+        assert (bad_lock_dir / "manifest.json").exists()
+
+    def test_non_string_run_info_fields_coerced_across_operations(self, runs_base, capsys, monkeypatch):
+        from pubrun.status import (
+            ArrayGroup,
+            find_run,
+            render_verbose_list,
+        )
+
+        monkeypatch.setenv("NO_COLOR", "1")
+
+        # Corrupt manifest with non-string run_id, git_commit, hostname, outcome
+        m_dir = runs_base / "pubrun-corruptm-20260101T000000Z-1234-corrupt1"
+        m_dir.mkdir()
+        (m_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "run": {"run_id": 12345, "group_id": "grp1"},
+                    "status": {"outcome": ["bad"]},
+                    "timing": {"started_at_utc": 1700000000.0, "elapsed_seconds": 1.0},
+                    "git": {"commit": {"sha": "abc"}},
+                    "host": {"hostname": 999},
+                    "invocation": {"script": {"basename": "train.py"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # Corrupt lock + enrich manifest with non-string fields
+        l_dir = runs_base / "pubrun-corruptl-20260101T000000Z-999999-corrupt2"
+        l_dir.mkdir()
+        (l_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "run_id": ["bad"],
+                    "pid": 999999,
+                    "started_at_utc": 1700000001.0,
+                    "hostname": 42,
+                    "git_commit": ["not-a-str"],
+                    "cwd": {"dir": "/tmp"},
+                    "group_id": "grp1",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (l_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "git": {"commit": 777},
+                    "host": {"hostname": {"representation": "redacted", "value": "secret"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        runs = scan_runs(str(runs_base))
+        assert len(runs) == 2
+        by_name = {r.run_dir.name: r for r in runs}
+
+        rm = by_name[m_dir.name]
+        assert rm.run_id is None
+        assert rm.git_commit is None
+        assert rm.hostname is None
+        assert rm.outcome == "unknown"
+
+        rl = by_name[l_dir.name]
+        assert rl.run_id is None
+        assert rl.git_commit is None
+        assert rl.hostname is None
+        assert rl.cwd is None
+
+        # Exercise all downstream consumers safely
+        assert len(filter_runs(runs, filter_str="train")) == 1
+        assert len(filter_runs(runs, not_filter_str="nope")) == 2
+        assert find_run("corrupt1", str(runs_base), runs=runs) is rm
+        assert "corrupt" in render_verbose_list(runs)
+        assert render_short_list(runs)
+        grp = ArrayGroup("group", "grp1", runs)
+        assert grp.commits == []
+        assert clean_runs(str(runs_base), dry_run=True) == 0
+        capsys.readouterr()
+
+    def test_unicode_superscript_and_huge_digit_selectors_and_task_ids(self, runs_base):
+        from pubrun.status import find_run, sort_job_tasks
+
+        d1 = _make_completed(runs_base, "task0001", age_seconds=100)
+        d2 = _make_completed(runs_base, "task0002", age_seconds=90)
+        d3 = _make_completed(runs_base, "task0003", age_seconds=80)
+        d4 = _make_completed(runs_base, "task0004", age_seconds=70)
+
+        runs = scan_runs(str(runs_base))
+        big_digits = "1" * 4301
+
+        # find_run both fast-path (runs=None) and pre-scanned (runs=runs)
+        assert find_run("\u00b2", str(runs_base)) is None
+        assert find_run("\u00b2", str(runs_base), runs=runs) is None
+        assert find_run(big_digits, str(runs_base)) is None
+        assert find_run(big_digits, str(runs_base), runs=runs) is None
+
+        # sort_job_tasks with superscript and 4301-digit array_task_id
+        by_id = {r.run_id: r for r in runs}
+        by_id["task0001"].array_task_id = "10"
+        by_id["task0002"].array_task_id = "2"
+        by_id["task0003"].array_task_id = "\u00b2"
+        by_id["task0004"].array_task_id = big_digits
+
+        ordered = sort_job_tasks(list(by_id.values()))
+        assert [r.run_id for r in ordered[:2]] == ["task0002", "task0001"]
+        assert {r.run_id for r in ordered[2:]} == {"task0003", "task0004"}
+
+    def test_render_short_list_rejects_negative_or_bool_display_limit(self, runs_base):
+        _make_completed(runs_base, "lim00001", age_seconds=10)
+        runs = scan_runs(str(runs_base))
+        with pytest.raises(ValueError, match="non-negative integer"):
+            render_short_list(runs, display_limit=-1)
+        with pytest.raises(ValueError, match="non-negative integer"):
+            render_short_list([], display_limit=-1)
+        with pytest.raises(ValueError, match="non-negative integer"):
+            render_short_list(runs, display_limit=True)
+
+    def test_format_timestamp_and_elapsed_reject_bool_and_non_finite(self):
+        from pubrun.status import _format_elapsed, _format_timestamp
+
+        assert _format_timestamp(True) == "-"
+        assert _format_timestamp(False) == "-"
+        assert _format_timestamp(float("nan")) == "-"
+        assert _format_timestamp(float("inf")) == "-"
+        assert _format_timestamp(float("-inf")) == "-"
+
+        assert _format_elapsed(True) == "unknown"
+        assert _format_elapsed(False) == "unknown"
+        assert _format_elapsed(float("inf")) == "unknown"
+        assert _format_elapsed(float("-inf")) == "unknown"
+        assert _format_elapsed(float("nan")) == "unknown"
+
+    def test_utc_epoch_zero_preserved_in_summary_and_clean_runs(
+        self, runs_base, monkeypatch, capsys
+    ):
+        from pubrun.status import _render_summary, set_display_utc
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        run_dir = runs_base / "pubrun-epoch0-19700101T000000Z-1234-epoch000"
+        run_dir.mkdir()
+        manifest = {
+            "schema_version": "1.0",
+            "run": {"run_id": "epoch000"},
+            "status": {"outcome": "completed"},
+            "timing": {
+                "started_at_utc": 0.0,
+                "ended_at_utc": 1.0,
+                "elapsed_seconds": 1.0,
+            },
+            "invocation": {"script": {"basename": "epoch.py"}},
+            "signals": {"exit_code": 0},
+        }
+        (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        runs = scan_runs(str(runs_base))
+        assert len(runs) == 1
+        assert runs[0].started_at_utc == 0.0
+
+        set_display_utc(True)
+        try:
+            summary = _render_summary(runs, color=False)
+        finally:
+            set_display_utc(False)
+        assert "1970-01-01 00:00Z to 1970-01-01 00:00Z" in summary
+
+        # Verify both clean_runs candidate table and interactive confirmation table
+        # preserve epoch 0.0 age (never "unknown").
+        responses = iter(["1", "n"])
+        monkeypatch.setattr("builtins.input", lambda _prompt="": next(responses))
+        deleted = clean_runs(str(runs_base), yes=False, dry_run=False)
+        assert deleted == 0
+        out = capsys.readouterr().out
+        assert "unknown" not in out
+        assert out.count("days ago") >= 2

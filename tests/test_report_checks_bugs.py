@@ -552,3 +552,602 @@ class TestHostHydration:
         assert "host" not in report.inherited_sections
         assert {"field": "host.hostname", "parent": "parent-01", "child": "child-07"} \
             in report.identity_mismatches
+
+
+# --------------------------------------------------------------------------- IPD nigkvw (E-01)
+
+class TestReproducibilityEdgeCases:
+    def _dirty_manifest(self, notices):
+        return {
+            "schema_version": "1.0",
+            "run": {"run_id": "repro001"},
+            "status": {"outcome": "completed", "capture_state": {"status": "complete"}},
+            "git": {
+                "commit": "abcdef1234567890",
+                "dirty": True,
+                "capture_state": {"status": "complete"},
+            },
+            "config": {"notices": notices},
+        }
+
+    def test_non_list_config_notices_preserves_other_findings(self):
+        from pubrun.report.reproducibility import assess_manifest_reproducibility
+
+        assessment = assess_manifest_reproducibility(self._dirty_manifest(123))
+        codes = [f["code"] for f in assessment["findings"]]
+        assert "git_dirty_unrecorded" in codes
+        assert "manifest_assessment_failed" not in codes
+        assert len(assessment["categories"]) == 7
+
+    def test_non_string_or_blank_notice_fields_coerced_and_prioritized(self):
+        from pubrun.report.reproducibility import (
+            _finding_action_priority,
+            assess_manifest_reproducibility,
+        )
+
+        notices = [
+            {"code": 42, "message": ["not", "a", "string"]},
+            {"code": "   ", "message": ""},
+            "not-a-dict",
+        ]
+        assessment = assess_manifest_reproducibility(self._dirty_manifest(notices))
+        codes = [f["code"] for f in assessment["findings"]]
+        assert "git_dirty_unrecorded" in codes
+        cfg_findings = [f for f in assessment["findings"] if f["code"] == "config_notice"]
+        assert len(cfg_findings) == 2
+        for f in cfg_findings:
+            assert f["message"] == "a config setting was ignored or deprecated."
+
+        # _finding_action_priority itself handles non-string codes cleanly
+        assert _finding_action_priority({"severity": "warn", "code": 12345})[2] == ""
+
+    def test_unexpected_exception_fallback_fails_closed_for_all_strict_modes(self, monkeypatch):
+        from pubrun.report import reproducibility as repro
+
+        def _boom(_manifest):
+            raise RuntimeError("synthetic evaluator failure")
+
+        monkeypatch.setattr(repro, "_assess_source", _boom)
+        assessment = repro.assess_manifest_reproducibility({"run": {"run_id": "r1"}})
+
+        findings = assessment["findings"]
+        assert len(findings) == 1
+        f = findings[0]
+        assert f["code"] == "manifest_assessment_failed"
+        assert f["severity"] == repro.WARN
+        assert f["category"] == "capture_completeness"
+        assert f["evidence_status"] == "unavailable"
+        assert f["impact"] == "material"
+        assert f["comparison"] is None
+        assert f["details"]["error_type"] == "RuntimeError"
+
+        cap_cat = [c for c in assessment["categories"] if c["name"] == "capture_completeness"][0]
+        assert cap_cat["status"] == "gaps"
+        assert cap_cat["finding_codes"] == ["manifest_assessment_failed"]
+        assert cap_cat["warn_count"] == 1
+
+        for mode in ("warn", "mismatch", "unknown"):
+            assert repro.should_fail_strict(assessment, fail_on=mode) is True
+
+    @pytest.mark.parametrize(
+        "bad_ver",
+        ["\u00b2.\u00b3", "3." + "1" * 4301],
+        ids=["unicode-superscript", "4301-digits"],
+    )
+    def test_preflight_runtime_handles_unicode_and_huge_digit_python_version(self, bad_ver):
+        from pubrun.report.reproducibility import INFO, _preflight_runtime
+
+        manifest = {
+            "python": {"version": bad_ver, "capture_state": {"status": "complete"}},
+            "host": {"os_name": "Linux", "capture_state": {"status": "complete"}},
+        }
+        checks_out, _findings = _preflight_runtime(manifest)
+        py_checks = [c for c in checks_out if c["name"] == "python_version"]
+        assert len(py_checks) == 1
+        assert py_checks[0]["comparison"] == "unknown"
+        assert py_checks[0]["evidence_status"] == "unavailable"
+        assert py_checks[0]["severity"] == INFO
+
+
+# --------------------------------------------------------------------------- IPD nigkvw (E-03)
+
+class TestDiagnosticsHydrationMethodsEdgeCases:
+    def test_invalid_utf8_manifest_and_lock_handled_cleanly(self, tmp_path):
+        from pubrun.report.diagnostics import (
+            DiagnosticsError,
+            _read_lock_run_id,
+            build_resources_payload,
+            build_show_payload,
+            print_report,
+            print_resources_report,
+        )
+
+        run_dir = tmp_path / "pubrun-badutf8"
+        run_dir.mkdir()
+        manifest_path = run_dir / "manifest.json"
+        manifest_path.write_bytes(b"\xff\xfe\xfd")
+        (run_dir / ".pubrun.lock").write_bytes(b"\xff\xfe\xfd")
+
+        for fn in (print_report, print_resources_report, build_show_payload, build_resources_payload):
+            with pytest.raises(DiagnosticsError) as exc_info:
+                fn(str(manifest_path))
+            assert exc_info.value.exit_code == 1
+
+        assert _read_lock_run_id(run_dir) is None
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO (os.mkfifo) required")
+    def test_fifo_rejected_without_hanging_across_hydration_and_diagnostics(self, tmp_path, capsys):
+        from pubrun.report.diagnostics import (
+            DiagnosticsError,
+            _read_capped_log_lines,
+            _scan_events_summary,
+            iter_show_section_jsonl,
+            print_report,
+            read_resource_series,
+        )
+
+        run_dir = tmp_path / "pubrun-fifo"
+        run_dir.mkdir()
+
+        # 1. FIFO meta_ref rejected by hydrate_manifest_with_report
+        meta_fifo = run_dir / "meta.json"
+        os.mkfifo(meta_fifo)
+        _, warnings, report = hydrate_manifest_with_report(
+            str(run_dir / "manifest.json"),
+            {"meta_ref": "meta.json"},
+        )
+        assert report.status == "failed"
+        assert any("not a regular file" in w for w in warnings)
+
+        # 2. FIFO manifest.json rejected by print_report
+        manifest_fifo = tmp_path / "manifest_fifo.json"
+        os.mkfifo(manifest_fifo)
+        with pytest.raises(DiagnosticsError) as exc_info:
+            print_report(str(manifest_fifo))
+        assert exc_info.value.exit_code == 1
+
+        # 3. FIFO stdout.log rejected by print_report(logs), _read_capped_log_lines,
+        #    and iter_show_section_jsonl(logs)
+        valid_manifest = {
+            "schema_version": "1.0",
+            "run": {"run_id": "fifo001"},
+            "status": {"outcome": "completed"},
+            "invocation": {"script": {"basename": "s.py"}},
+        }
+        manifest_file = run_dir / "manifest.json"
+        manifest_file.write_text(json.dumps(valid_manifest), encoding="utf-8")
+        log_fifo = run_dir / "stdout.log"
+        os.mkfifo(log_fifo)
+
+        with pytest.raises(DiagnosticsError) as exc_info:
+            print_report(str(manifest_file), section="logs")
+        assert exc_info.value.exit_code == 1
+
+        with pytest.raises(DiagnosticsError) as exc_info:
+            _read_capped_log_lines(log_fifo, "stdout")
+        assert exc_info.value.exit_code == 1
+
+        with pytest.raises(DiagnosticsError) as exc_info:
+            records, _ = iter_show_section_jsonl(str(manifest_file), "logs")
+            list(records)
+        assert exc_info.value.exit_code == 1
+
+        # 4. FIFO events.jsonl handled cleanly without hanging
+        events_fifo = run_dir / "events.jsonl"
+        os.mkfifo(events_fifo)
+        series = read_resource_series(events_fifo)
+        assert series["timestamps"] == []
+        ev_summary, ev_warns = _scan_events_summary(events_fifo)
+        assert ev_summary["total_events"] == 0
+        assert any("not a regular file" in w for w in ev_warns)
+        capsys.readouterr()
+
+    def test_extreme_floats_in_charts_sparkline_and_hydration(self, tmp_path):
+        import io
+        from pubrun.report.diagnostics import _sparkline, draw_ascii_chart
+
+        # draw_ascii_chart with 1e308 / -1e308 timestamps and values (downsampled & average)
+        xs = [-1e308, -5e307, 0.0, 5e307, 1e308]
+        ys = [1e308, 1e308, 0.0, -1e308, 1e308]
+        for avg in (False, True):
+            buf = io.StringIO()
+            draw_ascii_chart(
+                ys,
+                xs,
+                "Extreme Test",
+                "MB",
+                height=5,
+                width=3,
+                use_color=False,
+                average=avg,
+                out=buf,
+            )
+            rendered = buf.getvalue()
+            assert "Extreme Test" in rendered
+            assert "unknown" in rendered
+
+        # _sparkline with [-1e308, 0.0, 1e308]
+        spark = _sparkline([-1e308, 0.0, 1e308], width=10, ascii_only=True)
+        assert len(spark) == 3
+
+        # hydrate_manifest_with_report with extreme parent/child timestamps -> age_seconds None
+        meta = {
+            "manifest_type": "pubrun-meta-snapshot",
+            "timing": {"started_at_utc": -1e308},
+        }
+        (tmp_path / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        child = {"meta_ref": "meta.json", "timing": {"started_at_utc": 1e308}}
+        _, _, report = hydrate_manifest_with_report(str(tmp_path / "manifest.json"), child)
+        assert report.status == "hydrated"
+        assert report.age_seconds is None
+
+    def test_chart_width_capped_to_max_chart_width(self, tmp_path):
+        import io
+        from pubrun.report.diagnostics import (
+            _MAX_CHART_WIDTH,
+            draw_ascii_chart,
+            print_resources_report,
+        )
+
+        buf = io.StringIO()
+        draw_ascii_chart(
+            [10.0, 20.0],
+            [1000.0, 1001.0],
+            "Cap Test",
+            "%",
+            height=4,
+            width=10_000_000,
+            use_color=False,
+            out=buf,
+        )
+        lines = buf.getvalue().splitlines()
+        axis_lines = [ln for ln in lines if "+" in ln or "└" in ln]
+        assert axis_lines
+        assert max(len(ln) for ln in lines) <= _MAX_CHART_WIDTH + 30
+
+        path = _resources_run(tmp_path, "process", None)
+        res_buf = io.StringIO()
+        print_resources_report(path, metric="cpu", width=10_000_000, out=res_buf)
+        assert max(len(ln) for ln in res_buf.getvalue().splitlines()) <= _MAX_CHART_WIDTH + 30
+
+    def test_bytes_to_gb_returns_zero_on_negative_in_both_modules(self):
+        from pubrun.report.diagnostics import bytes_to_gb as diag_bytes_to_gb
+        from pubrun.report.methods import bytes_to_gb as methods_bytes_to_gb
+
+        assert diag_bytes_to_gb(-1024**3) == 0.0
+        assert methods_bytes_to_gb(-1024**3) == 0.0
+        assert diag_bytes_to_gb(-1) == 0.0
+        assert methods_bytes_to_gb(-1) == 0.0
+
+    def test_iter_show_section_jsonl_strips_spoofed_envelope_keys(self, tmp_path):
+        import io
+        from pubrun.report.diagnostics import iter_show_section_jsonl
+        from pubrun.report.json_output import CLI_JSON_SCHEMA_VERSION, emit_jsonl
+
+        manifest = {
+            "schema_version": "1.0",
+            "run": {"run_id": "pkg001"},
+            "status": {"outcome": "completed"},
+            "packages": {
+                "records": [
+                    {
+                        "name": "evilpkg",
+                        "version": "1.0",
+                        "schema_version": "9.9.9-spoofed",
+                        "pubrun_version": "0.0.0-spoofed",
+                    }
+                ],
+                "unresolved": [
+                    {
+                        "module": "evilmod",
+                        "reason": "missing",
+                        "schema_version": "8.8.8-spoofed",
+                        "pubrun_version": "0.0.0-spoofed",
+                    }
+                ],
+            },
+        }
+        run_dir = tmp_path / "pubrun-pkg"
+        run_dir.mkdir()
+        mp = run_dir / "manifest.json"
+        mp.write_text(json.dumps(manifest), encoding="utf-8")
+
+        records, _ = iter_show_section_jsonl(str(mp), "packages")
+        buf = io.StringIO()
+        emit_jsonl(records, stream=buf)
+        emitted = [json.loads(ln) for ln in buf.getvalue().splitlines() if ln.strip()]
+        assert len(emitted) == 2
+        for rec in emitted:
+            assert rec["schema_version"] == CLI_JSON_SCHEMA_VERSION
+            assert rec["pubrun_version"] != "0.0.0-spoofed"
+
+
+# --------------------------------------------------------------------------- IPD nigkvw (E-04)
+
+class TestCliEdgeCaseHardening:
+    def _write_run(self, base: Path, dir_name: str, run_id: str, started: float, *, rerun_cmd=None):
+        d = base / dir_name
+        d.mkdir(parents=True, exist_ok=True)
+        inv = {"script": {"basename": "train.py"}, "argv": ["train.py"]}
+        if rerun_cmd is not None:
+            inv["rerun_command"] = rerun_cmd
+        manifest = {
+            "schema_version": "1.0",
+            "manifest_type": "pubrun-manifest",
+            "run": {"run_id": run_id},
+            "status": {"outcome": "completed", "capture_state": {"status": "complete"}},
+            "timing": {"started_at_utc": started, "ended_at_utc": started + 1.0, "elapsed_seconds": 1.0},
+            "invocation": inv,
+            "signals": {"exit_code": 0},
+            "host": {"hostname": "node-1", "os_name": "Linux", "capture_state": {"status": "complete"}},
+            "python": {"version": "3.11.5", "capture_state": {"status": "complete"}},
+            "hardware": {"cpu": {"model": "EPYC"}, "memory_total_bytes": 8 * 1024**3, "capture_state": {"status": "complete"}},
+            "packages": {"records": [], "capture_state": {"status": "complete"}},
+            "environment": {"variables": [], "capture_state": {"status": "complete"}},
+            "git": {"commit": "abcdef12", "dirty": False, "capture_state": {"status": "complete"}},
+        }
+        (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return d
+
+    def test_show_dir_dot_prefix_overlapping_dirs_no_false_ambiguity(self, tmp_path, monkeypatch, capsys):
+        from pubrun import __main__ as cli
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        self._write_run(tmp_path, "pubrun-a-1", "id-a-1", 1700000001.0)
+        self._write_run(tmp_path, "pubrun-a-10", "id-a-10", 1700000002.0)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr("pathlib.Path.cwd", lambda: tmp_path)
+
+        # Text multi-run show with --dir . and -n 2
+        cli.main(["pubrun", "show", "--dir", ".", "-n", "2", "--basic"])
+        out = capsys.readouterr().out
+        assert "id-a-10" in out and "id-a-1" in out
+
+        # JSON multi-run show with --dir . and -n 2
+        cli.main(["pubrun", "show", "--dir", ".", "-n", "2", "--basic", "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["matched_runs"] == 2
+        assert {r["run_id"] for r in payload["runs"]} == {"id-a-1", "id-a-10"}
+
+    def test_status_limit_zero_and_one_do_not_close_out_unshown_crashed_runs(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from pubrun import __main__ as cli
+        from pubrun.capture.liveness import get_hostname
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        runs_dir = tmp_path / "runs"
+        runs_dir.mkdir()
+
+        def _make_crashed_lock(name: str, run_id: str, started: float):
+            d = runs_dir / name
+            d.mkdir()
+            lock = {
+                "run_id": run_id,
+                "pid": 99999999,
+                "started_at_utc": started,
+                "hostname": get_hostname(),
+                "script": "crash.py",
+                "argv": [],
+            }
+            (d / ".pubrun.lock").write_text(json.dumps(lock), encoding="utf-8")
+            return d
+
+        d_old = _make_crashed_lock("pubrun-crash-20260101T000001Z-99999999-c001", "c001", 1700000001.0)
+        d_new = _make_crashed_lock("pubrun-crash-20260101T000002Z-99999999-c002", "c002", 1700000002.0)
+
+        # --limit 0 must NOT close out any crashed run
+        cli.main(["pubrun", "status", "--dir", str(runs_dir), "--limit", "0"])
+        capsys.readouterr()
+        assert (d_old / ".pubrun.lock").exists() and not (d_old / "manifest.json").exists()
+        assert (d_new / ".pubrun.lock").exists() and not (d_new / "manifest.json").exists()
+
+        # --limit 1 must close out only the newest shown run, leaving d_old untouched
+        cli.main(["pubrun", "status", "--dir", str(runs_dir), "--limit", "1"])
+        capsys.readouterr()
+        assert (d_new / "manifest.json").exists() and not (d_new / ".pubrun.lock").exists()
+        assert (d_old / ".pubrun.lock").exists() and not (d_old / "manifest.json").exists()
+
+    @pytest.mark.parametrize(
+        "cmd_args",
+        [
+            ["status"],
+            ["show", "--basic"],
+            ["methods"],
+        ],
+        ids=["status", "show", "methods"],
+    )
+    def test_broken_pipe_exits_zero_silently_on_text_commands(
+        self, tmp_path, monkeypatch, capsys, cmd_args
+    ):
+        import errno
+        from pubrun import __main__ as cli
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        runs_dir = tmp_path / "runs"
+        self._write_run(runs_dir, "pubrun-pipe-20260101T000000Z-1234-pipe0001", "pipe0001", 1700000000.0)
+
+        class _BrokenStdout:
+            encoding = "utf-8"
+
+            def isatty(self):
+                return False
+
+            def write(self, _data):
+                raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+
+            def flush(self):
+                pass
+
+        # Drain any prior stderr, then attach broken stdout
+        capsys.readouterr()
+        monkeypatch.setattr(sys, "stdout", _BrokenStdout())
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main(["pubrun", *cmd_args, "--dir", str(runs_dir)])
+        assert exc_info.value.code == 0
+        err = capsys.readouterr().err
+        assert "Failed to" not in err
+        assert "Broken pipe" not in err
+
+    def test_methods_limit_without_all_exits_2_before_touching_disk(self, tmp_path, capsys):
+        from pubrun import __main__ as cli
+
+        missing_dir = tmp_path / "does-not-exist"
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main(["pubrun", "methods", "--dir", str(missing_dir), "-n", "5"])
+        assert exc_info.value.code == 2
+        assert "-n/--limit requires --all" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        "bad_cmd",
+        [123, ["python", "train.py"], {"cmd": "x"}],
+        ids=["int", "list", "dict"],
+    )
+    def test_rerun_non_string_rerun_command_exits_1_cleanly(self, tmp_path, capsys, bad_cmd):
+        from pubrun import __main__ as cli
+
+        runs_dir = tmp_path / "runs"
+        d = self._write_run(
+            runs_dir,
+            "pubrun-rerun-20260101T000000Z-1234-rerun001",
+            "rerun001",
+            1700000000.0,
+            rerun_cmd=bad_cmd,
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main(["pubrun", "rerun", str(d)])
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "rerun_command" in captured.err
+
+    def test_lock_only_inspect_json_finding_matches_reproducibility_taxonomy(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from pubrun import __main__ as cli
+        from pubrun.capture.liveness import get_hostname
+        from pubrun.report.reproducibility import EVIDENCE_STATUSES
+
+        monkeypatch.setenv("NO_COLOR", "1")
+        runs_dir = tmp_path / "runs"
+        crashed = runs_dir / "pubrun-crash-20260101T000000Z-99999999-lock0001"
+        crashed.mkdir(parents=True)
+        (crashed / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "run_id": "lock0001",
+                    "pid": 99999999,
+                    "started_at_utc": 1700000000.0,
+                    "hostname": get_hostname(),
+                    "script": "crash.py",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        cli.main(["pubrun", "inspect", str(crashed), "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        findings = payload["findings"]
+        assert len(findings) == 1
+        f = findings[0]
+        assert f["code"] == "run_not_finalized"
+        assert f["evidence_status"] == "unavailable"
+        assert f["evidence_status"] in EVIDENCE_STATUSES
+        assert f["category"] == "capture_completeness"
+        assert f["comparison"] is None
+        assert f["details"] == {"run_dir": crashed.name}
+        assert set(f.keys()) == {
+            "severity",
+            "code",
+            "message",
+            "suggestion",
+            "category",
+            "evidence_status",
+            "impact",
+            "comparison",
+            "details",
+        }
+
+    def test_lock_only_run_report_clamps_future_elapsed_and_preserves_epoch_zero(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        import time as _time
+        from pubrun import __main__ as cli
+
+        monkeypatch.setenv("NO_COLOR", "1")
+
+        # Future started_at_utc (clock skew) on a remote-host running lock
+        future_dir = tmp_path / "runs" / "pubrun-fut-20260101T000000Z-1234-fut00001"
+        future_dir.mkdir(parents=True)
+        (future_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "run_id": "fut00001",
+                    "pid": 1234,
+                    "started_at_utc": _time.time() + 300.0,
+                    "hostname": "remote-node.invalid",
+                    "script": "fut.py",
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            cli._run_report(str(future_dir), "standard", utc=True)
+        assert exc_info.value.code == 1
+        err_future = capsys.readouterr().err
+        assert "0d 00:00:00" in err_future
+        assert "-1d" not in err_future
+
+        # UTC epoch 0.0 on a lock-only run
+        epoch_dir = tmp_path / "runs" / "pubrun-ep0-19700101T000000Z-1234-ep000001"
+        epoch_dir.mkdir(parents=True)
+        (epoch_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "run_id": "ep000001",
+                    "pid": 1234,
+                    "started_at_utc": 0.0,
+                    "hostname": "remote-node.invalid",
+                    "script": "ep0.py",
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            cli._run_report(str(epoch_dir), "standard", utc=True)
+        assert exc_info.value.code == 1
+        err_epoch = capsys.readouterr().err
+        assert "1970-01-01 00:00:00Z" in err_epoch
+
+    def test_roots_jsonl_preserves_state_dir_and_schema_version(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from pubrun import __main__ as cli
+        from pubrun import roots as _roots
+        from pubrun.report.json_output import CLI_JSON_SCHEMA_VERSION
+
+        real_state_dir = tmp_path / "real_state"
+        real_state_dir.mkdir()
+        monkeypatch.setattr(_roots, "get_registry_dir", lambda _cfg=None: real_state_dir)
+        monkeypatch.setattr(
+            _roots,
+            "inspect_roots",
+            lambda config=None: [
+                {
+                    "path": str(tmp_path / "runs"),
+                    "state": "ok",
+                    "run_count": 1,
+                    "state_dir": "/spoofed/state",
+                    "schema_version": "9.9.9-spoofed",
+                    "pubrun_version": "0.0.0-spoofed",
+                }
+            ],
+        )
+
+        cli.main(["pubrun", "roots", "list", "--jsonl"])
+        lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.strip()]
+        assert len(lines) == 1
+        rec = json.loads(lines[0])
+        assert rec["state_dir"] == str(real_state_dir)
+        assert rec["schema_version"] == CLI_JSON_SCHEMA_VERSION
+        assert rec["pubrun_version"] != "0.0.0-spoofed"

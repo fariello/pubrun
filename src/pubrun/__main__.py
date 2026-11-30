@@ -8,6 +8,7 @@ import re
 import json
 import math
 import shutil
+import stat
 import time
 import tempfile
 import subprocess
@@ -214,6 +215,19 @@ class RunInProgressOrCrashedError(Exception):
             self.run_info = None
 
 
+def _resolve_manifest_from_run_dir(run_dir_path: Path) -> str:
+    """Resolve ``manifest.json`` or ``.pubrun.lock`` directly from an already-scanned run directory."""
+    manifest_path = run_dir_path / "manifest.json"
+    if manifest_path.exists():
+        return str(manifest_path)
+    lock_path = run_dir_path / ".pubrun.lock"
+    if lock_path.exists():
+        raise RunInProgressOrCrashedError(run_dir_path)
+    raise FileNotFoundError(
+        f"Run directory '{run_dir_path}' does not exist or does not contain a manifest.json."
+    )
+
+
 def _get_manifest_path(
     run_dir: str,
     filter_str: Optional[str] = None,
@@ -333,6 +347,11 @@ def _run_methods(
     representative paragraph plus a variance note (IPD 20260706-methods-multi-run).
     """
     out_fmt = _resolve_json_mode(as_json, as_jsonl)
+    if limit is not None and not aggregate:
+        _print_error(
+            f"-n/--limit requires --all (for example: pubrun methods --all -n {limit})."
+        )
+        sys.exit(2)
     resolved_format = _resolve_methods_format(format_type)
     if aggregate:
         _run_methods_aggregate(
@@ -399,6 +418,13 @@ def _run_methods(
         sys.exit(1)
     except FileNotFoundError as e:
         _print_error(str(e))
+        sys.exit(1)
+    except OSError as e:
+        from pubrun.report.json_output import _is_broken_pipe_error
+
+        if _is_broken_pipe_error(e):
+            raise
+        _print_error(f"Failed to generate methods section: {e}")
         sys.exit(1)
     except Exception as e:
         _print_error(f"Failed to generate methods section: {e}")
@@ -666,17 +692,13 @@ def _run_rerun(
         inv = manifest.get("invocation", {}) if isinstance(manifest, dict) else {}
         rerun_cmd = inv.get("rerun_command") if isinstance(inv, dict) else None
 
-        if not preflight:
-            if rerun_cmd:
-                print(_format_rerun_cmd_for_platform(rerun_cmd))
-            else:
-                _print_error("Target manifest does not contain a valid 'rerun_command' payload.")
-                sys.exit(1)
-            return
-
         if not isinstance(rerun_cmd, str) or not rerun_cmd:
             _print_error("Target manifest does not contain a valid 'rerun_command' payload.")
             sys.exit(1)
+
+        if not preflight:
+            print(_format_rerun_cmd_for_platform(rerun_cmd))
+            return
 
         rerun_cmd = _format_rerun_cmd_for_platform(rerun_cmd)
 
@@ -881,6 +903,13 @@ def _run_rerun(
         if strict_enabled:
             sys.exit(1)
         print(rerun_cmd)
+    except OSError as e:
+        from pubrun.report.json_output import _is_broken_pipe_error
+
+        if _is_broken_pipe_error(e):
+            raise
+        _print_error(f"Failed to fetch rerun command: {e}")
+        sys.exit(1)
     except Exception as e:
         _print_error(f"Failed to fetch rerun command: {e}")
         sys.exit(1)
@@ -1171,6 +1200,13 @@ def _run_diff(
         status = e.run_info.status if e.run_info else "crashed/running"
         _print_error(f"Run '{e.run_dir.name}' is currently {status} and does not have a manifest.json.")
         sys.exit(1)
+    except OSError as e:
+        from pubrun.report.json_output import _is_broken_pipe_error
+
+        if _is_broken_pipe_error(e):
+            raise
+        _print_error(f"Failed to generate diff report: {e}")
+        sys.exit(1)
     except Exception as e:
         _print_error(f"Failed to generate diff report: {e}")
         sys.exit(1)
@@ -1247,6 +1283,13 @@ def _run_resources(
     except DiagnosticsError as e:
         _print_error(e.message)
         sys.exit(e.exit_code)
+    except OSError as e:
+        from pubrun.report.json_output import _is_broken_pipe_error
+
+        if _is_broken_pipe_error(e):
+            raise
+        _print_error(f"Failed to generate resources report: {e}")
+        sys.exit(1)
     except Exception as e:
         _print_error(f"Failed to generate resources report: {e}")
         sys.exit(1)
@@ -1491,6 +1534,8 @@ def _run_report(
     runs: Optional[List[Any]] = None,
     as_json: bool = False,
     as_jsonl: bool = False,
+    *,
+    resolved_run_dir: Optional[Path] = None,
 ) -> None:
     """Print a diagnostic report or structured JSON/JSONL for a recorded run."""
     out_fmt = _resolve_json_mode(as_json, as_jsonl)
@@ -1512,7 +1557,11 @@ def _run_report(
             )
 
         try:
-            manifest_path = _get_manifest_path(run_dir, output_dir=output_dir, runs=runs)
+            manifest_path = (
+                _resolve_manifest_from_run_dir(resolved_run_dir)
+                if resolved_run_dir is not None
+                else _get_manifest_path(run_dir, output_dir=output_dir, runs=runs)
+            )
             if out_fmt in ("json", "jsonl"):
                 from pubrun.report.json_output import emit_json, emit_jsonl
 
@@ -1567,19 +1616,35 @@ def _run_report(
                         emit_jsonl(records)
                     return
 
+                from pubrun.report.json_output import _is_broken_pipe_error
+
                 run_dir_path = e.run_dir
                 stdout_path = run_dir_path / "stdout.log"
                 stderr_path = run_dir_path / "stderr.log"
                 if stdout_path.exists():
                     try:
-                        with open(stdout_path, "r", encoding="utf-8", errors="replace") as sf:
-                            shutil.copyfileobj(sf, sys.stdout, length=65536)
+                        if not stat.S_ISREG(stdout_path.stat().st_mode):
+                            _print_error(f"Failed to read stdout log: '{stdout_path}' is not a regular file.")
+                        else:
+                            with open(stdout_path, "r", encoding="utf-8", errors="replace") as sf:
+                                shutil.copyfileobj(sf, sys.stdout, length=65536)
+                    except OSError as le:
+                        if _is_broken_pipe_error(le):
+                            raise
+                        _print_error(f"Failed to read stdout log: {le}")
                     except Exception as le:
                         _print_error(f"Failed to read stdout log: {le}")
                 if stderr_path.exists():
                     try:
-                        with open(stderr_path, "r", encoding="utf-8", errors="replace") as se:
-                            shutil.copyfileobj(se, sys.stdout, length=65536)
+                        if not stat.S_ISREG(stderr_path.stat().st_mode):
+                            _print_error(f"Failed to read stderr log: '{stderr_path}' is not a regular file.")
+                        else:
+                            with open(stderr_path, "r", encoding="utf-8", errors="replace") as se:
+                                shutil.copyfileobj(se, sys.stdout, length=65536)
+                    except OSError as le:
+                        if _is_broken_pipe_error(le):
+                            raise
+                        _print_error(f"Failed to read stderr log: {le}")
                     except Exception as le:
                         _print_error(f"Failed to read stderr log: {le}")
                 return
@@ -1631,7 +1696,7 @@ def _run_report(
                 print(f"  - Arguments: {run_info.args}", file=sys.stderr)
 
             started_str = "-"
-            if run_info.started_at_utc:
+            if run_info.started_at_utc is not None:
                 try:
                     if utc:
                         dt = datetime.fromtimestamp(run_info.started_at_utc, tz=timezone.utc)
@@ -1640,7 +1705,7 @@ def _run_report(
                         dt = datetime.fromtimestamp(run_info.started_at_utc)
                         started_date_str = dt.strftime("%Y-%m-%d %H:%M:%S")
 
-                    elapsed = time.time() - run_info.started_at_utc
+                    elapsed = max(0.0, time.time() - run_info.started_at_utc)
                     days = int(elapsed // 86400)
                     rem = elapsed % 86400
                     hours = int(rem // 3600)
@@ -1686,10 +1751,14 @@ def _run_report(
         stderr_path = run_dir_path / "stderr.log"
         stdout_path = run_dir_path / "stdout.log"
         try:
-            if stderr_path.exists() and stderr_path.stat().st_size > 0:
-                log_file = stderr_path
-            elif stdout_path.exists() and stdout_path.stat().st_size > 0:
-                log_file = stdout_path
+            if stderr_path.exists():
+                st = stderr_path.stat()
+                if stat.S_ISREG(st.st_mode) and st.st_size > 0:
+                    log_file = stderr_path
+            if log_file is None and stdout_path.exists():
+                st = stdout_path.stat()
+                if stat.S_ISREG(st.st_mode) and st.st_size > 0:
+                    log_file = stdout_path
         except OSError:
             log_file = None
 
@@ -1752,6 +1821,14 @@ def _run_report(
         _print_error(e.message)
         sys.exit(e.exit_code)
 
+    except OSError as e:
+        from pubrun.report.json_output import _is_broken_pipe_error
+
+        if _is_broken_pipe_error(e):
+            raise
+        _print_error(f"Failed to generate diagnostic report: {e}")
+        sys.exit(1)
+
     except Exception as e:
         _print_error(f"Failed to generate diagnostic report: {e}")
         sys.exit(1)
@@ -1788,11 +1865,7 @@ def _run_report_multi(
     try:
         for r in matched:
             try:
-                manifest_path = _get_manifest_path(
-                    str(r.run_dir),
-                    output_dir=output_dir,
-                    runs=runs,
-                )
+                manifest_path = _resolve_manifest_from_run_dir(r.run_dir)
             except RunInProgressOrCrashedError as e:
                 if section == "logs":
                     lock_run_id = e.run_info.run_id if e.run_info else None
@@ -1858,6 +1931,13 @@ def _run_report_multi(
         sys.exit(1)
     except SystemExit:
         raise
+    except OSError as e:
+        from pubrun.report.json_output import _is_broken_pipe_error
+
+        if _is_broken_pipe_error(e):
+            raise
+        _print_error(f"Failed to generate diagnostic report: {e}")
+        sys.exit(1)
     except Exception as e:
         _print_error(f"Failed to generate diagnostic report: {e}")
         sys.exit(1)
@@ -2167,14 +2247,17 @@ def _run_inspect(
             "findings": [
                 {
                     "severity": "warn",
-                    "impact": "material",
                     "code": "run_not_finalized",
-                    "evidence_status": "missing",
                     "message": (
                         f"Run '{crashed_run_dir.name}' did not finalize (no manifest.json); "
                         "only lock, log, and event crash diagnostics are available."
                     ),
                     "suggestion": default_next,
+                    "category": "capture_completeness",
+                    "evidence_status": "unavailable",
+                    "impact": "material",
+                    "comparison": None,
+                    "details": {"run_dir": crashed_run_dir.name},
                 }
             ],
             "parent_metadata": None,
@@ -3255,7 +3338,19 @@ def _run_roots(
                     }
                 )
             else:
-                emit_jsonl([{"state_dir": str(reg_dir), **entry} for entry in entries])
+                emit_jsonl(
+                    [
+                        {
+                            **{
+                                k: v
+                                for k, v in entry.items()
+                                if k not in ("schema_version", "pubrun_version")
+                            },
+                            "state_dir": str(reg_dir),
+                        }
+                        for entry in entries
+                    ]
+                )
         else:
             print(render_roots_table(entries))
         return
@@ -3502,7 +3597,7 @@ def _run_status_cross_root(
                     try:
                         if can_safely_auto_close_crashed_run(r.run_dir, r.lock_data):
                             close_out_crashed_run(r.run_dir, r.lock_data)
-                    except OSError:
+                    except (OSError, UnicodeDecodeError, ValueError):
                         pass
 
     if out_fmt in ("json", "jsonl"):
@@ -3705,10 +3800,12 @@ def _run_status(
             run_info = RunInfo(run_info.run_dir, keep_manifest=False)
             for warn_msg in rec_summary.warnings:
                 _print_warn(warn_msg)
-        elif run_info.status == "crashed" and can_safely_auto_close_crashed_run(
-            run_info.run_dir, run_info.lock_data
-        ):
-            close_out_crashed_run(run_info.run_dir, run_info.lock_data)
+        elif run_info.status == "crashed":
+            try:
+                if can_safely_auto_close_crashed_run(run_info.run_dir, run_info.lock_data):
+                    close_out_crashed_run(run_info.run_dir, run_info.lock_data)
+            except (OSError, UnicodeDecodeError, ValueError):
+                pass
 
         if out_fmt in ("json", "jsonl"):
             from pubrun.report.json_output import emit_json, emit_jsonl
@@ -3769,6 +3866,11 @@ def _run_status(
                         return
             except SystemExit:
                 raise
+            except OSError as exc:
+                from pubrun.report.json_output import _is_broken_pipe_error
+
+                if _is_broken_pipe_error(exc):
+                    raise
             except Exception:
                 pass
 
@@ -3810,19 +3912,22 @@ def _run_status(
             _print_error(str(e))
             sys.exit(1)
 
-        # Auto-close crashed runs before building rollups so dead tasks count as crashed
-        # (never mutate manifest.json during --reconcile).
-        if not reconcile:
-            for r in matched:
-                if r.status == "crashed" and can_safely_auto_close_crashed_run(
-                    r.run_dir, r.lock_data
-                ):
-                    close_out_crashed_run(r.run_dir, r.lock_data)
+        def _auto_close_crashed_runs(target_runs: List[Any]) -> None:
+            if reconcile:
+                return
+            for r in target_runs:
+                if r.status == "crashed":
+                    try:
+                        if can_safely_auto_close_crashed_run(r.run_dir, r.lock_data):
+                            close_out_crashed_run(r.run_dir, r.lock_data)
+                    except (OSError, UnicodeDecodeError, ValueError):
+                        pass
 
         if job_id is not None:
             ordered_tasks = sort_job_tasks(matched)
             if limit is not None:
                 ordered_tasks = [] if limit == 0 else ordered_tasks[:limit]
+            _auto_close_crashed_runs(ordered_tasks)
             if out_fmt in ("json", "jsonl"):
                 from pubrun.report.json_output import emit_json, emit_jsonl
 
@@ -3855,18 +3960,19 @@ def _run_status(
             grouped_items = group_array_runs(matched, mode=eff_group_mode)
             if limit is not None:
                 grouped_items = [] if limit == 0 else grouped_items[:limit]
+            selected_runs: List[Any] = []
+            array_groups_json: List[Dict[str, Any]] = []
+            for item in grouped_items:
+                if isinstance(item, ArrayGroup):
+                    array_groups_json.append(item.to_json_dict())
+                    selected_runs.extend(item.runs)
+                else:
+                    selected_runs.append(item)
+            _auto_close_crashed_runs(selected_runs)
             if out_fmt in ("json", "jsonl"):
                 from pubrun.report.json_output import emit_json, emit_jsonl
 
                 index_map = {id(r): i for i, r in enumerate(all_runs, 1)}
-                selected_runs: List[Any] = []
-                array_groups_json: List[Dict[str, Any]] = []
-                for item in grouped_items:
-                    if isinstance(item, ArrayGroup):
-                        array_groups_json.append(item.to_json_dict())
-                        selected_runs.extend(item.runs)
-                    else:
-                        selected_runs.append(item)
                 if out_fmt == "json":
                     payload = {
                         "total_runs": len(all_runs),
@@ -3897,6 +4003,7 @@ def _run_status(
             return
 
         runs = ([] if limit == 0 else matched[:limit]) if limit is not None else matched
+        _auto_close_crashed_runs(runs)
         if out_fmt in ("json", "jsonl"):
             from pubrun.report.json_output import emit_json, emit_jsonl
 
@@ -4878,6 +4985,22 @@ def main(argv: Optional[List[str]] = None) -> None:
     Args:
         argv: Full argument vector including the program name (defaults to ``sys.argv``).
     """
+    try:
+        _main_impl(argv)
+    except OSError as exc:
+        from pubrun.report.json_output import (
+            _is_broken_pipe_error,
+            _neutralize_broken_stdout,
+        )
+
+        if _is_broken_pipe_error(exc):
+            _neutralize_broken_stdout(sys.stdout)
+            sys.exit(0)
+        raise
+
+
+def _main_impl(argv: Optional[List[str]] = None) -> None:
+    """Internal implementation of the ``pubrun`` CLI entrypoint."""
     argv = list(sys.argv if argv is None else argv)
     raw_stem = Path(argv[0].replace("\\", "/")).stem.lower() if argv and argv[0] else "pubrun"
     prog_name = "pbr" if raw_stem == "pbr" else "pubrun"
@@ -5813,6 +5936,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                         utc=getattr(args, "utc", False),
                         output_dir=out_dir,
                         runs=all_runs,
+                        resolved_run_dir=r.run_dir,
                     )
             elif not is_multi_run:
                 _run_report(
@@ -5824,6 +5948,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     runs=all_runs,
                     as_json=show_as_json,
                     as_jsonl=show_as_jsonl,
+                    resolved_run_dir=matched[0].run_dir,
                 )
             else:
                 _run_report_multi(
@@ -6265,6 +6390,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                 print("  1. Add 'import pubrun' at the top of your Python script.")
                 print(f"  2. Run your script, then inspect results with '{prog_name} status' or '{prog_name} show'.")
                 print(f"  3. Optional: run '{prog_name} init' to create a .pubrun.toml configuration file.")
+        except OSError as exc:
+            from pubrun.report.json_output import _is_broken_pipe_error
+
+            if _is_broken_pipe_error(exc):
+                raise
         except Exception:
             pass
 

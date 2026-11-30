@@ -216,7 +216,7 @@ def _format_file_provenance_note(
 def bytes_to_gb(bytes_val: Any) -> float:
     if isinstance(bytes_val, bool) or not isinstance(bytes_val, (int, float)):
         return 0.0
-    if not math.isfinite(bytes_val) or not bytes_val:
+    if not math.isfinite(bytes_val) or bytes_val <= 0:
         return 0.0
     return round(float(bytes_val) / (1024 ** 3), 1)
 

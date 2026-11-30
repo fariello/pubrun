@@ -87,7 +87,7 @@ Commands that scan or select runs share a common set of run-filter flags:
 | `--exit-code CODE` | Include only runs whose exit code equals the integer `CODE`. |
 | `-n N`, `--limit N` | Limit selection to the `N` most recent matching runs. |
 
-`-n`/`--limit` is accepted only by `bundle` (with `--all`), `clean`, `combined`, `methods`, `show`/`report`, and `status`.
+`-n`/`--limit` is accepted only by `bundle` (with `--all`), `clean`, `combined`, `methods` (with `--all`), `show`/`report`, and `status`.
 It is not accepted by `inspect`, `diff`, `rerun`, or `res`/`cpu`/`mem`.
 
 ---
@@ -752,13 +752,13 @@ pubrun methods [RUN_DIR] [--dir PATH] [--format markdown|latex] [--all] [--json 
 - Pass `--dir PATH` to scan a non-default output directory (defaults to configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`).
 - When `--format` is omitted, `pubrun methods` uses `[methods].format` from resolved configuration (defaulting to `markdown`). Decorative banners are printed to `stderr` so `stdout` stays pipe-clean Markdown or LaTeX.
 - Pass `--json` to emit one versioned strict JSON object on `stdout`, or `--jsonl` to emit the same payload as a single compact JSONL record on `stdout` (cannot be combined; exits `2`). Structured output suppresses decorative banners on `stdout` and includes the top-level keys `schema_version`, `pubrun_version`, `mode` (`"single"` or `"aggregate"`), `format`, `run_count`, `skipped_count`, `runs`, `text`, `variance`, `failed_sections`, and `warnings`. Hydration warnings and `--all` skip or large-set notes are routed to `stderr`.
-- If `RUN_DIR` is omitted, automatically uses the **most recent** run in the output directory (the default, single-run behavior). Run filters (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`) still select the most-recent *matching* run.
+- If `RUN_DIR` is omitted, automatically uses the **most recent** run in the output directory (the default, single-run behavior). Run filters (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`) still select the most-recent *matching* run; `-n`/`--limit` requires `--all` (exits `2` without `--all`).
 - If the manifest references a `meta_ref`, the parent context is hydrated before generating the output.
 - When a run (or aggregated `--all` set) records tracked `data_files`, `methods` adds a concise file-provenance evidence breakdown that distinguishes independently verified full-file content digests from bounded sampled digests (`sampled_3x1mib_v1`) and directory fingerprints (`dir_fingerprint_v1`), caller-asserted digests, path or stat-only identifications, over-budget skips, pending outputs, and changed or failed hashes. When no `data_files` are recorded, the output is unchanged.
 
 **Aggregating many runs (`--all`):** for a study run many times (sweeps, seeds, folds), `pubrun methods --all` aggregates the whole matching set into **one** representative paragraph plus a variance note listing only the fields that differ across runs (OS, CPU, RAM, Python, git commit, pubrun version, packages). If the runs are environment-homogeneous, the output reads like the single-run paragraph with "across N runs" added.
 
-- Bound/curate the set with the shared run filters: `-n N` (most-recent N), `-f`/`-F` (include/exclude by script/args/**run-id**), `-s`/`-S` (by status). A differing git commit across the set is *disclosed as variance*, never an error.
+- Bound/curate the set with the shared run filters: `-n N` (most-recent N; requires `--all`), `-f`/`-F` (include/exclude by script/args/**run-id**), `-s`/`-S` (by status). A differing git commit across the set is *disclosed as variance*, never an error.
 - When more than 25 runs are aggregated (the built-in threshold) or when at least one matching run had an unreadable or missing manifest and was skipped, `pubrun methods --all` prints a note to stderr, **clearly marked as not part of the methods section** (so it cannot be pasted into a paper). This note respects `NO_COLOR`.
 - **Note the difference from `show`:** bare `pubrun show` (no run dir, filter, or `-n`) reports only the single most recent run, and `pubrun show` with run filters or `-n` prints a *separate report per matching run*; `pubrun methods` stays single-run unless you pass `--all`, and then produces *one aggregated paragraph*. This is deliberate: a methods section is a single publication artifact, so aggregation is opt-in.
 

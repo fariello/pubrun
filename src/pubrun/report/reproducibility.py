@@ -98,7 +98,7 @@ _GIT_ENV_STRIP_KEYS: Tuple[str, ...] = (
     "GIT_COMMON_DIR",
     "GIT_INDEX_FILE",
 )
-_PY_VERSION_RE = re.compile(r"^\s*(\d+)\.(\d+)(?:\.(\d+))?")
+_PY_VERSION_RE = re.compile(r"^\s*(\d+)\.(\d+)(?:\.(\d+))?", re.ASCII)
 
 NON_GUARANTEE_DISCLAIMER: str = (
     "Recorded provenance and an absence of findings support reproduction analysis, "
@@ -1417,20 +1417,34 @@ def _assess_capture_completeness(
     # 2. Recorded config notices (preserves checks.py).
     cfg = manifest.get("config")
     if isinstance(cfg, dict):
-        for notice in cfg.get("notices", []) or []:
-            if not isinstance(notice, dict):
-                continue
-            findings.append(
-                _make_finding(
-                    WARN,
-                    notice.get("code", "config_notice"),
-                    notice.get("message", "a config setting was ignored or deprecated."),
-                    "Update your pubrun configuration; see docs/configuration.md.",
-                    category="capture_completeness",
-                    evidence_status="observed",
-                    impact="informational",
+        notices = cfg.get("notices")
+        if isinstance(notices, list):
+            for notice in notices:
+                if not isinstance(notice, dict):
+                    continue
+                raw_code = notice.get("code")
+                notice_code = (
+                    raw_code.strip()
+                    if isinstance(raw_code, str) and raw_code.strip()
+                    else "config_notice"
                 )
-            )
+                raw_msg = notice.get("message")
+                notice_msg = (
+                    raw_msg.strip()
+                    if isinstance(raw_msg, str) and raw_msg.strip()
+                    else "a config setting was ignored or deprecated."
+                )
+                findings.append(
+                    _make_finding(
+                        WARN,
+                        notice_code,
+                        notice_msg,
+                        "Update your pubrun configuration; see docs/configuration.md.",
+                        category="capture_completeness",
+                        evidence_status="observed",
+                        impact="informational",
+                    )
+                )
 
     # 3. Recorded network-filesystem signals (preserves checks.py).
     fs_data = manifest.get("filesystem")
@@ -2172,7 +2186,8 @@ def _finding_action_priority(finding: Dict[str, Any]) -> Tuple[int, int, str]:
     ev = finding.get("evidence_status", "")
     impact = finding.get("impact", "informational")
     comparison = finding.get("comparison")
-    code = finding.get("code", "")
+    raw_code = finding.get("code", "")
+    code = raw_code if isinstance(raw_code, str) else ""
     category = finding.get("category", "")
 
     try:
@@ -2418,7 +2433,17 @@ def _preflight_runtime(
     else:
         raw_ver = python_dict.get("version")
         ver_match = _PY_VERSION_RE.match(raw_ver) if isinstance(raw_ver, str) else None
-        if ver_match is None:
+        parsed_ver: Optional[Tuple[int, int, Optional[int]]] = None
+        if ver_match is not None:
+            try:
+                parsed_ver = (
+                    int(ver_match.group(1)),
+                    int(ver_match.group(2)),
+                    int(ver_match.group(3)) if ver_match.group(3) is not None else None,
+                )
+            except ValueError:
+                parsed_ver = None
+        if parsed_ver is None:
             checks.append(
                 _make_preflight_check(
                     "python_version",
@@ -2432,9 +2457,7 @@ def _preflight_runtime(
                 )
             )
         else:
-            rec_major = int(ver_match.group(1))
-            rec_minor = int(ver_match.group(2))
-            rec_patch = int(ver_match.group(3)) if ver_match.group(3) is not None else None
+            rec_major, rec_minor, rec_patch = parsed_ver
             rec_ver_str = (
                 f"{rec_major}.{rec_minor}.{rec_patch}"
                 if rec_patch is not None
@@ -4978,16 +5001,31 @@ def assess_manifest_reproducibility(
                 "checks": [],
             },
         }
-    except Exception:
+    except Exception as exc:
+        fallback_finding = _make_finding(
+            WARN,
+            "manifest_assessment_failed",
+            f"Manifest reproducibility assessment failed unexpectedly ({type(exc).__name__}).",
+            "Validate that manifest.json is a well-formed pubrun manifest object.",
+            category="capture_completeness",
+            evidence_status="unavailable",
+            impact="material",
+            comparison=None,
+            details={"error_type": type(exc).__name__},
+        )
         fallback_categories = [
             {
                 "name": name,
                 "label": CATEGORY_LABELS[name],
-                "status": "uncertain",
+                "status": "gaps" if name == "capture_completeness" else "uncertain",
                 "evidence_status": "unavailable",
                 "summary": "Assessment could not evaluate this category.",
-                "finding_codes": [],
-                "warn_count": 0,
+                "finding_codes": (
+                    ["manifest_assessment_failed"]
+                    if name == "capture_completeness"
+                    else []
+                ),
+                "warn_count": 1 if name == "capture_completeness" else 0,
                 "info_count": 0,
             }
             for name in CATEGORY_ORDER
@@ -5002,7 +5040,7 @@ def assess_manifest_reproducibility(
             ],
             "disclaimer": NON_GUARANTEE_DISCLAIMER,
             "categories": fallback_categories,
-            "findings": [],
+            "findings": [fallback_finding],
             "parent_metadata": hydration_dict,
             "preflight": {
                 "requested": False,

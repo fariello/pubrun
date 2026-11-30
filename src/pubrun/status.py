@@ -261,6 +261,24 @@ def _as_int(value: Any) -> Optional[int]:
     return None
 
 
+def _as_nonempty_str(value: Any) -> Optional[str]:
+    """Return ``value`` if it is a non-empty string, else None."""
+    return value if isinstance(value, str) and value else None
+
+
+def _unwrap_hostname(value: Any) -> Optional[str]:
+    """Return a non-empty hostname string from a plain string or legacy dict wrapper."""
+    if isinstance(value, str):
+        return value if value else None
+    if isinstance(value, dict):
+        rep = value.get("representation")
+        if rep in (None, "plain"):
+            raw = value.get("value")
+            if isinstance(raw, str) and raw:
+                return raw
+    return None
+
+
 def _as_signal_list(value: Any) -> List[Dict[str, Any]]:
     """Coerce a ``signals_received`` value to a list of dicts, dropping junk.
 
@@ -514,7 +532,7 @@ class RunInfo:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             return data if isinstance(data, dict) else None
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return None
 
     def _populate_artifact_sizes(self) -> None:
@@ -574,14 +592,12 @@ class RunInfo:
 
             git = _section(data, "git")
             if not self.git_commit:
-                self.git_commit = git.get("commit")
+                self.git_commit = _as_nonempty_str(git.get("commit"))
 
             host = _section(data, "host")
-            hostname_val = host.get("hostname")
-            if isinstance(hostname_val, dict):
-                self.hostname = hostname_val.get("value") or self.hostname
-            elif isinstance(hostname_val, str):
-                self.hostname = hostname_val or self.hostname
+            unwrapped_host = _unwrap_hostname(host.get("hostname"))
+            if unwrapped_host:
+                self.hostname = unwrapped_host
 
             run_sec = _section(data, "run")
             if not self.group_id:
@@ -744,7 +760,7 @@ class RunInfo:
             if self._keep_manifest:
                 self.manifest = data
             run_sec = _section(data, "run")
-            self.run_id = run_sec.get("run_id")
+            self.run_id = _as_nonempty_str(run_sec.get("run_id"))
             raw_gid = run_sec.get("group_id")
             if isinstance(raw_gid, str) and raw_gid.strip():
                 self.group_id = raw_gid.strip()
@@ -752,7 +768,10 @@ class RunInfo:
             if isinstance(raw_parent_id, str) and raw_parent_id.strip():
                 self.parent_run_id = raw_parent_id.strip()
             self._apply_scheduler_from_manifest(data, only_if_missing=False)
-            self.outcome = _section(data, "status").get("outcome", "unknown")
+            raw_outcome = _section(data, "status").get("outcome", "unknown")
+            self.outcome = (
+                raw_outcome if isinstance(raw_outcome, str) and raw_outcome else "unknown"
+            )
 
             timing = _section(data, "timing")
             self.started_at_utc = _as_float(timing.get("started_at_utc"))
@@ -779,7 +798,7 @@ class RunInfo:
 
             # Git
             git = _section(data, "git")
-            self.git_commit = git.get("commit")
+            self.git_commit = _as_nonempty_str(git.get("commit"))
 
             # Invocation
             invocation = _section(data, "invocation")
@@ -843,10 +862,7 @@ class RunInfo:
             # host.hostname is ``string | null`` per the schema; older crash
             # closeouts wrote a ``{"representation": ..., "value": ...}`` dict.
             host = _section(data, "host")
-            hostname_val = host.get("hostname")
-            if isinstance(hostname_val, dict):
-                hostname_val = hostname_val.get("value")
-            self.hostname = hostname_val if isinstance(hostname_val, str) and hostname_val else None
+            self.hostname = _unwrap_hostname(host.get("hostname"))
 
             # Status mapping
             if self.outcome == "failed":
@@ -884,7 +900,7 @@ class RunInfo:
             self.timing_semantics = classify_timing_semantics(timing, status=self.status)
             self._populate_artifact_sizes()
 
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             self._parse_dir_name()
             self.status = STATUS_CRASHED
             self.timing_semantics = classify_timing_semantics({}, status=self.status)
@@ -909,10 +925,10 @@ class RunInfo:
                 data.get("sys_argv"),
                 module_name=lock_mod if isinstance(lock_mod, str) else None,
             )
-            self.run_id = data.get("run_id")
-            self.hostname = data.get("hostname")
-            self.git_commit = data.get("git_commit")
-            self.cwd = data.get("cwd")
+            self.run_id = _as_nonempty_str(data.get("run_id"))
+            self.hostname = _unwrap_hostname(data.get("hostname"))
+            self.git_commit = _as_nonempty_str(data.get("git_commit"))
+            self.cwd = _as_nonempty_str(data.get("cwd"))
             raw_gid = data.get("group_id")
             if isinstance(raw_gid, str) and raw_gid.strip():
                 self.group_id = raw_gid.strip()
@@ -968,7 +984,7 @@ class RunInfo:
             self.timing_semantics = classify_timing_semantics({}, status=self.status)
             self._populate_artifact_sizes()
 
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             self._parse_dir_name()
             self.status = STATUS_CRASHED
             self.timing_semantics = classify_timing_semantics({}, status=self.status)
@@ -1194,7 +1210,7 @@ def can_safely_auto_close_crashed_run(
     try:
         with open(lock_path, "r", encoding="utf-8") as f:
             disk_lock = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return False
 
     if not isinstance(disk_lock, dict):
@@ -1249,7 +1265,7 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                     )
                 ):
                     return
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             pass
 
     lock_data = lock_data or {}
@@ -1598,7 +1614,7 @@ def find_run(
         # Fast path for non-digit full run IDs (>= 8 chars): scan directory names
         # without opening every manifest.json, falling back to full scan if ambiguous
         # or if the run uses a custom directory name.
-        if not sel.isdigit() and len(sel) >= 8:
+        if not (sel.isascii() and sel.isdigit()) and len(sel) >= 8:
             base = _resolve_output_dir(output_dir)
             if base.exists():
                 suffix = "-" + sel
@@ -1632,8 +1648,11 @@ def find_run(
 
     # (1) Recency index: any bare positive integer 1 <= n <= len(all_runs) resolves
     # to all_runs[n - 1], with exact-ID collision guard.
-    if sel.isdigit():
-        n = int(sel)
+    if sel.isascii() and sel.isdigit():
+        try:
+            n = int(sel)
+        except ValueError:
+            n = 0
         if n >= 1:
             by_recency = all_runs[n - 1] if n <= len(all_runs) else None
             exact_id = [r for r in all_runs if r.run_id == sel]
@@ -1681,7 +1700,12 @@ def _format_elapsed(seconds: Optional[float], fmt: str = "hms") -> str:
     - ``"units"``: ``00h00m03s``, ``03h44m59s``, ``1d 03h44m59s``
     - ``"compact"``: ``0s``, ``3s``, ``4m 12s``, ``3h 44m 59s``, ``1d 3h 44m 59s``
     """
-    if seconds is None:
+    if (
+        seconds is None
+        or isinstance(seconds, bool)
+        or not isinstance(seconds, (int, float))
+        or not math.isfinite(seconds)
+    ):
         return "unknown"
 
     is_negative = seconds < 0
@@ -1798,7 +1822,12 @@ def _format_timestamp(epoch: Optional[float], utc: Optional[bool] = None) -> str
     / out-of-range epoch (from a malformed or foreign manifest) degrades to
     ``"-"`` rather than crashing the render. (IPD 20260705 EC-03/EC-17.)
     """
-    if epoch is None or not isinstance(epoch, (int, float)):
+    if (
+        epoch is None
+        or isinstance(epoch, bool)
+        or not isinstance(epoch, (int, float))
+        or not math.isfinite(epoch)
+    ):
         return "-"
     use_utc = _DISPLAY_UTC if utc is None else utc
     try:
@@ -1943,7 +1972,7 @@ def _render_summary(runs: List[RunInfo], *, color: Optional[bool] = None) -> str
                 latest = r.started_at_utc
 
     date_range = ""
-    if earliest and latest:
+    if earliest is not None and latest is not None:
         date_range = (
             f" | {cyan}{_format_timestamp(earliest)}{reset} to "
             f"{cyan}{_format_timestamp(latest)}{reset}"
@@ -2085,8 +2114,11 @@ def sort_job_tasks(runs: List[RunInfo]) -> List[RunInfo]:
     def _task_key(r: RunInfo) -> Tuple[int, int, float, str]:
         tid_raw = r.array_task_id
         ts = -(float(r.started_at_utc)) if r.started_at_utc is not None else 0.0
-        if isinstance(tid_raw, str) and tid_raw.isdigit():
-            return (0, int(tid_raw), ts, r.run_id or "")
+        if isinstance(tid_raw, str) and tid_raw.isascii() and tid_raw.isdigit():
+            try:
+                return (0, int(tid_raw), ts, r.run_id or "")
+            except ValueError:
+                pass
         return (1, 0, ts, r.run_id or "")
 
     return sorted(runs, key=_task_key)
@@ -2410,6 +2442,7 @@ def render_short_list(
         job_id: When set, render an ungrouped ``--job <ID>`` drill-down with a ``TASK`` column.
         display_limit: Optional cap on top-level displayed rows (rollups + standalone runs).
     """
+    _validate_limit(display_limit)
     if not runs:
         if job_id is not None:
             clean_jid = _sanitize_terminal_text(job_id) or job_id
@@ -2975,7 +3008,12 @@ def _dir_size(path: Path) -> int:
 
 def _format_age(seconds: Optional[float]) -> str:
     """Format age in human-friendly terms."""
-    if seconds is None:
+    if (
+        seconds is None
+        or isinstance(seconds, bool)
+        or not isinstance(seconds, (int, float))
+        or not math.isfinite(seconds)
+    ):
         return "unknown"
     if seconds < 0:
         seconds = 0.0
@@ -3011,7 +3049,7 @@ def _inspect_run_lock(run_dir: Path) -> Tuple[str, Optional[str]]:
     try:
         with open(lock_path, "r", encoding="utf-8") as f:
             disk_lock = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return "unreadable", None
 
     if not isinstance(disk_lock, dict):
@@ -3325,7 +3363,7 @@ def clean_runs(
         status_cell = _status_marker(r.status, color=use_ansi, icons=show_icons) + " " * max(1, status_w - len(status_visible))
         exit_str = str(r.exit_code) if r.exit_code is not None else "-"
         exit_cell = _style_exit_code(exit_str, r.exit_code, 4, use_ansi) + "  "
-        age_seconds = (now - r.started_at_utc) if r.started_at_utc else None
+        age_seconds = (now - r.started_at_utc) if r.started_at_utc is not None else None
         age = _format_age(age_seconds)
         size = _format_bytes(_dir_size(r.run_dir))
         size_cell = _style(f"{size:>10}", "\033[36m", use_ansi)
@@ -3403,7 +3441,7 @@ def clean_runs(
             script_d = _truncate(script_with_args, script_max - 2)
             status_d = r.status
             exit_d = str(r.exit_code) if r.exit_code is not None else "-"
-            age_s = (now - r.started_at_utc) if r.started_at_utc else None
+            age_s = (now - r.started_at_utc) if r.started_at_utc is not None else None
             age_d = _format_age(age_s)
             size_d = _format_bytes(_dir_size(r.run_dir))
             print(

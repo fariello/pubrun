@@ -518,7 +518,7 @@ pubrun methods [RUN_DIR] [--dir PATH] [--format markdown|latex] [--all] [--json 
 - When `--format` is omitted, `pubrun methods` reads `[methods].format` from resolved configuration (defaulting to `markdown`), matching the auto-generated `methods.md` or `methods.tex` file written at run finalization (`src/pubrun/writer.py::ArtifactWriter.write_artifacts`).
 - `--all` aggregates all matching runs into one representative paragraph with a variance note where runs differ (cannot be combined with a positional `RUN_DIR`).
 - `--json` and `--jsonl` (mutually exclusive; exit `2`) emit one versioned strict RFC 8259 envelope (`schema_version`, `pubrun_version`, `mode`, `format`, `run_count`, `skipped_count`, `runs`, `text`, `variance`, `failed_sections`, `warnings`) on `stdout` without decorative banners, while routing hydration warnings and `--all` skip or large-set notes to `stderr`.
-- Supports the shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit`.
+- Supports the shared run-filter options: `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code`, and `-n`/`--limit` (`-n`/`--limit` requires `--all`; exits `2` without `--all`).
 
 ### 11.8 Reproducibility Fetcher (`rerun`)
 

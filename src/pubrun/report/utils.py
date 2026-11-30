@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import json
 import logging
 import math
+import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -337,6 +338,22 @@ def hydrate_manifest_with_report(
             )
             return hydrated, warnings, report
 
+        # 3b. Regular-file check (reject FIFOs, device nodes, and directories before open).
+        if not stat.S_ISREG(meta_path.stat().st_mode):
+            warnings.append(
+                f"Parent meta snapshot '{meta_ref}' at {meta_path} is not a regular file; refused to open."
+            )
+            report = HydrationReport(
+                meta_ref=meta_ref,
+                resolved_path=resolved_path_str,
+                status="failed",
+                inherited_sections=[],
+                direct_sections=direct_sections,
+                child_started_at_utc=child_started_at_utc,
+                warnings=list(warnings),
+            )
+            return hydrated, warnings, report
+
         # 4. Load JSON.
         try:
             with open(meta_path, "r", encoding="utf-8") as f:
@@ -399,7 +416,8 @@ def hydrate_manifest_with_report(
 
         age_seconds: Optional[float] = None
         if child_started_at_utc is not None and parent_started_at_utc is not None:
-            age_seconds = child_started_at_utc - parent_started_at_utc
+            raw_age = child_started_at_utc - parent_started_at_utc
+            age_seconds = raw_age if math.isfinite(raw_age) else None
 
         invocation = manifest.get("invocation")
         script = invocation.get("script") if isinstance(invocation, dict) else None
