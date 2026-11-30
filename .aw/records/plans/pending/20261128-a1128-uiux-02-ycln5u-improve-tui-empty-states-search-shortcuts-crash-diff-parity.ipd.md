@@ -6,7 +6,8 @@
 - Scope: TUI empty states, keyboard navigation, CLI parity, config provenance, and safe rendering (`src/pubrun/tui/`)
 - Scope-Paths: src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/resources.py, src/pubrun/tui/widgets/actions.py, tests/test_tui_widgets.py
 - Item-Dependencies: executed:dri5dn
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
 - Priority: medium
@@ -18,6 +19,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-005, PR-006, PR-007, PR-008, PR-009
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
 - 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 5 changes (`UX-05` through `UX-09`).
@@ -40,46 +42,48 @@ flowchart LR
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
-Sibling overlap rule (applies to E-01): sibling plan `499yzi` (Set `a1128-sdoc`, Order 03) E-03 adds `#pkg-empty-state` and `#sub-empty-state` in `src/pubrun/tui/widgets/details.py`. Before editing `details.py`, read the current code; if those widgets already exist, reuse them rather than adding duplicates, and add only any missing messages or `Escape` handling.
+Sibling overlap rule (applies to E-01, E-02, E-04): sibling plan `499yzi` (Set `a1128-sdoc`, Order 03) E-03 adds `#pkg-empty-state` and `#sub-empty-state` in `src/pubrun/tui/widgets/details.py` and edits `src/pubrun/tui/widgets/config.py` and `src/pubrun/tui/widgets/actions.py`; siblings `yr2aww` and `9y3v5i` harden markup escaping in `config.py`, `details.py`, and `actions.py`. Before editing any widget, read the current code; if `#pkg-empty-state`/`#sub-empty-state` or markup escaping already exist, reuse them rather than adding duplicates, and add only what is missing.
 
 ### Task group 1: Empty states and search keyboard navigation (`UX-05`, `UX-06`)
 
 - [ ] E-01 Distinguish zero-match search states from empty-disk states and add `Escape`/`Enter` keyboard flows to `#runs-search` and `#pkg-search` in `src/pubrun/tui/widgets/sidebar.py` and `src/pubrun/tui/widgets/details.py`.
   - Depends on: none
-  - Expected outcome: `RunsSidebar._render_tree` shows `"No runs match '<query>' (Esc to clear)"` when runs exist on disk; pressing `Escape` in `#runs-search` clears a non-empty query or returns focus to `#runs-tree` when empty; pressing `Enter` in `#runs-search` focuses `#runs-tree` and selects the first matched run; and `RunDetailsView` shows explicit empty-state messages for empty packages, zero package search matches, and zero subprocesses plus `Escape` handling on `#pkg-search`.
+  - Expected outcome: `RunsSidebar._render_tree` keeps `"No runs found"` when `self.all_runs` is empty (preserving `tests/test_tui_widgets.py`) and shows `Text(f"No runs match '{filter_text.strip()}' (Esc to clear)", style="dim italic")` when runs exist on disk; pressing `Escape` in `#runs-search` clears a non-empty query or focuses `#runs-tree` when empty; pressing `Enter` (`Input.Submitted`) in `#runs-search` focuses `#runs-tree`, moves the cursor to the first run node (`data.get("type") == "run"`), and calls `tree.select_node(first_node)` so `PubrunTUIApp.on_tree_node_selected` loads that run; and `RunDetailsView` shows `#pkg-empty-state` and `#sub-empty-state` (hidden on `on_mount`, `show_onboarding`, and lock-only runs with no dict manifest; passing dynamic search strings via `rich.text.Text(...)` so brackets never trigger markup parsing; keeping `DataTable.row_count == 0`) for empty packages, zero package search matches, and zero subprocesses plus `Escape` handling on `#pkg-search` (clear query if non-empty, else focus `#packages-table`). Keep any new `textual` (`Key`) or `rich` (`Text`) imports inside `details.py`'s existing `try`/`except ImportError:` block so `details.py` stays importable in the `no-tui` Continuous Integration (CI) job.
   - Execution state: pending
 
 ### Task group 2: TUI crash-diagnostics and diff regression-delta parity (`UX-07`)
 
-- [ ] E-02 Surface compact crash root-cause diagnostics for failed, crashed, or interrupted runs in `RunDetailsView.update_general_pane` (`src/pubrun/tui/widgets/details.py`).
+- [ ] E-02 Surface compact crash root-cause diagnostics for failed, crashed, interrupted, or broken-pipe runs in `RunDetailsView.update_general_pane` (`src/pubrun/tui/widgets/details.py`).
   - Depends on: E-01
-  - Expected outcome: Selecting a failed, crashed, or interrupted run renders a `=== CRASH DIAGNOSIS ===` block using `pubrun.report.crash_diag.diagnose_run()` and `format_crash_banner(..., use_color=False)` with markup escaped, while completed and running runs omit the block.
+  - Expected outcome: Import `STATUS_FAILED`, `STATUS_CRASHED`, `STATUS_INTERRUPTED`, and `STATUS_BROKEN_PIPE` from `pubrun.status` in `details.py`. Selecting a run whose status is in those four states renders a `=== CRASH DIAGNOSIS ===` block using `pubrun.report.crash_diag.diagnose_run()` and `format_crash_banner(..., run_ref=r.run_id or r.run_dir.name, use_color=False)` with every line passed through `_escape_markup`, while completed and running runs omit the block.
   - Execution state: pending
 
 - [ ] E-03 Render regression deltas (`phase_timing`, `data_files`, `contention`) and add a `Wrap: ON/OFF` toggle button in `DiffView` (`src/pubrun/tui/widgets/diff.py`).
   - Depends on: none
-  - Expected outcome: `DiffView.run_difference()` calls `build_regression_deltas()` and `DiffView.render_diff_report()` renders active phase timing, semantic data-file, and contention delta sections; `#btn-toggle-diff-wrap` toggles `#diff-output-area.wrap` and re-renders the current diff report.
+  - Expected outcome: `DiffView.run_difference()` calls `build_regression_deltas(..., include_git_diff=False)` and passes `extensions` to `DiffView.render_diff_report(diff_report, warnings=..., extensions=None)` (keeping `extensions` optional for backward compatibility with existing callers). `render_diff_report()` renders active `phase_timing`, `data_files`, and `contention` sections (`has_changes is True`) and suppresses `"No differences detected between the selected runs."` when any active delta section was rendered. `#btn-toggle-diff-wrap` (initialized `"Wrap: OFF"` matching `#diff-output-area.wrap = False`) toggles `#diff-output-area.wrap`, updates its label to `"Wrap: ON"` / `"Wrap: OFF"`, and re-renders the cached diff report if present; `#btn-clear-diff` clears both the `RichLog` and the cached report so toggling wrap after clearing does not resurrect stale output.
   - Execution state: pending
 
 ### Task group 3: Config provenance, markup-safe resources, and non-blocking loading feedback (`UX-08`, `UX-09`)
 
-- [ ] E-04 Surface active environment-variable overrides in `ConfigPanel` (`src/pubrun/tui/widgets/config.py`), wrap plain-text updates in `rich.text.Text` inside `RunResourcesView` (`src/pubrun/tui/widgets/resources.py`), and defer heavy diff/prune execution past the loading paint in `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/widgets/actions.py`.
+- [ ] E-04 Surface active environment-variable overrides in `ConfigPanel` (`src/pubrun/tui/widgets/config.py`), wrap plain-text updates in `rich.text.Text` inside `RunResourcesView` (`src/pubrun/tui/widgets/resources.py`), and defer heavy diff/prune execution past the loading paint via `self.call_after_refresh(...)` in `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/widgets/actions.py`.
   - Depends on: E-03
-  - Expected outcome: `ConfigPanel.load_settings()` uses `resolve_config_with_provenance()` to display a banner listing active `env`-layer overrides for form fields and does not overwrite local `.pubrun.toml` keys with unedited env-overridden values; `RunResourcesView.display_run()` passes `rich.text.Text(...)` to `Static.update()` so brackets never trigger markup parsing; and `DiffView.run_difference()` / `ActionsPanel.run_bulk_prune()` let the loading message render before executing disk I/O (preserving synchronous test stability via Textual worker/call-later completion).
+  - Expected outcome: `ConfigPanel.load_settings()` calls `resolve_config_with_provenance()` to record `"env"`-layer overrides (notably `core.output_dir` via `PUBRUN_OUTPUT_DIR`, plus active `PUBRUN_IMPORT_MODE` if set in `os.environ`) and initial loaded field values, renders a markup-safe `Text(...)` `#cfg-env-notice` banner when any override is active (hidden when none), and `save_settings()` omits overwriting an env-overridden key in `.pubrun.toml` unless the user actually modified that field from its loaded value (preserving explicit-edit behavior in `tests/test_tui_widgets.py`). `RunResourcesView.display_run()` and `clear()` wrap all plain-text `Static.update()` calls in `rich.text.Text(...)` so brackets never trigger markup parsing. `DiffView.run_difference()` and `ActionsPanel.run_bulk_prune()` write their loading line and schedule the compute step on the main event loop via `self.call_after_refresh(...)` (never `run_worker(..., thread=True)`, because `run_bulk_prune` uses process-global `contextlib.redirect_stdout`/`redirect_stderr` and existing tests rely on deterministic `pilot.pause()` completion), snapshotting inputs at call time and guarding callbacks with `self.is_mounted` and a monotonic request counter while keeping `"Computing semantic difference..."` as line 0 on error.
   - Execution state: pending
 
 ### Task group 4: Behavioral regression tests
 
-- [ ] E-05 Add behavioral regression tests in `tests/test_tui_widgets.py` covering contextual empty states, `Escape`/`Enter` search navigation, TUI crash-diagnosis display, TUI diff regression deltas and wrap toggle, `ConfigPanel` env-override banner/preservation, and markup-safe `RunResourcesView`, then run all TUI test suites.
+- [ ] E-05 Add behavioral regression tests in `tests/test_tui_widgets.py` covering contextual empty states, `Escape`/`Enter` search navigation, TUI crash-diagnosis display, TUI diff regression deltas and wrap toggle (including clear-then-toggle), `ConfigPanel` env-override banner/preservation, markup-safe `RunResourcesView`, and deferred loading paint in `DiffView`/`ActionsPanel`, then run the TUI and dependent test suites plus three-platform `mypy`.
   - Depends on: E-01, E-02, E-03, E-04
-  - Expected outcome: `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py` and `mypy` pass with zero failures, confirming `dri5dn` layout and modal guarantees remain intact alongside all new tests.
+  - Expected outcome: `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly`, a `no-tui` import check for `pubrun.tui.widgets.details`, and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` all pass with zero failures or errors, confirming `dri5dn` layout and modal guarantees remain intact alongside all new tests.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
 - `pubrun.report.crash_diag` and `pubrun.analysis.regression` are CLI/report/TUI-only standard-library modules; importing them inside TUI widgets never touches the `import pubrun` host path.
-- `ConfigPanel` already uses `pubrun.config.load_local_config` and `resolve_config`; `resolve_config_with_provenance` lives in the same module (`src/pubrun/config.py`).
+- `src/pubrun/tui/widgets/details.py` guards all `textual` and `rich` imports inside a top-level `try`/`except ImportError:` block so pure helper tests stay importable in the `no-tui` CI job (`.github/workflows/ci.yml`).
+- `ConfigPanel` already uses `pubrun.config.load_local_config` and `resolve_config`; `resolve_config_with_provenance` lives in the same module (`src/pubrun/config.py`) and places `PUBRUN_OUTPUT_DIR` (`core.output_dir`) and other env overrides in layer `"env"`.
 - All TUI widgets must escape untrusted or plain-text strings (via `rich.text.Text` or `_escape_markup`) before calling `Static.update()`.
+- CI runs `pytest tests/ -v -p randomly` and three-platform type checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`).
 
 ## Findings
 
@@ -94,22 +98,22 @@ Sibling overlap rule (applies to E-01): sibling plan `499yzi` (Set `a1128-sdoc`,
 ## Proposed changes (ordered, validatable)
 
 1. **`src/pubrun/tui/widgets/sidebar.py` and `src/pubrun/tui/widgets/details.py` (`UX-05`, `UX-06`):**
-   - In `RunsSidebar._render_tree`, when `self.all_runs` is non-empty and `filtered_runs` is empty, add a leaf `Text(f"No runs match '{filter_text.strip()}' (Esc to clear)", style="dim italic")`.
-   - In `RunsSidebar`, handle `Key` (`escape`) when `#runs-search` is focused: clear `#runs-search` if non-empty, else focus `#runs-tree`; handle `Input.Submitted` on `#runs-search` to focus `#runs-tree` and select the first matched run if present.
-   - In `RunDetailsView`, add empty-state `Static` banners (shown/hidden via `.display` toggle) above or in place of empty `#packages-table` (`"No packages recorded for this run."` vs `"No packages match '<query>'."`) and `#subprocesses-table` (`"No child subprocesses recorded for this run."`), plus `Escape` handling on `#pkg-search` to clear/unfocus.
+   - In `RunsSidebar._render_tree`, keep `"No runs found"` when `self.all_runs` is empty, and when `self.all_runs` is non-empty and `filtered_runs` is empty, add a leaf `Text(f"No runs match '{filter_text.strip()}' (Esc to clear)", style="dim italic")`.
+   - In `RunsSidebar`, handle `Key` (`escape`) when `#runs-search` is focused: stop the event, clear `#runs-search` if non-empty, else focus `#runs-tree`; handle `Input.Submitted` on `#runs-search` to focus `#runs-tree`, find the first run leaf (`data.get("type") == "run"`), and call `tree.move_cursor(first_node)` and `tree.select_node(first_node)`.
+   - In `RunDetailsView`, keep any added `textual` (`Key`) / `rich` (`Text`) imports inside the existing `try`/`except ImportError:` block; add (or reuse if `499yzi` landed first) `#pkg-empty-state` and `#sub-empty-state` `Static` banners (hidden on `on_mount`, `show_onboarding`, and lock-only runs; passing search queries as `Text(...)`) above empty `#packages-table` and `#subprocesses-table` while keeping `DataTable.row_count == 0`; add `Escape` handling on `#pkg-search` to clear a non-empty query or focus `#packages-table` when empty.
    - Remediation Risk: Low.
 2. **`src/pubrun/tui/widgets/details.py` (`UX-07` part 1):**
-   - In `RunDetailsView.update_general_pane()`, for runs whose status is `failed`, `crashed`, `interrupted`, or `broken pipe`, invoke `pubrun.report.crash_diag.diagnose_run(r.run_dir, manifest=manifest, lock_data=r.lock_data, run_status=r.status)` inside a defensive `try/except`, and when `diag.get("applicable")` is true render a `=== CRASH DIAGNOSIS ===` section using `format_crash_banner(diag, run_ref=..., use_color=False)` escaped via `_escape_markup`.
+   - Import `STATUS_FAILED`, `STATUS_CRASHED`, `STATUS_INTERRUPTED`, and `STATUS_BROKEN_PIPE` from `pubrun.status`. In `RunDetailsView.update_general_pane()`, for runs whose status is in that tuple, invoke `pubrun.report.crash_diag.diagnose_run(r.run_dir, manifest=manifest, lock_data=r.lock_data, run_status=r.status)` inside a defensive `try/except`, and when `diag.get("applicable")` is true render a `=== CRASH DIAGNOSIS ===` section using `format_crash_banner(diag, run_ref=r.run_id or r.run_dir.name, use_color=False)` with every line escaped via `_escape_markup`.
    - Remediation Risk: Low.
 3. **`src/pubrun/tui/widgets/diff.py` (`UX-07` part 2):**
-   - In `DiffView.run_difference()`, call `build_regression_deltas(manifest_a, manifest_b, run_dir_a=Path(str(run_dir_a)), run_dir_b=Path(str(run_dir_b)), include_git_diff=False)` and pass `extensions` into `render_diff_report()`.
-   - Render active `phase_timing`, `data_files`, and `contention` sections clearly in `DiffView.render_diff_report()` using Rich `Text` styling consistent with the existing added/removed/modified palette.
-   - Cache the latest rendered diff report and add `#btn-toggle-diff-wrap` (`"Wrap: OFF"` / `"Wrap: ON"`) in `#diff-actions-row` that toggles `#diff-output-area.wrap` and re-renders if a report is present.
+   - In `DiffView.run_difference()`, call `build_regression_deltas(manifest_a, manifest_b, run_dir_a=Path(str(run_dir_a)), run_dir_b=Path(str(run_dir_b)), include_git_diff=False)` and pass `extensions` into `render_diff_report(diff_report, warnings=warnings, extensions=extensions)` (with default `extensions: Optional[Dict[str, Any]] = None`).
+   - Render active `phase_timing`, `data_files`, and `contention` sections (`has_changes is True`) clearly in `DiffView.render_diff_report()` using Rich `Text` styling consistent with the existing added/removed/modified palette, and suppress `"No differences detected between the selected runs."` when any active delta section was rendered.
+   - Cache the latest rendered diff report/warnings/extensions, clear that cache on `#btn-clear-diff`, and add `#btn-toggle-diff-wrap` (initialized `"Wrap: OFF"` matching `#diff-output-area.wrap = False`) in `#diff-actions-row` that toggles `#diff-output-area.wrap`, updates its label, and re-renders if a cached report is present.
    - Remediation Risk: Low.
 4. **`src/pubrun/tui/widgets/config.py`, `src/pubrun/tui/widgets/resources.py`, `src/pubrun/tui/widgets/diff.py`, and `src/pubrun/tui/widgets/actions.py` (`UX-08`, `UX-09`):**
-   - In `ConfigPanel.load_settings()`, call `resolve_config_with_provenance()` and record which form fields come from the `"env"` layer (plus their initial loaded values). Show a concise `#cfg-env-notice` `Static` banner when any displayed field is overridden by an environment variable, and in `save_settings()` omit writing an env-overridden key into `.pubrun.toml` unless the user actually modified that field from its loaded value.
-   - In `RunResourcesView.display_run()`, wrap all plain-text messages passed to `Static.update()` in `rich.text.Text(...)`.
-   - In `DiffView.run_difference()` and `ActionsPanel.run_bulk_prune()`, schedule the compute step via `self.call_after_refresh(...)` (or Textual `run_worker(..., thread=True)` with `call_from_thread` UI updates) so `"Computing semantic difference..."` and `"Scanning runs for pruning..."` actually paint before disk I/O runs, while staying deterministic under `pilot.pause()` in tests.
+   - In `ConfigPanel.load_settings()`, call `resolve_config_with_provenance()` and record which form fields come from the `"env"` layer (notably `core.output_dir` via `PUBRUN_OUTPUT_DIR`, plus active `PUBRUN_IMPORT_MODE` in `os.environ` if set) along with their initial loaded values. Show a concise markup-safe `Text(...)` `#cfg-env-notice` `Static` banner when any override is active (hidden when none), and in `save_settings()` omit writing an env-overridden key into `.pubrun.toml` unless the user actually modified that field from its loaded value.
+   - In `RunResourcesView.display_run()` and `clear()`, import `rich.text.Text` and wrap all plain-text messages passed to `Static.update()` in `Text(...)`.
+   - In `DiffView.run_difference()` and `ActionsPanel.run_bulk_prune()`, schedule the compute step on the main event loop via `self.call_after_refresh(...)` (do NOT use `run_worker(..., thread=True)`, which races with `contextlib.redirect_stdout`/`redirect_stderr` in `run_bulk_prune` and breaks `pilot.pause()` tests), snapshotting inputs at call time and guarding with `self.is_mounted` plus a monotonic request counter so `"Computing semantic difference..."` and `"Scanning runs for pruning..."` paint before disk I/O runs and `tests/test_tui_widgets.py:910` stays passing.
    - Remediation Risk: Low.
 
 ## Deferred / out of scope (with reason)
@@ -124,8 +128,9 @@ Sibling overlap rule (applies to E-01): sibling plan `499yzi` (Set `a1128-sdoc`,
 
 ## Required tests / validation
 
-- Run `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py` and paste actual output.
-- Run `mypy` and paste actual output.
+- Run `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly` and paste actual output.
+- Verify `pubrun.tui.widgets.details` remains importable when `textual` and `rich` are blocked (`no-tui` CI safety).
+- Run `mypy`, `mypy --platform win32`, and `mypy --platform darwin` and paste actual output.
 
 ## Spec / documentation sync
 
@@ -140,27 +145,27 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -k "empty or search"` proving zero-match sidebar search distinguishes active filter from empty disk, `Escape`/`Enter` work on `#runs-search` and `#pkg-search`, and empty package/subprocess tables display contextual messages.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly -k "empty or search or package or subprocess"` proving zero-match sidebar search distinguishes active filter from empty disk (while empty disk still renders `"No runs found"`), `Escape`/`Enter` work on `#runs-search` (selecting the first run via `Tree.NodeSelected`) and `Escape` works on `#pkg-search`, and `#pkg-empty-state`/`#sub-empty-state` display markup-safe contextual messages while keeping `row_count == 0`, plus a subprocess check confirming `import pubrun.tui.widgets.details` succeeds when `textual` and `rich` are blocked.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -k "crash"` showing `RunDetailsView` renders the crash root-cause diagnosis on a failed/crashed run (and omits it on a completed run).
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -v -p randomly -k "crash"` showing `RunDetailsView` renders the escaped `=== CRASH DIAGNOSIS ===` block on a failed/crashed run (and omits it on a completed run).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -k "diff"` verifying `DiffView` renders phase timing / data-file / contention deltas when present and `#btn-toggle-diff-wrap` toggles wrapping cleanly.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -k "diff"` verifying `DiffView` renders phase timing, data-file, and contention deltas when present (and suppresses `"No differences detected..."` on delta-only diffs), `#btn-toggle-diff-wrap` toggles wrapping cleanly, and `#btn-clear-diff` prevents stale re-render on subsequent wrap toggle.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -k "env_override or resources or markup"` proving `ConfigPanel` surfaces env-override provenance without silently baking untouched env values into `.pubrun.toml` and `RunResourcesView` safely renders bracketed text via `rich.text.Text`.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -k "env_override or resources or markup or defer or loading or prune"` proving `ConfigPanel` surfaces env-override provenance via `#cfg-env-notice` without silently baking untouched `PUBRUN_OUTPUT_DIR` into `.pubrun.toml` (while still saving explicit user edits), `RunResourcesView` safely renders bracketed text via `rich.text.Text`, and `DiffView.run_difference()` / `ActionsPanel.run_bulk_prune()` paint their loading line before `call_after_refresh` executes the compute step.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted output from `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py` (naming passing tests for `RunsSidebar`, `RunDetailsView`, `DiffView`, `ConfigPanel`, and `RunResourcesView` plus `dri5dn` responsive-layout and modal regressions) and `mypy` on `src/pubrun/tui/` both exiting `0` with zero failures.
+  - Required evidence: Pasted output from `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly` (naming passing tests for `RunsSidebar`, `RunDetailsView`, `DiffView`, `ConfigPanel`, `RunResourcesView`, and `ActionsPanel` plus `dri5dn` responsive-layout and modal regressions) and all three CI `mypy` checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) exiting `0` with zero failures or errors.
   - Observed evidence:
   - Result: pending
 
@@ -169,4 +174,9 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - Size assessment: standard
 - Cohesion rationale: not required
 
-This plan requires explicit human approval (`- Status: approved`), zero open blocking questions, and `dri5dn` at `executed` before execution. Do not auto-execute. When approved, execute each `E-*` item, verify every `V-*` item in a separate pass with pasted actual runner outputs, commit only scoped paths via `aw commit` (justifying any deviation with `--scope-reason` or `--scope-ack`), never push, and complete the terminal lifecycle transition into `.aw/records/plans/executed/` through `aw ipd finalize` (owned by the runner when executed in a runner lane, or by the executor when run interactively).
+Execution contract (applies once a human approves, `- Status: approved`):
+1. **Open questions gate:** All open questions are resolved (zero open questions). Do not start until `dri5dn` reaches `executed` (`- Item-Dependencies:`). Apply the sibling overlap rule before editing `details.py`, `config.py`, or `actions.py`.
+2. **Scope fence:** Declared scope is the seven paths in `- Scope-Paths:`. If another path must be edited or a declared path is left unmodified, justify it with `--scope-reason` or `--scope-ack` at finalize.
+3. **Honesty rule:** You MUST paste the actual runner outputs into every `V-*` `Observed evidence:` field (never claim un-run success, and report skipped tests as skipped).
+4. **Path-scoped commits:** Commit only this plan's changed files via `aw commit ycln5u -- <paths>`. Never use `git add -A`, never commit unrelated files, and never push without an explicit human request.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` passes: leave lifecycle finalization (`aw ipd finalize`) to the runner when executing in a managed lane, or run `aw ipd finalize ycln5u` as a post-gate step when executing standalone.
