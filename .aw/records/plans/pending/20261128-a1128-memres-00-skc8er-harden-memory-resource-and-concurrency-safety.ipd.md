@@ -4,12 +4,14 @@
 - Kind: orchestrator
 - Concern: memory-resources
 - Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/capture/console.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/hardware.py, src/pubrun/capture/signals.py, src/pubrun/bundle/export.py, src/pubrun/core.py, src/pubrun/report/diagnostics.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/tui/widgets/actions.py, tests/test_exec_runner.py, tests/test_runtime_safety.py, tests/test_writer.py, tests/test_capture_engine_bugs.py, tests/test_hardware.py, tests/test_signals.py, tests/test_bundle_export.py, tests/test_dir_fingerprint.py, tests/test_tui_widgets.py
+- Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/capture/console.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/hardware.py, src/pubrun/capture/signals.py, src/pubrun/bundle/export.py, src/pubrun/core.py, src/pubrun/report/diagnostics.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/tui/widgets/actions.py, tests/test_exec_runner.py, tests/test_runtime_safety.py, tests/test_writer.py, tests/test_capture_engine_bugs.py, tests/test_hardware.py, tests/test_signals.py, tests/test_bundle_export.py, tests/test_dir_fingerprint.py, tests/test_explicit_api.py, tests/test_reports.py, tests/test_tui_widgets.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: 06cc92df87c264445a2c623e7d6639a5023fe0026cf2b09ea701cca6ff867c10
-- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
+- Coverage-Fingerprint: f16e195b036561b998e48a985d69d2819ab4712b8b3bdaecc438ef5d65cb2ce3
+- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: bug
 - Priority: high
 - Set: a1128-memres
@@ -22,6 +24,8 @@
 
 ## Workflow history
 
+- 2026-11-30 coverage pass (aw oc run): fingerprint f16e195b0365, model uri/its_direct/pt3-claude-opus-5.5-1m-us
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003, PR-004, PR-005
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
 - 2026-11-29 coverage pass (aw oc run): fingerprint 06cc92df87c2, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -29,7 +33,7 @@
 
 ## Goal
 
-Close all 10 low-risk memory, resource-lifetime, signal-safety, fork-safety, and concurrency defects found by the `memory-resources` assessment of `pubrun` at HEAD `43ca5b7` across three disjoint, parallelizable child plans (`561xy8`, `7et7z8`, and `15v5mh`).
+Close all 10 low-risk memory, resource-lifetime, signal-safety, fork-safety, and concurrency defects found by the `memory-resources` assessment of `pubrun` at HEAD `43ca5b7` across three disjoint, parallelizable child Implementation Plan Documents (IPDs) (`561xy8`, `7et7z8`, and `15v5mh`).
 
 ```mermaid
 flowchart LR
@@ -65,30 +69,30 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Child IPDs, sequence, and dependencies
 
-All three child plans modify disjoint source and test files, so they have no cross-child ordering dependencies and may execute in any order or in parallel.
+All three child plans modify disjoint source and test files, so they have no cross-child ordering dependencies and may execute in any order or in parallel. Each child plan carries its own cross-Set coordination rule for shared modules touched by sibling Sets (`t2hiym` on `writer.py`/`tracker.py`, `8g5pa9` on `signals.py`, and `wr3nlm`/`d30p1u`/`jgjmr4`/`nigkvw`/`scycky`/`piuxhc`/`yr2aww`/`9y3v5i` on `15v5mh` targets).
 
 | Order | Id | File | What it does | Depends on |
 |---|---|---|---|---|
-| 01 | `561xy8` | `20261128-a1128-memres-01-561xy8-fix-exec-lifecycle-fork-locks-and-baseexception-cleanup.ipd.md` | Fixes `MEM-01`, `MEM-02`, `MEM-03`, and `MEM-05`: `pubrun exec` FD/child/tee lifecycle, signal-handler `proc.poll()` removal, POSIX `_after_fork_in_child()` lock/semaphore resets, and `BaseException` cleanup/rollback. | none |
-| 02 | `7et7z8` | `20261128-a1128-memres-02-7et7z8-fix-subprocessspy-races-win32-ctypes-locking-and-signal-leak.ipd.md` | Fixes `MEM-04`, `MEM-06`, and `MEM-07`: `SubprocessSpy` TOCTOU cap bypass and `_drain()`/`uninstall()` races, Win32 `ctypes` singleton locking in `hardware.py`, and `SignalExitCapture` wrapper-chain and `_config` retention. | none |
-| 03 | `15v5mh` | `20261128-a1128-memres-03-15v5mh-bound-bundle-export-event-lines-dir-walk-and-tui-archives.ipd.md` | Fixes `MEM-08`, `MEM-09`, and `MEM-10`: `export_bundle()` memory and `events.jsonl` bounds, `core.report()` summary bounds and `diagnostics.py` line caps, bounded `os.scandir` top-k selection in `dir_fingerprint.py`, and atomic zip writing in TUI `ActionsPanel`. | none |
+| 01 | `561xy8` | `20261128-a1128-memres-01-561xy8-fix-exec-lifecycle-fork-locks-and-baseexception-cleanup.ipd.md` | Fixes `MEM-01`, `MEM-02`, `MEM-03`, and `MEM-05`: `pubrun exec` file-descriptor (FD)/child/tee lifecycle, signal-handler `proc.poll()` removal and `_pending_signals` cap, Portable Operating System Interface (POSIX) `_after_fork_in_child()` lock/semaphore resets, and `BaseException` cleanup/rollback. | none |
+| 02 | `7et7z8` | `20261128-a1128-memres-02-7et7z8-fix-subprocessspy-races-win32-ctypes-locking-and-signal-leak.ipd.md` | Fixes `MEM-04`, `MEM-06`, and `MEM-07`: `SubprocessSpy` Time-of-Check to Time-of-Use (TOCTOU) cap bypass and `_drain()`/`uninstall()` races, Win32 `ctypes` singleton locking in `hardware.py`, and `SignalExitCapture` cycle-free weakref shims and `_config` release. | none |
+| 03 | `15v5mh` | `20261128-a1128-memres-03-15v5mh-bound-bundle-export-event-lines-dir-walk-and-tui-archives.ipd.md` | Fixes `MEM-08`, `MEM-09`, and `MEM-10`: `export_bundle()` memory and `events.jsonl` bounds, `core.report()` summary bounds and `diagnostics.py` line caps across all three readers, bounded `os.scandir` top-k selection in `dir_fingerprint.py`, and atomic zip writing in Terminal User Interface (TUI) `ActionsPanel`. | none |
 
 ## Completion criteria (the whole Set is done only when)
 
-- `pubrun exec` closes all log/event handles on early failure, terminates and reaps child processes on unexpected exceptions, synchronizes `_PipeTeeThread` log detachment before close, removes `proc.poll()` from `ExecSignalForwarder._forward_signal_to_child`, completes POSIX `_after_fork_in_child()` lock/semaphore resets, and cleans up tempfiles/hooks on `BaseException`. Owner: `561xy8`.
-- `SubprocessSpy` enforces `max_records` without TOCTOU overshoot, synchronizes `_drain()` with `uninstall()`, bounds pending exit/running deques, clears `_config` on uninstall, `hardware.py` guards Win32 `ctypes` singletons with a module lock, and `SignalExitCapture` prevents unbounded wrapper chains and clears `_config` on uninstall. Owner: `7et7z8`.
-- `export_bundle()` bounds `events.jsonl` and cumulative uncompressed payload size and releases raw buffers after redaction, `core.report()` caps large dict summaries in `events.jsonl`, `diagnostics.py` bounds `events.jsonl` line reads, `_walk_directory_bounded()` bounds `os.scandir` memory with deadline checks, and `ActionsPanel.archive_selected_run()` writes zip archives atomically. Owner: `15v5mh`.
+- `pubrun exec` closes all log and event handles on early failure, terminates and reaps child processes on unexpected exceptions, synchronizes `_PipeTeeThread` log detachment before close, removes `proc.poll()` from `src/pubrun/exec_wrapper/signals.py::ExecSignalForwarder._forward_signal_to_child` (while capping `_pending_signals` and clearing state in `restore()`), completes POSIX `_after_fork_in_child()` lock/semaphore resets, and cleans up temp files, `atexit` handlers, and hooks on `BaseException`. Owner: `561xy8`.
+- `SubprocessSpy` normalizes invalid `max_records`, enforces `max_records` without TOCTOU overshoot, synchronizes `_drain()` with `uninstall()`, bounds pending exit/running deques, and clears `_config` on uninstall and rollback; `src/pubrun/capture/hardware.py` guards Win32 `ctypes` singletons with a non-nested module lock; and `SignalExitCapture` uses cycle-free weakref-backed shims with in-place top-of-stack reuse and clears `_config` on uninstall. Owner: `7et7z8`.
+- `export_bundle()` bounds `events.jsonl`, Pass 1 raw reads, and Pass 3/4 cumulative uncompressed payload size and releases raw buffers after redaction; `src/pubrun/core.py::report()` caps large dict summaries (`> 8 KiB`, keys `<= 120` chars) in `events.jsonl`; `src/pubrun/report/diagnostics.py` bounds `events.jsonl` line reads across `read_resource_series()`, `print_report()`, and `_scan_events_summary()`; `_walk_directory_bounded()` bounds `os.scandir` memory with 1-based periodic deadline checks; and `ActionsPanel.archive_selected_run()` writes zip archives atomically. Owner: `15v5mh`.
 
 ## Cross-IPD validation
 
-- Full test suite passes after `exec_wrapper`, fork-safety, writer, and console changes without regressions in runtime safety or lifecycle suites. Owner: `561xy8`.
+- Full test suite passes after `exec_wrapper`, fork-safety, writer, and console changes without regressions in runtime safety, reconciliation import isolation, or lifecycle suites. Owner: `561xy8`.
 - Full test suite passes after `SubprocessSpy`, `hardware.py`, and `SignalExitCapture` changes without regressions in signal, subprocess, or hardware suites. Owner: `7et7z8`.
 - Full test suite passes after bundle export, core report, diagnostics, directory fingerprint, and TUI archive changes without regressions in bundle, TUI, or report suites. Owner: `15v5mh`.
 
 ## Deferred / out of scope (with reason)
 
-- `MEM-11` (`src/pubrun/capture/file_io.py`, `hash_file_checked` / `sample_hash_file_checked`): TOCTOU window between `os.stat()` regular-file check and `builtins.open()` where a concurrent actor replacing a regular file with a POSIX FIFO could block hashing. Deferred because Remediation Risk is Medium-High on Complexity and Functionality: switching from `builtins.open()` to `os.open(O_RDONLY | O_NONBLOCK)` plus `fstat` and `fcntl(F_SETFL)` breaks callers and tests that patch `builtins.open`, adds POSIX-only `fcntl` branching, and introduces cross-platform edge cases for an adversarial local-race scenario. See `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`.
-  - Carrier-Declined: deferred due to Medium-High Complexity and Functionality Remediation Risk (breaking `builtins.open` patching and adding POSIX-only `fcntl` branching for an adversarial local-race scenario); documented in `.aw/workflow-artifacts/assess-memory-resources/20261128-230700/decisions.md`.
+- `MEM-11` (`src/pubrun/capture/file_io.py::hash_file_checked`, `src/pubrun/capture/file_io.py::sample_hash_file_checked`): TOCTOU window between `os.stat()` regular-file check and `builtins.open()` where a concurrent actor replacing a regular file with a POSIX first-in, first-out (FIFO) named pipe could block hashing. Deferred because Remediation Risk is Medium-High on Complexity and Functionality: switching from `builtins.open()` to `os.open(O_RDONLY | O_NONBLOCK)` plus `fstat` and `fcntl(F_SETFL)` breaks callers and tests that patch `builtins.open`, adds POSIX-only `fcntl` branching, and introduces cross-platform edge cases for an adversarial local-race scenario (originally logged in local-only assessment run `20261128-230700`).
+  - Carrier-Declined: deferred due to Medium-High Complexity and Functionality Remediation Risk (breaking `builtins.open` patching and adding POSIX-only `fcntl` branching for an adversarial local-race scenario); self-contained rationale recorded above.
 
 ## Scope check
 
@@ -97,10 +101,10 @@ All three child plans modify disjoint source and test files, so they have no cro
 
 ## Required tests / validation
 
-This orchestrator executes no code or tests directly. Each child plan runs its targeted behavioral regression tests plus the full repository suite (`pytest tests/ -q`):
-- `561xy8` runs `pytest tests/test_exec_runner.py tests/test_runtime_safety.py tests/test_writer.py -q` and `pytest tests/ -q`.
-- `7et7z8` runs `pytest tests/test_capture_engine_bugs.py tests/test_hardware.py tests/test_signals.py -q` and `pytest tests/ -q`.
-- `15v5mh` runs `pytest tests/test_bundle_export.py tests/test_dir_fingerprint.py tests/test_tui_widgets.py -q` and `pytest tests/ -q`.
+This orchestrator executes no code or tests directly. Each child plan runs its targeted behavioral regression tests plus the full repository suite (`python -m pytest tests/ -q`):
+- `561xy8` runs `python -m pytest tests/test_exec_runner.py tests/test_runtime_safety.py tests/test_writer.py tests/test_reconcile_cli.py -q --no-cov` and `python -m pytest tests/ -q`.
+- `7et7z8` runs `python -m pytest tests/test_capture_engine_bugs.py tests/test_capture.py tests/test_runtime_safety.py tests/test_hardware.py tests/test_signals.py -q --no-cov` and `python -m pytest tests/ -q`.
+- `15v5mh` runs `pytest tests/test_bundle_export.py tests/test_explicit_api.py tests/test_reports.py tests/test_structured_read_builders.py tests/test_dir_fingerprint.py tests/test_tui_widgets.py -q` and `pytest tests/ -q`.
 
 ## Open questions
 
