@@ -41,8 +41,8 @@ demonstrates the full round trip:
 7. Extracting a rerun command
 
 It is exercised by `tests/test_example_minimal_research_workflow.py`, so it stays runnable as
-the code evolves. The `examples/` directory also holds focused single-feature scripts
-(`00_auto_start.py` through `12_external_file_provenance.py`, all 13 numbered scripts) plus a
+the code evolves. The `examples/` directory also holds focused single-feature and workflow scripts
+(`00_auto_start.py` through `15_exec_and_bundle.py`, all 16 numbered scripts) plus a
 `verify_all.py` harness.
 
 ## How to cite pubrun

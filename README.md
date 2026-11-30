@@ -54,10 +54,11 @@ The [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) directo
 - **A data or analysis run:** [`examples/minimal-research-workflow/`](https://github.com/fariello/pubrun/tree/main/examples/minimal-research-workflow) (a full round trip on synthetic data: run, inspect, diff two runs, extract a rerun command).
 - **Recording inputs and outputs** (ETL, scrapers, file-producing jobs): [`examples/12_external_file_provenance.py`](https://github.com/fariello/pubrun/blob/main/examples/12_external_file_provenance.py) (`register_input()`/`register_output()`), and [`examples/07_file_capture.py`](https://github.com/fariello/pubrun/blob/main/examples/07_file_capture.py) for detection of input files named on the command line.
 - **Comparing two runs:** [`examples/08_diff_engine.py`](https://github.com/fariello/pubrun/blob/main/examples/08_diff_engine.py).
-- **An HPC array job:** no dedicated worked example yet; see [HPC](https://github.com/fariello/pubrun/blob/main/docs/hpc.md) for the parent-child `PUBRUN_META_REF` pattern.
-- **An ML training and evaluation run:** no dedicated worked example yet; the pattern is the same one import, plus the deep-dive links above.
+- **An HPC array job:** [`examples/13_hpc_array_meta_ref.py`](https://github.com/fariello/pubrun/blob/main/examples/13_hpc_array_meta_ref.py) (simulated Slurm job array sharing one `pubrun meta` parent snapshot through `PUBRUN_META_REF`, with array rollup, per-task drill-down, hydration, and task-to-task diff; see [HPC](https://github.com/fariello/pubrun/blob/main/docs/hpc.md) for cluster guidance).
+- **An ML training and evaluation run:** [`examples/14_ml_train_eval.py`](https://github.com/fariello/pubrun/blob/main/examples/14_ml_train_eval.py) (offline baseline and tuned runs using phases, annotations, registered model outputs, evaluation reports, and `pubrun diff`).
+- **Wrapping a non-Python step and sharing the result:** [`examples/15_exec_and_bundle.py`](https://github.com/fariello/pubrun/blob/main/examples/15_exec_and_bundle.py) (`pubrun exec` with explicit input, output, and label, followed by `pubrun bundle` export, `--verify`, and secret and identity redaction checks).
 
-See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the full set (`00_*` through `12_*`, plus a `verify_all.py` harness).
+See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the full set (`00_*` through `15_*`, plus a `verify_all.py` harness).
 
 ## Features
 
