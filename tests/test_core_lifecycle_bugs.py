@@ -1182,3 +1182,635 @@ class TestPackageOpenAndDeepMerge:
         merged["items"].append(99)
         merged["nested"]["vals"].append(88)
         assert d2 == {"items": [1, 2], "nested": {"vals": [3, 4]}}
+
+
+# =============================================================================
+# BUG-02 (t2hiym): Finalization barrier, signal re-entry, and timing freeze
+# =============================================================================
+
+class TestFinalizationSynchronizationAndSignalReentry:
+    def test_concurrent_write_artifacts_waits_for_finalization_done(self, tmp_path):
+        import time
+
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            capture={"hardware": {"depth": "off"}},
+        )
+        hw_block = threading.Event()
+        run._hardware_future_done = hw_block
+
+        t1_errors = []
+        t2_errors = []
+        t2_finished = threading.Event()
+
+        def stop_worker():
+            try:
+                run.stop(outcome="completed")
+            except Exception as exc:
+                t1_errors.append(exc)
+
+        def writer_worker():
+            try:
+                run.writer.write_artifacts()
+            except Exception as exc:
+                t2_errors.append(exc)
+            finally:
+                t2_finished.set()
+
+        t1 = threading.Thread(target=stop_worker, daemon=True)
+        t1.start()
+
+        deadline = time.monotonic() + 3.0
+        while not run._finalization_started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert run._finalization_started is True
+        assert run._finalized is False
+
+        t2 = threading.Thread(target=writer_worker, daemon=True)
+        t2.start()
+
+        # Secondary writer must block on _finalization_done rather than writing
+        # a pre-teardown manifest with outcome == "running".
+        assert not t2_finished.wait(timeout=0.15)
+        assert run._finalized is False
+        assert run._frozen_timing_dict is None
+
+        hw_block.set()
+        t1.join(timeout=5.0)
+        t2.join(timeout=5.0)
+        assert not t1.is_alive()
+        assert not t2.is_alive()
+        assert t1_errors == []
+        assert t2_errors == []
+
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["status"]["outcome"] == "completed"
+        assert manifest["timing"]["capture_state"]["status"] == "complete"
+        assert manifest["timing"]["elapsed_seconds"] is not None
+        assert run._finalized is True
+        assert run.writer._artifacts_written is True
+
+    def test_same_thread_signal_reentry_classifies_interrupted_and_allows_surviving_full_write(
+        self, tmp_path
+    ):
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            events={"enabled": True},
+            console={"capture_mode": "standard"},
+            capture={"hardware": {"depth": "off"}, "signals": {"enabled": True}},
+        )
+        pubrun.annotate("before_signal", step=1)
+        print("console line before signal")
+
+        emergency_snapshot = {}
+
+        class _SignalInjectingEvent:
+            def wait(self, timeout=None):
+                assert run.signal_capture is not None
+                run.signal_capture._fatal_signal = "SIGTERM"
+                signals_mod._finalizing_active_run = True
+                try:
+                    ok = run.writer.write_artifacts()
+                finally:
+                    signals_mod._finalizing_active_run = False
+                emergency_snapshot["write_ok"] = ok
+                emergency_snapshot["manifest"] = json.loads(
+                    (run.run_dir / "manifest.json").read_text(encoding="utf-8")
+                )
+                emergency_snapshot["frozen_timing"] = run._frozen_timing_dict
+                emergency_snapshot["artifacts_written"] = run.writer._artifacts_written
+                emergency_snapshot["finalized"] = run._finalized
+                emergency_snapshot["event_file_closed"] = (
+                    run.event_stream._file is None if run.event_stream is not None else True
+                )
+                return True
+
+        run._hardware_future_done = _SignalInjectingEvent()
+
+        # Simulate outer finalization (e.g. atexit or stop) that survives the signal.
+        assert run.writer.write_artifacts() is True
+
+        assert emergency_snapshot["write_ok"] is True
+        assert emergency_snapshot["manifest"]["status"]["outcome"] == "interrupted"
+        assert emergency_snapshot["manifest"]["timing"]["capture_state"]["status"] == "partial"
+        assert emergency_snapshot["frozen_timing"] is None
+        assert emergency_snapshot["artifacts_written"] is False
+        assert emergency_snapshot["finalized"] is False
+        assert emergency_snapshot["event_file_closed"] is True
+
+        # Surviving process completes full finalization and overwrites with finalized manifest.
+        final_manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert final_manifest["status"]["outcome"] == "interrupted"
+        assert final_manifest["timing"]["capture_state"]["status"] == "complete"
+        assert final_manifest["timing"]["elapsed_seconds"] is not None
+        assert run._finalized is True
+        assert run._frozen_timing_dict is not None
+        assert run.writer._artifacts_written is True
+        assert "console line before signal" in (run.run_dir / "stdout.log").read_text(encoding="utf-8")
+        assert "before_signal" in (run.run_dir / "events.jsonl").read_text(encoding="utf-8")
+
+    def test_stop_does_not_overwrite_outcome_while_finalization_started(self, tmp_path):
+        import time
+
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            capture={"hardware": {"depth": "off"}},
+        )
+        hw_block = threading.Event()
+        run._hardware_future_done = hw_block
+
+        t1 = threading.Thread(target=lambda: run.stop(outcome="interrupted"), daemon=True)
+        t1.start()
+
+        deadline = time.monotonic() + 3.0
+        while not run._finalization_started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert run._finalization_started is True
+        assert run._finalized is False
+
+        t2 = threading.Thread(target=lambda: run.stop(outcome="completed"), daemon=True)
+        t2.start()
+        time.sleep(0.05)
+        hw_block.set()
+
+        t1.join(timeout=5.0)
+        t2.join(timeout=5.0)
+        assert run._outcome == "interrupted"
+        manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["status"]["outcome"] == "interrupted"
+
+    def test_signal_wait_timeout_classifies_fatal_signal_outcome(self, tmp_path):
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            capture={"hardware": {"depth": "off"}, "signals": {"enabled": True}},
+        )
+        try:
+            # Simulate another thread holding _finalization_started while a lethal
+            # signal times out waiting on _finalization_done.
+            run._finalization_started = True
+            run._finalization_thread_id = threading.get_ident() + 99999
+            run._finalized = False
+            run._outcome = "running"
+
+            class _ImmediateTimeoutEvent:
+                def wait(self, timeout=None):
+                    return False
+
+                def set(self):
+                    pass
+
+            run._finalization_done = _ImmediateTimeoutEvent()
+            assert run.signal_capture is not None
+            run.signal_capture._fatal_signal = "SIGTERM"
+
+            signals_mod._finalizing_active_run = True
+            try:
+                assert run.writer.write_artifacts() is True
+            finally:
+                signals_mod._finalizing_active_run = False
+
+            manifest = json.loads((run.run_dir / "manifest.json").read_text(encoding="utf-8"))
+            assert manifest["status"]["outcome"] == "interrupted"
+            assert run._frozen_timing_dict is None
+            assert run.writer._artifacts_written is False
+        finally:
+            run._finalization_started = False
+            run._finalization_thread_id = None
+            run._finalization_done = threading.Event()
+            run.stop()
+
+
+# =============================================================================
+# BUG-06 (t2hiym): Atomic writer BaseException cleanup & atomic methods report
+# =============================================================================
+
+class TestAtomicWriterAndMethodsCleanup:
+    def test_atomic_json_write_unlinks_tmp_on_keyboard_interrupt(self, tmp_path, monkeypatch):
+        import pubrun.writer as writer_mod
+
+        target = tmp_path / "manifest.json"
+        monkeypatch.setattr(
+            os,
+            "replace",
+            lambda _src, _dst: (_ for _ in ()).throw(KeyboardInterrupt("ctrl-c")),
+        )
+
+        with pytest.raises(KeyboardInterrupt):
+            writer_mod._atomic_json_write(target, {"status": "ok"})
+
+        assert not target.exists()
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    @pytest.mark.parametrize(("fmt", "ext"), [("markdown", "md"), ("latex", "tex")])
+    def test_generate_report_failure_leaves_no_zero_byte_or_tmp_methods_file(
+        self, fmt, ext, tmp_path, monkeypatch
+    ):
+        import pubrun.report.methods as methods_mod
+
+        monkeypatch.setattr(
+            methods_mod,
+            "generate_report",
+            lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("render boom")),
+        )
+
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            methods={"format": fmt},
+            capture={"hardware": {"depth": "off"}},
+        )
+        run_dir = run.run_dir
+        assert run.writer.write_artifacts() is True
+        assert (run_dir / "manifest.json").exists()
+        assert not (run_dir / f"methods.{ext}").exists()
+        assert [p for p in run_dir.iterdir() if p.name.endswith(".tmp")] == []
+
+
+# =============================================================================
+# BUG-04 (t2hiym): Active-run annotate/phase checks & atexit _active_run clear
+# =============================================================================
+
+class TestActiveRunAnnotatePhaseAndAtexitClear:
+    def test_annotate_phase_report_artifact_succeed_with_events_disabled_and_error_policy(
+        self, tmp_path, caplog
+    ):
+        import logging
+
+        (tmp_path / ".pubrun.toml").write_text(
+            '[events]\nenabled = false\non_inactive_annotate = "error"\n',
+            encoding="utf-8",
+        )
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            capture={"hardware": {"depth": "off"}},
+        )
+        try:
+            assert run.is_active is True
+            assert run.event_stream is None
+            with caplog.at_level(logging.WARNING, logger="pubrun"):
+                pubrun.annotate("step_ok", count=1)
+                with pubrun.phase("train"):
+                    pass
+                pubrun.report("metrics", {"acc": 0.99})
+                pubrun.artifact("notes.txt", "hello")
+            assert caplog.records == []
+            assert (run.run_dir / "metrics.json").exists()
+            assert (run.run_dir / "notes.txt").exists()
+        finally:
+            run.stop()
+
+        with pytest.raises(RuntimeError):
+            pubrun.annotate("after_stop")
+        with pytest.raises(RuntimeError):
+            with pubrun.phase("after_stop"):
+                pass
+
+    def test_phase_exit_after_mid_phase_finalization_skips_closed_stream(self, tmp_path):
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            events={"enabled": True},
+            capture={"hardware": {"depth": "off"}, "resources": {"depth": "off"}},
+        )
+        run_dir = run.run_dir
+        emit_calls = []
+        orig_emit = run.event_stream.emit
+
+        def spy_emit(event_type, *args, **kwargs):
+            emit_calls.append((event_type, run.is_active))
+            return orig_emit(event_type, *args, **kwargs)
+
+        run.event_stream.emit = spy_emit
+
+        with pubrun.phase("mid_stop"):
+            pubrun.stop()
+
+        assert emit_calls == [("phase_start", True)]
+        lines = [
+            json.loads(line)
+            for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert [ev["type"] for ev in lines if ev["type"].startswith("phase_")] == ["phase_start"]
+
+    def test_annotate_and_phase_after_atexit_write_artifacts_trigger_inactive_policy(
+        self, tmp_path
+    ):
+        (tmp_path / ".pubrun.toml").write_text(
+            '[events]\nenabled = true\non_inactive_annotate = "error"\n',
+            encoding="utf-8",
+        )
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            capture={"hardware": {"depth": "off"}},
+        )
+        assert pubrun.get_current_run() is run
+
+        # Simulate interpreter atexit calling ArtifactWriter.write_artifacts() directly.
+        assert run.writer.write_artifacts() is True
+        assert pubrun.get_current_run() is None
+        assert tracker_mod._active_run is None
+
+        with pytest.raises(RuntimeError):
+            pubrun.annotate("post_atexit")
+        with pytest.raises(RuntimeError):
+            with pubrun.phase("post_atexit"):
+                pass
+
+
+# =============================================================================
+# BUG-05 (t2hiym): paused() suppresses explicit subprocess / popen wrappers
+# =============================================================================
+
+class TestPausedManualSubprocessWrappers:
+    def test_paused_skips_manual_subprocess_wrappers_on_success_and_error(
+        self, tmp_path, monkeypatch
+    ):
+        run = pubrun.start(
+            output_dir=str(tmp_path / "out"),
+            capture={"hardware": {"depth": "off"}},
+        )
+        try:
+            with pubrun.paused():
+                res = pubrun.subprocess.run([PYTHON, "-c", "pass"], check=True)
+                assert res.returncode == 0
+
+                with pytest.raises(subprocess.CalledProcessError):
+                    pubrun.subprocess.run([PYTHON, "-c", "import sys; sys.exit(3)"], check=True)
+
+                with pytest.raises(FileNotFoundError):
+                    pubrun.subprocess.run(["pubrun_nonexistent_binary_t2hiym_12345"])
+
+                proc_paused = pubrun.subprocess.Popen([PYTHON, "-c", "pass"])
+
+                with pytest.raises(FileNotFoundError):
+                    pubrun.subprocess.Popen(["pubrun_nonexistent_binary_t2hiym_12345"])
+
+                with pubrun.popen(f'"{PYTHON}" -c "print(42)"') as pipe:
+                    assert pipe.read().strip() == "42"
+
+                orig_os_popen = os.popen
+                monkeypatch.setattr(
+                    os,
+                    "popen",
+                    lambda *_a, **_kw: (_ for _ in ()).throw(OSError("popen boom")),
+                )
+                try:
+                    with pytest.raises(OSError, match="popen boom"):
+                        pubrun.popen("echo hi")
+                finally:
+                    monkeypatch.setattr(os, "popen", orig_os_popen)
+
+            # Popen launched inside paused() and waited outside must stay skipped.
+            assert proc_paused.wait() == 0
+            assert run.manual_subprocess_records == []
+
+            # Recording resumes normally outside paused().
+            assert pubrun.subprocess.run([PYTHON, "-c", "pass"], check=True).returncode == 0
+            proc_live = pubrun.subprocess.Popen([PYTHON, "-c", "pass"])
+            assert proc_live.wait() == 0
+            with pubrun.popen(f'"{PYTHON}" -c "print(7)"') as pipe2:
+                assert pipe2.read().strip() == "7"
+
+            assert len(run.manual_subprocess_records) == 3
+        finally:
+            run.stop()
+
+
+# =============================================================================
+# BUG-07 (t2hiym): output_dir migration rollback & _print_log_lock safety
+# =============================================================================
+
+class TestMigrationRollbackAndPrintLogLock:
+    def test_refused_descendant_migration_rolls_back_without_prior_api_override(
+        self, tmp_path, caplog
+    ):
+        import logging
+
+        toml_out = tmp_path / "toml_runs"
+        (tmp_path / ".pubrun.toml").write_text(
+            f'[core]\noutput_dir = "{toml_out.as_posix()}"\n',
+            encoding="utf-8",
+        )
+        run = pubrun.start(capture={"hardware": {"depth": "off"}})
+        try:
+            assert "output_dir" not in run._api_overrides.get("core", {})
+            original_run_dir = run.run_dir
+            assert original_run_dir.parent == toml_out
+
+            with caplog.at_level(logging.WARNING, logger="pubrun"):
+                pubrun.start(
+                    output_dir=str(original_run_dir / "nested"),
+                    events={"on_inactive_annotate": "warn"},
+                )
+            assert any("descendant" in rec.message for rec in caplog.records)
+            assert run.run_dir == original_run_dir
+            assert run.config["core"]["output_dir"] == toml_out.as_posix()
+            assert "output_dir" not in run._api_overrides.get("core", {})
+            assert "core" not in run._api_overrides
+            assert run.config["events"]["on_inactive_annotate"] == "warn"
+
+            resolved = json.loads(
+                (run.run_dir / "config.resolved.json").read_text(encoding="utf-8")
+            )
+            assert resolved["core"]["output_dir"] == toml_out.as_posix()
+            assert resolved["events"]["on_inactive_annotate"] == "warn"
+
+            # Subsequent start() must not retry the refused descendant migration.
+            caplog.clear()
+            with caplog.at_level(logging.WARNING, logger="pubrun"):
+                pubrun.start(core={"group": "grp1"})
+            assert not any("descendant" in rec.message for rec in caplog.records)
+            assert run.group_id == "grp1"
+        finally:
+            run.ref_count = 1
+            run.stop()
+
+    def test_failed_migration_rolls_back_prior_api_override_and_skips_retry(
+        self, tmp_path, monkeypatch
+    ):
+        import shutil
+
+        dir_a = tmp_path / "runs_a"
+        dir_b = tmp_path / "runs_b"
+        run = pubrun.start(
+            output_dir=str(dir_a),
+            capture={"hardware": {"depth": "off"}},
+        )
+        try:
+            original_run_dir = run.run_dir
+            monkeypatch.setattr(
+                shutil,
+                "move",
+                lambda _s, _d: (_ for _ in ()).throw(OSError("EXDEV simulated")),
+            )
+
+            pubrun.start(output_dir=str(dir_b), meta_ref="exp-42")
+
+            assert run.run_dir == original_run_dir
+            assert run.config["core"]["output_dir"] == str(dir_a)
+            assert run._api_overrides["core"]["output_dir"] == str(dir_a)
+            assert run.config["core"]["meta_ref"] == "exp-42"
+
+            resolved = json.loads(
+                (run.run_dir / "config.resolved.json").read_text(encoding="utf-8")
+            )
+            assert resolved["core"]["output_dir"] == str(dir_a)
+            assert resolved["core"]["meta_ref"] == "exp-42"
+
+            move_calls = []
+            monkeypatch.setattr(shutil, "move", lambda s, d: move_calls.append((s, d)))
+            pubrun.start(events={"on_inactive_annotate": "warn"})
+            assert move_calls == []
+        finally:
+            run.ref_count = 1
+            run.stop()
+
+    def test_concurrent_pubrun_print_during_migration_no_old_dir_reopen_or_deadlock(
+        self, tmp_path, monkeypatch
+    ):
+        import logging
+        import shutil
+        import time
+
+        dir_a = tmp_path / "runs_a"
+        dir_b = tmp_path / "runs_b"
+        run = pubrun.start(
+            output_dir=str(dir_a),
+            capture={"hardware": {"depth": "off"}},
+        )
+        orig_move = shutil.move
+        in_move = threading.Event()
+        old_run_dir = run.run_dir
+        print_errors = []
+
+        class _ReenteringLogHandler(logging.Handler):
+            def emit(self, record):
+                # Exercises non-reentrant _print_log_lock safety when logging runs
+                # during migration warning/failure paths.
+                pubrun.print("log_hook", record.getMessage())
+
+        handler = _ReenteringLogHandler()
+        pubrun_logger = logging.getLogger("pubrun")
+        pubrun_logger.addHandler(handler)
+        try:
+            pubrun.print("before_move_line")
+            assert (old_run_dir / "stdout.log").exists()
+
+            def delayed_move(src, dst):
+                in_move.set()
+                time.sleep(0.15)
+                return orig_move(src, dst)
+
+            monkeypatch.setattr(shutil, "move", delayed_move)
+
+            def printer_worker():
+                try:
+                    assert in_move.wait(timeout=3.0)
+                    pubrun.print("during_move_line")
+                except Exception as exc:
+                    print_errors.append(exc)
+
+            worker = threading.Thread(target=printer_worker, daemon=True)
+            worker.start()
+
+            pubrun.start(output_dir=str(dir_b))
+            worker.join(timeout=5.0)
+
+            assert not worker.is_alive(), "pubrun.print deadlocked against migration"
+            assert print_errors == []
+            assert not old_run_dir.exists()
+            new_log = (run.run_dir / "stdout.log").read_text(encoding="utf-8")
+            assert "before_move_line" in new_log
+            assert "during_move_line" in new_log
+
+            # Also verify a failed migration warning does not self-deadlock when a
+            # log handler invokes pubrun.print().
+            monkeypatch.setattr(
+                shutil,
+                "move",
+                lambda _s, _d: (_ for _ in ()).throw(OSError("move fail")),
+            )
+            pubrun.start(output_dir=str(tmp_path / "runs_c"))
+        finally:
+            pubrun_logger.removeHandler(handler)
+            run.ref_count = 1
+            run.stop()
+
+
+# =============================================================================
+# BUG-08 (t2hiym): roots._is_auto_registration_enabled boolean string parsing
+# =============================================================================
+
+class TestRootsBooleanStringParsing:
+    def test_register_root_auto_config_boolean_strings_and_fallthrough(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun import roots
+
+        state_dir = tmp_path / "state"
+        monkeypatch.setenv("PUBRUN_STATE_DIR", str(state_dir))
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        monkeypatch.delenv("PUBRUN_REGISTER_ROOT", raising=False)
+        monkeypatch.setattr(roots, "is_ephemeral_root", lambda _p: False)
+
+        # Positive control: "true" registers a marker.
+        pos_root = tmp_path / "pos_true"
+        pos_root.mkdir()
+        assert (
+            roots.register_root(
+                pos_root, source="auto", config={"registry": {"enabled": "true"}}
+            )
+            is True
+        )
+        assert len(roots.list_roots()) == 1
+
+        # False string spellings and int 0 must skip registration.
+        for idx, raw_false in enumerate(["false", "0", "no", "off", " FALSE ", 0]):
+            r = tmp_path / f"disabled_{idx}"
+            r.mkdir()
+            assert (
+                roots.register_root(
+                    r, source="auto", config={"registry": {"enabled": raw_false}}
+                )
+                is False
+            )
+        assert len(roots.list_roots()) == 1
+
+        # Truthy string spellings and int 1 register cleanly.
+        for idx, raw_true in enumerate(["1", "yes", "on", 1]):
+            r = tmp_path / f"enabled_{idx}"
+            r.mkdir()
+            assert (
+                roots.register_root(
+                    r, source="auto", config={"registry": {"enabled": raw_true}}
+                )
+                is True
+            )
+        assert len(roots.list_roots()) == 5
+
+        # Unrecognized string ("maybe") and None fall through to PUBRUN_REGISTER_ROOT / default True.
+        maybe_default = tmp_path / "maybe_default"
+        maybe_default.mkdir()
+        assert (
+            roots.register_root(
+                maybe_default, source="auto", config={"registry": {"enabled": "maybe"}}
+            )
+            is True
+        )
+
+        monkeypatch.setenv("PUBRUN_REGISTER_ROOT", "0")
+        maybe_env_off = tmp_path / "maybe_env_off"
+        maybe_env_off.mkdir()
+        assert (
+            roots.register_root(
+                maybe_env_off, source="auto", config={"registry": {"enabled": "maybe"}}
+            )
+            is False
+        )
+        none_env_off = tmp_path / "none_env_off"
+        none_env_off.mkdir()
+        assert (
+            roots.register_root(
+                none_env_off, source="auto", config={"registry": {"enabled": None}}
+            )
+            is False
+        )

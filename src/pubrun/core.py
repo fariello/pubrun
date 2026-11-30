@@ -223,14 +223,14 @@ def annotate(message: Optional[str] = None, **kwargs: Any) -> None:
         >>> pubrun.annotate("Model Configured", layers=50, optimizer="adamw")
     """
     current_run = get_current_run()
-    if current_run and getattr(current_run, "is_active", False):
-        _mark_run_activity(current_run)
-    event_stream = getattr(current_run, "event_stream", None) if current_run else None
-    if event_stream:
+    if not current_run or not getattr(current_run, "is_active", False):
+        _handle_inactive("pubrun.annotate()")
+        return
+    _mark_run_activity(current_run)
+    event_stream = getattr(current_run, "event_stream", None)
+    if event_stream is not None:
         payload = kwargs.copy()
         event_stream.emit("annotation", name=message, payload=payload)
-    else:
-        _handle_inactive("pubrun.annotate()")
 
 
 _VALID_START_KEYS_CACHE: Optional[frozenset] = None
@@ -345,6 +345,11 @@ def start(**kwargs: Any) -> "Run":
             if not is_ghost_or_inactive and hasattr(active, "_merge_and_migrate"):
                 active._merge_and_migrate(kwargs)
             return active
+        try:
+            from pubrun._bootstrap import ensure_mode_selected
+            ensure_mode_selected()
+        except Exception:
+            pass
         run_cls: Any = globals().get("Run")
         if run_cls is None:
             from pubrun.tracker import Run as _Run
@@ -680,17 +685,17 @@ class phase:
         # Bind at entry, not construction, so a phase object created before
         # start() (or reused across runs) logs to the run active when it runs.
         self.run_tracker = get_current_run()
-        if self.run_tracker and getattr(self.run_tracker, "is_active", False):
-            _mark_run_activity(self.run_tracker)
-        event_stream = getattr(self.run_tracker, "event_stream", None) if self.run_tracker else None
-        if event_stream:
-            event_stream.emit("phase_start", name=self.name)
-        else:
+        if not self.run_tracker or not getattr(self.run_tracker, "is_active", False):
             _handle_inactive(f"pubrun.phase('{self.name}')")
+        else:
+            _mark_run_activity(self.run_tracker)
+            event_stream = getattr(self.run_tracker, "event_stream", None)
+            if event_stream is not None:
+                event_stream.emit("phase_start", name=self.name)
         # Phase-scoped profiling (opt-in via [capture.profiling].enabled)
         self._started_yappi = False
         self._profiler = None
-        if self.run_tracker and self.run_tracker.is_active:
+        if self.run_tracker and getattr(self.run_tracker, "is_active", False):
             from pubrun.config import _section
 
             prof_cfg = _section(
@@ -842,26 +847,29 @@ class phase:
             if saved_prof_name is not None:
                 self._emit_profile_saved(saved_prof_name)
 
-        end_stream = getattr(self.run_tracker, "event_stream", None) if self.run_tracker else None
-        if end_stream:
-            end_payload: Dict[str, Any] = {}
-            if self._start_mono is not None:
-                end_payload["elapsed_seconds"] = max(0.0, end_mono - self._start_mono)
-                end_payload["duration_clock"] = "monotonic"
-            if exc_type is not None:
-                end_payload["error"] = (
-                    exc_val.__class__.__name__ if exc_val is not None else exc_type.__name__
+        if self.run_tracker and getattr(self.run_tracker, "is_active", False):
+            end_stream = getattr(self.run_tracker, "event_stream", None)
+            if end_stream is not None:
+                end_payload: Dict[str, Any] = {}
+                if self._start_mono is not None:
+                    end_payload["elapsed_seconds"] = max(0.0, end_mono - self._start_mono)
+                    end_payload["duration_clock"] = "monotonic"
+                if exc_type is not None:
+                    end_payload["error"] = (
+                        exc_val.__class__.__name__ if exc_val is not None else exc_type.__name__
+                    )
+                end_stream.emit(
+                    "phase_end",
+                    name=self.name,
+                    payload=end_payload if end_payload else None,
                 )
-            end_stream.emit(
-                "phase_end",
-                name=self.name,
-                payload=end_payload if end_payload else None,
-            )
 
     def _emit_profile_saved(self, prof_name: str) -> None:
         """Emit a ``profile_saved`` event so the saved profile is discoverable."""
+        if not self.run_tracker or not getattr(self.run_tracker, "is_active", False):
+            return
         event_stream = getattr(self.run_tracker, "event_stream", None)
-        if event_stream:
+        if event_stream is not None:
             event_stream.emit(
                 "profile_saved", name=self.name, payload={"path": prof_name}
             )
@@ -1212,6 +1220,23 @@ def _get_print_log_lock(run: Any) -> threading.Lock:
     return lock
 
 
+def _close_print_log_handle_locked(run: Any) -> None:
+    """Close and clear any cached ``pubrun.print()`` handle on ``run``.
+
+    Caller must hold ``run._print_log_lock`` (or no lock has been created yet).
+    """
+    if run is None:
+        return
+    fh = getattr(run, "_print_log_file", None)
+    run._print_log_file = None
+    run._print_log_path = None
+    if fh is not None:
+        try:
+            fh.close()
+        except Exception:
+            pass
+
+
 def _close_print_log_handle(run: Any) -> None:
     """Close and clear any cached ``pubrun.print()`` append handle on ``run``.
 
@@ -1224,25 +1249,15 @@ def _close_print_log_handle(run: Any) -> None:
         return
     lock = getattr(run, "_print_log_lock", None)
     if lock is None:
-        fh = getattr(run, "_print_log_file", None)
-        run._print_log_file = None
-        run._print_log_path = None
-        if fh is not None:
-            try:
-                fh.close()
-            except Exception:
-                pass
+        _close_print_log_handle_locked(run)
         return
     from pubrun.capture.signals import finalization_lock
     with finalization_lock(lock, 0.25) as acquired:
-        fh = getattr(run, "_print_log_file", None)
-        run._print_log_file = None
-        run._print_log_path = None
-        if acquired and fh is not None:
-            try:
-                fh.close()
-            except Exception:
-                pass
+        if acquired:
+            _close_print_log_handle_locked(run)
+        else:
+            run._print_log_file = None
+            run._print_log_path = None
 
 
 def _should_log_pubrun_print(run: Any, target: Any) -> bool:
@@ -1761,7 +1776,8 @@ class _PubrunSubprocessNamespace:
         started_at = time.time()
         start_mono = time.perf_counter()
 
-        from pubrun.capture.subprocesses import disable_spy
+        from pubrun.capture.subprocesses import _spy_bypassed, disable_spy
+        was_paused = _spy_bypassed()
         try:
             with disable_spy():
                 res = _subprocess.run(*args, **kwargs)
@@ -1769,52 +1785,54 @@ class _PubrunSubprocessNamespace:
             # Record the failed invocation for provenance (parity with the
             # SubprocessSpy, which logs failures), then re-raise unchanged so
             # host semantics are untouched. (IPD 20260705 EC-25.)
+            if not was_paused:
+                try:
+                    ended_at = time.time()
+                    elapsed = max(0.0, time.perf_counter() - start_mono)
+                    current_run = get_current_run()
+                    if current_run and current_run.is_active:
+                        err_detail = _manual_error_detail(exc, current_run)
+                        _append_manual_subprocess_record(current_run, {
+                            "argv": _manual_argv(cmd, current_run),
+                            "exit_code": getattr(exc, "returncode", None),
+                            "started_at_utc": started_at,
+                            "ended_at_utc": ended_at,
+                            "elapsed_seconds": elapsed,
+                            "duration_clock": "monotonic",
+                            "pid": None,
+                            "error": err_detail,
+                            "capture_state": {"status": "failed", "detail": err_detail},
+                        })
+                except Exception as rec_err:
+                    logging.getLogger("pubrun").debug(
+                        f"pubrun.subprocess.run: failed to record failed invocation: {rec_err}"
+                    )
+            raise
+
+        if not was_paused:
             try:
                 ended_at = time.time()
                 elapsed = max(0.0, time.perf_counter() - start_mono)
+
                 current_run = get_current_run()
                 if current_run and current_run.is_active:
-                    err_detail = _manual_error_detail(exc, current_run)
-                    _append_manual_subprocess_record(current_run, {
+                    record = {
                         "argv": _manual_argv(cmd, current_run),
-                        "exit_code": getattr(exc, "returncode", None),
+                        "exit_code": res.returncode,
                         "started_at_utc": started_at,
                         "ended_at_utc": ended_at,
                         "elapsed_seconds": elapsed,
                         "duration_clock": "monotonic",
                         "pid": None,
-                        "error": err_detail,
-                        "capture_state": {"status": "failed", "detail": err_detail},
-                    })
+                        "capture_state": {
+                            "status": "complete" if res.returncode == 0 else "failed"
+                        },
+                    }
+                    _append_manual_subprocess_record(current_run, record)
             except Exception as rec_err:
                 logging.getLogger("pubrun").debug(
-                    f"pubrun.subprocess.run: failed to record failed invocation: {rec_err}"
+                    f"pubrun.subprocess.run: failed to record completed invocation: {rec_err}"
                 )
-            raise
-
-        try:
-            ended_at = time.time()
-            elapsed = max(0.0, time.perf_counter() - start_mono)
-
-            current_run = get_current_run()
-            if current_run and current_run.is_active:
-                record = {
-                    "argv": _manual_argv(cmd, current_run),
-                    "exit_code": res.returncode,
-                    "started_at_utc": started_at,
-                    "ended_at_utc": ended_at,
-                    "elapsed_seconds": elapsed,
-                    "duration_clock": "monotonic",
-                    "pid": None,
-                    "capture_state": {
-                        "status": "complete" if res.returncode == 0 else "failed"
-                    },
-                }
-                _append_manual_subprocess_record(current_run, record)
-        except Exception as rec_err:
-            logging.getLogger("pubrun").debug(
-                f"pubrun.subprocess.run: failed to record completed invocation: {rec_err}"
-            )
 
         return res
 
@@ -1846,35 +1864,40 @@ class _PubrunSubprocessNamespace:
             self._pubrun_start_mono = time.perf_counter()
             self._pubrun_log_lock = threading.Lock()
             self._pubrun_logged = False
-            from pubrun.capture.subprocesses import disable_spy
+            from pubrun.capture.subprocesses import _spy_bypassed, disable_spy
+            was_paused = _spy_bypassed()
+            self._pubrun_paused = was_paused
             try:
                 with disable_spy():
                     super().__init__(*args, **kwargs)
             except Exception as exc:
-                try:
-                    ended_at = time.time()
-                    elapsed = max(0.0, time.perf_counter() - self._pubrun_start_mono)
-                    current_run = get_current_run()
-                    if current_run and current_run.is_active:
-                        err_detail = _manual_error_detail(exc, current_run)
-                        _append_manual_subprocess_record(current_run, {
-                            "argv": _manual_argv(self._pubrun_cmd, current_run),
-                            "exit_code": getattr(exc, "returncode", None),
-                            "started_at_utc": self._pubrun_started_at,
-                            "ended_at_utc": ended_at,
-                            "elapsed_seconds": elapsed,
-                            "duration_clock": "monotonic",
-                            "pid": None,
-                            "error": err_detail,
-                            "capture_state": {"status": "failed", "detail": err_detail},
-                        })
-                except Exception as rec_err:
-                    logging.getLogger("pubrun").debug(
-                        f"pubrun.subprocess.Popen: failed to record launch failure: {rec_err}"
-                    )
+                if not was_paused:
+                    try:
+                        ended_at = time.time()
+                        elapsed = max(0.0, time.perf_counter() - self._pubrun_start_mono)
+                        current_run = get_current_run()
+                        if current_run and current_run.is_active:
+                            err_detail = _manual_error_detail(exc, current_run)
+                            _append_manual_subprocess_record(current_run, {
+                                "argv": _manual_argv(self._pubrun_cmd, current_run),
+                                "exit_code": getattr(exc, "returncode", None),
+                                "started_at_utc": self._pubrun_started_at,
+                                "ended_at_utc": ended_at,
+                                "elapsed_seconds": elapsed,
+                                "duration_clock": "monotonic",
+                                "pid": None,
+                                "error": err_detail,
+                                "capture_state": {"status": "failed", "detail": err_detail},
+                            })
+                    except Exception as rec_err:
+                        logging.getLogger("pubrun").debug(
+                            f"pubrun.subprocess.Popen: failed to record launch failure: {rec_err}"
+                        )
                 raise
 
         def _log_pubrun_record(self) -> None:
+            if getattr(self, "_pubrun_paused", False):
+                return
             # Atomically claim the single log slot so concurrent wait()/poll()
             # from two threads cannot double-append. (IPD 20260705 EC-24.)
             try:
@@ -1956,32 +1979,34 @@ def popen(cmd: str, mode: str = "r", bufsize: int = -1) -> Any:
     active_run = get_current_run()
     if active_run and active_run.is_active:
         _mark_run_activity(active_run)
-    from pubrun.capture.subprocesses import disable_spy
+    from pubrun.capture.subprocesses import _spy_bypassed, disable_spy
+    was_paused = _spy_bypassed()
     try:
         with disable_spy():
             pipe = os.popen(cmd, mode, bufsize)
     except Exception as exc:
-        try:
-            ended_at = time.time()
-            elapsed = max(0.0, time.perf_counter() - start_mono)
-            current_run = get_current_run()
-            if current_run and current_run.is_active:
-                err_detail = _manual_error_detail(exc, current_run)
-                _append_manual_subprocess_record(current_run, {
-                    "argv": _manual_argv(cmd, current_run),
-                    "exit_code": getattr(exc, "returncode", None),
-                    "started_at_utc": started_at,
-                    "ended_at_utc": ended_at,
-                    "elapsed_seconds": elapsed,
-                    "duration_clock": "monotonic",
-                    "pid": None,
-                    "error": err_detail,
-                    "capture_state": {"status": "failed", "detail": err_detail},
-                })
-        except Exception as rec_err:
-            logging.getLogger("pubrun").debug(
-                f"pubrun.popen: failed to record launch failure: {rec_err}"
-            )
+        if not was_paused:
+            try:
+                ended_at = time.time()
+                elapsed = max(0.0, time.perf_counter() - start_mono)
+                current_run = get_current_run()
+                if current_run and current_run.is_active:
+                    err_detail = _manual_error_detail(exc, current_run)
+                    _append_manual_subprocess_record(current_run, {
+                        "argv": _manual_argv(cmd, current_run),
+                        "exit_code": getattr(exc, "returncode", None),
+                        "started_at_utc": started_at,
+                        "ended_at_utc": ended_at,
+                        "elapsed_seconds": elapsed,
+                        "duration_clock": "monotonic",
+                        "pid": None,
+                        "error": err_detail,
+                        "capture_state": {"status": "failed", "detail": err_detail},
+                    })
+            except Exception as rec_err:
+                logging.getLogger("pubrun").debug(
+                    f"pubrun.popen: failed to record launch failure: {rec_err}"
+                )
         raise
 
     class _PopenPipeProxy:
@@ -1994,6 +2019,8 @@ def popen(cmd: str, mode: str = "r", bufsize: int = -1) -> Any:
                 return None
             self._closed = True
             exit_status = self._pipe_obj.close()
+            if was_paused:
+                return exit_status
             try:
                 ended_at = time.time()
                 end_mono = time.perf_counter()

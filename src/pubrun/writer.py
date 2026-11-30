@@ -178,7 +178,30 @@ def _atomic_json_write(
                 time.sleep(0.005 * (_attempt + 1))
         if durability == "strict":
             _fsync_directory(path.parent)
-    except Exception:
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+
+def _atomic_text_write(path: Path, text: str) -> None:
+    """Write UTF-8 text atomically via a unique temporary sibling and ``os.replace()``."""
+    tmp_path = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+        for _attempt in range(10 if os.name == "nt" else 1):
+            try:
+                os.replace(str(tmp_path), str(path))
+                break
+            except PermissionError:
+                if os.name != "nt" or _attempt == 9:
+                    raise
+                time.sleep(0.005 * (_attempt + 1))
+    except BaseException:
         try:
             tmp_path.unlink(missing_ok=True)
         except Exception:
@@ -330,6 +353,26 @@ class ArtifactWriter:
             logger.debug("pubrun failed to sync config.resolved.json: %s", detail)
             return False
 
+    def _clear_active_run_if_finalized(self) -> None:
+        """Clear ``tracker._active_run`` after releasing ``_write_lock`` when finalized."""
+        if not getattr(self.run, "_finalized", False):
+            return
+        try:
+            import sys as _sys
+
+            tracker_mod: Any = _sys.modules.get("pubrun.tracker")
+            if tracker_mod is None or getattr(tracker_mod, "_active_run", None) is not self.run:
+                return
+            core_mod: Any = _sys.modules.get("pubrun.core")
+            run_lock = getattr(core_mod, "_run_lock", None) if core_mod is not None else None
+            if run_lock is None:
+                from pubrun.core import _run_lock as run_lock
+            with finalization_lock(run_lock, 2.0):
+                if getattr(tracker_mod, "_active_run", None) is self.run:
+                    tracker_mod._active_run = None
+        except Exception:
+            pass
+
     def write_artifacts(self) -> bool:
         """Write config.resolved.json (when needed), manifest.json, and methods report.
 
@@ -388,7 +431,8 @@ class ArtifactWriter:
                 _invoke_atomic_json_write(
                     manifest_path, manifest_data, durability=durability
                 )
-                self._artifacts_written = True
+                if getattr(self.run, "_finalized", False):
+                    self._artifacts_written = True
                 remove_lock = getattr(self.run, "_remove_lock_file", None)
                 if callable(remove_lock):
                     try:
@@ -406,7 +450,7 @@ class ArtifactWriter:
                             config_err_detail,
                         )
 
-                # 4. Write methods.md or methods.tex (non-fatal).
+                # 4. Write methods.md or methods.tex (non-fatal, atomic).
                 try:
                     from pubrun.report.methods import generate_report
 
@@ -414,8 +458,8 @@ class ArtifactWriter:
                     methods_format = _section(cfg, "methods").get("format", "markdown")
                     ext = "tex" if methods_format == "latex" else "md"
                     methods_path = out_dir / f"methods.{ext}"
-                    with open(methods_path, "w", encoding="utf-8") as f:
-                        f.write(generate_report(manifest_data, methods_format))
+                    report_text = generate_report(manifest_data, methods_format)
+                    _atomic_text_write(methods_path, report_text)
                 except Exception as report_err:
                     from pubrun.capture.redaction import format_safe_error_detail
                     logger.debug(
@@ -435,6 +479,8 @@ class ArtifactWriter:
                 self._write_failure_warned = True
                 logger.warning("pubrun: failed to write execution artifacts: %s", detail)
             return False
+        finally:
+            self._clear_active_run_if_finalized()
 
     def write_startup_manifest(self, *args: Any, is_refresh: bool = False, **kwargs: Any) -> bool:
         """Write the initial or refreshed startup ``manifest.json`` and ``config.resolved.json``.

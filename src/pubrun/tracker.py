@@ -255,7 +255,12 @@ def _after_fork_in_child() -> None:
 
     closed_fds: set = set()
     try:
+        run._finalization_started = True
+        run._finalization_thread_id = None
         run._finalized = True
+        done_evt = threading.Event()
+        done_evt.set()
+        run._finalization_done = done_evt
         run.is_active = False
         run._hardware_write_closed = True
         run._spying_subprocesses = False
@@ -679,6 +684,9 @@ class Run:
         self.is_active = True
         self._outcome = "running"
         self._finalized = False
+        self._finalization_started = False
+        self._finalization_thread_id: Optional[int] = None
+        self._finalization_done = threading.Event()
         self._hardware_write_closed = False
 
         # Error isolation, ownership, and fallback section state initialized before
@@ -780,9 +788,11 @@ class Run:
 
             reason = format_safe_error_detail(bootstrap_exc, self.config)
             with _run_lock:
+                self._finalization_started = True
                 self._finalized = True
                 self._hardware_write_closed = True
                 self.is_active = False
+                self._finalization_done.set()
             self._rollback_owned_hooks(stage="rollback")
             self._enter_ghost_mode(reason)
             return
@@ -814,9 +824,11 @@ class Run:
             )
             from pubrun.core import _run_lock
             with _run_lock:
+                self._finalization_started = True
                 self._finalized = True
                 self._hardware_write_closed = True
                 self.is_active = False
+                self._finalization_done.set()
             self._rollback_owned_hooks(stage="rollback")
             self._enter_ghost_mode(reason)
             return
@@ -942,7 +954,11 @@ class Run:
         global _active_run
         self.is_active = False
         self._outcome = "ghost"
+        self._finalization_started = True
         self._finalized = True
+        done_evt = getattr(self, "_finalization_done", None)
+        if done_evt is not None:
+            done_evt.set()
         self.writer = None
         self._spying_subprocesses = False
         self._subprocesses_was_enabled = False
@@ -1200,6 +1216,14 @@ class Run:
         ghost mode.
         """
         import threading as _threading
+
+        # Ensure import mode is resolved before writing .pubrun.lock or
+        # inspecting engine-gating flags (covers find_spec -> Run() paths).
+        try:
+            from pubrun._bootstrap import ensure_mode_selected
+            ensure_mode_selected()
+        except Exception:
+            pass
 
         # 1. Invocation canonical path extraction
         try:
@@ -1562,7 +1586,11 @@ class Run:
 
         from contextlib import nullcontext
         from pubrun.config import _deep_merge, _section, profile_deprecation_notice
-        from pubrun.core import _close_print_log_handle, _run_lock
+        from pubrun.core import (
+            _close_print_log_handle_locked,
+            _get_print_log_lock,
+            _run_lock,
+        )
 
         should_install_spy = False
         max_tracked_for_spy: Any = 5000
@@ -1578,9 +1606,19 @@ class Run:
                 if self._outcome == "ghost" or not self.is_active or self._finalized:
                     return
 
+                prior_api = getattr(self, "_api_overrides", None) or {}
+                prior_api_core = prior_api.get("core") if isinstance(prior_api, dict) else None
+                if isinstance(prior_api_core, dict) and "output_dir" in prior_api_core:
+                    had_prior_api_output_dir = True
+                    prior_api_output_dir: Any = prior_api_core.get("output_dir")
+                else:
+                    had_prior_api_output_dir = False
+                    prior_api_output_dir = None
+                prior_cfg_output_dir = _section(self.config, "core").get("output_dir", "")
+
                 try:
                     accumulated = _deep_merge(
-                        getattr(self, "_api_overrides", None) or {},
+                        prior_api,
                         norm_overrides,
                     )
                     merged = _get_dep("resolve_config")(accumulated)
@@ -1591,6 +1629,26 @@ class Run:
                         "pubrun: failed to resolve config overrides during merge: %s", detail
                     )
                     return
+
+                def _rollback_output_dir() -> None:
+                    if had_prior_api_output_dir:
+                        acc_core = accumulated.get("core")
+                        if not isinstance(acc_core, dict):
+                            acc_core = {}
+                            accumulated["core"] = acc_core
+                        acc_core["output_dir"] = prior_api_output_dir
+                    else:
+                        acc_core = accumulated.get("core")
+                        if isinstance(acc_core, dict):
+                            acc_core.pop("output_dir", None)
+                            if not acc_core:
+                                accumulated.pop("core", None)
+                    if isinstance(merged, dict):
+                        merged_core = merged.get("core")
+                        if not isinstance(merged_core, dict):
+                            merged_core = {}
+                            merged["core"] = merged_core
+                        merged_core["output_dir"] = prior_cfg_output_dir
 
                 new_base_str = _section(merged, "core").get("output_dir", "")
                 new_base: Optional[Path] = None
@@ -1616,6 +1674,7 @@ class Run:
                             self.run_dir,
                             new_base / self.run_dir.name,
                         )
+                        _rollback_output_dir()
                     elif target_kind == "move" and new_base is not None:
                         # Acquire writer._write_lock while holding _run_lock
                         # (preserving strict _run_lock -> _write_lock order) so
@@ -1637,10 +1696,15 @@ class Run:
                                     self.run_dir,
                                     new_dir,
                                 )
+                                _rollback_output_dir()
                             elif recheck == "move":
-                                # Close cached pubrun.print() handle, event stream, and console logs
-                                # before moving the directory (required on Windows and avoids orphaned handles).
-                                _close_print_log_handle(self)
+                                # Close event stream and suspend console logs first, then hold
+                                # _print_log_lock across closing the print handle, mkdir,
+                                # shutil.move, and updating run_dir/output_base_dir so concurrent
+                                # pubrun.print() cannot reopen stdout.log in the old directory
+                                # mid-move. Keep register_root, warning logs, and reopening
+                                # outside _print_log_lock to preserve lock ordering and avoid
+                                # self-deadlock on the non-reentrant threading.Lock.
                                 event_stream = self.event_stream
                                 interceptor = self.console_interceptor
                                 if event_stream is not None:
@@ -1653,13 +1717,21 @@ class Run:
                                 old_dir_str = str(self.run_dir)
                                 target_dir = new_dir
                                 moved = False
-                                try:
-                                    import shutil
-                                    new_dir.parent.mkdir(parents=True, exist_ok=True)
-                                    shutil.move(str(self.run_dir), str(new_dir))
-                                    self.run_dir = new_dir
-                                    self.output_base_dir = new_base
-                                    moved = True
+                                move_err: Optional[Exception] = None
+                                with _get_print_log_lock(self):
+                                    _close_print_log_handle_locked(self)
+                                    try:
+                                        import shutil
+                                        new_dir.parent.mkdir(parents=True, exist_ok=True)
+                                        shutil.move(str(self.run_dir), str(new_dir))
+                                        self.run_dir = new_dir
+                                        self.output_base_dir = new_base
+                                        moved = True
+                                    except Exception as e:
+                                        move_err = e
+                                        target_dir = self.run_dir
+
+                                if moved:
                                     try:
                                         from pubrun.roots import register_root
                                         register_root(self.output_base_dir, source="auto", config=merged)
@@ -1668,14 +1740,14 @@ class Run:
                                             "pubrun: migrated root auto-registration skipped: %s",
                                             reg_exc,
                                         )
-                                except Exception as e:
-                                    from pubrun.capture.redaction import format_safe_error_detail
-                                    logging.getLogger("pubrun").warning(
-                                        "Failed migrating runtime paths: %s",
-                                        format_safe_error_detail(e, merged),
-                                    )
-                                    # Reopen files in original directory if move failed
-                                    target_dir = self.run_dir
+                                else:
+                                    if move_err is not None:
+                                        from pubrun.capture.redaction import format_safe_error_detail
+                                        logging.getLogger("pubrun").warning(
+                                            "Failed migrating runtime paths: %s",
+                                            format_safe_error_detail(move_err, merged),
+                                        )
+                                    _rollback_output_dir()
 
                                 # Re-check active/finalized before reopening handles.
                                 if self.is_active and not self._finalized:
@@ -1946,125 +2018,202 @@ class Run:
                 except Exception as exc:
                     self._record_capture_error("hardware", stage, exc)
 
+    def _classify_emergency_signal_outcome(self) -> None:
+        """Apply fatal-signal outcome classification during emergency re-entry or timeout."""
+        sig_cap = getattr(self, "signal_capture", None)
+        fatal_sig: Optional[str] = None
+        if sig_cap is not None and hasattr(sig_cap, "fatal_signal_name"):
+            try:
+                fatal_sig = sig_cap.fatal_signal_name()
+            except Exception:
+                fatal_sig = None
+        if fatal_sig is not None:
+            if self._outcome in ("running", "unknown", "completed"):
+                self._outcome = "interrupted"
+        elif self._outcome in ("running", "unknown"):
+            self._outcome = self._outcome_from_signal_capture()
+
     def _finalize_state(self) -> None:
         """Shut down all capture engines and record the final outcome.
 
-        Idempotent -- safe to call multiple times (guarded by ``_finalized``).
-        Every pre-teardown and teardown step runs independently so an error in
-        one step never blocks subsequent cleanup or manifest writing.
+        Idempotent -- safe to call multiple times. Uses ``_finalization_started``,
+        ``_finalization_thread_id``, and ``_finalization_done`` so concurrent
+        callers wait for teardown to finish before writing ``manifest.json``,
+        while same-thread lethal-signal re-entry writes an emergency manifest
+        without deadlocking, freezing partial timing, or suppressing a full
+        final write if the process survives.
         """
         # Never let a POSIX forked child finalize or remove the parent's run artifacts.
         if os.getpid() != self.pid:
             return
+        if getattr(self, "_finalized", False):
+            return
+
+        # Check signal-finalization state without eagerly importing signals.
+        in_sig = False
+        sig_mod: Any = sys.modules.get("pubrun.capture.signals")
+        if sig_mod is not None:
+            in_sig_fn = getattr(sig_mod, "in_signal_finalization", None)
+            if callable(in_sig_fn):
+                try:
+                    in_sig = bool(in_sig_fn())
+                except Exception:
+                    in_sig = False
+
         # Read workload-end anchor t2 before acquiring _run_lock (a background
-        # hardware refresh may hold it across a durable manifest write), then set
-        # the finalized latch under _run_lock before waiting on deferred hardware
-        # collection so teardown latency never inflates workload_seconds and the
-        # async hardware thread cannot overwrite a finalized manifest
+        # hardware refresh may hold it across a durable manifest write), then
+        # claim _finalization_started under _run_lock before waiting on deferred
+        # hardware collection so teardown latency never inflates workload_seconds
+        # and the async hardware thread cannot overwrite a finalized manifest
         # (IPD 20260721-1425-01, IPD 3aalwv).
         from pubrun.core import _run_lock
         fin_lock = _get_dep("finalization_lock")
         end_mono = time.perf_counter()
         end_utc = time.time()
-        with fin_lock(_run_lock, 2.0):
-            if self._finalized:
-                return
-            self._finalized = True
-            if self.is_active:
-                stop_anchor = getattr(self, "_stop_anchor", None)
-                if stop_anchor is not None:
-                    end_mono, end_utc = stop_anchor
-                self._workload_end_mono = end_mono
-                self.ended_at_utc = end_utc
-                self.is_active = False
+        current_tid = threading.get_ident()
 
-        # Pre-teardown step 1: Wait for deferred hardware collection (capped at 2s),
-        # then close the background hardware write window under _run_lock so a slow
-        # worker outlasting the wait can never mutate finalized state afterward.
-        hw_done = getattr(self, "_hardware_future_done", None)
-        if hw_done is not None:
-            hw_wait_start = time.perf_counter()
-            try:
-                hw_done.wait(timeout=2.0)
-            except Exception as exc:
-                self._record_capture_error("hardware", "finalization", exc)
-            finally:
-                self._hardware_wait_seconds = max(0.0, time.perf_counter() - hw_wait_start)
+        already_started = False
+        same_thread = False
+        with fin_lock(_run_lock, 2.0):
+            if getattr(self, "_finalized", False):
+                return
+            if getattr(self, "_finalization_started", False):
+                already_started = True
+                same_thread = getattr(self, "_finalization_thread_id", None) == current_tid
+            else:
+                self._finalization_started = True
+                self._finalization_thread_id = current_tid
+                if self.is_active:
+                    stop_anchor = getattr(self, "_stop_anchor", None)
+                    if stop_anchor is not None:
+                        end_mono, end_utc = stop_anchor
+                    self._workload_end_mono = end_mono
+                    self.ended_at_utc = end_utc
+                    self.is_active = False
+
+        if already_started:
+            if same_thread:
+                if in_sig:
+                    self._classify_emergency_signal_outcome()
+                    interceptor = getattr(self, "console_interceptor", None)
+                    if interceptor is not None:
+                        for tee_attr in ("stdout_tee", "stderr_tee"):
+                            tee = getattr(interceptor, tee_attr, None)
+                            if tee is not None:
+                                try:
+                                    tee.flush()
+                                except Exception:
+                                    pass
+                    stream = getattr(self, "event_stream", None)
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
+                return
+
+            done_evt = getattr(self, "_finalization_done", None)
+            if done_evt is not None:
+                completed = done_evt.wait(timeout=2.0 if in_sig else None)
+            else:
+                completed = bool(getattr(self, "_finalized", False))
+            if not completed and in_sig:
+                self._classify_emergency_signal_outcome()
+            return
+
+        try:
+            # Pre-teardown step 1: Wait for deferred hardware collection (capped at 2s),
+            # then close the background hardware write window under _run_lock so a slow
+            # worker outlasting the wait can never mutate finalized state afterward.
+            hw_done = getattr(self, "_hardware_future_done", None)
+            if hw_done is not None:
+                hw_wait_start = time.perf_counter()
+                try:
+                    hw_done.wait(timeout=2.0)
+                except Exception as exc:
+                    self._record_capture_error("hardware", "finalization", exc)
+                finally:
+                    self._hardware_wait_seconds = max(0.0, time.perf_counter() - hw_wait_start)
+                    with fin_lock(_run_lock, 2.0):
+                        self._hardware_write_closed = True
+            else:
                 with fin_lock(_run_lock, 2.0):
                     self._hardware_write_closed = True
-        else:
-            with fin_lock(_run_lock, 2.0):
-                self._hardware_write_closed = True
 
-        exc_type, exc_val, _ = sys.exc_info()
-        if self._outcome in ("unknown", "running"):
-            # If sys.exc_info() denotes an active exception at exit time, classify
-            # via core._classify_exit_outcome so SystemExit(0)/None/False map to
-            # "completed", KeyboardInterrupt maps to "interrupted", and errors fail.
-            if exc_val is not None:
-                from pubrun.core import _classify_exit_outcome
-                self._outcome = _classify_exit_outcome(exc_val)
-            elif exc_type is not None:
-                if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
-                    self._outcome = "interrupted"
-                else:
-                    self._outcome = "failed"
-            else:
-                # At atexit sys.exc_info() is empty, so consult what the
-                # excepthook and sys.exit wrappers recorded (BUG-03).
-                self._outcome = self._outcome_from_signal_capture()
-
-        # Pre-teardown step 2: Upgrade nominally completed runs if interrupted by signal.
-        if self._outcome == "completed" and self.signal_capture:
-            try:
-                fatal_sig = (
-                    self.signal_capture.fatal_signal_name()
-                    if hasattr(self.signal_capture, "fatal_signal_name")
-                    else None
-                )
-                if fatal_sig is not None:
-                    self._outcome = "interrupted"
-                else:
-                    records = self.signal_capture.get_records()
-                    interruption_signals = {"SIGINT", "SIGTERM", "SIGHUP"}
-                    for sig in records.get("signals_received", []):
-                        if sig.get("signal_name") in interruption_signals:
-                            self._outcome = "interrupted"
-                            break
-            except Exception as exc:
-                self._record_capture_error("signals", "finalization", exc)
-
-        # Pre-teardown step 3: Record process exit code.
-        if self.signal_capture:
-            try:
-                if exc_val is not None and isinstance(exc_val, SystemExit):
-                    code = exc_val.code
-                    if isinstance(code, bool):
-                        self.signal_capture.record_exit_code(int(code))
-                    elif isinstance(code, int):
-                        self.signal_capture.record_exit_code(code)
-                    elif code is None:
-                        self.signal_capture.record_exit_code(0)
+            exc_type, exc_val, _ = sys.exc_info()
+            if self._outcome in ("unknown", "running"):
+                # If sys.exc_info() denotes an active exception at exit time, classify
+                # via core._classify_exit_outcome so SystemExit(0)/None/False map to
+                # "completed", KeyboardInterrupt maps to "interrupted", and errors fail.
+                if exc_val is not None:
+                    from pubrun.core import _classify_exit_outcome
+                    self._outcome = _classify_exit_outcome(exc_val)
+                elif exc_type is not None:
+                    if isinstance(exc_type, type) and issubclass(exc_type, KeyboardInterrupt):
+                        self._outcome = "interrupted"
                     else:
+                        self._outcome = "failed"
+                else:
+                    # At atexit sys.exc_info() is empty, so consult what the
+                    # excepthook and sys.exit wrappers recorded (BUG-03).
+                    self._outcome = self._outcome_from_signal_capture()
+
+            # Pre-teardown step 2: Upgrade nominally completed runs if interrupted by signal.
+            if self._outcome == "completed" and self.signal_capture:
+                try:
+                    fatal_sig = (
+                        self.signal_capture.fatal_signal_name()
+                        if hasattr(self.signal_capture, "fatal_signal_name")
+                        else None
+                    )
+                    if fatal_sig is not None:
+                        self._outcome = "interrupted"
+                    else:
+                        records = self.signal_capture.get_records()
+                        interruption_signals = {"SIGINT", "SIGTERM", "SIGHUP"}
+                        for sig in records.get("signals_received", []):
+                            if sig.get("signal_name") in interruption_signals:
+                                self._outcome = "interrupted"
+                                break
+                except Exception as exc:
+                    self._record_capture_error("signals", "finalization", exc)
+
+            # Pre-teardown step 3: Record process exit code.
+            if self.signal_capture:
+                try:
+                    if exc_val is not None and isinstance(exc_val, SystemExit):
+                        code = exc_val.code
+                        if isinstance(code, bool):
+                            self.signal_capture.record_exit_code(int(code))
+                        elif isinstance(code, int):
+                            self.signal_capture.record_exit_code(code)
+                        elif code is None:
+                            self.signal_capture.record_exit_code(0)
+                        else:
+                            self.signal_capture.record_exit_code(1)
+                    elif self._outcome == "completed":
+                        self.signal_capture.record_exit_code(0)
+                    elif self._outcome == "failed":
+                        # Unhandled exception -- exit code will be 1
                         self.signal_capture.record_exit_code(1)
-                elif self._outcome == "completed":
-                    self.signal_capture.record_exit_code(0)
-                elif self._outcome == "failed":
-                    # Unhandled exception -- exit code will be 1
-                    self.signal_capture.record_exit_code(1)
-            except Exception as exc:
-                self._record_capture_error("signals", "finalization", exc)
+                except Exception as exc:
+                    self._record_capture_error("signals", "finalization", exc)
 
-        # Execute every teardown step independently.
-        self._rollback_owned_hooks(stage="finalization")
+            # Execute every teardown step independently.
+            self._rollback_owned_hooks(stage="finalization")
 
-        # Refresh and merge packages against current sys.modules after workload end
-        # t2 is latched so late imports are captured without inflating workload time.
-        self._refresh_packages_at_finalization()
+            # Refresh and merge packages against current sys.modules after workload end
+            # t2 is latched so late imports are captured without inflating workload time.
+            self._refresh_packages_at_finalization()
 
-        # Stamp initial pre-manifest finalization end anchor t3 so direct callers
-        # of _finalize_state() have complete finalization timing before freezing.
-        self._mark_finalization_end()
+            # Stamp initial pre-manifest finalization end anchor t3 so direct callers
+            # of _finalize_state() have complete finalization timing before freezing.
+            self._mark_finalization_end()
+        finally:
+            self._finalized = True
+            done_evt = getattr(self, "_finalization_done", None)
+            if done_evt is not None:
+                done_evt.set()
 
     def _outcome_from_signal_capture(self) -> str:
         """Classify the run outcome from the recorded exit code and exception.
@@ -2271,7 +2420,11 @@ class Run:
                 except Exception:
                     pass
         with _run_lock:
-            if not getattr(self, "_finalized", False) and self._outcome not in ("failed", "ghost"):
+            if (
+                not getattr(self, "_finalization_started", False)
+                and not getattr(self, "_finalized", False)
+                and self._outcome not in ("failed", "ghost")
+            ):
                 self._outcome = outcome
             self.ref_count = getattr(self, "ref_count", 1) - 1
             if self.ref_count > 0:

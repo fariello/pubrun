@@ -2080,3 +2080,269 @@ print(json.dumps({
         assert isinstance(data["commit"], str) and len(data["commit"]) == 40
         assert data["loaded_before_stop"] is False
         assert data["loaded_after_stop"] is False
+
+
+class TestBootstrapFrameFilteringAndSpecProbeModeSelection:
+    """Behavioral regression tests for BUG-01 (frame filtering) and BUG-03 (spec-probe mode selection)."""
+
+    @staticmethod
+    def _clean_env(tmp_path):
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in (
+                "PUBRUN_IMPORT_MODE",
+                "PUBRUN_AUTO_START",
+                "PUBRUN_RUN_MODE_OVERRIDE",
+                "PUBRUN_IMPORT_CONFLICT",
+                "PYTEST_CURRENT_TEST",
+            )
+        }
+        src_dir = pathlib.Path(__file__).resolve().parents[1] / "src"
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
+        env["HOME"] = str(tmp_path)
+        env["USERPROFILE"] = str(tmp_path)
+        env["XDG_CONFIG_HOME"] = str(tmp_path / ".xdg")
+        env["APPDATA"] = str(tmp_path / ".appdata")
+        return env
+
+    @pytest.mark.parametrize("local_expr", ["{'k': 'v'}", "['pubrun.noauto']"])
+    def test_import_pubrun_with_unhashable_local_name_succeeds(self, local_expr, tmp_path):
+        script = f"""
+import json
+
+def caller():
+    name = {local_expr}
+    import pubrun
+    run = pubrun.get_current_run()
+    from pubrun._bootstrap import get_selected_mode
+    mode = get_selected_mode()
+    pubrun.stop()
+    return {{"active_on_import": run is not None, "mode": mode, "name_len": len(name)}}
+
+print(json.dumps(caller()))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(tmp_path),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["active_on_import"] is True
+        assert data["mode"] == "auto"
+
+    def test_import_pubrun_with_user_local_name_pubrun_noauto_does_not_suppress_autostart(
+        self, tmp_path
+    ):
+        script = """
+import json
+
+def caller():
+    name = "pubrun.noauto"
+    import pubrun
+    run = pubrun.get_current_run()
+    from pubrun._bootstrap import get_selected_mode
+    mode = get_selected_mode()
+    pubrun.stop()
+    return {"active_on_import": run is not None, "mode": mode, "local_name": name}
+
+print(json.dumps(caller()))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(tmp_path),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["active_on_import"] is True
+        assert data["mode"] == "auto"
+        assert data["local_name"] == "pubrun.noauto"
+
+    def test_genuine_import_pubrun_noauto_still_defers_root_boot(self, tmp_path):
+        script = """
+import json
+import pubrun.noauto as pubrun
+from pubrun._bootstrap import get_import_metadata
+
+meta = get_import_metadata()
+print(json.dumps({
+    "active": pubrun.get_current_run() is not None,
+    "selected_mode": meta["selected_mode"],
+    "conflicts": meta["conflicts_detected"],
+}))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(tmp_path),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["active"] is False
+        assert data["selected_mode"] == "noauto"
+        assert data["conflicts"] == 0
+
+    @pytest.mark.parametrize("mode", ["nopatch", "minimal", "full"])
+    def test_find_spec_before_start_honors_pubrun_import_mode_env(self, mode, tmp_path):
+        env = self._clean_env(tmp_path)
+        env["PUBRUN_IMPORT_MODE"] = mode
+        script = """
+import importlib.util, json, pathlib
+
+spec = importlib.util.find_spec("pubrun.tracker")
+assert spec is not None
+
+import pubrun._bootstrap as bs
+selected_after_find_spec = bs.is_mode_selected()
+
+import pubrun
+run = pubrun.start(capture={"subprocesses": {"enabled": True}})
+lock_data = json.loads((run.run_dir / ".pubrun.lock").read_text(encoding="utf-8"))
+has_sig_cap = run.signal_capture is not None
+spying_subproc = run._spying_subprocesses
+console_mode = run.console_interceptor.mode if run.console_interceptor is not None else None
+run_dir = str(run.run_dir)
+pubrun.stop()
+
+manifest = json.loads((pathlib.Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+print(json.dumps({
+    "selected_after_find_spec": selected_after_find_spec,
+    "lock_mode": lock_data.get("import_mode"),
+    "manifest_mode": manifest["pubrun_imports"]["selected_mode"],
+    "core_loaded": manifest["pubrun_imports"]["core_loaded"],
+    "has_sig_cap": has_sig_cap,
+    "spying_subproc": spying_subproc,
+    "console_mode": console_mode,
+}))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=env,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["selected_after_find_spec"] is False
+        assert data["lock_mode"] == mode
+        assert data["manifest_mode"] == mode
+        assert data["core_loaded"] is True
+        if mode == "nopatch":
+            assert data["spying_subproc"] is False
+            assert data["console_mode"] == "off"
+            assert data["has_sig_cap"] is True
+        elif mode == "minimal":
+            assert data["spying_subproc"] is False
+            assert data["console_mode"] == "off"
+            assert data["has_sig_cap"] is False
+        elif mode == "full":
+            assert data["spying_subproc"] is True
+            assert data["console_mode"] == "standard"
+            assert data["has_sig_cap"] is True
+
+    def test_find_spec_before_start_honors_run_mode_override_env(self, tmp_path):
+        env = self._clean_env(tmp_path)
+        env["PUBRUN_IMPORT_MODE"] = "full"
+        env["PUBRUN_RUN_MODE_OVERRIDE"] = "nopatch"
+        script = """
+import importlib.util, json, pathlib
+
+spec = importlib.util.find_spec("pubrun.tracker")
+assert spec is not None
+
+import pubrun._bootstrap as bs
+selected_after_find_spec = bs.is_mode_selected()
+
+import pubrun
+run = pubrun.start(capture={"subprocesses": {"enabled": True}})
+lock_data = json.loads((run.run_dir / ".pubrun.lock").read_text(encoding="utf-8"))
+spying_subproc = run._spying_subprocesses
+console_mode = run.console_interceptor.mode if run.console_interceptor is not None else None
+run_dir = str(run.run_dir)
+pubrun.stop()
+
+manifest = json.loads((pathlib.Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+print(json.dumps({
+    "selected_after_find_spec": selected_after_find_spec,
+    "lock_mode": lock_data.get("import_mode"),
+    "manifest_mode": manifest["pubrun_imports"]["selected_mode"],
+    "spying_subproc": spying_subproc,
+    "console_mode": console_mode,
+}))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=env,
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["selected_after_find_spec"] is False
+        assert data["lock_mode"] == "nopatch"
+        assert data["manifest_mode"] == "nopatch"
+        assert data["spying_subproc"] is False
+        assert data["console_mode"] == "off"
+
+    def test_find_spec_before_start_honors_toml_imports_mode(self, tmp_path):
+        (tmp_path / ".pubrun.toml").write_text(
+            '[imports]\nmode = "nopatch"\n',
+            encoding="utf-8",
+        )
+        script = """
+import importlib.util, json, pathlib
+
+spec = importlib.util.find_spec("pubrun.tracker")
+assert spec is not None
+
+import pubrun._bootstrap as bs
+selected_after_find_spec = bs.is_mode_selected()
+
+import pubrun
+run = pubrun.start(capture={"subprocesses": {"enabled": True}})
+lock_data = json.loads((run.run_dir / ".pubrun.lock").read_text(encoding="utf-8"))
+spying_subproc = run._spying_subprocesses
+console_mode = run.console_interceptor.mode if run.console_interceptor is not None else None
+run_dir = str(run.run_dir)
+pubrun.stop()
+
+manifest = json.loads((pathlib.Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+print(json.dumps({
+    "selected_after_find_spec": selected_after_find_spec,
+    "lock_mode": lock_data.get("import_mode"),
+    "manifest_mode": manifest["pubrun_imports"]["selected_mode"],
+    "spying_subproc": spying_subproc,
+    "console_mode": console_mode,
+}))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(tmp_path),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["selected_after_find_spec"] is False
+        assert data["lock_mode"] == "nopatch"
+        assert data["manifest_mode"] == "nopatch"
+        assert data["spying_subproc"] is False
+        assert data["console_mode"] == "off"

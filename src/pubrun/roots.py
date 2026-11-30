@@ -145,7 +145,14 @@ def _is_auto_registration_enabled(config: Optional[Dict[str, Any]]) -> bool:
             val = reg_cfg.get("enabled")
             if isinstance(val, bool):
                 return val
-            return bool(val)
+            if isinstance(val, str):
+                norm = val.strip().lower()
+                if norm in _BOOL_FALSE:
+                    return False
+                if norm in _BOOL_TRUE:
+                    return True
+            elif isinstance(val, int) and val in (0, 1):
+                return bool(val)
 
     raw_env = os.environ.get("PUBRUN_REGISTER_ROOT")
     if raw_env is not None:

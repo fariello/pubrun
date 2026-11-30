@@ -304,6 +304,28 @@ def select_mode(mode: str, selected_by: str, source: str) -> Dict[str, bool]:
         return _selected_behavior
 
 
+def ensure_mode_selected(selected_by: str = "pubrun") -> Optional[Dict[str, bool]]:
+    """Resolve and select the configured import mode when none is selected yet.
+
+    Invoked lazily by ``pubrun.core.start()`` and ``Run._bootstrap_engines()``
+    when ``pubrun/__init__.py`` skipped its boot sequence (for example during an
+    earlier ``importlib.util.find_spec("pubrun.tracker")`` probe) so configured
+    modes from ``PUBRUN_IMPORT_MODE``, ``PUBRUN_RUN_MODE_OVERRIDE``, and
+    ``[imports].mode`` are honored without triggering auto-start. Never raises.
+    """
+    try:
+        if not is_mode_selected():
+            from pubrun._config_boot import resolve_import_mode
+
+            import_mode, import_source = resolve_import_mode()
+            return select_mode(import_mode, selected_by, import_source)
+        return get_selected_behavior()
+    except Exception:
+        return get_selected_behavior()
+    finally:
+        mark_core_loaded()
+
+
 def is_mode_submodule_import_in_progress() -> bool:
     """Detect if a pubrun mode submodule import is in progress.
 
@@ -320,15 +342,19 @@ def is_mode_submodule_import_in_progress() -> bool:
     })
     try:
         # Walk up the call stack looking for importlib._bootstrap._find_and_load
-        # which will have the module name as a local variable or argument.
+        # (or _find_and_load_unlocked), ignoring user frames that happen to bind
+        # a local variable named "name".
         frame: Optional[FrameType] = sys._getframe(1)
-        for _ in range(20):
+        for _ in range(64):
             if frame is None:
                 break
-            # importlib._bootstrap._find_and_load has 'name' as first arg
-            local_name = frame.f_locals.get("name", "")
-            if local_name in _MODE_SUBMODULES:
-                return True
+            if (
+                frame.f_globals.get("__name__") in ("importlib._bootstrap", "_frozen_importlib")
+                and frame.f_code.co_name in ("_find_and_load", "_find_and_load_unlocked")
+            ):
+                local_name = frame.f_locals.get("name")
+                if isinstance(local_name, str) and local_name in _MODE_SUBMODULES:
+                    return True
             frame = frame.f_back
     except (AttributeError, ValueError):
         pass
