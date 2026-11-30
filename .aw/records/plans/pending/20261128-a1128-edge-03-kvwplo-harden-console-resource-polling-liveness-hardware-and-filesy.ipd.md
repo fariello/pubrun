@@ -213,6 +213,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - **macOS `ps` under `LC_ALL=C` in `_get_cpu_percent_darwin` (`EC-17`):** not fixed here. Sibling plan `mcm1er` E-06 (`COMPAT-05`) makes exactly this change, and `ohej4n` E-07 (`BUG-14`) also lists it.
   - Carrier: mcm1er
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-compat-02-mcm1er-fix-windows-and-macos-capture-liveness-and-exec-resolution.ipd.md
 - **Flushing a trailing `\r`-terminated console line at teardown (`EC-22` part):** not fixed here. Sibling plan `ohej4n` E-06 (`BUG-15`) adds a final-flush path used by `ConsoleInterceptor._cleanup_resources`.
   - Carrier: ohej4n
   - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-02-ohej4n-fix-capture-file-i-o-signals-console-and-platform-bugs.ipd.md
