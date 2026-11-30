@@ -1677,3 +1677,146 @@ class TestActionsDeleteAndAtomicArchive:
                     assert sorted(zf.namelist()) == ["good.log", "manifest.json"]
 
         asyncio.run(_drive())
+
+
+# --------------------------------------------------------------------------- #
+# dri5dn: Modal markup safety, Escape/Enter shortcuts, and archive-delete guard
+# --------------------------------------------------------------------------- #
+
+
+class TestModalAndArchiveDestructiveRegressions:
+    def test_confirm_bulk_prune_modal_markup_safety_escape_and_enter(self):
+        from textual.app import App
+        from textual.widgets import Button
+        from pubrun.tui.widgets.actions import ConfirmBulkPruneModal
+
+        class _Host(App):
+            pass
+
+        results = []
+
+        async def _drive():
+            app = _Host()
+            async with app.run_test(size=(100, 30)) as pilot:
+                modal = ConfirmBulkPruneModal(
+                    matched_count=3,
+                    total_size_bytes=4096,
+                    older_than="[red]7d[/]",
+                    status_filter="failed[/]",
+                )
+                app.push_screen(modal, lambda res: results.append(res))
+                for _ in range(20):
+                    await pilot.pause()
+                    if isinstance(app.screen, ConfirmBulkPruneModal) and len(
+                        app.screen.query("#input-confirm-bulk-yes")
+                    ) > 0:
+                        break
+                assert isinstance(app.screen, ConfirmBulkPruneModal)
+                rendered = " ".join(str(lbl.render()) for lbl in modal.query("Label"))
+                assert "[red]7d[/]" in rendered
+                assert "failed[/]" in rendered
+                svg = app.export_screenshot()
+                assert isinstance(svg, str) and len(svg) > 0
+
+                inp = modal.query_one("#input-confirm-bulk-yes", Input)
+                btn = modal.query_one("#btn-confirm-bulk-prune", Button)
+                assert btn.disabled is True
+                inp.focus()
+                await pilot.pause()
+
+                inp.value = "nope"
+                await pilot.pause()
+                await pilot.press("enter")
+                await pilot.pause()
+                assert isinstance(app.screen, ConfirmBulkPruneModal)
+
+                await pilot.press("escape")
+                for _ in range(20):
+                    await pilot.pause()
+                    if not isinstance(app.screen, ConfirmBulkPruneModal):
+                        break
+                assert not isinstance(app.screen, ConfirmBulkPruneModal)
+                assert results == [False]
+
+                # Second open: typing "yes" + Enter returns True.
+                modal2 = ConfirmBulkPruneModal(matched_count=1, total_size_bytes=512)
+                app.push_screen(modal2, lambda res: results.append(res))
+                for _ in range(20):
+                    await pilot.pause()
+                    if isinstance(app.screen, ConfirmBulkPruneModal) and len(
+                        app.screen.query("#input-confirm-bulk-yes")
+                    ) > 0:
+                        break
+                inp2 = modal2.query_one("#input-confirm-bulk-yes", Input)
+                inp2.focus()
+                inp2.value = "yes"
+                await pilot.pause()
+                await pilot.press("enter")
+                for _ in range(20):
+                    await pilot.pause()
+                    if not isinstance(app.screen, ConfirmBulkPruneModal):
+                        break
+                assert not isinstance(app.screen, ConfirmBulkPruneModal)
+                assert results == [False, True]
+
+        asyncio.run(_drive())
+
+    def test_archive_delete_raw_active_run_shows_active_modal_and_escape_preserves(
+        self, tmp_path, monkeypatch
+    ):
+        import os
+        from textual.widgets import Checkbox
+        from pubrun import status as status_mod
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.actions import ActionsPanel, ConfirmDeleteModal
+
+        runs = tmp_path / "runs"
+        active_dir = _write_manifest(runs / "pubrun-actarch1", "actarch1")
+        (active_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "run_id": "actarch1",
+                    "script": "train.py",
+                    "hostname": "",
+                    "started_at_utc": time.time(),
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(status_mod, "is_same_process", lambda pid, *a, **kw: pid == os.getpid())
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            notes = _capture_notifications(app, monkeypatch)
+            async with app.run_test(size=(100, 30)) as pilot:
+                await _show_tab(app, pilot, "tab-actions")
+                panel = app.query_one("#actions-view", ActionsPanel)
+                panel.display_run(RunInfo(active_dir))
+                panel.query_one("#check-delete-raw", Checkbox).value = True
+                await pilot.pause()
+
+                notes.clear()
+                panel.archive_selected_run()
+                for _ in range(20):
+                    await pilot.pause()
+                    if isinstance(app.screen, ConfirmDeleteModal) and len(
+                        app.screen.query("#dialog-title")
+                    ) > 0:
+                        break
+                assert isinstance(app.screen, ConfirmDeleteModal)
+                assert "CONFIRM ACTIVE RUN DELETION" in str(
+                    app.screen.query_one("#dialog-title").render()
+                )
+                assert (runs / "archive" / "actarch1.zip").exists()
+
+                await pilot.press("escape")
+                for _ in range(20):
+                    await pilot.pause()
+                    if not isinstance(app.screen, ConfirmDeleteModal):
+                        break
+                assert not isinstance(app.screen, ConfirmDeleteModal)
+                assert active_dir.exists()
+                assert not any(sev == "error" for _, sev in notes)
+
+        asyncio.run(_drive())

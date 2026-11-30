@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Checkbox, Label, RichLog, Select
+from textual.widgets import Button, Checkbox, Label, RichLog, Select, Static
 from rich.text import Text
 
 from pubrun.status import RunInfo
@@ -17,6 +17,13 @@ from pubrun.report.utils import hydrate_manifest
 from pubrun.analysis.diff import compare_manifests
 from pubrun.config import resolve_config
 from pubrun.tui.widgets.config import _is_select_empty
+
+
+_DIFF_DEPTH_HINTS: Dict[str, str] = {
+    "basic": "Basic: script & config; hides env, pkg, hardware.",
+    "standard": "Standard: hides jitter; diffs code, env, packages.",
+    "deep": "Deep: full comparison; hides nothing.",
+}
 
 
 class DiffView(Vertical):
@@ -35,21 +42,37 @@ class DiffView(Vertical):
             with Horizontal(id="diff-settings"):
                 yield Select(
                     [
-                        ("Basic (Script & config summary; hides env/packages/hardware)", "basic"),
-                        ("Standard (Default; hides volatile jitter, compares code/env/packages)", "standard"),
-                        ("Deep (Full comparison; hides nothing)", "deep"),
+                        ("Basic", "basic"),
+                        ("Standard (default)", "standard"),
+                        ("Deep", "deep"),
                     ],
                     id="select-diff-depth",
                     value="standard",
                     prompt="Select Depth...",
                 )
                 yield Checkbox("Show Identical Keys", value=False, id="check-show-same")
+            yield Static(
+                Text(_DIFF_DEPTH_HINTS["standard"]),
+                id="lbl-diff-depth-hint",
+            )
             with Horizontal(id="diff-actions-row"):
                 yield Button("Compare Runs", id="btn-execute-diff", variant="success")
                 yield Button("Clear View", id="btn-clear-diff", variant="primary")
 
         yield Label("DIFFERENCE REPORT:", classes="info-label")
         yield RichLog(id="diff-output-area", max_lines=5000, classes="log-area")
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        """Update the concise depth hint when the diff depth selection changes."""
+        if event.select.id != "select-diff-depth":
+            return
+        depth_key = (
+            "standard"
+            if _is_select_empty(event.value) or not event.value
+            else str(event.value)
+        )
+        hint = _DIFF_DEPTH_HINTS.get(depth_key, _DIFF_DEPTH_HINTS["standard"])
+        self.query_one("#lbl-diff-depth-hint", Static).update(Text(hint))
 
     def populate_dropdowns(self, runs: List[RunInfo]) -> None:
         """Populate Run A/B dropdowns with manifest-bearing runs and pre-select latest two."""

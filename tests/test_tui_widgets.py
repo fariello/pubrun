@@ -415,6 +415,14 @@ class TestActionsArchive:
             await pilot.pause()
             notes.clear()
             panel.query_one("#btn-archive-run", Button).press()
+            modal = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
+            # ZIP is created before confirmation; raw directory remains until confirmed.
+            assert (runs / "archive" / "arch0002.zip").exists()
+            assert run_dir.exists()
+
+            modal.query_one("#input-confirm-yes", Input).value = "yes"
+            await pilot.pause()
+            modal.query_one("#btn-confirm-del", Button).press()
             await pilot.pause()
             await pilot.pause()
 
@@ -1641,12 +1649,17 @@ class TestBulkPruneConfirmationAndStderr:
             assert not isinstance(app.screen, ConfirmBulkPruneModal)
             assert old1.exists() and old2.exists() and recent.exists()
 
-            # 4. Re-open and confirm -> deletes old1/old2, keeps recent, captures stderr cleanly.
+            # 4. Re-open and confirm -> requires typing 'yes', deletes old1/old2, keeps recent, captures stderr cleanly.
             panel.query_one("#btn-prune-execute", Button).press()
             confirm_modal = await _wait_for_modal(
-                app, pilot, ConfirmBulkPruneModal, "#btn-confirm-bulk-prune"
+                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
             )
-            confirm_modal.query_one("#btn-confirm-bulk-prune", Button).press()
+            confirm_btn = confirm_modal.query_one("#btn-confirm-bulk-prune", Button)
+            assert confirm_btn.disabled is True
+            confirm_modal.query_one("#input-confirm-bulk-yes", Input).value = "yes"
+            await pilot.pause()
+            assert confirm_btn.disabled is False
+            confirm_btn.press()
             await pilot.pause()
             await pilot.pause()
 
@@ -1723,12 +1736,17 @@ class TestBulkPruneConfirmationAndStderr:
 
             panel.query_one("#btn-prune-execute", Button).press()
             modal = await _wait_for_modal(
-                app, pilot, ConfirmBulkPruneModal, "#btn-confirm-bulk-prune"
+                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
             )
             assert modal.matched_count == 2
             assert modal.total_size_bytes == expected_bytes
 
-            modal.query_one("#btn-confirm-bulk-prune", Button).press()
+            confirm_btn = modal.query_one("#btn-confirm-bulk-prune", Button)
+            assert confirm_btn.disabled is True
+            modal.query_one("#input-confirm-bulk-yes", Input).value = "yes"
+            await pilot.pause()
+            assert confirm_btn.disabled is False
+            confirm_btn.press()
             await pilot.pause()
             await pilot.pause()
 
@@ -1818,13 +1836,18 @@ class TestSafeDeleteGuardsAndLabels:
                 assert panel.run_info is unsafe_info
                 assert unsafe_info.run_dir.exists()
 
-            # Verify archive_selected_run(delete_raw=True) also enforces safe_delete_run_dir.
+            # Verify archive_selected_run(delete_raw=True) also enforces safe_delete_run_dir after confirmation.
             panel.query_one("#check-delete-raw", Checkbox).value = True
             for unsafe_info in (outside_info, remote_info, active_info):
                 panel.display_run(unsafe_info)
                 await pilot.pause()
                 notes.clear()
                 panel.archive_selected_run()
+                modal = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
+                modal.query_one("#input-confirm-yes", Input).value = "yes"
+                await pilot.pause()
+                modal.query_one("#btn-confirm-del", Button).press()
+                await pilot.pause()
                 await pilot.pause()
                 assert any(sev == "error" and msg.startswith("Deletion failed: ") for msg, sev in notes)
                 assert unsafe_info.run_dir.exists()
@@ -2708,3 +2731,324 @@ class TestTuiSelfDocumentation:
             assert "Shift+Tab" in help_text
 
         _run_app(runs, _help_body, monkeypatch)
+
+
+# --------------------------------------------------------------------------- #
+# dri5dn: Responsive layout, DiffView geometry, modal shortcuts & safety
+# --------------------------------------------------------------------------- #
+
+
+class TestTuiResponsiveLayoutAndDiffGeometry:
+    """Behavioral geometry checks across 80x24, 100x30, and 120x40 viewports."""
+
+    @pytest.mark.parametrize("size", [(80, 24), (100, 30), (120, 40)])
+    def test_actions_responsive_cleanup_and_copy_buttons_fit_across_viewports(
+        self, tmp_path, monkeypatch, size
+    ):
+        runs = tmp_path / "runs"
+        _write_run(runs, "resp0001")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=size) as pilot:
+                await _show_tab(app, pilot, "tab-actions")
+                panel = app.query_one("#actions-view", ActionsPanel)
+                cards = list(panel.query(".panel-card"))
+                assert len(cards) >= 3
+
+                left_card, right_card = cards[0], cards[1]
+                expected_narrow = size[0] < 100
+                assert panel.has_class("narrow-layout") is expected_narrow
+                if expected_narrow:
+                    assert left_card.region.y < right_card.region.y
+                else:
+                    assert left_card.region.y == right_card.region.y
+
+                btn_md = panel.query_one("#btn-copy-md", Button)
+                btn_latex = panel.query_one("#btn-copy-latex", Button)
+                assert left_card.region.contains_region(btn_md.region)
+                assert left_card.region.contains_region(btn_latex.region)
+                assert 0 <= btn_md.region.x and btn_md.region.right <= size[0]
+                assert 0 <= btn_latex.region.x and btn_latex.region.right <= size[0]
+
+                cleanup_inputs = panel.query_one("#cleanup-inputs")
+                older = panel.query_one("#input-clean-older", Input)
+                status = panel.query_one("#input-clean-status", Input)
+                assert older.region.y < status.region.y
+                assert cleanup_inputs.region.contains_region(older.region)
+                assert cleanup_inputs.region.contains_region(status.region)
+                assert 0 <= older.region.x and older.region.right <= size[0]
+                assert 0 <= status.region.x and status.region.right <= size[0]
+
+        asyncio.run(_drive())
+
+    def test_actions_responsive_resize_toggles_narrow_layout(self, tmp_path, monkeypatch):
+        runs = tmp_path / "runs"
+        _write_run(runs, "rsz00001")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=(120, 40)) as pilot:
+                await _show_tab(app, pilot, "tab-actions")
+                panel = app.query_one("#actions-view", ActionsPanel)
+                cards = list(panel.query(".panel-card"))
+                assert panel.has_class("narrow-layout") is False
+                assert cards[0].region.y == cards[1].region.y
+
+                await pilot.resize_terminal(80, 24)
+                await pilot.pause()
+                await pilot.pause()
+                assert panel.has_class("narrow-layout") is True
+                assert cards[0].region.y < cards[1].region.y
+                btn_md = panel.query_one("#btn-copy-md", Button)
+                btn_latex = panel.query_one("#btn-copy-latex", Button)
+                assert cards[0].region.contains_region(btn_md.region)
+                assert cards[0].region.contains_region(btn_latex.region)
+                assert btn_latex.region.right <= 80
+
+                await pilot.resize_terminal(100, 30)
+                await pilot.pause()
+                await pilot.pause()
+                assert panel.has_class("narrow-layout") is False
+                assert cards[0].region.y == cards[1].region.y
+
+        asyncio.run(_drive())
+
+    @pytest.mark.parametrize("size", [(80, 24), (100, 30), (120, 40)])
+    def test_diff_controls_depth_hint_and_output_visibility_across_viewports(
+        self, tmp_path, monkeypatch, size
+    ):
+        runs = tmp_path / "runs"
+        _write_run(runs, "diffg001", script="train.py", age=20, extra={"custom": {"x": 1}})
+        _write_run(runs, "diffg002", script="train.py", age=10, extra={"custom": {"x": 2}})
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(size=size) as pilot:
+                await _show_tab(app, pilot, "tab-diff")
+                view = app.query_one("#diff-view", DiffView)
+                controls = view.query_one("#diff-controls-card")
+                sel_a = view.query_one("#select-diff-a", Select)
+                sel_b = view.query_one("#select-diff-b", Select)
+                sel_depth = view.query_one("#select-diff-depth", Select)
+                chk_same = view.query_one("#check-show-same", Checkbox)
+                hint = view.query_one("#lbl-diff-depth-hint")
+                output = view.query_one("#diff-output-area", RichLog)
+
+                for widget in (sel_a, sel_b, sel_depth, chk_same):
+                    assert 0 <= widget.region.x
+                    assert widget.region.right <= size[0]
+
+                assert controls.region.height <= 12
+                assert output.region.y + 4 < app.screen.size.height
+                assert output.region.height >= 4
+
+                # Verify depth hint reflects selection and stays single-line.
+                assert str(hint.render()).startswith("Standard:")
+                assert hint.region.height == 1
+
+                sel_depth.value = "basic"
+                await pilot.pause()
+                assert str(hint.render()).startswith("Basic:")
+                assert hint.region.height == 1
+
+                sel_depth.value = "deep"
+                await pilot.pause()
+                assert str(hint.render()).startswith("Deep:")
+                assert hint.region.height == 1
+
+                sel_depth.value = _SELECT_EMPTY_VALUE
+                await pilot.pause()
+                assert str(hint.render()).startswith("Standard:")
+                assert hint.region.height == 1
+
+        asyncio.run(_drive())
+
+
+class TestModalShortcutsAndDestructiveSafety:
+    """Behavioral checks for Escape/Enter modal shortcuts, typed bulk prune, and archive+delete."""
+
+    def test_delete_modal_escape_cancels_and_enter_requires_yes(self, tmp_path, monkeypatch):
+        runs = tmp_path / "runs"
+        run_dir = _write_run(runs, "modd0001")
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-actions")
+            panel = app.query_one("#actions-view", ActionsPanel)
+            panel.display_run(RunInfo(run_dir))
+            await pilot.pause()
+
+            # 1. Enter on non-"yes" values keeps modal open; Escape cancels and preserves run.
+            panel.query_one("#btn-delete-selected", Button).press()
+            modal = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
+            inp = modal.query_one("#input-confirm-yes", Input)
+            inp.focus()
+            await pilot.pause()
+
+            for bad_val in ("", "no", "yess"):
+                inp.value = bad_val
+                await pilot.pause()
+                await pilot.press("enter")
+                await pilot.pause()
+                assert isinstance(app.screen, ConfirmDeleteModal)
+
+            await pilot.press("escape")
+            for _ in range(20):
+                await pilot.pause()
+                if not isinstance(app.screen, ConfirmDeleteModal):
+                    break
+            assert not isinstance(app.screen, ConfirmDeleteModal)
+            assert run_dir.exists()
+
+            # 2. Typing " YES " and pressing Enter confirms and deletes the run.
+            notes.clear()
+            panel.query_one("#btn-delete-selected", Button).press()
+            modal2 = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
+            inp2 = modal2.query_one("#input-confirm-yes", Input)
+            inp2.focus()
+            inp2.value = " YES "
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+
+            assert not isinstance(app.screen, ConfirmDeleteModal)
+            assert not run_dir.exists()
+            assert ("Successfully deleted run modd0001", "information") in notes
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_bulk_prune_modal_escape_enter_and_typed_yes(self, tmp_path, monkeypatch):
+        from pubrun.tui.widgets.actions import ConfirmBulkPruneModal
+
+        runs = tmp_path / "runs"
+        old1 = _write_run(runs, "prnk0001", age=30 * 86400)
+        recent = _write_run(runs, "keepk001", age=60)
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-actions")
+            panel = app.query_one("#actions-view", ActionsPanel)
+            panel.query_one("#input-clean-older", Input).value = "7d"
+            await pilot.pause()
+
+            # 1. Button starts disabled; Enter on invalid text keeps modal open; Escape cancels.
+            panel.query_one("#btn-prune-execute", Button).press()
+            modal = await _wait_for_modal(
+                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
+            )
+            btn = modal.query_one("#btn-confirm-bulk-prune", Button)
+            inp = modal.query_one("#input-confirm-bulk-yes", Input)
+            assert btn.disabled is True
+
+            inp.focus()
+            await pilot.pause()
+            for bad_val in ("", "no", "y"):
+                inp.value = bad_val
+                await pilot.pause()
+                assert btn.disabled is True
+                await pilot.press("enter")
+                await pilot.pause()
+                assert isinstance(app.screen, ConfirmBulkPruneModal)
+
+            await pilot.press("escape")
+            for _ in range(20):
+                await pilot.pause()
+                if not isinstance(app.screen, ConfirmBulkPruneModal):
+                    break
+            assert not isinstance(app.screen, ConfirmBulkPruneModal)
+            assert old1.exists() and recent.exists()
+
+            # 2. Typing " YES " enables button and Enter submits confirmation.
+            panel.query_one("#btn-prune-execute", Button).press()
+            modal2 = await _wait_for_modal(
+                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
+            )
+            btn2 = modal2.query_one("#btn-confirm-bulk-prune", Button)
+            inp2 = modal2.query_one("#input-confirm-bulk-yes", Input)
+            inp2.focus()
+            inp2.value = " YES "
+            await pilot.pause()
+            assert btn2.disabled is False
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+
+            assert not isinstance(app.screen, ConfirmBulkPruneModal)
+            assert not old1.exists()
+            assert recent.exists()
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_archive_delete_raw_cancel_escape_preserves_and_confirm_deletes_bound_run(
+        self, tmp_path, monkeypatch
+    ):
+        runs = tmp_path / "runs"
+        run1 = _write_run(runs, "arcd0001", age=20, logs={"console.log": "run1\n"})
+        run2 = _write_run(runs, "arcd0002", age=10, logs={"console.log": "run2\n"})
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-actions")
+            panel = app.query_one("#actions-view", ActionsPanel)
+
+            # Verify honest unredacted archive backup label with no Rich markup brackets.
+            archive_lbl = str(panel.query_one("#lbl-archive-dest").render())
+            assert "<output_dir>/archive/<run_id>.zip" in archive_lbl
+            assert "unredacted" in archive_lbl
+            assert "'pubrun bundle'" in archive_lbl
+            assert "[" not in archive_lbl
+
+            panel.display_run(RunInfo(run1))
+            panel.query_one("#check-delete-raw", Checkbox).value = True
+            await pilot.pause()
+            posts = _capture_posts(app, monkeypatch)
+
+            # 1. Escape on archive+delete confirmation keeps both ZIP and raw dir intact.
+            notes.clear()
+            posts.clear()
+            panel.query_one("#btn-archive-run", Button).press()
+            modal = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
+            assert (runs / "archive" / "arcd0001.zip").exists()
+            assert run1.exists()
+            await pilot.press("escape")
+            for _ in range(20):
+                await pilot.pause()
+                if not isinstance(app.screen, ConfirmDeleteModal):
+                    break
+            assert not isinstance(app.screen, ConfirmDeleteModal)
+            assert run1.exists()
+            assert "RefreshSidebar" not in posts
+
+            # 2. Cancel button also keeps both ZIP and raw dir intact.
+            posts.clear()
+            panel.query_one("#btn-archive-run", Button).press()
+            modal2 = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#btn-cancel-del")
+            modal2.query_one("#btn-cancel-del", Button).press()
+            await pilot.pause()
+            assert not isinstance(app.screen, ConfirmDeleteModal)
+            assert (runs / "archive" / "arcd0001-2.zip").exists()
+            assert run1.exists()
+            assert "RefreshSidebar" not in posts
+
+            # 3. Switching selection while modal is open still deletes ONLY the bound archived run1.
+            notes.clear()
+            posts.clear()
+            panel.query_one("#btn-archive-run", Button).press()
+            modal3 = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
+            panel.display_run(RunInfo(run2))
+            await pilot.pause()
+
+            inp3 = modal3.query_one("#input-confirm-yes", Input)
+            inp3.focus()
+            inp3.value = "yes"
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+
+            assert not run1.exists()
+            assert run2.exists()
+            assert panel.run_info is not None and panel.run_info.run_dir == run2
+            assert ("Deleted original uncompressed directory.", "information") in notes
+            assert "RefreshSidebar" in posts
+
+        _run_app(runs, _body, monkeypatch)

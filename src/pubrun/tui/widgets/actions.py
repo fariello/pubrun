@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, ScrollableContainer, Vertical
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -161,6 +162,8 @@ def copy_to_clipboard(text: str) -> bool:
 class ConfirmDeleteModal(ModalScreen[bool]):
     """Safety modal confirming deletion of a run directory."""
 
+    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+
     def __init__(self, run_id: Any, is_running: bool = False) -> None:
         super().__init__()
         self.run_id = run_id
@@ -186,10 +189,17 @@ class ConfirmDeleteModal(ModalScreen[bool]):
             id="dialog-container"
         )
 
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "input-confirm-yes":
             confirm_btn = self.query_one("#btn-confirm-del", Button)
             confirm_btn.disabled = (event.value.strip().lower() != "yes")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "input-confirm-yes" and event.value.strip().lower() == "yes":
+            self.dismiss(True)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-cancel-del":
@@ -200,6 +210,8 @@ class ConfirmDeleteModal(ModalScreen[bool]):
 
 class ConfirmBulkPruneModal(ModalScreen[bool]):
     """Safety modal confirming permanent bulk deletion of matched runs."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
 
     def __init__(
         self,
@@ -225,20 +237,33 @@ class ConfirmBulkPruneModal(ModalScreen[bool]):
         yield Vertical(
             Label("CONFIRM BULK PRUNE", id="dialog-title"),
             Label(
-                f"Permanently delete {self.matched_count} run(s) freeing {size_str}?",
+                Text(f"Permanently delete {self.matched_count} run(s) freeing {size_str}?"),
                 classes="info-label",
             ),
             Label(
-                f"{criteria_note} This action cannot be undone!",
+                Text(f"{criteria_note} This action cannot be undone!"),
                 id="dialog-message",
             ),
+            Input(placeholder="Type 'yes' to confirm", id="input-confirm-bulk-yes"),
             Horizontal(
                 Button("Cancel", id="btn-cancel-bulk-prune"),
-                Button("CONFIRM PRUNE", id="btn-confirm-bulk-prune", variant="error"),
+                Button("CONFIRM PRUNE", id="btn-confirm-bulk-prune", variant="error", disabled=True),
                 classes="horizontal-buttons",
             ),
             id="dialog-container",
         )
+
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "input-confirm-bulk-yes":
+            confirm_btn = self.query_one("#btn-confirm-bulk-prune", Button)
+            confirm_btn.disabled = (event.value.strip().lower() != "yes")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "input-confirm-bulk-yes" and event.value.strip().lower() == "yes":
+            self.dismiss(True)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-cancel-bulk-prune":
@@ -292,7 +317,7 @@ class ActionsPanel(Vertical):
             # Bottom section: Bulk cleanup
             with Vertical(classes="panel-card margin-vertical"):
                 yield Label("BULK RUN CLEANUP", classes="panel-card-title")
-                with Horizontal(id="cleanup-inputs"):
+                with Vertical(id="cleanup-inputs"):
                     yield Label("Older Than:", classes="info-label")
                     yield Input(
                         "7d",
@@ -315,6 +340,16 @@ class ActionsPanel(Vertical):
                     yield Button("Preview Prune (Dry Run)", id="btn-prune-dry", variant="primary")
                     yield Button("Execute Prune", id="btn-prune-execute", variant="error")
                 yield RichLog(id="cleanup-log-output", max_lines=500, classes="log-area")
+
+    def _update_responsive_layout(self) -> None:
+        """Toggle single-column card layout on narrow terminals (< 100 columns)."""
+        self.set_class(self.app.size.width < 100, "narrow-layout")
+
+    def on_mount(self) -> None:
+        self._update_responsive_layout()
+
+    def on_resize(self) -> None:
+        self._update_responsive_layout()
 
     def display_run(self, run_info: Optional[RunInfo]) -> None:
         """Update display citation, rerun, and manifest fields."""
@@ -613,18 +648,39 @@ class ActionsPanel(Vertical):
             # Check if deleting raw
             delete_raw = self.query_one("#check-delete-raw", Checkbox).value
             if delete_raw:
-                ok, reason = safe_delete_run_dir(r.run_dir, base_dir)
-                if ok:
-                    self.app.notify("Deleted original uncompressed directory.", severity="information")
-                    self.display_run(None)
-                    self.app.post_message(_refresh_sidebar_message(self.app))
-                else:
-                    detail = _format_delete_reason(r.run_dir, reason)
-                    self.app.notify(
-                        f"Deletion failed: {detail}",
-                        severity="error",
-                        markup=False,
-                    )
+                archived_dir = r.run_dir
+                archived_base = base_dir
+                run_id_str = (
+                    str(r.run_id)
+                    if r.run_id not in (None, "")
+                    else archived_dir.name
+                )
+                is_active = (r.status == STATUS_RUNNING)
+
+                def _on_confirm_delete_raw(confirmed: Optional[bool]) -> None:
+                    if not confirmed:
+                        return
+                    ok, reason = safe_delete_run_dir(archived_dir, archived_base)
+                    if ok:
+                        self.app.notify(
+                            "Deleted original uncompressed directory.",
+                            severity="information",
+                        )
+                        if self.run_info is not None and self.run_info.run_dir == archived_dir:
+                            self.display_run(None)
+                        self.app.post_message(_refresh_sidebar_message(self.app))
+                    else:
+                        detail = _format_delete_reason(archived_dir, reason)
+                        self.app.notify(
+                            f"Deletion failed: {detail}",
+                            severity="error",
+                            markup=False,
+                        )
+
+                self.app.push_screen(
+                    ConfirmDeleteModal(run_id_str, is_running=is_active),
+                    _on_confirm_delete_raw,
+                )
 
         except Exception as e:
             self.app.notify(f"Archive failed: {e}", severity="error", markup=False)

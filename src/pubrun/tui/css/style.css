@@ -166,6 +166,11 @@ Button.-error:hover {
     height: auto;
 }
 
+.narrow-layout .grid-container {
+    grid-size: 1;
+    grid-columns: 1fr;
+}
+
 .panel-card {
     background: #181825;
     border: round #313244;
@@ -183,6 +188,15 @@ Button.-error:hover {
     height: 1fr;
 }
 
+.button-row Button {
+    min-width: 0;
+    margin: 1 1 0 0;
+}
+
+.grid-container .button-row Button {
+    width: 1fr;
+}
+
 .button-row,
 #cleanup-inputs,
 #viewer-controls,
@@ -191,6 +205,48 @@ Button.-error:hover {
 #diff-actions-row,
 .horizontal-buttons {
     height: auto;
+}
+
+/* DiffView compact layout */
+#diff-view {
+    overflow-y: auto;
+}
+
+#diff-controls-card {
+    border: none;
+    padding: 0 1;
+}
+
+#diff-controls-card .panel-card-title {
+    margin-bottom: 0;
+}
+
+#diff-controls-card Select {
+    border: none;
+}
+
+#diff-dropdowns Select,
+#diff-settings Select {
+    width: 1fr;
+}
+
+#check-show-same {
+    width: auto;
+}
+
+#lbl-diff-depth-hint {
+    height: auto;
+    color: #a6adc8;
+    padding: 0 1;
+}
+
+#diff-actions-row Button {
+    min-width: 0;
+    margin: 0 1 0 0;
+}
+
+#diff-output-area {
+    min-height: 4;
 }
 
 /* DataTable Custom Styles */
