@@ -6,7 +6,8 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/_bench/harness.py, benchmarks/scaling_bench.py, benchmarks/README.md, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_benchmark_intake_bugs.py, tests/test_compatibility.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
 - Priority: high
@@ -20,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-018..PR-020
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-017 (16 fixed, 1 no change needed); split E-04 into E-04 and E-05; review record `.aw/records/reviews/20261128-a1128-perf-02-d30p1u-optimize-bundle-redaction-and-share-safety-scanning.review.md`.
 - 2026-11-28 /assess performance (Antigravity): assessed; proposed 2 performance fixes (PERF-02, PERF-09) in 4 execution steps.
@@ -63,7 +65,8 @@ Characterization rule (applies to E-01, E-02, and E-03): before you edit the pro
 
 Sibling overlap rule (applies to every item): other pending plans edit the same functions. Re-read each function at execution time and keep every change those plans have already landed.
 
-- `gjtlc8` (E-02, Set `a1128-bugs`) and `wr3nlm` (Set `a1128-edge`) add a multi-line PEM private-key block step to `_scrub_string` and `_redact_multiline_diagnostic` in `src/pubrun/bundle/redact.py`. If that step exists when you execute, keep it at its position, and treat it like the URI step: it runs on the whole text, not per marker segment.
+- `gjtlc8` (E-04, Set `a1128-bugs`) adds a multi-line PEM private-key block step to `_redact_multiline_diagnostic` (before splitting into lines) and `_scrub_string` (before the token loop) in `src/pubrun/bundle/redact.py`, and `gjtlc8` E-01 tightens `_OPENAI_KEY_RE` with `(?<![A-Za-z0-9])` (still compatible with E-02's skip guard). If the PEM step exists when you execute, keep it at its exact position.
+- `wr3nlm` (E-01 and E-02, Set `a1128-edge`) edits `_is_safe_redacted_value`, `IdentityContext.from_manifest_and_runtime`, `_scrub_json_tree`, and `redact_events_jsonl_for_bundle` in `share_safety.py` and `redact.py`; preserve those changes if already landed.
 - `lmu6rh` (Set `a1128-compat`) adds needles in `IdentityContext.from_manifest_and_runtime`. E-01's cached matchers are computed from the context's fields, so they pick up new needles without change.
 - `d4fpad` (E-01, Set `a1128-bugs`) and `386ej4` (Set `a1128-edge`) change which needles `redact_result` in `src/pubrun/_bench/harness.py` builds. E-03 must not change `redact_result` or the signature `_scrub_pii_substrings(obj: Any, needles: Sequence[str]) -> Any`.
 - If new entries have been added to `_HIGH_CONFIDENCE_TOKEN_REGEXES`, apply the E-02 guard rule to them only if they meet its condition.
@@ -138,10 +141,10 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
     - Workload: one synthetic manifest with `run`, `host`, `invocation`, about 200 environment variables, and about 100 packages; an `events.jsonl` text of `event_count` `annotate` records; and a console log of `line_count` lines, of which about 1 percent contain a username, hostname, home path, or synthetic token and the rest are clean training-log lines.
     - Two identity contexts: `few_needles` (1 username, 3 hostnames, 3 home dirs, 1 extra literal) and `many_needles` (the same plus 20 usernames, 40 hostnames, and 20 home dirs). A bundle that merges several runs from several nodes produces the second shape, because `export_bundle` merges identities across runs (`src/pubrun/bundle/export.py:642-659`).
     - For each context, time the median over `rounds` of: `redact_manifest_for_bundle`, `redact_events_jsonl_for_bundle`, `redact_text_for_bundle`, `check_manifest_share_safe` on the redacted manifest, and `check_text_share_safe` on the redacted log.
-    - For each timed operation, also record a `sha256` hex digest of its result: the redacted text, the redacted manifest JSON (`json.dumps(..., sort_keys=True)`) plus its `counts`, or the list of `(location, rule_id, message)` findings plus `safe`. Record `safe` for both checks; both must be `true`. The scenario output holds only counts, medians, digests, and booleans, never a synthetic needle, so the script's own share-safety check (`_validate_share_safety`) passes.
-  - `--only`: add `--only NAME` (`action="append"`, `choices` = the five scenario names `file_io`, `run_scan_lookup`, `inactive_hot_path`, `large_manifest_diff`, `bundle_redact_and_verify`). `run_benchmark` gains an `only` parameter and runs only the named scenarios; with no `--only` it runs all five. Plan `8uh9hj` deferred this flag to this plan. Make `format_markdown` render only the scenarios present in `result["scenarios"]`: today it indexes all four unconditionally (`scaling_bench.format_markdown`, `benchmarks/scaling_bench.py:643-649`), which would raise `KeyError` under `--only` and for the four-scenario sample `test_share_safety._sample_scaling_result` (`benchmarks/test_share_safety.py:154`).
+    - For each timed operation, also record a `sha256` hex digest of its result: the redacted text, the redacted manifest JSON (`json.dumps(..., sort_keys=True)`) plus its `counts`, or the list of `(location, rule_id, message)` findings plus `safe`. Record `safe` for both checks; both must be `true`. The scenario output holds only counts, medians, digests, and booleans, never a synthetic needle and never any key in `benchmarks/startup_breakdown.py::_REDACT_KEYS` (which `_redact_keys_recursive` overwrites with `"<redacted>"`), so the script's own share-safety check (`_validate_share_safety`) passes.
+  - `--only`: add `--only NAME` (`action="append"`, `choices` = the five scenario names `file_io`, `run_scan_lookup`, `inactive_hot_path`, `large_manifest_diff`, `bundle_redact_and_verify`). `run_benchmark` gains an `only: Optional[Sequence[str]] = None` parameter (wired from `main()` as `only=args.only`) that deduplicates repeated names, raises `ValueError` on unknown scenario names if called programmatically, and runs only the named scenarios; with no `--only` it runs all five. Plan `8uh9hj` deferred this flag to this plan. Make `format_markdown` render only the scenarios present in `result["scenarios"]`: today it indexes all four unconditionally (`scaling_bench.format_markdown`, `benchmarks/scaling_bench.py:643-649`), which would raise `KeyError` under `--only` and for the four-scenario sample `test_share_safety._sample_scaling_result` (`benchmarks/test_share_safety.py:154`).
   - Text updates: change the module docstring ("Measures four high-volume scaling scenarios"), the `run_benchmark` docstring ("all four"), and the `argparse` description to name five scenarios, and add the new scenario's paragraph.
-  - Expected outcome: `python3 benchmarks/scaling_bench.py --quick` prints five scenario rows and passes its own share-safety check; `--only bundle_redact_and_verify` prints one; `--only bogus` exits with status 2 and an `argparse` choices error; `benchmarks/test_share_safety.py` passes.
+  - Expected outcome: `python3 benchmarks/scaling_bench.py --quick` runs all five scenarios (`result["scenarios"]` has 5 keys), renders Markdown table rows for all five scenarios, and passes its own share-safety check; `--only bundle_redact_and_verify` runs only `bundle_redact_and_verify` (`result["scenarios"]` has 1 key) and renders only its Markdown table rows; `--only bogus` exits with status 2 and an `argparse` choices error; `benchmarks/test_share_safety.py` passes.
   - Execution state: pending
 
 - [ ] E-05 Update the scaling benchmark smoke test in `tests/test_compatibility.py` and document the new scenario and `--only` in `benchmarks/README.md`
@@ -182,7 +185,7 @@ Sibling overlap rule (applies to every item): other pending plans edit the same 
   - Carrier: 8uh9hj
 - CLI scanning, reconciliation, and TUI (PERF-04, PERF-06, PERF-08), plus the combined Set validation sweep, are owned by sibling `6i97se`.
   - Carrier: 6i97se
-- Multi-line PEM private-key block redaction in `_scrub_string` is owned by `gjtlc8` (E-02); this plan only keeps such a step in place if it already exists.
+- Multi-line PEM private-key block redaction in `_scrub_string` is owned by `gjtlc8` (E-04); this plan only keeps such a step in place if it already exists.
   - Carrier: gjtlc8
 
 ## Scope check
@@ -229,11 +232,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: paste the output of `python3 benchmarks/scaling_bench.py --quick` (five scenario rows and a passing share-safety check), `python3 benchmarks/scaling_bench.py --quick --only bundle_redact_and_verify` (one row), and `python3 benchmarks/scaling_bench.py --only bogus` with its exit status (2) (code path: `scaling_bench.parse_args`, `run_benchmark`, and `_bench_bundle_redact_and_verify` from E-04). Paste `python -m pytest benchmarks/test_share_safety.py -v` output with every test passing.
+  - Required evidence: paste the output of `python3 benchmarks/scaling_bench.py --quick` (Markdown table rows for all five scenarios and a passing share-safety check), `python3 benchmarks/scaling_bench.py --quick --only bundle_redact_and_verify` (only `bundle_redact_and_verify` Markdown table rows), and `python3 benchmarks/scaling_bench.py --only bogus` with its exit status (2) (code path: `scaling_bench.parse_args`, `main`, `run_benchmark`, and `_bench_bundle_redact_and_verify` from E-04). Paste `python -m pytest benchmarks/test_share_safety.py -v` output with every test passing.
   - Observed evidence:
   - Result: pending
+
 - [ ] V-05 validates E-05
-  - Required evidence: paste `python -m pytest tests/test_compatibility.py -v` output in which `test_scaling_benchmark_quick_smoke_and_share_safety` (expecting five scenario keys) and the new `--only` test are listed and pass. Paste `git diff benchmarks/README.md` showing the new scenario in the summary and in the measures list, and the `--only` flag in the CLI flags list. Paste the output of `grep -nP "[\x{2013}\x{2014}]" benchmarks/README.md` and confirm none of the reported lines are lines this item changed.
+  - Required evidence: paste `python -m pytest tests/test_compatibility.py -v` output in which `test_scaling_benchmark_quick_smoke_and_share_safety` (expecting five scenario keys) and the new `--only` test are listed and pass. Paste `git diff benchmarks/README.md` showing the new scenario in the summary and in the measures list, and the `--only` flag in the CLI flags list. Paste the output of a portable Python check over added lines of `git diff benchmarks/README.md` confirming zero `U+2013` or `U+2014` characters in changed lines. Paste the summary line of `python -m pytest tests/ -p randomly` with zero failures or errors, and state that the 3-OS by Python 3.8 to 3.14 CI matrix check is outstanding until the maintainer pushes.
   - Observed evidence:
   - Result: pending
 

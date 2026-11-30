@@ -3,7 +3,7 @@
 - Subject-Id: d30p1u
 - Subject-Type: ipd
 - Reviewed-At: 2026-11-29
-- Reviewer: OpenCode (Claude Opus 5.5)
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -107,5 +107,83 @@ AW-TIER: standard
 ### Step S6
 
 - Checked: whether the review's edits need another pass. E-04 was split into E-04 and E-05 (`aw ipd sync` assigned E-05 and the watermark advanced to 05), V-05 was written, `- Scope-Paths:` gained four paths, and E-01 to E-03 changed design, so another pass was required. I re-read the revised plan against R1 to R4 and R7, confirmed each V-item maps to exactly one E-item, confirmed every cited symbol exists at `4638902`, and ran `aw ipd lint --phase review-finalize`, which reports only the size advisory `IPD-Z603` (nine work Scope-Paths, four of them test files). No further finding.
+
+AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: Complete text, front matter, Mermaid flowchart, `E-01`..`E-05`, `Project conventions`, `Findings`, `Proposed changes`, `Deferred / out of scope`, `Scope check`, `Required tests / validation`, `Spec / documentation sync`, `Open questions`, `V-01`..`V-05`, and `Approval and execution gate` of `.aw/records/plans/pending/20261128-a1128-perf-02-d30p1u-optimize-bundle-redaction-and-share-safety-scanning.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`. Fixed inaccurate sibling citations (`gjtlc8` E-04 vs E-02 and `wr3nlm` scope), clarified JSON scenario keys versus rendered Markdown table rows in E-04/V-04, replaced non-portable GNU `grep -nP` in V-05, added full-suite and CI-matrix enforcement to V-05, and inserted the missing blank line between V-04 and V-05.
+
+### Proofreading
+
+#### Changes
+
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Checklist sibling overlap rule, Deferred | Cited `gjtlc8` (E-02) and `wr3nlm` as adding PEM private-key block redaction | Cites `gjtlc8` (E-04) for PEM block redaction (and E-01 for `_OPENAI_KEY_RE`) and states `wr3nlm` E-01/E-02's actual edits (`_is_safe_redacted_value`, `IdentityContext`, `_scrub_json_tree`, `redact_events_jsonl_for_bundle`) | PR-018; Requirements 4 and 7 |
+| E-04, V-04 | Claimed `--quick` prints "five scenario rows" and `--only` prints "one row"; omitted `main()` wiring, `only` dedup/validation, and `_REDACT_KEYS` avoidance | Clarifies 5 JSON scenario keys vs Markdown table rows for all present scenarios, specifies `main()` `only=args.only`, `only` dedup/`ValueError`, and avoiding `_sb._REDACT_KEYS` | PR-019; Requirements 5 and 6 |
+| V-05 | Used non-portable `grep -nP`, omitted full-suite `pytest tests/ -p randomly` summary and outstanding 3-OS CI matrix note, missing blank line above V-05 | Uses portable Python 3 check over added lines of `git diff benchmarks/README.md`, adds full-suite summary and outstanding CI matrix note matching `Required tests / validation`, restores blank line | PR-019, PR-020; Requirements 6 and 9 |
+
+#### Issues
+
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| (none) | - | No unresolved ambiguities remain after in-place revisions. | None | None | very strong |
+
+### Step T
+
+1. No. No spec, `pubrun` public API or CLI option, bundle/manifest format, or configuration key changes; only `benchmarks/scaling_bench.py` adds `--only` and a scenario, while redacted outputs, `counts`, and findings stay identical.
+2. Yes. `src/pubrun/bundle/redact.py` and `src/pubrun/bundle/share_safety.py` guard private data in portable bundles.
+3. No. Five cohesive items across two task groups covering bundle redaction, share-safety scanning, benchmark result scrubbing, and the scaling benchmark.
+4. Yes. `- Scope-Paths:` explicitly lists all 9 source, benchmark, doc, and test files.
+5. Yes. Every exported bundle passes through `_scrub_string` and `_scan_string_rules`; a wrong fast path or regex guard could leak credentials/identities or corrupt redacted output.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: Re-verified every symbol, line reference, regex, test helper, committed result file, and sibling plan directly against the tree: `src/pubrun/bundle/share_safety.py` (`IdentityContext:809`, `_matches_identity_needles:1045`, `_scan_string_rules:1079`, `_HIGH_CONFIDENCE_TOKEN_REGEXES:578`, `_HOME_PATH_RE:561`, `_MARKER_SPLIT_RE:557`), `src/pubrun/capture/redaction.py` (`_BEARER_TOKEN_RE:189`, `_OPENAI_KEY_RE:188`, `_PREFIXED_KEY_VALUE_RE:187`), `src/pubrun/bundle/redact.py` (`_apply_marker_safe:52`, `_scrub_string:68`, `_redact_multiline_diagnostic:179`, `_scrub_dict_key:229`, `redact_manifest_for_bundle:395`, `redact_events_jsonl_for_bundle:842`, `redact_text_for_bundle:869`), `src/pubrun/_bench/harness.py` (`_scrub_segment:670`, `_scrub_string:684`, `_scrub_pii_substrings:690`; verified no other callers of `_scrub_segment` or `_scrub_string` in `harness.py`), `benchmarks/scaling_bench.py` (`format_markdown:643`, `parse_args:715`, `main:745`, `_validate_share_safety:541`), `benchmarks/startup_breakdown.py` (`_REDACT_KEYS:51`, `_redact_keys_recursive:304`), `src/pubrun/_bench/share_safety.py`, `benchmarks/test_share_safety.py:154`, `tests/test_compatibility.py:495-501`, `tests/test_benchmark_intake_bugs.py:221-258`, `tests/test_bundle_redact.py:31-41`, `tests/test_bundle_share_safety.py:23-41`, `benchmarks/README.md:32-37,244-272`, `benchmarks/results/pubrun-bench-50687292-20260720T174137Z.redacted.json`, and sibling plans `gjtlc8`, `wr3nlm`, `lmu6rh`, `d4fpad`, and `386ej4`. Caught misattribution of PEM block redaction to `gjtlc8` E-02 and `wr3nlm` (PR-018) and `format_markdown` row-count inaccuracy (PR-019).
+
+### Step R2
+
+- Checked: Ran `aw ipd lint --phase author --agent` (clean, 1 info `IPD-Z603`) before edits; verified 1:1 `E-01`..`E-05` -> `V-01`..`V-05` bijection, runtime-demonstration reachability for every V-item, `- Scope-Paths:` completeness, `- Item-Dependencies: none`, and the 5-point execution contract. Caught missing full-suite `pytest tests/ -p randomly` and outstanding CI matrix enforcement in V-05 (PR-020) and non-portable GNU `grep -nP` plus incomplete `--only` wiring detail in E-04/V-04/V-05 (PR-019).
+
+### Step R3
+
+- Checked: Full security and privacy rubric (tier Q2 = yes). Independently inspected all 12 built-in regexes (`_BEARER_TOKEN_RE`, all 10 `_HIGH_CONFIDENCE_TOKEN_REGEXES`, and `_HOME_PATH_RE`): every boundary check uses `\b` or negative lookarounds over `[A-Za-z0-9_-]` / `[A-Za-z0-9]` that treat `<`, `>`, `[`, `]` as non-word boundaries, proving `pat.search(text) is None` implies `pat.search(seg) is None` for every marker-split segment (no false-negative skip possible). Verified directly on HEAD all 6 E-01 and all 8 E-02 characterization cases (on both `_scrub_string` and `redact_text_for_bundle`) pass 100% identically. Verified `functools.cached_property` on `@dataclass(frozen=True)` preserves `==`, `hash`, `repr`, `deepcopy`, and `dataclasses.replace`. Added `_sb._REDACT_KEYS` avoidance note in E-04 so the new benchmark scenario passes `_validate_share_safety` cleanly (PR-019).
+
+### Step R4
+
+- Checked: Engineering rubric across E-01..E-05. Verified NFA backtracking guarantees `(?<![A-Za-z0-9_])(?:a|b)(?![A-Za-z0-9_])` matches iff at least one individual needle matches, even when `usernames`/`hostnames` are unsorted or contain `""`. Verified `redact_manifest_for_bundle` returns `(dict, counts)` while `redact_events_jsonl_for_bundle` and `redact_text_for_bundle` return `str`, matching E-04's digest spec. Verified `pyproject.toml` `addopts = "-p no:randomly"` does not break `pytest benchmarks/test_benchmarks.py benchmarks/test_share_safety.py -v`. Verified right-sizing (5 focused single-concern items) and truthful `Spec / documentation sync`.
+
+### Step R7
+
+- Checked: Cross-plan consistency across Set `a1128-perf` (`9ptewu`, `8uh9hj`, `d30p1u`, `6i97se`) and cross-Set siblings (`gjtlc8`, `wr3nlm`, `lmu6rh`, `d4fpad`, `386ej4`). Disjoint Scope-Paths across all three `a1128-perf` children; `d30p1u` properly carries `--only` deferred by `8uh9hj` and supplies `bundle_redact_and_verify` verified by `6i97se` V-05. Corrected `gjtlc8` E-04 and `wr3nlm` E-01/E-02 overlap notes (PR-018).
+
+### Step S5
+
+- Checked: Open questions (none), all Round 2 findings (`PR-018`..`PR-020`), and carrier obligations on all Deferred items. All 3 findings had Low remediation risk and were fixed in place; all decisions are reversible (`Reversible: yes`). Zero open or blocking questions remain for the human.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-018 | MEDIUM | IN-SCOPE | R1/R7 cross-plan accuracy | `d30p1u:66,185`; `.aw/records/plans/pending/20261128-a1128-bugs-03-gjtlc8-fix-redaction-subprocess-bytes-and-bundle-share-safety-bugs.ipd.md:123-125` (`E-04`); `.aw/records/plans/pending/20261128-a1128-edge-06-wr3nlm-harden-portable-bundle-redaction-share-safety-export-and-ro.ipd.md:66-84,119` | Checklist overlap rule and Deferred section misattributed PEM block redaction to `gjtlc8` E-02 and `wr3nlm`; `gjtlc8` E-04 owns PEM block redaction (and E-01 tightens `_OPENAI_KEY_RE`), while `wr3nlm` E-01/E-02 edit `_is_safe_redacted_value`, `IdentityContext.from_manifest_and_runtime`, `_scrub_json_tree`, and `redact_events_jsonl_for_bundle`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated the sibling overlap rule and Deferred carrier note to cite `gjtlc8` E-04 (plus E-01) and accurately describe `wr3nlm` E-01/E-02. Recommendation strength: strong. |
+| PR-019 | MEDIUM | IN-SCOPE | R2/R4 E-04/V-04/V-05 accuracy & portability | `benchmarks/scaling_bench.py:665-710,745-758`; `benchmarks/startup_breakdown.py:51-68`; `d30p1u:141-144,232,236` | E-04/V-04 described `--quick` as printing "five scenario rows" and `--only` as "one row" even though `format_markdown` emits multiple rows per scenario (9 rows for 4 scenarios); E-04 omitted `main()` `only=args.only` wiring, `only` deduplication/`ValueError`, and avoiding `_sb._REDACT_KEYS`; V-05 relied on non-portable GNU `grep -nP`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Distinguished JSON scenario keys from rendered Markdown rows in E-04/V-04, specified `main()` wiring, `only` dedup/validation, and `_sb._REDACT_KEYS` avoidance, and replaced GNU `grep -nP` in V-05 with a portable Python 3 check. Recommendation strength: strong. |
+| PR-020 | MEDIUM | UNDER-SCOPE | R2/S7 validation completeness | `d30p1u:198-199` vs `d30p1u:216-238` | `Required tests / validation` mandated running `python -m pytest tests/ -p randomly` before reporting done and recording the 3-OS CI matrix as outstanding, but no `V-*` item demanded either in `Required evidence:`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added the full-suite `python -m pytest tests/ -p randomly` summary line and the outstanding 3-OS CI matrix statement to `V-05` `Required evidence:` and restored the blank line before V-05. Recommendation strength: strong. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-9 | Where to enforce full-suite pytest and outstanding CI matrix note | In `V-05` `Required evidence:` | Add a new E-06/V-06 item | Mirrors sibling `8uh9hj` V-05 without inflating item count past 5 | yes |
+| D-10 | How to check `benchmarks/README.md` for em/en dashes in V-05 | Portable Python 3 check over added lines of `git diff benchmarks/README.md` | Keep GNU `grep -nP` | Works across Linux, macOS, and Windows without PCRE `grep` | yes |
+
+### Step S6
+
+- Checked: Whether Round 2 edits require another pass. No `E-*` or `V-*` items were added or removed, `- Scope-Paths:` and `- Item-Dependencies:` did not change, all 3 Round 2 findings are `FIXED` and swept across matching sections, and `aw ipd lint --phase review-finalize --agent` will be verified before committing.
 
 AW-REVIEW: DONE
