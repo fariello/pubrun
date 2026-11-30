@@ -118,6 +118,9 @@ class TestExecCliHelp:
             "--file-level",
         ):
             assert flag in res.stdout, f"missing {flag} in `pubrun exec --help`"
+        collapsed = " ".join(res.stdout.split())
+        assert "sample_hash" in collapsed
+        assert "where the new run folder is written" in collapsed
 
     def test_help_word_translations_for_exec(self) -> None:
         res1 = run_pubrun("help", "exec")
@@ -249,6 +252,32 @@ class TestExecCliEndToEnd:
         if sys.platform != "win32":
             assert "&& python " not in rerun_line
             assert not rerun_line.startswith("python ")
+
+    def test_exec_file_level_sample_hash(self, tmp_path: Path) -> None:
+        runs_dir = tmp_path / "runs"
+        in_file = tmp_path / "sample_input.bin"
+        in_file.write_bytes(b"pubrun sample_hash payload\n" * 64)
+
+        res = run_pubrun(
+            "exec",
+            "--dir", str(runs_dir),
+            "-i", str(in_file),
+            "--file-level", "sample_hash",
+            "--no-version-probe",
+            "--quiet",
+            "--",
+            PYTHON, "-c", "pass",
+            cwd=tmp_path,
+        )
+        assert res.returncode == 0, res.stderr
+
+        run_dirs = _find_run_dirs(runs_dir)
+        assert len(run_dirs) == 1
+        manifest = json.loads((run_dirs[0] / "manifest.json").read_text(encoding="utf-8"))
+        inputs = manifest["data_files"]["inputs"]
+        assert len(inputs) == 1
+        assert inputs[0]["hash_status"] == "sampled"
+        assert inputs[0]["hash_algorithm"] == "sampled_3x1mib_v1"
 
 
 class TestExecChildFlagPreservation:

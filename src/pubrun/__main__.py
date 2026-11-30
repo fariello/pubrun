@@ -4765,7 +4765,7 @@ def _show_info() -> None:
     from pubrun.capture.invocation import get_invocation
 
     print("==================================================")
-    print("          pubrun Hardware Diagnostics           ")
+    print("    pubrun Environment & Hardware Diagnostics     ")
     print("==================================================\n")
 
     # Import mode diagnostics (P5-U1)
@@ -4786,6 +4786,17 @@ def _show_info() -> None:
         print(f"  global_hooks:        {behavior.get('global_hooks')}")
         print(f"  patch_subprocesses:  {behavior.get('patch_subprocesses')}")
         print(f"  patch_console:       {behavior.get('patch_console')}")
+        try:
+            from pubrun.config import _section, resolve_config
+            console_capture_mode = _section(resolve_config(), "console").get("capture_mode", "off")
+            print(f"  console capture_mode: {console_capture_mode}")
+        except Exception:
+            print("  console capture_mode: (unavailable)")
+        print(
+            '  note: patch_console only permits the console tee; '
+            'output is recorded only when capture_mode is not "off" '
+            'or the "full" import mode forces it on.'
+        )
         print(f"  signal_hooks:        {behavior.get('signal_hooks')}")
         if import_mode_env:
             print(f"  env override:        PUBRUN_IMPORT_MODE={import_mode_env}")
@@ -4793,7 +4804,8 @@ def _show_info() -> None:
         print("  (unavailable)")
     print()
 
-    print("--- [ Invocation Details ] ---")
+    print("--- [ Live Probe Invocation ] ---")
+    print("(this pubrun --info process, not a recorded run)")
     data = {"invocation": get_invocation({}), "hardware": get_hardware({})}
     print(_dump_strict_json(data, indent=2))
     print("\nIf GPU details are missing here, your active Python environment")
@@ -5195,6 +5207,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         epilog=(
             "Quick start:\n"
             f"  {prog_name} init                         Create .pubrun.toml in this project\n"
+            f"  {prog_name} exec -- <command>            Record a non-Python command as a run\n"
             f"  {prog_name} status                       List recorded runs and their status\n"
             f"  {prog_name} show                         Inspect the most recent run\n\n"
             f"Use '{prog_name} <command> --help' for detailed information on a specific command."
@@ -5375,14 +5388,22 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
                          help="Publish the share-checked redacted result to GitHub after the run (no prompt). "
                               "Uses `gh`: an unlisted gist linked from an issue, or inline if small.")
     contrib.add_argument("--no-contribute", dest="contribute", action="store_false",
-                         help="Never offer or attempt GitHub publication.")
+                         help="Never offer or attempt GitHub publication. The share-check summary and --prepare-submission still work.")
     gh_group.add_argument("--prepare-submission", action="store_true",
                           help="Instead of publishing, copy ONLY the redacted (safe) file into a clean "
                                "pubrun-share/ folder for a manual browser attach.")
     gh_group.add_argument("--submit-file", metavar="FILE", default=None,
                           help="Contribute an existing redacted result file (share-check + publish/prepare), "
                                "without running a benchmark.")
-    gh_group.add_argument("--no-submit", action="store_true", help="Skip the end-of-run contribution offer entirely.")
+    gh_group.add_argument(
+        "--no-submit",
+        action="store_true",
+        help=(
+            "After a local benchmark run, print only the result file paths: skips the "
+            "share-check summary, --prepare-submission, and the contribution offer. "
+            "With --submit-file or a Slurm submit-and-wait run, skips only the contribution offer."
+        ),
+    )
     gh_group.add_argument("--gh-repo", metavar="OWNER/NAME", default=None,
                           help=f"Target GitHub repo for the contribution (default {_DEFAULT_BENCH_REPO}).")
 
@@ -5584,10 +5605,30 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     diff_parser.add_argument("--color", action="store_true", help="Force ANSI color output.")
 
     wrap_group = diff_parser.add_mutually_exclusive_group()
-    wrap_group.add_argument("--wrap", action="store_true", default=None, help="Wrap long strings across multiple lines instead of truncating.")
-    wrap_group.add_argument("--no-wrap", action="store_false", dest="wrap", default=None, help="Force ellipsis truncation for long values.")
+    wrap_group.add_argument(
+        "--wrap",
+        action="store_true",
+        default=None,
+        help="Wrap long values instead of truncating them (default: [diff].wrap, which is true).",
+    )
+    wrap_group.add_argument(
+        "--no-wrap",
+        action="store_false",
+        dest="wrap",
+        default=None,
+        help="Truncate long values at --max-length with an ellipsis.",
+    )
 
-    diff_parser.add_argument("--max-length", type=int, default=None, help="Max characters per value before truncation.")
+    diff_parser.add_argument(
+        "--max-length",
+        type=int,
+        default=None,
+        help=(
+            "Max characters per value before truncation (default: [diff].max_string_length, "
+            "which is 300). The default view truncates only with --no-wrap; --table always "
+            "truncates at this length."
+        ),
+    )
     diff_parser.add_argument("--table", action="store_true", help="Render a compact aligned table instead of the default git-style +/-/~ lines.")
 
     diff_depth = diff_parser.add_mutually_exclusive_group()
@@ -5667,7 +5708,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     report_parser = subparsers.add_parser(
         "report",
         help=argparse.SUPPRESS,
-        description="Analyze and display diagnostic telemetry from a specific run.",
+        description="Backward-compatible alias of 'pubrun show'. Analyze and display diagnostic telemetry from a specific run.",
         epilog=f"Examples:\n  {prog_name} report\n  {prog_name} report runs/pubrun-XYZ\n  {prog_name} report env",
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -5784,13 +5825,30 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     )
     exec_parser.add_argument("-i", "--input", action="append", default=[], metavar="PATH", help="Register an input file path before execution (repeatable; must be non-blank).")
     exec_parser.add_argument("-o", "--output", action="append", default=[], metavar="PATH", help="Register a deferred output file path inspected after execution (repeatable; must be non-blank).")
-    exec_parser.add_argument("--dir", type=str, default=None, metavar="PATH", help=_DIR_HELP)
+    exec_parser.add_argument(
+        "--dir",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Override the output directory where the new run folder is written (default: configured output_dir, PUBRUN_OUTPUT_DIR, or ./runs).",
+    )
     exec_parser.add_argument("--group", type=str, default=None, metavar="GROUP_ID", help="Set manifest run.group_id for grouping related runs.")
     exec_parser.add_argument("--label", type=str, default=None, metavar="LABEL", help="Set manifest run.run_label for human-readable identification.")
     exec_parser.add_argument("--console", type=str, choices=["off", "basic", "standard", "deep"], default=None, help="Override [console].capture_mode (default inherits config, which is 'off' for transparent TTY passthrough).")
     exec_parser.add_argument("--resource-scope", type=str, choices=["tree", "process"], default="tree", help="Monitor the target process tree ('tree', default) or single child process ('process').")
     exec_parser.add_argument("--sample-interval", type=float, default=None, metavar="SECONDS", help="Override [capture.resources].sample_interval_seconds (must be a finite positive number).")
-    exec_parser.add_argument("--file-level", type=str, choices=["none", "name", "stat", "realpath", "hash"], default=None, help="Override [capture.file_io].level for --input and --output registrations.")
+    exec_parser.add_argument(
+        "--file-level",
+        type=str,
+        choices=["none", "name", "stat", "realpath", "sample_hash", "hash"],
+        default=None,
+        help=(
+            "Override [capture.file_io].level for --input and --output registrations. "
+            "Levels add detail in this order: none, name, stat, realpath, sample_hash "
+            "(bounded sampled digest: three 1 MiB windows, or the whole file when it is "
+            "3 MiB or smaller), hash (full SHA-256)."
+        ),
+    )
     exec_parser.add_argument("--nested", action="store_true", help="Allow recording a linked child run even when PUBRUN_PARENT_RUN_ID is already set.")
     exec_parser.add_argument("--no-version-probe", action="store_true", help="Disable allowlisted read-only --version probing of the target executable.")
     exec_parser.add_argument("-q", "--quiet", action="store_true", help="Suppress non-error pubrun exec notices on stderr.")
@@ -6454,7 +6512,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         _create_config(dest)
         print()
         print("Getting started:")
-        print("  1. Add 'import pubrun' at the top of your script.")
+        print("  1. Add 'import pubrun' at the top of your script, or run 'pubrun exec -- <command>' for a non-Python program.")
         print("  2. Run your script normally to record environment, git, packages, and resources.")
         print("  3. View results: pubrun status")
         print()
@@ -6524,7 +6582,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
             else:
                 print("\nNo runs found in the output directory.")
                 print("Quick start:")
-                print("  1. Add 'import pubrun' at the top of your Python script.")
+                print(f"  1. Add 'import pubrun' at the top of your Python script, or record any other command with '{prog_name} exec -- <command>'.")
                 print(f"  2. Run your script, then inspect results with '{prog_name} status' or '{prog_name} show'.")
                 print(f"  3. Optional: run '{prog_name} init' to create a .pubrun.toml configuration file.")
         except OSError as exc:

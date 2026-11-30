@@ -407,11 +407,11 @@ mixes into pubrun-overhead stats), and `total_wall_time_s` (whole-invocation wal
 | `--unredacted` | Also write the identifying, unredacted result (`*.unredacted.json`, embeds hostname/paths; for local debugging only, do not share). By default only the redacted file is written. |
 | `--json` | Emit the redacted/unredacted result paths as JSON. |
 | `--contribute` | Publish the share-checked redacted result to GitHub after the run without prompting (uses `gh`: unlisted Gist linked from an issue, or inline if small). |
-| `--no-contribute` | Never offer or attempt GitHub publication. |
+| `--no-contribute` | Never offer or attempt GitHub publication. The share-check summary and `--prepare-submission` still work. |
 | `--prepare-submission` | Copy only the redacted (safe) file into a clean `pubrun-share/` folder for a manual browser attachment via the Issue Form. |
 | `--submit-file FILE` | Contribute an existing **redacted** result file (share-check + publish or prepare), without running a benchmark. |
 | `--wait-timeout SECONDS` | For Slurm submit-and-wait: how long the login-node process waits for the queued job before pointing you at `--submit-file` (default ~1800s; `0` = wait forever). |
-| `--no-submit` | Skip the end-of-run contribution offer entirely. |
+| `--no-submit` | After a local benchmark run, print only the result file paths: skips the share-check summary, `--prepare-submission`, and the contribution offer. With `--submit-file` or a Slurm submit-and-wait run, skips only the contribution offer. |
 | `--gh-repo OWNER/NAME` | Target GitHub repo for the contribution (default `fariello/pubrun`). |
 
 **HPC scheduler submission.** On a login node, `pubrun bench` auto-detects the batch scheduler
@@ -634,8 +634,8 @@ pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [--json | --jsonl] [OPTIONS]
 | `--git-diff` | Include a read-only `git` diff summary and bounded unified patch between the two runs' recorded commits (cannot be combined with `--export`; exits `2`) |
 | `--table` | Render a compact aligned table (`change / field / A → B`) instead of the default git-style `+/-/~` lines. |
 | `--same` / `--no-same` | Show or hide unchanged values |
-| `--wrap` / `--no-wrap` | Wrap long strings or truncate with ellipsis |
-| `--max-length N` | Maximum character length before truncation |
+| `--wrap` / `--no-wrap` | `--wrap` wraps long values instead of truncating them (default: `[diff].wrap`, which is true). `--no-wrap` truncates long values at `--max-length` with an ellipsis. |
+| `--max-length N` | Max characters per value before truncation (default: `[diff].max_string_length`, which is 300). The default view truncates only with `--no-wrap`; `--table` always truncates at this length. |
 | `--color` / `--no-color` | Force or disable ANSI color output |
 | `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code); cannot be combined with `--json`, `--jsonl`, or `--git-diff` (exits `2`) |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run filters. When run directories are omitted, the auto-selected pair is drawn from the runs matching these filters (with no filters, from all runs - the historical behavior) |
@@ -693,7 +693,7 @@ pubrun exec [OPTIONS] -- COMMAND [ARGS...]
 | `--console {off,basic,standard,deep}` | Override `[console].capture_mode`. When omitted, inherits resolved config (`"off"` by default for transparent Teletypewriter (TTY) passthrough). |
 | `--resource-scope {tree,process}` | Monitor the target process tree (`"tree"`, default) or only the direct child process (`"process"`). |
 | `--sample-interval SECONDS` | Override `[capture.resources].sample_interval_seconds` (must be a finite positive number; otherwise exits `2`). |
-| `--file-level {none,name,stat,realpath,hash}` | Override `[capture.file_io].level` for `--input` and `--output` registrations. |
+| `--file-level {none,name,stat,realpath,sample_hash,hash}` | Override `[capture.file_io].level` for `--input` and `--output` registrations. Levels add detail in this order: `none`, `name`, `stat`, `realpath`, `sample_hash` (bounded sampled digest: three 1 MiB windows, or the whole file when it is 3 MiB or smaller), `hash` (full SHA-256). |
 | `--nested` | Record a linked child run (setting `run.parent_run_id`) even when `PUBRUN_PARENT_RUN_ID` is already set. |
 | `--no-version-probe` | Disable allowlisted read-only `--version` probing of the target executable. |
 | `-q`, `--quiet` | Suppress non-error `pubrun exec` stderr notices (such as nested passthrough warnings). |
@@ -1208,7 +1208,7 @@ pubrun --show-config
 
 ### `--info`
 
-Prints an import-mode diagnostic block (the active mode, its behavior flags `auto_start`, `global_hooks`, `patch_subprocesses`, `patch_console`, and `signal_hooks`, and any `PUBRUN_IMPORT_MODE` environment override), followed by invocation details and hardware probe output as JSON. Use `pubrun --version` for the installed version and `pubrun show config` for the resolved configuration.
+Prints an import-mode diagnostic block (the active mode, its behavior flags `auto_start`, `global_hooks`, `patch_subprocesses`, `patch_console`, the configured `[console].capture_mode` line with an explanatory note, `signal_hooks`, and any `PUBRUN_IMPORT_MODE` environment override), followed by a `Live Probe Invocation` block (labeled as the `pubrun --info` process itself, not a recorded run) with invocation details and hardware probe output as JSON. Use `pubrun --version` for the installed version and `pubrun show config` for the resolved configuration.
 
 ```bash
 pubrun --info

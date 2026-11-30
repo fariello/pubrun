@@ -1691,6 +1691,7 @@ class TestTerminalRenderingAndLayout:
             empty_msg = render_fn([])
             assert "No runs found." in empty_msg
             assert "import pubrun" in empty_msg
+            assert "exec -- <command>" in empty_msg
             assert "pubrun init" in empty_msg
             assert "pubrun run -- python your_script.py" not in empty_msg
 

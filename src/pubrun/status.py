@@ -1945,6 +1945,7 @@ def _style_exit_code(exit_str: str, exit_code: Optional[int], width: int, enable
 _NO_RUNS_GUIDANCE = (
     "No runs found.\n"
     "  To start tracking: add 'import pubrun' to your script and run it normally,\n"
+    "  run 'pubrun exec -- <command>' for any other program,\n"
     "  or run 'pubrun init' to create a .pubrun.toml configuration file."
 )
 

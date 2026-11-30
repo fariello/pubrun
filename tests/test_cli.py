@@ -61,6 +61,8 @@ class TestCliHelp:
         result = run_pubrun("report", "--help")
         assert result.returncode == 0
         assert "report" in result.stdout.lower()
+        collapsed = " ".join(result.stdout.split())
+        assert "alias of 'pubrun show'" in collapsed
 
     def test_methods_help(self):
         result = run_pubrun("methods", "--help")
@@ -69,6 +71,20 @@ class TestCliHelp:
     def test_diff_help(self):
         result = run_pubrun("diff", "--help")
         assert result.returncode == 0
+        collapsed = " ".join(result.stdout.split())
+        assert "default: [diff].wrap, which is true" in collapsed
+        assert "Truncate long values at --max-length with an ellipsis." in collapsed
+        assert "--table always truncates" in collapsed
+
+    def test_bench_help(self):
+        import re
+
+        result = run_pubrun("bench", "--help")
+        assert result.returncode == 0
+        unwrapped = re.sub(r"(?<=\w)-\n\s+", "-", result.stdout)
+        collapsed = " ".join(unwrapped.split())
+        assert "The share-check summary and --prepare-submission still work." in collapsed
+        assert "skips only the contribution offer" in collapsed
 
     def test_rerun_help(self):
         result = run_pubrun("rerun", "--help")
@@ -111,7 +127,20 @@ class TestCliInfo:
 
     def test_info_prints_system_info(self):
         result = run_pubrun("--info")
-        assert "pubrun Hardware Diagnostics" in result.stdout
+        assert "pubrun Environment & Hardware Diagnostics" in result.stdout
+
+    def test_info_prints_console_capture_mode_and_live_probe_label(self, tmp_path):
+        (tmp_path / ".pubrun.toml").write_text(
+            '[console]\ncapture_mode = "standard"\n',
+            encoding="utf-8",
+        )
+        result = run_pubrun("--info", cwd=str(tmp_path))
+        assert result.returncode == 0
+        assert "pubrun Environment & Hardware Diagnostics" in result.stdout
+        assert "console capture_mode: standard" in result.stdout
+        assert "note: patch_console only permits the console tee;" in result.stdout
+        assert "--- [ Live Probe Invocation ] ---" in result.stdout
+        assert "(this pubrun --info process, not a recorded run)" in result.stdout
 
 
 class TestCliShowConfig:
@@ -173,6 +202,7 @@ class TestCliInit:
         # Getting-started guidance is printed.
         assert "Getting started:" in result.stdout
         assert "import pubrun" in result.stdout
+        assert "exec -- <command>" in result.stdout
 
     def test_init_refuses_to_overwrite_existing_config(self, tmp_path):
         """Characterization test: init must not clobber an existing .pubrun.toml.
@@ -1433,6 +1463,7 @@ raise ValueError("TEST_EXCEPTION")
                 assert "No runs found in the output directory." in output
                 assert "Quick start:" in output
                 assert "import pubrun" in output
+                assert "exec -- <command>" in output
 
 
 class TestCliResourcesAliases:

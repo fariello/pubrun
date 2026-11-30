@@ -532,6 +532,7 @@ class TestCliHelpAndNegativePaths2ge0ea:
         assert top.stdout.splitlines()[0].startswith("usage: pubrun ")
         assert "Command groups:" in top.stdout
         assert "Quick start:" in top.stdout
+        assert "exec -- <command>" in top.stdout
 
         # run --help explains import prerequisite and all 6 modes
         run_help = run_pubrun("run", "--help")
