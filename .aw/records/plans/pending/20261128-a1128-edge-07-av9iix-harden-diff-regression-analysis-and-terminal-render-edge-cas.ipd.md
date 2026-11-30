@@ -119,8 +119,10 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - `EC-49b` (`src/pubrun/analysis/regression.py::_stream_git_patch` `stderr=subprocess.DEVNULL`): already owned and reviewed (`go-pending-approval`) as `BUG-46b` in `d4fpad` `E-03`.
   - Carrier: d4fpad
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md
 - `EC-57` (partial: `src/pubrun/analysis/render.py::_summarize_change` and `_render_table` honoring `wrap=True` and clamping `max(0, max_length)`): already owned and reviewed (`go-pending-approval`) as `BUG-46a` in `d4fpad` `E-04` alongside its required update to `tests/test_cli_negative_paths.py::test_diff_table_and_max_length`.
   - Carrier: d4fpad
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-07-d4fpad-fix-analysis-diff-regression-render-and-benchmark-harness-bu.ipd.md
 - `CHANGELOG.md` update: internal bug/hardening fixes in `pubrun diff` are released via `/release-notes` rather than per-IPD changelog edits.
   - Carrier-Declined: handled by `/release-notes` at release time per repository convention.
 
