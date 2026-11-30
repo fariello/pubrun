@@ -152,12 +152,16 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - **Finalized-manifest skip with a lingering lock and the re-check before `write_reconciliation` (`EC-23`):** not fixed here. Sibling plan `hm25wu` E-01 (`BUG-25`) makes exactly this change in `reconcile_runs`.
   - Carrier: hm25wu
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-04-hm25wu-fix-out-of-band-reconciliation-engine-sidecar-and-slurm-bugs.ipd.md
 - **Engine per-run `TypeError` catch around `build_reconciliation_record`/`write_reconciliation` (`EC-26` part):** not fixed here. `hm25wu` E-01 (`BUG-26`) adds it. E-01 of this plan removes the cause for evidence values.
   - Carrier: hm25wu
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-04-hm25wu-fix-out-of-band-reconciliation-engine-sidecar-and-slurm-bugs.ipd.md
 - **`squeue` terminal fallback after an `.extern`-only `sacct` result (`EC-25` part):** not fixed here. `hm25wu` E-02 (`BUG-28`) moves the `continue` in `reconcile_batch`.
   - Carrier: hm25wu
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-04-hm25wu-fix-out-of-band-reconciliation-engine-sidecar-and-slurm-bugs.ipd.md
 - **`adapter` and `reason` validation in `load_reconciliation` (`EC-27` part):** not fixed here. `hm25wu` E-03 (`BUG-30`) adds it.
   - Carrier: hm25wu
+  - Carrier-Evidence: .aw/records/plans/executed/20261128-a1128-bugs-04-hm25wu-fix-out-of-band-reconciliation-engine-sidecar-and-slurm-bugs.ipd.md
 - **Use `DerivedExitCode` for a `COMPLETED` `0:0` job with a step OOM (`EC-25` part):**
   - Carrier-Declined: reverses an approved contract. Executed plan `9w4aqx` specifies that a `COMPLETED` allocation with exit `0:0` stays `completed`, and `tests/test_reconcile_slurm.py` asserts it (`_map_slurm_state("COMPLETED", exit_code=0, step_oom=True)` returns `completed`, and the `c_clean` case is commented "must stay completed"). Slurm reports `COMPLETED` with `0:0` when the batch script itself returned `0`, which means the script handled the failed step. Changing that classification is a product decision for a new spec or plan, not an edge-case fix.
 - **Pick the latest allocation row for a requeued job (`EC-25` part):**
