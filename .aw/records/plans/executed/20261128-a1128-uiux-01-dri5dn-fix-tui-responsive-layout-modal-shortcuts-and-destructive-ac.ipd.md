@@ -6,7 +6,7 @@
 - Scope: TUI responsive layout, modal keyboard ergonomics, and destructive-action safeguards (`src/pubrun/tui/`)
 - Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, tests/test_tui_widgets.py, tests/test_tui_bugs.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: bug
@@ -16,10 +16,10 @@
 - Highest E allocated: 04
 - Author: Antigravity
 - Id: dri5dn
-- Approval: 2026-11-30, recorded via aw ipd set: status set to approved
 
 ## Workflow history
 
+- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: dri5dn verified (set a1128-uiux, attempt 1).
 - 2026-11-30 approved (aw set): status set to approved
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004, PR-005, PR-006, PR-007, PR-008
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
