@@ -63,32 +63,32 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Sync share-safety constants and host-path enforcement
 
-- [ ] E-01 Add schema-preservation entries to `_SCHEMA_STRUCTURAL_KEYS` and `_SCRUB_SKIP_KEYS` in `src/pubrun/bundle/share_safety.py`
+- [x] E-01 Add schema-preservation entries to `_SCHEMA_STRUCTURAL_KEYS` and `_SCRUB_SKIP_KEYS` in `src/pubrun/bundle/share_safety.py`
   - Depends on: none
   - Expected outcome: `src/pubrun/bundle/share_safety.py::_SCHEMA_STRUCTURAL_KEYS` contains all 33 property keys from `schemas/manifest.schema.json` that it currently lacks. Eleven come from `$defs.executable_identity` and its `container` object: `invoked`, `shebang`, `container`, `runtime`, `subcommand`, `image`, `image_path`, `image_size_bytes`, `image_mtime`, `image_sha256`, `image_sha256_skipped`. Twenty-two come from `$defs.directory_fingerprint_summary` (with its `bounds` object), `$defs.file_provenance_record`, and `data_files.hashing_summary`: `bounds`, `content_bytes_hashed`, `content_sampled_files`, `content_truncated`, `dataset_format`, `dir_count`, `directories_fingerprinted`, `directory_fingerprint`, `excludes_mtime`, `file_count`, `files_sampled`, `max_content_files`, `max_depth`, `max_depth_observed`, `max_entries`, `max_seconds`, `on_over_budget`, `special_count`, `symlink_count`, `total_size_bytes`, `truncated`, `truncation_reason`. `src/pubrun/bundle/share_safety.py::_SCRUB_SKIP_KEYS` also contains the two schema-enum value keys in these areas that it lacks: `dataset_format` (enum `hive_parquet`, `parquet`, `zarr`, `arrow`, `directory`) and `on_over_budget` (enum `skip`, `sample_hash`). The other enum or const values in these areas (`format`, `algorithm`) are already covered.
-  - Execution state: pending
-- [ ] E-05 Extract identity from and enforce redaction of `invocation.executable` host paths in `src/pubrun/bundle/share_safety.py`
+  - Execution state: performed
+- [x] E-05 Extract identity from and enforce redaction of `invocation.executable` host paths in `src/pubrun/bundle/share_safety.py`
   - Depends on: none
   - Expected outcome: `src/pubrun/bundle/share_safety.py::IdentityContext.from_manifest_and_runtime` passes `invocation.executable.path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path` to its local `_collect_paths` helper, so home-directory prefixes in those values become identity needles. It tolerates an absent `executable`, a `null` `executable`, and a `null` `container`. `src/pubrun/bundle/share_safety.py::_REQUIRED_REDACTED_MANIFEST_FIELDS` contains `"invocation.executable.path"`, `"invocation.executable.real_path"`, and `"invocation.executable.container.image_path"`. `_check_manifest_structural` therefore reports `unredacted_manifest_field` for a non-null value other than `REDACTED`, and reports nothing for an absent or `null` value (existing `_get_dotted` and `_MISSING` handling).
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Redact `invocation.executable` in bundle export
 
-- [ ] E-02 Redact `invocation.executable` in `redact_manifest_for_bundle` in `src/pubrun/bundle/redact.py`
+- [x] E-02 Redact `invocation.executable` in `redact_manifest_for_bundle` in `src/pubrun/bundle/redact.py`
   - Depends on: E-05
   - Expected outcome: In the `# 5. Invocation` block of `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`, when `invocation.executable` is a dict: (a) `path` and `real_path`, and `container.image_path` when `container` is a dict, become `REDACTED` when non-null and not already `REDACTED`, bumping the `structural` count as the existing fields do; (b) when `invoked` or `container.image` is a `str` (`isinstance(value, str)`), it becomes `REDACTED` (bumping `structural` when `value != REDACTED`) if the value is an absolute local path, defined as a value that starts with `/`, `\`, or `~`, starts with `file:` (case-insensitive), or matches `share_safety._WINDOWS_DRIVE_RE`; otherwise it is scrubbed with `_scrub_string(_redact_value_string_heuristics(value, norm_cfg), ...)`, the treatment `invocation.script` fields already get; (c) `shebang` (when `isinstance(..., str)`) is scrubbed the same way and never replaced wholesale; (d) `basename`, `format`, `sha256`, `sha256_skipped`, `size_bytes`, `mtime`, `ctime`, `version`, `capture_state`, `container.runtime`, `container.subcommand`, `container.image_size_bytes`, `container.image_mtime`, `container.image_sha256`, and `container.image_sha256_skipped` are left for the existing whole-manifest scrub pass (`# 19.`) only. Under this rule, `python3`, `./run.sh`, `img.sif`, `alpine:3.20`, `ghcr.io/org/img:1.0`, `docker://alpine:3.20`, and `library://lab/col/img:1` are kept. `/opt/site/bin/solver`, `~/bin/x`, `C:\tools\x.exe`, `C:/tools/x.exe`, and `file:///scratch/img.sif` are replaced.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Behavioral tests for bundled `invocation.executable` and `directory_fingerprint` schema conformance
 
-- [ ] E-03 Add behavioral share-safety tests in `tests/test_bundle_share_safety.py`
+- [x] E-03 Add behavioral share-safety tests in `tests/test_bundle_share_safety.py`
   - Depends on: E-01, E-05
   - Expected outcome: Tests drive the public functions and assert on their results, without reading production source, and build synthetic home paths with the file's `_linux_home`/`_win_home`/`_mac_home` helpers (no static `/home/...` or `C:\Users\...` literals). They show that: (1) `IdentityContext.from_manifest_and_runtime` returns the home prefix found in each of `invocation.executable.path`, `real_path`, `invoked`, `shebang`, `container.image`, and `container.image_path`; (2) `check_manifest_share_safe` reports `unredacted_manifest_field` at each of `invocation.executable.path`, `invocation.executable.real_path`, and `invocation.executable.container.image_path` when it holds a non-home host path such as `/opt/site/bin/tool`; (3) it reports no such finding when `invocation.executable` is absent, when `container` is `null`, or when the three fields are `REDACTED`; (4) it reports no `key_identity_username` or `key_identity_hostname` finding on a share-safe manifest when the username or hostname equals a schema key in these areas (at least `container`, `runtime`, `image`, `bounds`, `truncated`); (5) it reports no `identity_username` finding on `dataset_format` when the username equals that field's value (`parquet`) or on `data_files.hashing_summary.on_over_budget` when the username equals that field's value (`sample_hash` or `skip`).
-  - Execution state: pending
-- [ ] E-04 Add behavioral redaction and JSON-Schema validation tests in `tests/test_bundle_redact.py`
+  - Execution state: performed
+- [x] E-04 Add behavioral redaction and JSON-Schema validation tests in `tests/test_bundle_redact.py`
   - Depends on: E-01, E-02, E-05
   - Expected outcome: Tests start from a schema-valid unredacted manifest (using `_linux_home`/`_win_home` for synthetic home paths) that holds `invocation.executable` (with a `shebang` and a container object whose `image` and `image_path` are an absolute non-home path), a `data_files` record with a `directory_fingerprint` object, and `data_files.hashing_summary.on_over_budget`. Each test runs `redact_manifest_for_bundle`, then `check_manifest_share_safe`, then `jsonschema.validate` against `schemas/manifest.schema.json`. With the username or hostname set to each of `container`, `runtime`, `bounds`, `truncated`, `parquet`, and `sample_hash`, each test asserts that: no key in `invocation.executable`, `directory_fingerprint`, or `hashing_summary` equals `"<redacted>"`; `dataset_format` and `on_over_budget` keep their original values; the share-safety report is safe; and schema validation passes. Further tests assert that: `path`, `real_path`, `container.image_path`, and absolute local `invoked`/`container.image` forms (`/opt/site/bin/solver`, `~/bin/x`, `C:\tools\x.exe`, `file:///scratch/img.sif`) become `"<redacted>"`; a bare `invoked` such as `apptainer`, a relative `./run.sh`, and registry references (`alpine:3.20`, `ghcr.io/org/img:1.0`, `docker://alpine:3.20`) are kept; `shebang` keeps `#!/usr/bin/env python3` verbatim and scrubs a home-embedded shebang (`#!<home>/venv/bin/python` -> `#!<redacted>/venv/bin/python`) without replacing it wholesale; and `basename` and `sha256` are unchanged.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -145,26 +145,281 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the 33 keys added to `_SCHEMA_STRUCTURAL_KEYS` and `dataset_format` and `on_over_budget` added to `_SCRUB_SKIP_KEYS`. Also paste the output of a one-off script, run at execution time, that walks every `properties` map in `schemas/manifest.schema.json` and prints each property key absent from `share_safety._SCHEMA_STRUCTURAL_KEYS`. The expected output is an empty list. Do not commit this script.
   - Observed evidence:
-  - Result: pending
-- [ ] V-02 validates E-02
+    1. `git diff src/pubrun/bundle/share_safety.py` (schema-key and scrub-skip hunks):
+       ```diff
+       @@ -150,6 +150,8 @@ _SCRUB_SKIP_KEYS: FrozenSet[str] = frozenset(
+                "library_version",
+                "library_commit",
+                "sha256",
+       +        "dataset_format",
+       +        "on_over_budget",
+            }
+        )
+       @@ -417,6 +419,41 @@ _SCHEMA_STRUCTURAL_KEYS: FrozenSet[str] = frozenset(
+                "files_skipped_over_budget",
+                "files_changed",
+                "files_failed",
+       +        # invocation.executable and container fields
+       +        "invoked",
+       +        "shebang",
+       +        "container",
+       +        "runtime",
+       +        "subcommand",
+       +        "image",
+       +        "image_path",
+       +        "image_size_bytes",
+       +        "image_mtime",
+       +        "image_sha256",
+       +        "image_sha256_skipped",
+       +        # directory_fingerprint_summary, bounds, and hashing_summary fields
+       +        "bounds",
+       +        "content_bytes_hashed",
+       +        "content_sampled_files",
+       +        "content_truncated",
+       +        "dataset_format",
+       +        "dir_count",
+       +        "directories_fingerprinted",
+       +        "directory_fingerprint",
+       +        "excludes_mtime",
+       +        "file_count",
+       +        "files_sampled",
+       +        "max_content_files",
+       +        "max_depth",
+       +        "max_depth_observed",
+       +        "max_entries",
+       +        "max_seconds",
+       +        "on_over_budget",
+       +        "special_count",
+       +        "symlink_count",
+       +        "total_size_bytes",
+       +        "truncated",
+       +        "truncation_reason",
+                "job_id",
+       ```
+    2. One-off schema-walk script against `schemas/manifest.schema.json` with `PYTHONPATH=src` (exit 0):
+       ```text
+       []
+       ```
+  - Result: pass
+- [x] V-02 validates E-02
   - Required evidence: Paste `git diff src/pubrun/bundle/redact.py` showing the `invocation.executable` handling in the `# 5. Invocation` block of `redact_manifest_for_bundle`, including the `isinstance(..., str)` guard, conditional `structural` bump, and absolute-path rule. Also paste the passing `python -m pytest tests/test_bundle_redact.py tests/test_bundle_export.py -v -p randomly` output.
   - Observed evidence:
-  - Result: pending
-- [ ] V-03 validates E-03
+    1. `git diff src/pubrun/bundle/redact.py`:
+       ```diff
+       @@ -24,6 +24,7 @@ from pubrun.bundle.share_safety import (
+            _SAFE_CONFIG_FILENAMES,
+            _SAFE_CONSOLE_FILENAMES,
+            _SCHEMA_STRUCTURAL_KEYS,
+       +    _WINDOWS_DRIVE_RE,
+            _is_bundle_secret_key,
+            _is_safe_git_remote_url_value,
+            _is_safe_redacted_value,
+       @@ -53,6 +54,15 @@ def _bump(counts: Dict[str, int], category: str, delta: int = 1) -> None:
+                counts[category] = counts.get(category, 0) + delta
+
+
+       +def _is_absolute_local_path(value: str) -> bool:
+       +    """Return True when `value` is an absolute local path or file URI."""
+       +    return (
+       +        value.startswith(("/", "\\", "~"))
+       +        or value.lower().startswith("file:")
+       +        or _WINDOWS_DRIVE_RE.match(value) is not None
+       +    )
+       +
+       +
+        def _apply_marker_safe(text: str, transform: Callable[[str], str]) -> str:
+            """Apply `transform` only to segments outside `<redacted>` and `[REDACTED]` markers."""
+            if not text or text in _REDACTION_MARKERS:
+       @@ -513,6 +523,51 @@ def redact_manifest_for_bundle(
+                                        identity=identity,
+                                        counts=counts,
+                                    )
+       +        executable = invocation.get("executable")
+       +        if isinstance(executable, dict):
+       +            for field in ("path", "real_path"):
+       +                if executable.get(field) is not None and executable[field] != REDACTED:
+       +                    executable[field] = REDACTED
+       +                    _bump(counts, "structural")
+       +            invoked_val = executable.get("invoked")
+       +            if isinstance(invoked_val, str):
+       +                if _is_absolute_local_path(invoked_val):
+       +                    if invoked_val != REDACTED:
+       +                        executable["invoked"] = REDACTED
+       +                        _bump(counts, "structural")
+       +                else:
+       +                    executable["invoked"] = _scrub_string(
+       +                        _redact_value_string_heuristics(invoked_val, norm_cfg),
+       +                        identity=identity,
+       +                        counts=counts,
+       +                    )
+       +            shebang_val = executable.get("shebang")
+       +            if isinstance(shebang_val, str):
+       +                executable["shebang"] = _scrub_string(
+       +                    _redact_value_string_heuristics(shebang_val, norm_cfg),
+       +                    identity=identity,
+       +                    counts=counts,
+       +                )
+       +            container = executable.get("container")
+       +            if isinstance(container, dict):
+       +                if (
+       +                    container.get("image_path") is not None
+       +                    and container["image_path"] != REDACTED
+       +                ):
+       +                    container["image_path"] = REDACTED
+       +                    _bump(counts, "structural")
+       +                image_val = container.get("image")
+       +                if isinstance(image_val, str):
+       +                    if _is_absolute_local_path(image_val):
+       +                        if image_val != REDACTED:
+       +                            container["image"] = REDACTED
+       +                            _bump(counts, "structural")
+       +                    else:
+       +                        container["image"] = _scrub_string(
+       +                            _redact_value_string_heuristics(image_val, norm_cfg),
+       +                            identity=identity,
+       +                            counts=counts,
+       +                        )
+       ```
+    2. `python -m pytest tests/test_bundle_redact.py tests/test_bundle_export.py -v -p randomly --no-header` (exit 0):
+       ```text
+       collected 64 items
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_win_home_in_executable_invoked_is_redacted_and_extracted PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[file:///scratch/img.sif] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[container-username] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[parquet-hostname] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[truncated-username] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[runtime-hostname] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[C:\\tools\\x.exe] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[bounds-username] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[sample_hash-hostname] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_bare_relative_and_registry_executable_tokens_are_preserved[apptainer-img.sif] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_bare_relative_and_registry_executable_tokens_are_preserved[python3-docker://alpine:3.20] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[container-hostname] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[/opt/site/bin/solver] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_bare_relative_and_registry_executable_tokens_are_preserved[apptainer-alpine:3.20] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_bare_relative_and_registry_executable_tokens_are_preserved[./run.sh-ghcr.io/org/img:1.0] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[\\\\server\\share\\solver.exe] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[~/bin/x] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[FILE:///scratch/img.sif] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[runtime-username] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[C:/tools/x.exe] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[bounds-hostname] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[sample_hash-username] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_shebang_preserved_for_standard_interpreter_and_scrubbed_for_home_path PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[parquet-username] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_bare_relative_and_registry_executable_tokens_are_preserved[apptainer-library://lab/col/img:1] PASSED
+       tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction::test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[truncated-hostname] PASSED
+       ============================= 64 passed in 16.67s ==============================
+       ```
+  - Result: pass
+- [x] V-03 validates E-03
   - Required evidence: Paste the `python -m pytest tests/test_bundle_share_safety.py -v -p randomly` output. For each of the five behaviors listed in E-03 (including both `dataset_format` and `on_over_budget` in behavior (5)), name the passing test that pins it. Test names are pointers only; the behavior is the bar.
   - Observed evidence:
-  - Result: pending
-- [ ] V-04 validates E-04
+    1. `python -m pytest tests/test_bundle_share_safety.py -v -p randomly --no-header` (exit 0): `collected 116 items`, `============================= 116 passed in 0.52s ==============================`.
+    2. `python -m pytest tests/test_bundle_share_safety.py -k TestExecutableAndDirectoryFingerprintShareSafety -v -p randomly --no-header` (exit 0, all 24 new cases):
+       ```text
+       collected 116 items / 92 deselected / 24 selected
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[bounds-hostname] PASSED [  4%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[runtime-hostname] PASSED [  8%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_executable_absent_null_container_and_redacted_fields_pass PASSED [ 12%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget[on_over_budget-skip] PASSED [ 16%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_tolerates_absent_and_null_executable_or_container PASSED [ 20%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[invoked] PASSED [ 25%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[container-username] PASSED [ 29%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[image-hostname] PASSED [ 33%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[container.image_path] PASSED [ 37%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[truncated-username] PASSED [ 41%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[container.image] PASSED [ 45%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget[on_over_budget-sample_hash] PASSED [ 50%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[shebang] PASSED [ 54%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_unredacted_executable_host_paths_rejected_without_echo[executable.path] PASSED [ 58%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[container-hostname] PASSED [ 62%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[bounds-username] PASSED [ 66%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_unredacted_executable_host_paths_rejected_without_echo[executable.container.image_path] PASSED [ 70%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget[dataset_format-parquet] PASSED [ 75%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[runtime-username] PASSED [ 79%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[real_path] PASSED [ 83%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[image-username] PASSED [ 87%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_unredacted_executable_host_paths_rejected_without_echo[executable.real_path] PASSED [ 91%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[path] PASSED [ 95%]
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_schema_key_colliding_identity_produces_no_key_findings[truncated-hostname] PASSED [100%]
+       ====================== 24 passed, 92 deselected in 0.20s =======================
+       ```
+    3. Behavior-to-test mapping (all under `tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety`):
+       - Behavior (1) identity extraction from all six fields: `test_identity_context_extracts_home_prefix_from_executable_fields[path|real_path|invoked|shebang|container.image|container.image_path]` and `test_identity_context_tolerates_absent_and_null_executable_or_container`.
+       - Behavior (2) `unredacted_manifest_field` on non-home host paths: `test_unredacted_executable_host_paths_rejected_without_echo[executable.path|executable.real_path|executable.container.image_path]`.
+       - Behavior (3) no finding on absent `executable`, `null` `container`, or `REDACTED` fields: `test_executable_absent_null_container_and_redacted_fields_pass`.
+       - Behavior (4) no `key_identity_username`/`key_identity_hostname` on schema keys (`container`, `runtime`, `image`, `bounds`, `truncated`): `test_schema_key_colliding_identity_produces_no_key_findings[{container,runtime,image,bounds,truncated}-{username,hostname}]`.
+       - Behavior (5) no `identity_username` on `dataset_format` (`parquet`) or `on_over_budget` (`sample_hash`, `skip`): `test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget[dataset_format-parquet]`, `test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget[on_over_budget-sample_hash]`, `test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget[on_over_budget-skip]`.
+  - Result: pass
+- [x] V-04 validates E-04
   - Required evidence: Paste the `python -m pytest tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v -p randomly` output, and for each collision value (`container`, `runtime`, `bounds`, `truncated`, `parquet`, `sample_hash`), each absolute-path form (`/`, `~`, Windows drive, `file:`), bare/relative/registry preservation, and `shebang` preservation plus home-path scrubbing in E-04, name the passing test that pins it. Also paste the output of `python -m mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, `python -m mypy --platform win32 src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py`, and `python -m mypy --platform darwin src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py` showing exit 0.
   - Observed evidence:
-  - Result: pending
-- [ ] V-05 validates E-05
+    1. `python -m pytest tests/test_bundle_redact.py tests/test_bundle_export.py tests/test_bundle_cli.py -v -p randomly --no-header` (exit 0):
+       ```text
+       collected 91 items
+       ============================= 91 passed in 25.85s ==============================
+       ```
+       (All 26 new test cases in `TestExecutableAndDirectoryFingerprintRedaction` passed; see full verbose lines in V-02 above.)
+    2. Behavior-to-test mapping (all under `tests/test_bundle_redact.py::TestExecutableAndDirectoryFingerprintRedaction`):
+       - Collision values (`container`, `runtime`, `bounds`, `truncated`, `parquet`, `sample_hash`) for both username and hostname: `test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety[{container,runtime,bounds,truncated,parquet,sample_hash}-{username,hostname}]`.
+       - Absolute-path forms (`/`, `~`, Windows drive `\`, Windows drive `/`, `file:`, `FILE:`, UNC `\\`): `test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted[/opt/site/bin/solver|~/bin/x|C:\\tools\\x.exe|C:/tools/x.exe|file:///scratch/img.sif|FILE:///scratch/img.sif|\\\\server\\share\\solver.exe]` and `test_win_home_in_executable_invoked_is_redacted_and_extracted`.
+       - Bare, relative, and registry preservation: `test_bare_relative_and_registry_executable_tokens_are_preserved[apptainer-alpine:3.20|./run.sh-ghcr.io/org/img:1.0|python3-docker://alpine:3.20|apptainer-library://lab/col/img:1|apptainer-img.sif]`.
+       - `shebang` verbatim preservation for `#!/usr/bin/env python3` and home-path scrubbing without wholesale replacement: `test_shebang_preserved_for_standard_interpreter_and_scrubbed_for_home_path`.
+    3. Three-platform `mypy` (all exit 0):
+       ```text
+       $ python -m mypy src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py
+       Success: no issues found in 2 source files
+       $ python -m mypy --platform win32 src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py
+       Success: no issues found in 2 source files
+       $ python -m mypy --platform darwin src/pubrun/bundle/share_safety.py src/pubrun/bundle/redact.py
+       Success: no issues found in 2 source files
+       ```
+  - Result: pass
+- [x] V-05 validates E-05
   - Required evidence: Paste `git diff src/pubrun/bundle/share_safety.py` showing the `invocation.executable` collection in `IdentityContext.from_manifest_and_runtime` and the three new `_REQUIRED_REDACTED_MANIFEST_FIELDS` entries. Also paste the passing `python -m pytest tests/test_bundle_share_safety.py -v -p randomly` lines for E-03 behaviors (1), (2), and (3).
   - Observed evidence:
-  - Result: pending
+    1. `git diff src/pubrun/bundle/share_safety.py` (identity extraction and required-redacted hunks):
+       ```diff
+       @@ -870,6 +907,14 @@ class IdentityContext:
+                        if isinstance(script, Mapping):
+                            _collect_paths(script.get("path"))
+                            _collect_paths(script.get("real_path"))
+       +                executable = invocation.get("executable")
+       +                if isinstance(executable, Mapping):
+       +                    for key in ("path", "real_path", "invoked", "shebang"):
+       +                        _collect_paths(executable.get(key))
+       +                    container = executable.get("container")
+       +                    if isinstance(container, Mapping):
+       +                        _collect_paths(container.get("image"))
+       +                        _collect_paths(container.get("image_path"))
+       @@ -1333,6 +1378,9 @@ _REQUIRED_REDACTED_MANIFEST_FIELDS: Tuple[str, ...] = (
+            "capture.run_dir",
+            "invocation.working_directory.path",
+            "invocation.working_directory.real_path",
+       +    "invocation.executable.path",
+       +    "invocation.executable.real_path",
+       +    "invocation.executable.container.image_path",
+            "git.repo_root",
+       ```
+    2. Passing `python -m pytest tests/test_bundle_share_safety.py -v -p randomly` lines for E-03 behaviors (1), (2), and (3):
+       ```text
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[path] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[real_path] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[invoked] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[shebang] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[container.image] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_extracts_home_prefix_from_executable_fields[container.image_path] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_identity_context_tolerates_absent_and_null_executable_or_container PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_unredacted_executable_host_paths_rejected_without_echo[executable.path] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_unredacted_executable_host_paths_rejected_without_echo[executable.real_path] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_unredacted_executable_host_paths_rejected_without_echo[executable.container.image_path] PASSED
+       tests/test_bundle_share_safety.py::TestExecutableAndDirectoryFingerprintShareSafety::test_executable_absent_null_container_and_redacted_fields_pass PASSED
+       ```
+  - Result: pass
 
 ## Approval and execution gate
 

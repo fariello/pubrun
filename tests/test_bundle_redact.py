@@ -734,3 +734,263 @@ class TestPemBlockKeyCollisionAndSchemaSafeSecretRegex:
         }
         assert result["data_files"]["inputs"][0]["metadata"]["api_key"] == "[REDACTED]"
         assert result["extensions"]["my_plugin"]["api_token"] == "[REDACTED]"
+
+
+def _exec_and_dir_fp_unredacted_manifest(
+    *,
+    username: str = "alice",
+    hostname: str = "gpu-node-07.hpc.example.edu",
+    invoked: str = "/opt/site/bin/solver",
+    shebang: str = "#!/usr/bin/env python3",
+    container_image: str = "/opt/site/imgs/app.sif",
+    container_image_path: str = "/opt/site/imgs/app.sif",
+    dataset_format: str = "parquet",
+    on_over_budget: str = "sample_hash",
+) -> Dict[str, Any]:
+    """Return a schema-valid unredacted manifest with invocation.executable and directory_fingerprint."""
+    manifest = _rich_unredacted_manifest(username=username, hostname=hostname)
+    manifest["invocation"]["entrypoint_type"] = "exec"
+    manifest["invocation"]["executable"] = {
+        "invoked": invoked,
+        "path": "/opt/site/bin/solver",
+        "real_path": "/opt/site/bin/solver-v2",
+        "basename": "solver",
+        "size_bytes": 65536,
+        "mtime": 1732795200.0,
+        "ctime": 1732795100.0,
+        "sha256": "e" * 64,
+        "sha256_skipped": None,
+        "format": "script",
+        "shebang": shebang,
+        "version": "solver 2.1.0",
+        "container": {
+            "runtime": "apptainer",
+            "subcommand": "exec",
+            "image": container_image,
+            "image_path": container_image_path,
+            "image_size_bytes": 131072,
+            "image_mtime": 1732795000.0,
+            "image_sha256": "d" * 64,
+            "image_sha256_skipped": None,
+        },
+        "capture_state": {"status": "complete"},
+    }
+    home = _linux_home(username)
+    manifest["data_files"]["inputs"].append(
+        {
+            "path": f"{home}/datasets/features",
+            "realpath": f"{home}/datasets/features",
+            "role": "input",
+            "entry_type": "directory",
+            "hash_status": "completed",
+            "observation_time": "at_finalization",
+            "evidence_source": "observed",
+            "evidence_strength": "sampled_content",
+            "directory_fingerprint": {
+                "algorithm": "dir_fingerprint_v1",
+                "dataset_format": dataset_format,
+                "excludes_mtime": True,
+                "file_count": 4,
+                "dir_count": 1,
+                "symlink_count": 0,
+                "special_count": 0,
+                "total_size_bytes": 16384,
+                "content_sampled_files": 4,
+                "content_bytes_hashed": 16384,
+                "max_depth_observed": 2,
+                "truncated": False,
+                "truncation_reason": None,
+                "content_truncated": False,
+                "bounds": {
+                    "max_entries": 1000,
+                    "max_depth": 10,
+                    "max_content_files": 50,
+                    "max_hash_bytes": 1048576,
+                    "max_seconds": 5.0,
+                },
+            },
+        }
+    )
+    manifest["data_files"]["hashing_summary"] = {
+        "max_hash_bytes": 1048576,
+        "max_total_hash_bytes": 10485760,
+        "max_total_hash_seconds": 10.0,
+        "hash_algorithm": "sha256",
+        "on_over_budget": on_over_budget,
+        "total_bytes_hashed": 24576,
+        "total_hash_seconds": 0.25,
+        "files_hashed": 1,
+        "files_sampled": 0,
+        "directories_fingerprinted": 1,
+        "files_skipped_over_budget": 0,
+        "files_changed": 0,
+        "files_failed": 0,
+    }
+    return manifest
+
+
+def _collect_all_dict_keys(obj: Any) -> list[str]:
+    keys: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str):
+                keys.append(k)
+            keys.extend(_collect_all_dict_keys(v))
+    elif isinstance(obj, list):
+        for item in obj:
+            keys.extend(_collect_all_dict_keys(item))
+    return keys
+
+
+class TestExecutableAndDirectoryFingerprintRedaction:
+    @pytest.mark.parametrize("identity_kind", ["username", "hostname"])
+    @pytest.mark.parametrize(
+        "collision",
+        ["container", "runtime", "bounds", "truncated", "parquet", "sample_hash"],
+    )
+    def test_schema_key_and_enum_collisions_preserve_schema_validity_and_share_safety(
+        self, identity_kind: str, collision: str
+    ) -> None:
+        raw = (
+            _exec_and_dir_fp_unredacted_manifest(username=collision)
+            if identity_kind == "username"
+            else _exec_and_dir_fp_unredacted_manifest(hostname=collision)
+        )
+        jsonschema.validate(instance=raw, schema=_MANIFEST_SCHEMA)
+
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
+
+        exec_obj = redacted["invocation"]["executable"]
+        dir_fp = redacted["data_files"]["inputs"][1]["directory_fingerprint"]
+        hashing_summary = redacted["data_files"]["hashing_summary"]
+
+        for section in (exec_obj, dir_fp, hashing_summary):
+            assert REDACTED not in _collect_all_dict_keys(section)
+
+        assert dir_fp["dataset_format"] == "parquet"
+        assert hashing_summary["on_over_budget"] == "sample_hash"
+
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+
+    @pytest.mark.parametrize(
+        "abs_token",
+        [
+            "/opt/site/bin/solver",
+            "~/bin/x",
+            r"C:\tools\x.exe",
+            "C:/tools/x.exe",
+            "file:///scratch/img.sif",
+            "FILE:///scratch/img.sif",
+            r"\\server\share\solver.exe",
+        ],
+    )
+    def test_absolute_local_invoked_and_container_image_and_host_paths_are_redacted(
+        self, abs_token: str
+    ) -> None:
+        raw = _exec_and_dir_fp_unredacted_manifest(
+            invoked=abs_token,
+            container_image=abs_token,
+            container_image_path="/opt/site/imgs/app.sif",
+        )
+        jsonschema.validate(instance=raw, schema=_MANIFEST_SCHEMA)
+
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, counts = redact_manifest_for_bundle(raw, identity=identity)
+
+        exec_obj = redacted["invocation"]["executable"]
+        assert exec_obj["path"] == REDACTED
+        assert exec_obj["real_path"] == REDACTED
+        assert exec_obj["invoked"] == REDACTED
+        assert exec_obj["container"]["image"] == REDACTED
+        assert exec_obj["container"]["image_path"] == REDACTED
+        assert exec_obj["basename"] == "solver"
+        assert exec_obj["sha256"] == "e" * 64
+        assert counts.get("structural", 0) > 0
+
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+
+    @pytest.mark.parametrize(
+        "kept_invoked,kept_image",
+        [
+            ("apptainer", "alpine:3.20"),
+            ("./run.sh", "ghcr.io/org/img:1.0"),
+            ("python3", "docker://alpine:3.20"),
+            ("apptainer", "library://lab/col/img:1"),
+            ("apptainer", "img.sif"),
+        ],
+    )
+    def test_bare_relative_and_registry_executable_tokens_are_preserved(
+        self, kept_invoked: str, kept_image: str
+    ) -> None:
+        raw = _exec_and_dir_fp_unredacted_manifest(
+            invoked=kept_invoked,
+            container_image=kept_image,
+            container_image_path="/opt/site/imgs/app.sif",
+        )
+        jsonschema.validate(instance=raw, schema=_MANIFEST_SCHEMA)
+
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
+
+        exec_obj = redacted["invocation"]["executable"]
+        assert exec_obj["invoked"] == kept_invoked
+        assert exec_obj["container"]["image"] == kept_image
+        assert exec_obj["path"] == REDACTED
+        assert exec_obj["real_path"] == REDACTED
+        assert exec_obj["container"]["image_path"] == REDACTED
+        assert exec_obj["basename"] == "solver"
+        assert exec_obj["sha256"] == "e" * 64
+
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+
+    def test_shebang_preserved_for_standard_interpreter_and_scrubbed_for_home_path(
+        self,
+    ) -> None:
+        raw_std = _exec_and_dir_fp_unredacted_manifest(shebang="#!/usr/bin/env python3")
+        jsonschema.validate(instance=raw_std, schema=_MANIFEST_SCHEMA)
+        id_std = IdentityContext.from_manifest_and_runtime(raw_std, include_runtime=False)
+        red_std, _ = redact_manifest_for_bundle(raw_std, identity=id_std)
+        assert red_std["invocation"]["executable"]["shebang"] == "#!/usr/bin/env python3"
+        assert check_manifest_share_safe(red_std, identity=id_std).safe is True
+        jsonschema.validate(instance=red_std, schema=_MANIFEST_SCHEMA)
+
+        home = _linux_home("alice")
+        raw_home = _exec_and_dir_fp_unredacted_manifest(
+            username="alice",
+            shebang=f"#!{home}/venv/bin/python",
+        )
+        jsonschema.validate(instance=raw_home, schema=_MANIFEST_SCHEMA)
+        id_home = IdentityContext.from_manifest_and_runtime(raw_home, include_runtime=False)
+        red_home, _ = redact_manifest_for_bundle(raw_home, identity=id_home)
+        assert red_home["invocation"]["executable"]["shebang"] == f"#!{REDACTED}/venv/bin/python"
+        assert red_home["invocation"]["executable"]["basename"] == "solver"
+        assert red_home["invocation"]["executable"]["sha256"] == "e" * 64
+        rep_home = check_manifest_share_safe(red_home, identity=id_home)
+        assert rep_home.safe is True, rep_home.findings
+        jsonschema.validate(instance=red_home, schema=_MANIFEST_SCHEMA)
+
+    def test_win_home_in_executable_invoked_is_redacted_and_extracted(self) -> None:
+        win_tool = _win_home("winalice") + "\\bin\\tool.exe"
+        raw = _exec_and_dir_fp_unredacted_manifest(
+            invoked=win_tool,
+            container_image=win_tool,
+            container_image_path=win_tool,
+        )
+        jsonschema.validate(instance=raw, schema=_MANIFEST_SCHEMA)
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        assert _win_home("winalice") in identity.home_dirs
+
+        redacted, _ = redact_manifest_for_bundle(raw, identity=identity)
+        assert redacted["invocation"]["executable"]["invoked"] == REDACTED
+        assert redacted["invocation"]["executable"]["container"]["image"] == REDACTED
+        assert redacted["invocation"]["executable"]["container"]["image_path"] == REDACTED
+        rep = check_manifest_share_safe(redacted, identity=identity)
+        assert rep.safe is True, rep.findings
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)

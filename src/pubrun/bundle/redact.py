@@ -24,6 +24,7 @@ from pubrun.bundle.share_safety import (
     _SAFE_CONFIG_FILENAMES,
     _SAFE_CONSOLE_FILENAMES,
     _SCHEMA_STRUCTURAL_KEYS,
+    _WINDOWS_DRIVE_RE,
     _is_bundle_secret_key,
     _is_safe_git_remote_url_value,
     _is_safe_redacted_value,
@@ -51,6 +52,15 @@ _PEM_PRIVATE_KEY_BLOCK_RE = re.compile(
 def _bump(counts: Dict[str, int], category: str, delta: int = 1) -> None:
     if delta > 0:
         counts[category] = counts.get(category, 0) + delta
+
+
+def _is_absolute_local_path(value: str) -> bool:
+    """Return True when `value` is an absolute local path or file URI."""
+    return (
+        value.startswith(("/", "\\", "~"))
+        or value.lower().startswith("file:")
+        or _WINDOWS_DRIVE_RE.match(value) is not None
+    )
 
 
 def _apply_marker_safe(text: str, transform: Callable[[str], str]) -> str:
@@ -513,6 +523,51 @@ def redact_manifest_for_bundle(
                                 identity=identity,
                                 counts=counts,
                             )
+        executable = invocation.get("executable")
+        if isinstance(executable, dict):
+            for field in ("path", "real_path"):
+                if executable.get(field) is not None and executable[field] != REDACTED:
+                    executable[field] = REDACTED
+                    _bump(counts, "structural")
+            invoked_val = executable.get("invoked")
+            if isinstance(invoked_val, str):
+                if _is_absolute_local_path(invoked_val):
+                    if invoked_val != REDACTED:
+                        executable["invoked"] = REDACTED
+                        _bump(counts, "structural")
+                else:
+                    executable["invoked"] = _scrub_string(
+                        _redact_value_string_heuristics(invoked_val, norm_cfg),
+                        identity=identity,
+                        counts=counts,
+                    )
+            shebang_val = executable.get("shebang")
+            if isinstance(shebang_val, str):
+                executable["shebang"] = _scrub_string(
+                    _redact_value_string_heuristics(shebang_val, norm_cfg),
+                    identity=identity,
+                    counts=counts,
+                )
+            container = executable.get("container")
+            if isinstance(container, dict):
+                if (
+                    container.get("image_path") is not None
+                    and container["image_path"] != REDACTED
+                ):
+                    container["image_path"] = REDACTED
+                    _bump(counts, "structural")
+                image_val = container.get("image")
+                if isinstance(image_val, str):
+                    if _is_absolute_local_path(image_val):
+                        if image_val != REDACTED:
+                            container["image"] = REDACTED
+                            _bump(counts, "structural")
+                    else:
+                        container["image"] = _scrub_string(
+                            _redact_value_string_heuristics(image_val, norm_cfg),
+                            identity=identity,
+                            counts=counts,
+                        )
 
     # 6. Git
     git_info = out.get("git")

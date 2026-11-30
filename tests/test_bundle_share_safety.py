@@ -703,3 +703,223 @@ class TestFailClosedErrorPaths:
         assert rep.findings[0].rule_id == "validator_error"
         assert "RuntimeError" in rep.findings[0].message
         _assert_no_raw_echo(rep, fake_secret)
+
+
+def _safe_exec_and_dir_fp_manifest() -> Dict[str, Any]:
+    """Return a share-safe manifest containing invocation.executable and directory_fingerprint."""
+    manifest = _safe_manifest()
+    manifest["invocation"]["entrypoint_type"] = "exec"
+    manifest["invocation"]["executable"] = {
+        "invoked": "apptainer",
+        "path": REDACTED,
+        "real_path": REDACTED,
+        "basename": "apptainer",
+        "size_bytes": 1024,
+        "mtime": 1732795200.0,
+        "ctime": 1732795100.0,
+        "sha256": "a" * 64,
+        "sha256_skipped": None,
+        "format": "elf",
+        "shebang": "#!/usr/bin/env python3",
+        "version": "apptainer version 1.3.0",
+        "container": {
+            "runtime": "apptainer",
+            "subcommand": "exec",
+            "image": "docker://alpine:3.20",
+            "image_path": REDACTED,
+            "image_size_bytes": 4096,
+            "image_mtime": 1732795000.0,
+            "image_sha256": "b" * 64,
+            "image_sha256_skipped": None,
+        },
+        "capture_state": {"status": "complete"},
+    }
+    manifest["data_files"] = {
+        "inputs": [
+            {
+                "path": "data/dataset",
+                "realpath": "data/dataset",
+                "role": "input",
+                "entry_type": "directory",
+                "directory_fingerprint": {
+                    "algorithm": "dir_fingerprint_v1",
+                    "dataset_format": "parquet",
+                    "excludes_mtime": True,
+                    "file_count": 3,
+                    "dir_count": 1,
+                    "symlink_count": 0,
+                    "special_count": 0,
+                    "total_size_bytes": 4096,
+                    "content_sampled_files": 3,
+                    "content_bytes_hashed": 4096,
+                    "max_depth_observed": 1,
+                    "truncated": False,
+                    "truncation_reason": None,
+                    "content_truncated": False,
+                    "bounds": {
+                        "max_entries": 1000,
+                        "max_depth": 10,
+                        "max_content_files": 100,
+                        "max_hash_bytes": 1048576,
+                        "max_seconds": 5.0,
+                    },
+                },
+            }
+        ],
+        "outputs": [],
+        "mixed": [],
+        "hashing_summary": {
+            "max_hash_bytes": 1048576,
+            "max_total_hash_bytes": 10485760,
+            "max_total_hash_seconds": 10.0,
+            "hash_algorithm": "sha256",
+            "on_over_budget": "sample_hash",
+            "total_bytes_hashed": 4096,
+            "total_hash_seconds": 0.1,
+            "files_hashed": 1,
+            "files_sampled": 0,
+            "directories_fingerprinted": 1,
+            "files_skipped_over_budget": 0,
+            "files_changed": 0,
+            "files_failed": 0,
+        },
+    }
+    return manifest
+
+
+class TestExecutableAndDirectoryFingerprintShareSafety:
+    @pytest.mark.parametrize(
+        "field_path,raw_value,expected_home",
+        [
+            ("path", _linux_home("execuser1") + "/bin/solver", _linux_home("execuser1")),
+            ("real_path", _mac_home("execuser2") + "/opt/solver", _mac_home("execuser2")),
+            ("invoked", _win_home("execuser3") + "\\bin\\solver.exe", _win_home("execuser3")),
+            ("shebang", "#!" + _linux_home("execuser4") + "/venv/bin/python", _linux_home("execuser4")),
+            ("container.image", "file://" + _linux_home("execuser5") + "/imgs/app.sif", _linux_home("execuser5")),
+            ("container.image_path", _linux_home("execuser6") + "/imgs/app.sif", _linux_home("execuser6")),
+        ],
+        ids=["path", "real_path", "invoked", "shebang", "container.image", "container.image_path"],
+    )
+    def test_identity_context_extracts_home_prefix_from_executable_fields(
+        self, field_path: str, raw_value: str, expected_home: str
+    ) -> None:
+        executable: Dict[str, Any] = {"capture_state": {"status": "complete"}}
+        if field_path.startswith("container."):
+            subkey = field_path.split(".", 1)[1]
+            executable["container"] = {subkey: raw_value}
+        else:
+            executable[field_path] = raw_value
+        manifest = {"invocation": {"executable": executable}}
+
+        ctx = IdentityContext.from_manifest_and_runtime(manifest, include_runtime=False)
+        assert expected_home in ctx.home_dirs
+
+    def test_identity_context_tolerates_absent_and_null_executable_or_container(self) -> None:
+        for manifest in (
+            {"invocation": {}},
+            {"invocation": {"executable": None}},
+            {"invocation": {"executable": {"container": None}}},
+        ):
+            ctx = IdentityContext.from_manifest_and_runtime(manifest, include_runtime=False)
+            assert ctx.home_dirs == ()
+
+    @pytest.mark.parametrize(
+        "mutator,raw_value,expected_loc",
+        [
+            (
+                lambda m: m["invocation"]["executable"].__setitem__("path", "/opt/site/bin/tool"),
+                "/opt/site/bin/tool",
+                "invocation.executable.path",
+            ),
+            (
+                lambda m: m["invocation"]["executable"].__setitem__("real_path", "/opt/site/bin/tool.real"),
+                "/opt/site/bin/tool.real",
+                "invocation.executable.real_path",
+            ),
+            (
+                lambda m: m["invocation"]["executable"]["container"].__setitem__("image_path", "/opt/site/imgs/app.sif"),
+                "/opt/site/imgs/app.sif",
+                "invocation.executable.container.image_path",
+            ),
+        ],
+        ids=["executable.path", "executable.real_path", "executable.container.image_path"],
+    )
+    def test_unredacted_executable_host_paths_rejected_without_echo(
+        self, mutator: Any, raw_value: str, expected_loc: str
+    ) -> None:
+        manifest = _safe_exec_and_dir_fp_manifest()
+        mutator(manifest)
+        rep = check_manifest_share_safe(manifest)
+        assert rep.safe is False
+        assert any(
+            f.location == expected_loc and f.rule_id == "unredacted_manifest_field"
+            for f in rep.findings
+        )
+        _assert_no_raw_echo(rep, raw_value)
+
+    def test_executable_absent_null_container_and_redacted_fields_pass(self) -> None:
+        # Absent executable passes.
+        absent = _safe_manifest()
+        assert "executable" not in absent["invocation"]
+        assert check_manifest_share_safe(absent).safe is True
+
+        # Null container with redacted path/real_path passes.
+        null_container = _safe_exec_and_dir_fp_manifest()
+        null_container["invocation"]["executable"]["container"] = None
+        rep_null = check_manifest_share_safe(null_container)
+        assert rep_null.safe is True, rep_null.findings
+
+        # All three host-path fields equal to REDACTED pass.
+        redacted_all = _safe_exec_and_dir_fp_manifest()
+        rep_redacted = check_manifest_share_safe(redacted_all)
+        assert rep_redacted.safe is True, rep_redacted.findings
+
+        # Null host-path fields also pass.
+        null_fields = _safe_exec_and_dir_fp_manifest()
+        null_fields["invocation"]["executable"]["path"] = None
+        null_fields["invocation"]["executable"]["real_path"] = None
+        null_fields["invocation"]["executable"]["container"]["image_path"] = None
+        rep_null_fields = check_manifest_share_safe(null_fields)
+        assert rep_null_fields.safe is True, rep_null_fields.findings
+
+    @pytest.mark.parametrize("identity_kind", ["username", "hostname"])
+    @pytest.mark.parametrize(
+        "key_needle",
+        ["container", "runtime", "image", "bounds", "truncated"],
+    )
+    def test_schema_key_colliding_identity_produces_no_key_findings(
+        self, identity_kind: str, key_needle: str
+    ) -> None:
+        manifest = _safe_exec_and_dir_fp_manifest()
+        ctx = (
+            IdentityContext(usernames=(key_needle,))
+            if identity_kind == "username"
+            else IdentityContext(hostnames=(key_needle,))
+        )
+        rep = check_manifest_share_safe(manifest, identity=ctx)
+        assert rep.safe is True, f"false positive for {identity_kind}={key_needle!r}: {rep.findings}"
+        assert not any(
+            f.rule_id in ("key_identity_username", "key_identity_hostname")
+            for f in rep.findings
+        )
+
+    @pytest.mark.parametrize(
+        "target_field,enum_value",
+        [
+            ("dataset_format", "parquet"),
+            ("on_over_budget", "sample_hash"),
+            ("on_over_budget", "skip"),
+        ],
+    )
+    def test_enum_colliding_username_allowed_on_dataset_format_and_on_over_budget(
+        self, target_field: str, enum_value: str
+    ) -> None:
+        manifest = _safe_exec_and_dir_fp_manifest()
+        if target_field == "dataset_format":
+            manifest["data_files"]["inputs"][0]["directory_fingerprint"]["dataset_format"] = enum_value
+        else:
+            manifest["data_files"]["hashing_summary"]["on_over_budget"] = enum_value
+        ctx = IdentityContext(usernames=(enum_value,))
+        rep = check_manifest_share_safe(manifest, identity=ctx)
+        assert rep.safe is True, f"false positive for {target_field}={enum_value!r}: {rep.findings}"
+        assert not any(f.rule_id == "identity_username" for f in rep.findings)

@@ -150,6 +150,8 @@ _SCRUB_SKIP_KEYS: FrozenSet[str] = frozenset(
         "library_version",
         "library_commit",
         "sha256",
+        "dataset_format",
+        "on_over_budget",
     }
 )
 
@@ -417,6 +419,41 @@ _SCHEMA_STRUCTURAL_KEYS: FrozenSet[str] = frozenset(
         "files_skipped_over_budget",
         "files_changed",
         "files_failed",
+        # invocation.executable and container fields
+        "invoked",
+        "shebang",
+        "container",
+        "runtime",
+        "subcommand",
+        "image",
+        "image_path",
+        "image_size_bytes",
+        "image_mtime",
+        "image_sha256",
+        "image_sha256_skipped",
+        # directory_fingerprint_summary, bounds, and hashing_summary fields
+        "bounds",
+        "content_bytes_hashed",
+        "content_sampled_files",
+        "content_truncated",
+        "dataset_format",
+        "dir_count",
+        "directories_fingerprinted",
+        "directory_fingerprint",
+        "excludes_mtime",
+        "file_count",
+        "files_sampled",
+        "max_content_files",
+        "max_depth",
+        "max_depth_observed",
+        "max_entries",
+        "max_seconds",
+        "on_over_budget",
+        "special_count",
+        "symlink_count",
+        "total_size_bytes",
+        "truncated",
+        "truncation_reason",
         "job_id",
         "array_job_id",
         "array_task_id",
@@ -870,6 +907,14 @@ class IdentityContext:
                 if isinstance(script, Mapping):
                     _collect_paths(script.get("path"))
                     _collect_paths(script.get("real_path"))
+                executable = invocation.get("executable")
+                if isinstance(executable, Mapping):
+                    for key in ("path", "real_path", "invoked", "shebang"):
+                        _collect_paths(executable.get(key))
+                    container = executable.get("container")
+                    if isinstance(container, Mapping):
+                        _collect_paths(container.get("image"))
+                        _collect_paths(container.get("image_path"))
 
             py_info = manifest.get("python")
             if isinstance(py_info, Mapping):
@@ -1333,6 +1378,9 @@ _REQUIRED_REDACTED_MANIFEST_FIELDS: Tuple[str, ...] = (
     "capture.run_dir",
     "invocation.working_directory.path",
     "invocation.working_directory.real_path",
+    "invocation.executable.path",
+    "invocation.executable.real_path",
+    "invocation.executable.container.image_path",
     "git.repo_root",
     "meta_ref",
     "config.sources_path",
