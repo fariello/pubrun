@@ -7,6 +7,7 @@ from typing import Any, List, Optional
 
 from textual.app import ComposeResult
 from textual.containers import Vertical
+from textual.events import Key
 from textual.widgets import Input, Tree
 from rich.text import Text
 
@@ -107,7 +108,13 @@ class RunsSidebar(Vertical):
             filtered_runs = self.all_runs
 
         if not filtered_runs:
-            tree.root.add_leaf(Text("No runs found", style="dim italic"))
+            if not self.all_runs:
+                tree.root.add_leaf(Text("No runs found", style="dim italic"))
+            else:
+                query = filter_text.strip()
+                tree.root.add_leaf(
+                    Text(f"No runs match '{query}' (Esc to clear)", style="dim italic")
+                )
             return
 
         for r in filtered_runs:
@@ -132,6 +139,47 @@ class RunsSidebar(Vertical):
                 _SEARCH_DEBOUNCE_SECONDS,
                 self._on_search_debounce_timer,
             )
+
+    def on_key(self, event: Key) -> None:
+        """Clear a non-empty #runs-search query on Escape, or return focus to #runs-tree."""
+        if event.key != "escape":
+            return
+        try:
+            search = self.query_one("#runs-search", Input)
+        except Exception:
+            return
+        if self.app.focused is not search:
+            return
+        event.stop()
+        event.prevent_default()
+        if search.value:
+            self._cancel_search_timer()
+            with search.prevent(Input.Changed):
+                search.value = ""
+            self._render_tree("")
+        else:
+            self.query_one("#runs-tree", Tree).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Focus #runs-tree and select the first matching run when Enter is pressed."""
+        if event.input.id != "runs-search":
+            return
+        self._cancel_search_timer()
+        self._render_tree(event.value.strip())
+        tree = self.query_one("#runs-tree", Tree)
+        tree.focus()
+        first_node = next(
+            (
+                node
+                for node in tree.root.children
+                if isinstance(node.data, dict) and node.data.get("type") == "run"
+            ),
+            None,
+        )
+        if first_node is not None:
+            # Run select_node from tree's own message pump so Tree.NodeSelected has
+            # sender=tree (not parent RunsSidebar) and bubbles to PubrunTUIApp.
+            tree.call_later(tree.select_node, first_node)
 
     def _on_search_debounce_timer(self) -> None:
         self._search_timer = None

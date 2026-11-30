@@ -22,7 +22,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Checkbox, Input, Label, Select, Static
 from rich.text import Text
 
-from pubrun.config import load_local_config, resolve_config
+from pubrun.config import load_local_config, resolve_config_with_provenance
 from pubrun.tui.widgets.actions import _refresh_sidebar_message
 
 
@@ -184,12 +184,29 @@ def _atomic_write_text(path: Path, content: str) -> None:
                 pass
 
 
+_ENV_KEY_LABELS: Dict[str, str] = {
+    "core.output_dir": "PUBRUN_OUTPUT_DIR",
+    "core.profile": "PUBRUN_PROFILE",
+    "core.meta_ref": "PUBRUN_META_REF",
+    "core.group": "PUBRUN_GROUP",
+    "display.color": "PUBRUN_COLOR",
+    "display.icons": "PUBRUN_ICONS",
+    "display.elapsed_format": "PUBRUN_ELAPSED_FORMAT",
+    "display.group_arrays": "PUBRUN_GROUP_ARRAYS",
+    "registry.enabled": "PUBRUN_REGISTER_ROOT",
+    "registry.state_dir": "PUBRUN_STATE_DIR",
+    "imports.mode": "PUBRUN_IMPORT_MODE",
+}
+
+
 class ConfigPanel(Vertical):
     """Component to view, edit, and save project .pubrun.toml settings."""
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.config_data: Dict[str, Any] = {}
+        self._env_overridden_keys: Dict[str, str] = {}
+        self._initial_field_values: Dict[str, Any] = {}
 
     def _target_path(self) -> Path:
         from pubrun.config import find_local_config_dir
@@ -201,6 +218,11 @@ class ConfigPanel(Vertical):
                 Text(f"Target file: {self._target_path()}"),
                 id="cfg-target-path",
                 classes="panel-card-title",
+            )
+            yield Static(
+                Text(""),
+                id="cfg-env-notice",
+                classes="info-value",
             )
 
             yield Label("CORE & IMPORT SETTINGS", classes="panel-card-title")
@@ -287,12 +309,48 @@ class ConfigPanel(Vertical):
                 markup=False,
             )
 
+    def _should_write_key(self, dotted_key: str, current_value: Any) -> bool:
+        """Omit overwriting an env-overridden key unless the user modified it from its loaded value."""
+        if dotted_key in self._env_overridden_keys:
+            return bool(current_value != self._initial_field_values.get(dotted_key))
+        return True
+
     def load_settings(self) -> None:
-        """Load configuration using resolve_config and populate form elements."""
+        """Load configuration with provenance, populate form elements, and show active env overrides."""
         self.query_one("#cfg-target-path", Static).update(
             Text(f"Target file: {self._target_path()}")
         )
-        self.config_data = resolve_config()
+        self.config_data, provenance = resolve_config_with_provenance()
+
+        env_overrides: Dict[str, str] = {}
+        if isinstance(provenance, dict):
+            for dotted_key, meta in sorted(provenance.items()):
+                if isinstance(meta, dict) and meta.get("layer") == "env":
+                    env_var = _ENV_KEY_LABELS.get(dotted_key, dotted_key)
+                    val = meta.get("value")
+                    env_overrides[dotted_key] = f"{env_var} ({dotted_key}={val})"
+
+        env_import_mode = os.environ.get("PUBRUN_IMPORT_MODE", "").strip()
+        if env_import_mode:
+            env_overrides["imports.mode"] = (
+                f"PUBRUN_IMPORT_MODE (imports.mode={env_import_mode})"
+            )
+
+        self._env_overridden_keys = env_overrides
+        env_notice = self.query_one("#cfg-env-notice", Static)
+        if env_overrides:
+            summary = ", ".join(env_overrides[k] for k in sorted(env_overrides))
+            env_notice.update(
+                Text(
+                    f"Active environment overrides: {summary}. "
+                    "Unmodified env-overridden fields are not written to .pubrun.toml on save.",
+                    style="#f9e2af",
+                )
+            )
+            env_notice.display = True
+        else:
+            env_notice.update(Text(""))
+            env_notice.display = False
 
         # Core
         core = self.config_data.get("core", {})
@@ -357,6 +415,18 @@ class ConfigPanel(Vertical):
         self._set_select("cfg-redact-repr", "redaction.representation", redact.get("representation", "redacted"))
         self.query_one("#cfg-redact-env", Checkbox).value = bool(redact.get("env_enabled", True))
         self.query_one("#cfg-redact-argv", Checkbox).value = bool(redact.get("argv_enabled", True))
+
+        self._initial_field_values = {
+            "core.output_dir": self.query_one("#cfg-output-dir", Input).value,
+            "core.auto_start": self.query_one("#cfg-auto-start", Checkbox).value,
+            "imports.mode": self.query_one("#cfg-imports-mode", Select).value,
+            "console.capture_mode": self.query_one("#cfg-console-mode", Select).value,
+            "events.enabled": self.query_one("#cfg-events-enabled", Checkbox).value,
+            "redaction.sensitive_keys_regex": self.query_one("#cfg-sensitive-regex", Input).value,
+            "redaction.representation": self.query_one("#cfg-redact-repr", Select).value,
+            "redaction.env_enabled": self.query_one("#cfg-redact-env", Checkbox).value,
+            "redaction.argv_enabled": self.query_one("#cfg-redact-argv", Checkbox).value,
+        }
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-save-config":
@@ -451,29 +521,42 @@ class ConfigPanel(Vertical):
             if not isinstance(local_conf.get(sec), dict):
                 local_conf[sec] = {}
 
-        # 2. Update section values (do not write deprecated inert core.profile)
+        # 2. Update section values (do not write deprecated inert core.profile;
+        #    omit env-overridden keys unless the user explicitly modified the field)
         new_output_dir = self.query_one("#cfg-output-dir", Input).value
-        local_conf["core"]["output_dir"] = new_output_dir
-        local_conf["core"]["auto_start"] = self.query_one("#cfg-auto-start", Checkbox).value
+        if self._should_write_key("core.output_dir", new_output_dir):
+            local_conf["core"]["output_dir"] = new_output_dir
+
+        auto_start_val = self.query_one("#cfg-auto-start", Checkbox).value
+        if self._should_write_key("core.auto_start", auto_start_val):
+            local_conf["core"]["auto_start"] = auto_start_val
 
         imports_mode = self.query_one("#cfg-imports-mode", Select).value
-        if not _is_select_empty(imports_mode):
+        if not _is_select_empty(imports_mode) and self._should_write_key("imports.mode", imports_mode):
             local_conf["imports"]["mode"] = imports_mode
 
         console_mode = self.query_one("#cfg-console-mode", Select).value
-        if not _is_select_empty(console_mode):
+        if not _is_select_empty(console_mode) and self._should_write_key("console.capture_mode", console_mode):
             local_conf["console"]["capture_mode"] = console_mode
 
-        local_conf["events"]["enabled"] = self.query_one("#cfg-events-enabled", Checkbox).value
+        events_enabled = self.query_one("#cfg-events-enabled", Checkbox).value
+        if self._should_write_key("events.enabled", events_enabled):
+            local_conf["events"]["enabled"] = events_enabled
 
-        local_conf["redaction"]["sensitive_keys_regex"] = regex_val
+        if self._should_write_key("redaction.sensitive_keys_regex", regex_val):
+            local_conf["redaction"]["sensitive_keys_regex"] = regex_val
 
         redact_repr = self.query_one("#cfg-redact-repr", Select).value
-        if not _is_select_empty(redact_repr):
+        if not _is_select_empty(redact_repr) and self._should_write_key("redaction.representation", redact_repr):
             local_conf["redaction"]["representation"] = redact_repr
 
-        local_conf["redaction"]["env_enabled"] = self.query_one("#cfg-redact-env", Checkbox).value
-        local_conf["redaction"]["argv_enabled"] = self.query_one("#cfg-redact-argv", Checkbox).value
+        redact_env = self.query_one("#cfg-redact-env", Checkbox).value
+        if self._should_write_key("redaction.env_enabled", redact_env):
+            local_conf["redaction"]["env_enabled"] = redact_env
+
+        redact_argv = self.query_one("#cfg-redact-argv", Checkbox).value
+        if self._should_write_key("redaction.argv_enabled", redact_argv):
+            local_conf["redaction"]["argv_enabled"] = redact_argv
 
         # 3. Serialize and validate TOML before writing
         toml_str = dict_to_toml(local_conf)

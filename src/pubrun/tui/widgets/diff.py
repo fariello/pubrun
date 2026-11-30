@@ -307,6 +307,10 @@ class DiffView(Vertical):
     def __init__(self, output_dir: Optional[str] = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.output_dir = output_dir
+        self._last_diff_state: Optional[
+            Tuple[Dict[str, Any], Optional[List[str]], Optional[Dict[str, Any]]]
+        ] = None
+        self._diff_request_id: int = 0
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="panel-card", id="diff-controls-card"):
@@ -333,6 +337,7 @@ class DiffView(Vertical):
             with Horizontal(id="diff-actions-row"):
                 yield Button("Compare Runs", id="btn-execute-diff", variant="success")
                 yield Button("Clear View", id="btn-clear-diff", variant="primary")
+                yield Button("Wrap: OFF", id="btn-toggle-diff-wrap")
 
         yield Label("DIFFERENCE REPORT:", classes="info-label")
         yield RichLog(id="diff-output-area", max_lines=5000, classes="log-area")
@@ -387,10 +392,28 @@ class DiffView(Vertical):
         if event.button.id == "btn-execute-diff":
             self.run_difference()
         elif event.button.id == "btn-clear-diff":
+            self._diff_request_id += 1
+            self._last_diff_state = None
             self.query_one("#diff-output-area", RichLog).clear()
+        elif event.button.id == "btn-toggle-diff-wrap":
+            output = self.query_one("#diff-output-area", RichLog)
+            output.wrap = not output.wrap
+            btn = self.query_one("#btn-toggle-diff-wrap", Button)
+            btn.label = "Wrap: ON" if output.wrap else "Wrap: OFF"
+            if self._last_diff_state is not None:
+                diff_report, warnings, extensions = self._last_diff_state
+                self.render_diff_report(
+                    diff_report,
+                    warnings=warnings,
+                    extensions=extensions,
+                )
 
     def run_difference(self) -> None:
-        """Hydrate manifests, perform semantic comparison, and output the report."""
+        """Validate selections, paint loading status, and schedule semantic diff on the main loop."""
+        self._diff_request_id += 1
+        req_id = self._diff_request_id
+        self._last_diff_state = None
+
         output = self.query_one("#diff-output-area", RichLog)
         output.clear()
 
@@ -408,8 +431,10 @@ class DiffView(Vertical):
             return
 
         # Prepare paths
-        path_a = Path(str(run_dir_a)) / "manifest.json"
-        path_b = Path(str(run_dir_b)) / "manifest.json"
+        run_dir_a_str = str(run_dir_a)
+        run_dir_b_str = str(run_dir_b)
+        path_a = Path(run_dir_a_str) / "manifest.json"
+        path_b = Path(run_dir_b_str) / "manifest.json"
 
         if not path_a.exists():
             output.write(f"Error: Manifest A not found at {path_a}")
@@ -418,7 +443,35 @@ class DiffView(Vertical):
             output.write(f"Error: Manifest B not found at {path_b}")
             return
 
+        depth_val = self.query_one("#select-diff-depth", Select).value
+        depth = "standard" if _is_select_empty(depth_val) or not depth_val else str(depth_val)
+        show_same = bool(self.query_one("#check-show-same", Checkbox).value)
+
         output.write("Computing semantic difference...")
+        self.call_after_refresh(
+            self._execute_difference,
+            req_id,
+            run_dir_a_str,
+            run_dir_b_str,
+            depth,
+            show_same,
+        )
+
+    def _execute_difference(
+        self,
+        req_id: int,
+        run_dir_a: str,
+        run_dir_b: str,
+        depth: str,
+        show_same: bool,
+    ) -> None:
+        """Hydrate manifests, perform semantic comparison, and render the diff report."""
+        if not self.is_mounted or req_id != self._diff_request_id:
+            return
+
+        output = self.query_one("#diff-output-area", RichLog)
+        path_a = Path(run_dir_a) / "manifest.json"
+        path_b = Path(run_dir_b) / "manifest.json"
 
         try:
             # Load manifests
@@ -433,9 +486,6 @@ class DiffView(Vertical):
 
             warnings = list(warn_a or []) + list(warn_b or [])
 
-            # Determine ignores list (default matches CLI/API "standard")
-            depth_val = self.query_one("#select-diff-depth", Select).value
-            depth = "standard" if _is_select_empty(depth_val) or not depth_val else str(depth_val)
             conf = resolve_config().get("diff", {})
             if depth == "basic":
                 ignores = conf.get("ignore_basic", [])
@@ -444,43 +494,52 @@ class DiffView(Vertical):
             else:
                 ignores = conf.get("ignore_deep", [])
 
-            show_same = self.query_one("#check-show-same", Checkbox).value
-
             # Compare
             diff_report = compare_manifests(
                 manifest_a, manifest_b, ignores, show_same=show_same, depth=depth
             )
 
             # Compute regression deltas defensively so manifest diffs still render on error
-            regression_deltas: Optional[Dict[str, Any]] = None
+            extensions: Optional[Dict[str, Any]] = None
             try:
-                regression_deltas = build_regression_deltas(
+                extensions = build_regression_deltas(
                     manifest_a,
                     manifest_b,
-                    run_dir_a=Path(str(run_dir_a)),
-                    run_dir_b=Path(str(run_dir_b)),
+                    run_dir_a=Path(run_dir_a),
+                    run_dir_b=Path(run_dir_b),
                     include_git_diff=False,
                 )
             except Exception:
-                regression_deltas = None
+                extensions = None
+
+            if not self.is_mounted or req_id != self._diff_request_id:
+                return
 
             # Format and render
             self.render_diff_report(
                 diff_report,
                 warnings=warnings,
-                regression_deltas=regression_deltas,
+                extensions=extensions,
             )
 
         except Exception as e:
-            output.write(f"Error computing diff: {e}")
+            if self.is_mounted and req_id == self._diff_request_id:
+                output.write(f"Error computing diff: {e}")
 
     def render_diff_report(
         self,
         diff_report: Dict[str, Any],
         warnings: Optional[List[str]] = None,
+        extensions: Optional[Dict[str, Any]] = None,
         regression_deltas: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Render difference report to the RichLog area using Textual colors."""
+        deltas = extensions if extensions is not None else regression_deltas
+        self._last_diff_state = (
+            diff_report,
+            list(warnings) if warnings is not None else None,
+            deltas,
+        )
         output = self.query_one("#diff-output-area", RichLog)
         output.clear()
 
@@ -548,7 +607,7 @@ class DiffView(Vertical):
             output.write("")
 
         # REGRESSION DELTAS (phase_timing, data_files, contention)
-        reg_lines = _format_regression_delta_lines(regression_deltas)
+        reg_lines = _format_regression_delta_lines(deltas)
         if reg_lines:
             for line_text, style in reg_lines:
                 if not line_text:

@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 try:
     from textual.app import ComposeResult
     from textual.containers import ScrollableContainer, Vertical
+    from textual.events import Key
     from textual.widgets import DataTable, Input, Static, TabbedContent, TabPane
     from rich.markup import escape as rich_escape
     from rich.text import Text
@@ -17,6 +18,7 @@ except ImportError:
     ComposeResult = Any  # type: ignore[assignment,misc]
     Vertical = object  # type: ignore[assignment,misc]
     ScrollableContainer = object  # type: ignore[assignment,misc]
+    Key = Any  # type: ignore[assignment,misc]
     Static = object  # type: ignore[assignment,misc]
     DataTable = object  # type: ignore[assignment,misc]
     TabbedContent = object  # type: ignore[assignment,misc]
@@ -47,6 +49,10 @@ class _CellText(Text):
 
 from pubrun.status import (
     RunInfo,
+    STATUS_BROKEN_PIPE,
+    STATUS_CRASHED,
+    STATUS_FAILED,
+    STATUS_INTERRUPTED,
     STATUS_RUNNING,
     _as_float,
     _format_bytes,
@@ -54,6 +60,13 @@ from pubrun.status import (
     _format_timestamp,
     _sanitize_terminal_text,
     classify_timing_semantics,
+)
+
+_CRASH_DIAG_STATUSES = (
+    STATUS_FAILED,
+    STATUS_CRASHED,
+    STATUS_INTERRUPTED,
+    STATUS_BROKEN_PIPE,
 )
 
 
@@ -582,6 +595,35 @@ class RunDetailsView(Vertical):
             lines.extend(rec_lines)
             lines.append("")
 
+        if r.status in _CRASH_DIAG_STATUSES:
+            try:
+                from pubrun.report.crash_diag import diagnose_run, format_crash_banner
+
+                diag = diagnose_run(
+                    r.run_dir,
+                    manifest=manifest,
+                    lock_data=r.lock_data,
+                    run_status=r.status,
+                )
+                if isinstance(diag, dict) and diag.get("applicable"):
+                    run_ref = (
+                        str(r.run_id)
+                        if r.run_id not in (None, "")
+                        else r.run_dir.name
+                    )
+                    banner = format_crash_banner(
+                        diag,
+                        run_ref=run_ref,
+                        use_color=False,
+                    )
+                    if banner:
+                        lines.append("[bold #f38ba8]=== CRASH DIAGNOSIS ===[/bold #f38ba8]")
+                        for diag_line in banner.splitlines():
+                            lines.append(f"  {_escape_markup(diag_line)}")
+                        lines.append("")
+            except Exception:
+                pass
+
         exec_lines = _format_exec_executable_lines(manifest)
         if exec_lines:
             lines.extend(exec_lines)
@@ -833,3 +875,22 @@ class RunDetailsView(Vertical):
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "pkg-search":
             self.update_packages_pane(event.value.strip())
+
+    def on_key(self, event: Key) -> None:
+        """Clear a non-empty #pkg-search query on Escape, or return focus to #packages-table."""
+        if event.key != "escape":
+            return
+        try:
+            search = self.query_one("#pkg-search", Input)
+        except Exception:
+            return
+        if self.app.focused is not search:
+            return
+        event.stop()
+        event.prevent_default()
+        if search.value:
+            with search.prevent(Input.Changed):
+                search.value = ""
+            self.update_packages_pane("")
+        else:
+            self.query_one("#packages-table", DataTable).focus()

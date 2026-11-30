@@ -48,36 +48,36 @@ Sibling overlap rule (applies to E-01, E-02, E-04): sibling plan `499yzi` (Set `
 
 ### Task group 1: Empty states and search keyboard navigation (`UX-05`, `UX-06`)
 
-- [ ] E-01 Distinguish zero-match search states from empty-disk states and add `Escape`/`Enter` keyboard flows to `#runs-search` and `#pkg-search` in `src/pubrun/tui/widgets/sidebar.py` and `src/pubrun/tui/widgets/details.py`.
+- [x] E-01 Distinguish zero-match search states from empty-disk states and add `Escape`/`Enter` keyboard flows to `#runs-search` and `#pkg-search` in `src/pubrun/tui/widgets/sidebar.py` and `src/pubrun/tui/widgets/details.py`.
   - Depends on: none
   - Expected outcome: `RunsSidebar._render_tree` keeps `"No runs found"` when `self.all_runs` is empty (preserving `tests/test_tui_widgets.py`) and shows `Text(f"No runs match '{filter_text.strip()}' (Esc to clear)", style="dim italic")` when runs exist on disk; pressing `Escape` in `#runs-search` clears a non-empty query or focuses `#runs-tree` when empty; pressing `Enter` (`Input.Submitted`) in `#runs-search` focuses `#runs-tree`, moves the cursor to the first run node (`data.get("type") == "run"`), and calls `tree.select_node(first_node)` so `PubrunTUIApp.on_tree_node_selected` loads that run; and `RunDetailsView` shows `#pkg-empty-state` and `#sub-empty-state` (hidden on `on_mount`, `show_onboarding`, and lock-only runs with no dict manifest; passing dynamic search strings via `rich.text.Text(...)` so brackets never trigger markup parsing; keeping `DataTable.row_count == 0`) for empty packages, zero package search matches, and zero subprocesses plus `Escape` handling on `#pkg-search` (clear query if non-empty, else focus `#packages-table`). Keep any new `textual` (`Key`) or `rich` (`Text`) imports inside `details.py`'s existing `try`/`except ImportError:` block so `details.py` stays importable in the `no-tui` Continuous Integration (CI) job.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: TUI crash-diagnostics and diff regression-delta parity (`UX-07`)
 
-- [ ] E-02 Surface compact crash root-cause diagnostics for failed, crashed, interrupted, or broken-pipe runs in `RunDetailsView.update_general_pane` (`src/pubrun/tui/widgets/details.py`).
+- [x] E-02 Surface compact crash root-cause diagnostics for failed, crashed, interrupted, or broken-pipe runs in `RunDetailsView.update_general_pane` (`src/pubrun/tui/widgets/details.py`).
   - Depends on: E-01
   - Expected outcome: Import `STATUS_FAILED`, `STATUS_CRASHED`, `STATUS_INTERRUPTED`, and `STATUS_BROKEN_PIPE` from `pubrun.status` in `details.py`. Selecting a run whose status is in those four states renders a `=== CRASH DIAGNOSIS ===` block using `pubrun.report.crash_diag.diagnose_run()` and `format_crash_banner(..., run_ref=r.run_id or r.run_dir.name, use_color=False)` with every line passed through `_escape_markup`, while completed and running runs omit the block.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Render regression deltas (`phase_timing`, `data_files`, `contention`) and add a `Wrap: ON/OFF` toggle button in `DiffView` (`src/pubrun/tui/widgets/diff.py`).
+- [x] E-03 Render regression deltas (`phase_timing`, `data_files`, `contention`) and add a `Wrap: ON/OFF` toggle button in `DiffView` (`src/pubrun/tui/widgets/diff.py`).
   - Depends on: none
   - Expected outcome: `DiffView.run_difference()` calls `build_regression_deltas(..., include_git_diff=False)` and passes `extensions` to `DiffView.render_diff_report(diff_report, warnings=..., extensions=None)` (keeping `extensions` optional for backward compatibility with existing callers). `render_diff_report()` renders active `phase_timing`, `data_files`, and `contention` sections (`has_changes is True`) and suppresses `"No differences detected between the selected runs."` when any active delta section was rendered. `#btn-toggle-diff-wrap` (initialized `"Wrap: OFF"` matching `#diff-output-area.wrap = False`) toggles `#diff-output-area.wrap`, updates its label to `"Wrap: ON"` / `"Wrap: OFF"`, and re-renders the cached diff report if present; `#btn-clear-diff` clears both the `RichLog` and the cached report so toggling wrap after clearing does not resurrect stale output.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Config provenance, markup-safe resources, and non-blocking loading feedback (`UX-08`, `UX-09`)
 
-- [ ] E-04 Surface active environment-variable overrides in `ConfigPanel` (`src/pubrun/tui/widgets/config.py`), wrap plain-text updates in `rich.text.Text` inside `RunResourcesView` (`src/pubrun/tui/widgets/resources.py`), and defer heavy diff/prune execution past the loading paint via `self.call_after_refresh(...)` in `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/widgets/actions.py`.
+- [x] E-04 Surface active environment-variable overrides in `ConfigPanel` (`src/pubrun/tui/widgets/config.py`), wrap plain-text updates in `rich.text.Text` inside `RunResourcesView` (`src/pubrun/tui/widgets/resources.py`), and defer heavy diff/prune execution past the loading paint via `self.call_after_refresh(...)` in `src/pubrun/tui/widgets/diff.py` and `src/pubrun/tui/widgets/actions.py`.
   - Depends on: E-03
   - Expected outcome: `ConfigPanel.load_settings()` calls `resolve_config_with_provenance()` to record `"env"`-layer overrides (notably `core.output_dir` via `PUBRUN_OUTPUT_DIR`, plus active `PUBRUN_IMPORT_MODE` if set in `os.environ`) and initial loaded field values, renders a markup-safe `Text(...)` `#cfg-env-notice` banner when any override is active (hidden when none), and `save_settings()` omits overwriting an env-overridden key in `.pubrun.toml` unless the user actually modified that field from its loaded value (preserving explicit-edit behavior in `tests/test_tui_widgets.py`). `RunResourcesView.display_run()` and `clear()` wrap all plain-text `Static.update()` calls in `rich.text.Text(...)` so brackets never trigger markup parsing. `DiffView.run_difference()` and `ActionsPanel.run_bulk_prune()` write their loading line and schedule the compute step on the main event loop via `self.call_after_refresh(...)` (never `run_worker(..., thread=True)`, because `run_bulk_prune` uses process-global `contextlib.redirect_stdout`/`redirect_stderr` and existing tests rely on deterministic `pilot.pause()` completion), snapshotting inputs at call time and guarding callbacks with `self.is_mounted` and a monotonic request counter while keeping `"Computing semantic difference..."` as line 0 on error.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Behavioral regression tests
 
-- [ ] E-05 Add behavioral regression tests in `tests/test_tui_widgets.py` covering contextual empty states, `Escape`/`Enter` search navigation, TUI crash-diagnosis display, TUI diff regression deltas and wrap toggle (including clear-then-toggle), `ConfigPanel` env-override banner/preservation, markup-safe `RunResourcesView`, and deferred loading paint in `DiffView`/`ActionsPanel`, then run the TUI and dependent test suites plus three-platform `mypy`.
+- [x] E-05 Add behavioral regression tests in `tests/test_tui_widgets.py` covering contextual empty states, `Escape`/`Enter` search navigation, TUI crash-diagnosis display, TUI diff regression deltas and wrap toggle (including clear-then-toggle), `ConfigPanel` env-override banner/preservation, markup-safe `RunResourcesView`, and deferred loading paint in `DiffView`/`ActionsPanel`, then run the TUI and dependent test suites plus three-platform `mypy`.
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly`, a `no-tui` import check for `pubrun.tui.widgets.details`, and `mypy`, `mypy --platform win32`, and `mypy --platform darwin` all pass with zero failures or errors, confirming `dri5dn` layout and modal guarantees remain intact alongside all new tests.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -146,30 +146,101 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly -k "empty or search or package or subprocess"` proving zero-match sidebar search distinguishes active filter from empty disk (while empty disk still renders `"No runs found"`), `Escape`/`Enter` work on `#runs-search` (selecting the first run via `Tree.NodeSelected`) and `Escape` works on `#pkg-search`, and `#pkg-empty-state`/`#sub-empty-state` display markup-safe contextual messages while keeping `row_count == 0`, plus a subprocess check confirming `import pubrun.tui.widgets.details` succeeds when `textual` and `rich` are blocked.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly -k "empty or search or package or subprocess"
+    Using --randomly-seed=104572333
+    collected 151 items / 130 deselected / 21 selected
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_sidebar_empty_disk_vs_zero_match_search_escape_and_enter_navigation PASSED [ 71%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_details_package_search_escape_and_empty_states PASSED [ 76%]
+    tests/test_tui_widgets.py::TestRunsSidebar::test_search_filters_by_script_and_run_id_case_insensitively PASSED [ 80%]
+    tests/test_tui_widgets.py::TestRunsSidebar::test_rapid_search_typing_debounces_to_single_tree_rebuild_and_load_runs_cancels_timer PASSED [ 85%]
+    tests/test_tui_widgets.py::TestHydrationSidebarLazyAndKeybindings::test_hpc_meta_ref_hydration_once_dirty_none_pkg_search_and_actions_under_keep_manifest_false PASSED [ 90%]
+    tests/test_tui_widgets.py::TestHydrationSidebarLazyAndKeybindings::test_in_memory_search_zero_scans_args_status_leaf_nodes_and_onboarding PASSED [ 95%]
+    tests/test_tui_widgets.py::TestTuiSelfDocumentation::test_details_onboarding_and_table_empty_states PASSED [100%]
+    ===================== 21 passed, 130 deselected in 22.40s ======================
 
-- [ ] V-02 validates E-02
+    $ PYTHONPATH=src python3 -c 'import sys; sys.modules["textual"] = None; sys.modules["rich"] = None; import pubrun.tui.widgets.details as d; print("no-tui import OK:", d.__file__.endswith("src/pubrun/tui/widgets/details.py"), hasattr(d, "RunDetailsView"))'
+    no-tui import OK: True True
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py -v -p randomly -k "crash"` showing `RunDetailsView` renders the escaped `=== CRASH DIAGNOSIS ===` block on a failed/crashed run (and omits it on a completed run).
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_tui_widgets.py -v -p randomly -k "crash"
+    Using --randomly-seed=2622457042
+    collected 113 items / 112 deselected / 1 selected
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_details_crash_diagnosis_rendered_escaped_and_omitted_when_not_failed PASSED [100%]
+    ====================== 1 passed, 112 deselected in 1.50s =======================
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -k "diff"` verifying `DiffView` renders phase timing, data-file, and contention deltas when present (and suppresses `"No differences detected..."` on delta-only diffs), `#btn-toggle-diff-wrap` toggles wrapping cleanly, and `#btn-clear-diff` prevents stale re-render on subsequent wrap toggle.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -k "diff"
+    Using --randomly-seed=2389939213
+    collected 183 items / 157 deselected / 26 selected
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_diff_regression_deltas_wrap_toggle_and_clear_prevents_resurrection PASSED [ 34%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_diff_and_prune_defer_compute_after_loading_paint_and_drop_stale PASSED [ 38%]
+    tests/test_tui_widgets.py::TestDiffViewStates::test_execute_then_clear PASSED [ 46%]
+    tests/test_tui_widgets.py::TestTuiResponsiveLayoutAndDiffGeometry::test_diff_controls_depth_hint_and_output_visibility_across_viewports[size1] PASSED [ 92%]
+    tests/test_tui_widgets.py::TestTuiResponsiveLayoutAndDiffGeometry::test_diff_controls_depth_hint_and_output_visibility_across_viewports[size0] PASSED [ 96%]
+    tests/test_tui_widgets.py::TestTuiResponsiveLayoutAndDiffGeometry::test_diff_controls_depth_hint_and_output_visibility_across_viewports[size2] PASSED [100%]
+    ===================== 26 passed, 157 deselected in 31.73s ======================
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted output from `python -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -k "env_override or resources or markup or defer or loading or prune"` proving `ConfigPanel` surfaces env-override provenance via `#cfg-env-notice` without silently baking untouched `PUBRUN_OUTPUT_DIR` into `.pubrun.toml` (while still saving explicit user edits), `RunResourcesView` safely renders bracketed text via `rich.text.Text`, and `DiffView.run_difference()` / `ActionsPanel.run_bulk_prune()` paint their loading line before `call_after_refresh` executes the compute step.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_tui_widgets.py tests/test_tui_bugs.py -v -p randomly -k "env_override or resources or markup or defer or loading or prune"
+    Using --randomly-seed=2722825304
+    collected 183 items / 151 deselected / 32 selected
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_config_panel_env_override_banner_and_save_preservation PASSED [ 28%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_diff_and_prune_defer_compute_after_loading_paint_and_drop_stale PASSED [ 31%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_resources_view_markup_safe_display_and_clear PASSED [ 34%]
+    tests/test_tui_bugs.py::TestWidgetMarkupAndNonStringRunInfo::test_resources_view_renders_bracketed_exception_text_literally PASSED [ 90%]
+    tests/test_tui_bugs.py::TestWidgetMarkupAndNonStringRunInfo::test_sidebar_renders_and_filters_non_string_run_info_fields PASSED [ 96%]
+    ===================== 32 passed, 151 deselected in 33.31s ======================
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted output from `python -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly` (naming passing tests for `RunsSidebar`, `RunDetailsView`, `DiffView`, `ConfigPanel`, `RunResourcesView`, and `ActionsPanel` plus `dri5dn` responsive-layout and modal regressions) and all three CI `mypy` checks (`mypy`, `mypy --platform win32`, `mypy --platform darwin`) exiting `0` with zero failures or errors.
   - Observed evidence:
-  - Result: pending
+    ```text
+    $ python3 -m pytest tests/test_tui.py tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_package_lifecycle.py tests/test_timing_consumers.py -v -p randomly
+    Using --randomly-seed=2821091466
+    collected 244 items
+    tests/test_tui_widgets.py::TestModalShortcutsAndDestructiveSafety::test_delete_modal_escape_cancels_and_enter_requires_yes PASSED [  5%]
+    tests/test_tui_widgets.py::TestModalShortcutsAndDestructiveSafety::test_bulk_prune_modal_escape_enter_and_typed_yes PASSED [  5%]
+    tests/test_tui_widgets.py::TestModalShortcutsAndDestructiveSafety::test_archive_delete_raw_cancel_escape_preserves_and_confirm_deletes_bound_run PASSED [  6%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_details_crash_diagnosis_rendered_escaped_and_omitted_when_not_failed PASSED [ 11%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_diff_regression_deltas_wrap_toggle_and_clear_prevents_resurrection PASSED [ 11%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_details_package_search_escape_and_empty_states PASSED [ 12%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_config_panel_env_override_banner_and_save_preservation PASSED [ 12%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_diff_and_prune_defer_compute_after_loading_paint_and_drop_stale PASSED [ 13%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_sidebar_empty_disk_vs_zero_match_search_escape_and_enter_navigation PASSED [ 13%]
+    tests/test_tui_widgets.py::TestTuiUsabilityAndParityYcln5u::test_resources_view_markup_safe_display_and_clear PASSED [ 13%]
+    tests/test_tui_widgets.py::TestRunsSidebar::test_search_filters_by_script_and_run_id_case_insensitively PASSED [ 16%]
+    tests/test_tui_bugs.py::TestWidgetMarkupAndNonStringRunInfo::test_sidebar_renders_and_filters_non_string_run_info_fields PASSED [ 61%]
+    tests/test_tui_bugs.py::TestModalAndArchiveDestructiveRegressions::test_confirm_bulk_prune_modal_markup_safety_escape_and_enter PASSED [ 79%]
+    tests/test_tui_bugs.py::TestModalAndArchiveDestructiveRegressions::test_archive_delete_raw_active_run_shows_active_modal_and_escape_preserves PASSED [ 79%]
+    ======================= 244 passed in 199.01s (0:03:19) ========================
+
+    $ mypy && mypy --platform win32 && mypy --platform darwin
+    Success: no issues found in 93 source files
+    Success: no issues found in 93 source files
+    Success: no issues found in 93 source files
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

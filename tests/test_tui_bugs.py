@@ -1249,7 +1249,10 @@ class TestWidgetMarkupAndNonStringRunInfo:
 
                 sidebar._render_tree("no-match-zzz")
                 await pilot.pause()
-                assert str(tree.root.children[0].label) == "No runs found"
+                assert (
+                    str(tree.root.children[0].label)
+                    == "No runs match 'no-match-zzz' (Esc to clear)"
+                )
 
         asyncio.run(_drive())
 

@@ -115,14 +115,14 @@ class RunResourcesView(Vertical):
 
     def compose(self) -> ComposeResult:
         yield ScrollableContainer(
-            Static("Select a run to view its CPU and memory usage.", id="resources-body")
+            Static(Text("Select a run to view its CPU and memory usage."), id="resources-body")
         )
 
     def clear(self) -> None:
         """Reset the resources view to its empty no-run state."""
         self.run_info = None
         self.query_one("#resources-body", Static).update(
-            "Select a run to view its CPU and memory usage."
+            Text("Select a run to view its CPU and memory usage.")
         )
 
     def display_run(self, run_info: Optional[RunInfo]) -> None:

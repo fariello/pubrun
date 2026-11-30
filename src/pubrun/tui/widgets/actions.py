@@ -330,6 +330,7 @@ class ActionsPanel(Vertical):
         self.run_info: Optional[RunInfo] = None
         self.raw_manifest: Optional[Dict[str, Any]] = None
         self.rerun_command: Optional[str] = None
+        self._prune_request_id: int = 0
 
     def compose(self) -> ComposeResult:
         all_statuses = ", ".join(VALID_STATUSES)
@@ -760,7 +761,10 @@ class ActionsPanel(Vertical):
             )
 
     def run_bulk_prune(self, dry_run: bool) -> None:
-        """Execute or dry-run a bulk cleanup pruning candidates."""
+        """Paint loading feedback and schedule bulk cleanup on the main event loop."""
+        self._prune_request_id += 1
+        req_id = self._prune_request_id
+
         log = self.query_one("#cleanup-log-output", RichLog)
         log.clear()
 
@@ -771,8 +775,31 @@ class ActionsPanel(Vertical):
         # Parse statuses
         status_val = self.query_one("#input-clean-status", Input).value.strip()
         status_filter = [s.strip() for s in status_val.split(",")] if status_val else None
+        output_dir = self.output_dir
 
         log.write(f"Scanning runs for pruning (dry_run={dry_run})...")
+        self.call_after_refresh(
+            self._execute_bulk_prune,
+            req_id,
+            dry_run,
+            output_dir,
+            older_val,
+            status_filter,
+        )
+
+    def _execute_bulk_prune(
+        self,
+        req_id: int,
+        dry_run: bool,
+        output_dir: Optional[str],
+        older_val: str,
+        status_filter: Optional[List[str]],
+    ) -> None:
+        """Execute or dry-run a bulk cleanup pruning candidates after loading paint."""
+        if not self.is_mounted or req_id != self._prune_request_id:
+            return
+
+        log = self.query_one("#cleanup-log-output", RichLog)
 
         # Redirect both stdout and stderr so no raw terminal output bleeds into the live TUI.
         buffer = io.StringIO()
@@ -780,12 +807,15 @@ class ActionsPanel(Vertical):
         try:
             with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
                 clean_runs(
-                    output_dir=self.output_dir,
+                    output_dir=output_dir,
                     older_than=older_val or None,
                     status_filter=status_filter,
                     yes=True,
                     dry_run=dry_run,
                 )
+
+            if not self.is_mounted or req_id != self._prune_request_id:
+                return
 
             output_str = buffer.getvalue()
             clean_str = _ANSI_ESCAPE_RE.sub("", output_str)
@@ -795,8 +825,10 @@ class ActionsPanel(Vertical):
                 self.app.notify("Pruning complete.", severity="information")
                 self.app.post_message(_refresh_sidebar_message(self.app))
         except ValueError as e:
-            log.write(f"Pruning failed: {e}")
-            self.app.notify(f"Invalid prune criteria: {e}", severity="error")
+            if self.is_mounted and req_id == self._prune_request_id:
+                log.write(f"Pruning failed: {e}")
+                self.app.notify(f"Invalid prune criteria: {e}", severity="error")
         except Exception as e:
-            log.write(f"Pruning failed: {e}")
-            self.app.notify(f"Prune failed: {e}", severity="error")
+            if self.is_mounted and req_id == self._prune_request_id:
+                log.write(f"Pruning failed: {e}")
+                self.app.notify(f"Prune failed: {e}", severity="error")

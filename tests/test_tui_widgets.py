@@ -47,6 +47,7 @@ def _isolated_config(tmp_path, monkeypatch):
     monkeypatch.delenv("PUBRUN_PROFILE", raising=False)
     monkeypatch.delenv("PUBRUN_META_REF", raising=False)
     monkeypatch.delenv("PUBRUN_OUTPUT_DIR", raising=False)
+    monkeypatch.delenv("PUBRUN_IMPORT_MODE", raising=False)
 
 
 def _write_run(runs, run_id, script="train.py", age=60.0, extra=None, logs=None):
@@ -344,7 +345,7 @@ class TestRunsSidebar:
 
             search.value = "zzz"
             await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
-            assert _tree_labels(app) == ["No runs found"]
+            assert _tree_labels(app) == ["No runs match 'zzz' (Esc to clear)"]
             tree = app.query_one("#runs-tree", Tree)
             assert tree.root.children[0].data is None
 
@@ -984,6 +985,7 @@ class TestDiffViewStates:
             self._select_pair(app, a, b)
             await pilot.pause()
             app.query_one("#btn-execute-diff", Button).press()
+            await pilot.pause()
             await pilot.pause()
 
             lines = _log_lines(app.query_one("#diff-output-area", RichLog))
@@ -3258,5 +3260,601 @@ class TestModalShortcutsAndDestructiveSafety:
             assert panel.run_info is not None and panel.run_info.run_dir == run2
             assert ("Deleted original uncompressed directory.", "information") in notes
             assert "RefreshSidebar" in posts
+
+        _run_app(runs, _body, monkeypatch)
+
+
+# --------------------------------------------------------------------------- #
+# IPD ycln5u: TUI empty states, search shortcuts, crash/diff parity,
+#             config env provenance, markup-safe resources, deferred paint
+# --------------------------------------------------------------------------- #
+
+
+class TestTuiUsabilityAndParityYcln5u:
+    """Behavioral regression tests for IPD ycln5u (UX-05 through UX-09)."""
+
+    def test_sidebar_empty_disk_vs_zero_match_search_escape_and_enter_navigation(
+        self, tmp_path, monkeypatch
+    ):
+        # 1. Empty disk keeps "No runs found".
+        empty_runs = tmp_path / "empty_runs"
+
+        async def _empty_body(app, pilot, notes):
+            await pilot.pause()
+            assert _tree_labels(app) == ["No runs found"]
+            tree = app.query_one("#runs-tree", Tree)
+            assert tree.root.children[0].data is None
+
+        _run_app(empty_runs, _empty_body, monkeypatch)
+
+        # 2. Populated disk distinguishes zero-match search, supports Escape/Enter, and escapes brackets.
+        runs = tmp_path / "runs"
+        _write_run(runs, "aaaa1111", script="train.py", age=10)
+        _write_run(runs, "bbbb2222", script="eval.py", age=20)
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            search = app.query_one("#runs-search", Input)
+            tree = app.query_one("#runs-tree", Tree)
+
+            # Focus search via '/' shortcut
+            await pilot.press("/")
+            await pilot.pause()
+            assert app.focused is search
+
+            # Zero-match query with markup-like brackets renders literally without MarkupError
+            search.value = "[/][red]"
+            await pilot.pause(sidebar_mod._SEARCH_DEBOUNCE_SECONDS * 2)
+            assert _tree_labels(app) == ["No runs match '[/][red]' (Esc to clear)"]
+            assert tree.root.children[0].data is None
+
+            # Pressing Enter on zero matches focuses tree without crashing or selecting placeholder
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.focused is tree
+
+            # Refocus search, press Escape with non-empty query -> clears query and restores all runs
+            search.focus()
+            await pilot.pause()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert search.value == ""
+            assert app.focused is search
+            assert len(_tree_labels(app)) == 2
+
+            # Pressing Escape again when query is empty returns focus to #runs-tree
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.focused is tree
+
+            # Single-key workspace shortcut works again once focus left #runs-search
+            await pilot.press("4")
+            await pilot.pause()
+            assert app.query_one("#workspace-tabs", TabbedContent).active == "tab-diff"
+            await pilot.press("1")
+            await pilot.pause()
+            assert app.query_one("#workspace-tabs", TabbedContent).active == "tab-details"
+
+            # Typing a query and immediately pressing Enter (before debounce expires)
+            # flushes the filter, focuses #runs-tree, and loads the matched run via Tree.NodeSelected.
+            search.focus()
+            await pilot.pause()
+            search.value = "eval"
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.pause()
+            assert app.focused is tree
+            assert _tree_labels(app) == ["eval.py [bbbb2222] • COMPLETED"]
+            assert app.selected_run_info is not None
+            assert app.selected_run_info.run_id == "bbbb2222"
+            assert "bbbb2222" in _general_text(app)
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_details_package_search_escape_and_empty_states(self, tmp_path, monkeypatch):
+        from textual.widgets import DataTable
+
+        runs = tmp_path / "runs"
+        _write_run(
+            runs,
+            "pkgnav01",
+            age=10,
+            extra={
+                "packages": {
+                    "records": [
+                        {"name": "numpy", "version": "1.26.4", "editable": False},
+                        {"name": "scipy", "version": "1.13.0", "editable": False},
+                    ],
+                    "capture_state": {"status": "complete"},
+                },
+                "subprocesses": [],
+            },
+        )
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            details = app.query_one("#details-view", RunDetailsView)
+            details.query_one("#details-tabs", TabbedContent).active = "pane-packages"
+            await pilot.pause()
+
+            pkg_search = details.query_one("#pkg-search", Input)
+            pkg_table = details.query_one("#packages-table", DataTable)
+            pkg_empty = details.query_one("#pkg-empty-state")
+            sub_table = details.query_one("#subprocesses-table", DataTable)
+            sub_empty = details.query_one("#sub-empty-state")
+
+            assert pkg_table.row_count == 2
+            assert pkg_empty.display is False
+            assert sub_table.row_count == 0
+            assert sub_empty.display is True
+
+            # Zero-match query with brackets shows markup-safe banner and 0 rows
+            pkg_search.focus()
+            pkg_search.value = "zzz[/]"
+            await pilot.pause()
+            assert pkg_table.row_count == 0
+            assert pkg_empty.display is True
+            assert str(pkg_empty.render()) == "No packages match 'zzz[/]'."
+
+            # First Escape clears non-empty query and restores package rows
+            await pilot.press("escape")
+            await pilot.pause()
+            assert pkg_search.value == ""
+            assert pkg_table.row_count == 2
+            assert pkg_empty.display is False
+            assert app.focused is pkg_search
+
+            # Second Escape when empty moves focus to #packages-table
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.focused is pkg_table
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_details_crash_diagnosis_rendered_escaped_and_omitted_when_not_failed(
+        self, tmp_path, monkeypatch
+    ):
+        import os
+        from pubrun import status as status_mod
+
+        runs = tmp_path / "runs"
+        failed_dir = _write_run(
+            runs,
+            "fail0001",
+            script="train.py",
+            age=10,
+            extra={"status": {"outcome": "failed", "exit_code": 1}},
+            logs={
+                "stderr.log": (
+                    "Traceback (most recent call last):\n"
+                    "RuntimeError: CUDA out of memory. Tried to allocate 2.00 GiB [/][red]\n"
+                )
+            },
+        )
+        completed_dir = _write_run(
+            runs,
+            "done0002",
+            script="train.py",
+            age=20,
+            extra={"status": {"outcome": "completed", "exit_code": 0}},
+        )
+        interrupted_dir = _write_run(
+            runs,
+            "intr0003",
+            script="train.py",
+            age=30,
+            extra={"status": {"outcome": "interrupted", "exit_code": 130, "signal": "SIGINT"}},
+        )
+        crashed_dir = runs / "pubrun-crsh0005"
+        crashed_dir.mkdir(parents=True)
+        (crashed_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "pid": 999999,
+                    "run_id": "crsh0005",
+                    "script": "dead.py",
+                    "hostname": "",
+                    "started_at_utc": time.time() - 5,
+                }
+            ),
+            encoding="utf-8",
+        )
+        running_dir = runs / "pubrun-live0004"
+        running_dir.mkdir(parents=True)
+        (running_dir / ".pubrun.lock").write_text(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "run_id": "live0004",
+                    "script": "live.py",
+                    "hostname": "",
+                    "started_at_utc": time.time(),
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            status_mod,
+            "is_same_process",
+            lambda pid, *a, **kw: pid == os.getpid(),
+        )
+
+        async def _body(app, pilot, notes):
+            await pilot.pause()
+            details = app.query_one("#details-view", RunDetailsView)
+
+            # Failed run with CUDA OOM + bracketed stderr renders escaped CRASH DIAGNOSIS
+            details.display_run(RunInfo(failed_dir))
+            await pilot.pause()
+            failed_text = _general_text(app)
+            assert "=== CRASH DIAGNOSIS ===" in failed_text
+            assert "[CRASH ]" in failed_text
+            assert "GPU" in failed_text or "CUDA" in failed_text
+            assert "pubrun inspect fail0001 -v" in failed_text
+            svg = app.export_screenshot()
+            assert isinstance(svg, str) and len(svg) > 0
+
+            # Interrupted run also surfaces crash diagnosis
+            details.display_run(RunInfo(interrupted_dir))
+            await pilot.pause()
+            intr_text = _general_text(app)
+            assert "=== CRASH DIAGNOSIS ===" in intr_text
+            assert "[CRASH ]" in intr_text
+
+            # Crashed lock-only run also surfaces crash diagnosis
+            crashed_info = RunInfo(crashed_dir)
+            assert crashed_info.status == "crashed"
+            details.display_run(crashed_info)
+            await pilot.pause()
+            assert "=== CRASH DIAGNOSIS ===" in _general_text(app)
+
+            # Completed run omits CRASH DIAGNOSIS
+            details.display_run(RunInfo(completed_dir))
+            await pilot.pause()
+            assert "=== CRASH DIAGNOSIS ===" not in _general_text(app)
+
+            # Running run omits CRASH DIAGNOSIS
+            running_info = RunInfo(running_dir)
+            assert running_info.status == "running"
+            details.display_run(running_info)
+            await pilot.pause()
+            assert "=== CRASH DIAGNOSIS ===" not in _general_text(app)
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_diff_regression_deltas_wrap_toggle_and_clear_prevents_resurrection(
+        self, tmp_path, monkeypatch
+    ):
+        runs = tmp_path / "runs"
+        base_extra = {
+            "data_files": {
+                "inputs": [
+                    {
+                        "path": "/data/train.csv",
+                        "role": "input",
+                        "entry_type": "file",
+                        "size_bytes": 100,
+                        "digest": {"algorithm": "sha256", "value": "1" * 64},
+                    }
+                ],
+                "outputs": [],
+                "mixed": [],
+            },
+            "resources": {"peak_rss_bytes": 10 * 1024 * 1024},
+        }
+        changed_extra = {
+            "data_files": {
+                "inputs": [
+                    {
+                        "path": "/data/train.csv",
+                        "role": "input",
+                        "entry_type": "file",
+                        "size_bytes": 250,
+                        "digest": {"algorithm": "sha256", "value": "2" * 64},
+                    }
+                ],
+                "outputs": [],
+                "mixed": [],
+            },
+            "resources": {"peak_rss_bytes": 80 * 1024 * 1024},
+        }
+        events_a = (
+            json.dumps({"type": "phase_start", "name": "train", "timestamp_utc": 100.0, "payload": {}})
+            + "\n"
+            + json.dumps(
+                {
+                    "type": "phase_end",
+                    "name": "train",
+                    "timestamp_utc": 101.0,
+                    "payload": {"duration_seconds": 1.0},
+                }
+            )
+            + "\n"
+        )
+        events_b = (
+            json.dumps({"type": "phase_start", "name": "train", "timestamp_utc": 200.0, "payload": {}})
+            + "\n"
+            + json.dumps(
+                {
+                    "type": "phase_end",
+                    "name": "train",
+                    "timestamp_utc": 204.5,
+                    "payload": {"duration_seconds": 4.5},
+                }
+            )
+            + "\n"
+        )
+        run_a = _write_run(
+            runs,
+            "regd0001",
+            age=20,
+            extra=base_extra,
+            logs={"events.jsonl": events_a},
+        )
+        run_b = _write_run(
+            runs,
+            "regd0002",
+            age=10,
+            extra=changed_extra,
+            logs={"events.jsonl": events_b},
+        )
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-diff")
+            view = app.query_one("#diff-view", DiffView)
+            output = view.query_one("#diff-output-area", RichLog)
+            wrap_btn = view.query_one("#btn-toggle-diff-wrap", Button)
+
+            # Initial wrap state matches RichLog.wrap = False
+            assert output.wrap is False
+            assert str(wrap_btn.label) == "Wrap: OFF"
+
+            view.query_one("#select-diff-a", Select).value = str(run_a)
+            view.query_one("#select-diff-b", Select).value = str(run_b)
+            await pilot.pause()
+
+            view.run_difference()
+            await pilot.pause()
+
+            text = "\n".join(_log_lines(output))
+            assert "PHASE TIMING DELTAS:" in text
+            assert "DATA FILES DELTAS:" in text
+            assert "CONTENTION & RESOURCE DELTAS:" in text
+            assert "No differences detected between the selected runs." not in text
+
+            # Delta-only render_diff_report(..., extensions=...) suppresses empty-diff summary
+            view.render_diff_report(
+                {"added": {}, "removed": {}, "modified": {}, "same": {}},
+                extensions={
+                    "phase_timing": {
+                        "has_changes": True,
+                        "phases": [
+                            {
+                                "name": "eval",
+                                "status": "added",
+                                "new_seconds": 2.5,
+                            }
+                        ],
+                    }
+                },
+            )
+            await pilot.pause()
+            delta_only_text = "\n".join(_log_lines(output))
+            assert "PHASE TIMING DELTAS:" in delta_only_text
+            assert "No differences detected between the selected runs." not in delta_only_text
+
+            # Toggle wrap ON re-renders the cached report
+            wrap_btn.press()
+            await pilot.pause()
+            assert output.wrap is True
+            assert str(wrap_btn.label) == "Wrap: ON"
+            assert "PHASE TIMING DELTAS:" in "\n".join(_log_lines(output))
+
+            # Toggle wrap back OFF preserves cached report
+            wrap_btn.press()
+            await pilot.pause()
+            assert output.wrap is False
+            assert str(wrap_btn.label) == "Wrap: OFF"
+            assert "PHASE TIMING DELTAS:" in "\n".join(_log_lines(output))
+
+            # Clear View drops both output and cache so subsequent wrap toggle does not resurrect output
+            view.query_one("#btn-clear-diff", Button).press()
+            await pilot.pause()
+            assert _log_lines(output) == []
+
+            wrap_btn.press()
+            await pilot.pause()
+            assert output.wrap is True
+            assert str(wrap_btn.label) == "Wrap: ON"
+            assert _log_lines(output) == []
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_config_panel_env_override_banner_and_save_preservation(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        runs = tmp_path / "runs"
+
+        # 1. No env overrides -> #cfg-env-notice is hidden.
+        async def _no_env_body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-config")
+            panel = app.query_one("#config-view", ConfigPanel)
+            assert panel.query_one("#cfg-env-notice").display is False
+
+        _run_app(runs, _no_env_body, monkeypatch)
+
+        # 2. Active PUBRUN_OUTPUT_DIR (with brackets) + PUBRUN_IMPORT_MODE -> banner shown,
+        #    saving without modifying those fields does not bake them into .pubrun.toml.
+        env_dir = tmp_path / "env[runs]"
+        monkeypatch.setenv("PUBRUN_OUTPUT_DIR", str(env_dir))
+        monkeypatch.setenv("PUBRUN_IMPORT_MODE", "noauto")
+
+        async def _with_env_body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-config")
+            panel = app.query_one("#config-view", ConfigPanel)
+            notice = panel.query_one("#cfg-env-notice")
+            assert notice.display is True
+            notice_text = str(notice.render())
+            assert "PUBRUN_OUTPUT_DIR" in notice_text
+            assert "PUBRUN_IMPORT_MODE" in notice_text
+            assert "env[runs]" in notice_text
+            svg = app.export_screenshot()
+            assert isinstance(svg, str) and len(svg) > 0
+
+            # Toggle an unrelated field and save: env-overridden keys stay omitted from .pubrun.toml
+            panel.query_one("#cfg-events-enabled", Checkbox).value = False
+            await pilot.pause()
+            panel.save_settings()
+            await pilot.pause()
+
+            saved = tomllib.loads((tmp_path / ".pubrun.toml").read_text(encoding="utf-8"))
+            assert saved["events"]["enabled"] is False
+            assert "output_dir" not in saved.get("core", {})
+            assert "mode" not in saved.get("imports", {})
+
+            # Explicitly editing #cfg-output-dir DOES persist the user's explicit choice
+            panel.query_one("#cfg-output-dir", Input).value = "./explicit_runs"
+            await pilot.pause()
+            panel.save_settings()
+            await pilot.pause()
+
+            saved_explicit = tomllib.loads((tmp_path / ".pubrun.toml").read_text(encoding="utf-8"))
+            assert saved_explicit["core"]["output_dir"] == "./explicit_runs"
+            assert "mode" not in saved_explicit.get("imports", {})
+
+            # Re-saving without editing preserves the existing local output_dir
+            panel.query_one("#cfg-events-enabled", Checkbox).value = True
+            await pilot.pause()
+            panel.save_settings()
+            await pilot.pause()
+
+            saved_preserved = tomllib.loads((tmp_path / ".pubrun.toml").read_text(encoding="utf-8"))
+            assert saved_preserved["core"]["output_dir"] == "./explicit_runs"
+            assert saved_preserved["events"]["enabled"] is True
+
+        _run_app(runs, _with_env_body, monkeypatch)
+
+    def test_resources_view_markup_safe_display_and_clear(self, tmp_path, monkeypatch):
+        from pubrun.report import diagnostics as diag_mod
+
+        runs = tmp_path / "runs"
+        run_dir = _write_run(
+            runs,
+            "resm0001",
+            age=10,
+            logs={
+                "events.jsonl": json.dumps(
+                    {
+                        "type": "resource_sample",
+                        "timestamp_utc": 1000.0,
+                        "payload": {"rss_bytes": 1024 * 1024, "cpu_percent": 12.5},
+                    }
+                )
+                + "\n"
+            },
+        )
+        monkeypatch.setattr(
+            diag_mod,
+            "format_resource_digest",
+            lambda _series: "Peak [bold red]RSS[/]: 128 MiB [unclosed",
+        )
+
+        async def _body(app, pilot, notes):
+            await _show_tab(app, pilot, "tab-resources")
+            view = app.query_one("#resources-view", RunResourcesView)
+            view.display_run(RunInfo(run_dir))
+            await pilot.pause()
+
+            rendered = str(view.query_one("#resources-body").render())
+            assert "Peak [bold red]RSS[/]: 128 MiB [unclosed" in rendered
+            svg = app.export_screenshot()
+            assert isinstance(svg, str) and len(svg) > 0
+
+            view.clear()
+            await pilot.pause()
+            assert (
+                str(view.query_one("#resources-body").render())
+                == "Select a run to view its CPU and memory usage."
+            )
+
+        _run_app(runs, _body, monkeypatch)
+
+    def test_diff_and_prune_defer_compute_after_loading_paint_and_drop_stale(
+        self, tmp_path, monkeypatch
+    ):
+        from pubrun.tui.widgets import diff as diff_mod
+
+        runs = tmp_path / "runs"
+        run_a = _write_run(runs, "defa0001", age=40 * 86400, extra={"custom": {"k": 1}})
+        run_b = _write_run(runs, "defb0002", age=10, extra={"custom": {"k": 2}})
+
+        compare_calls = []
+        orig_compare = diff_mod.compare_manifests
+
+        def spy_compare(*args, **kwargs):
+            compare_calls.append(1)
+            return orig_compare(*args, **kwargs)
+
+        prune_calls = []
+        orig_clean = actions_mod.clean_runs
+
+        def spy_clean(*args, **kwargs):
+            prune_calls.append((args, kwargs))
+            return orig_clean(*args, **kwargs)
+
+        monkeypatch.setattr(diff_mod, "compare_manifests", spy_compare)
+        monkeypatch.setattr(actions_mod, "clean_runs", spy_clean)
+
+        async def _body(app, pilot, notes):
+            # 1. DiffView paints loading line synchronously before call_after_refresh runs compare.
+            await _show_tab(app, pilot, "tab-diff")
+            diff_view = app.query_one("#diff-view", DiffView)
+            diff_log = diff_view.query_one("#diff-output-area", RichLog)
+            diff_view.query_one("#select-diff-a", Select).value = str(run_a)
+            diff_view.query_one("#select-diff-b", Select).value = str(run_b)
+            await pilot.pause()
+
+            compare_calls.clear()
+            diff_view.run_difference()
+            # Immediately after call (before event loop yields), loading line is present and compute has not run.
+            assert _log_lines(diff_log) == ["Computing semantic difference..."]
+            assert len(compare_calls) == 0
+
+            await pilot.pause()
+            assert len(compare_calls) == 1
+            assert _log_lines(diff_log)[0] == "=== PUBRUN SEMANTIC DIFFERENCE ==="
+
+            # Two back-to-back run_difference() calls execute only the latest request (stale dropped).
+            compare_calls.clear()
+            diff_view.run_difference()
+            diff_view.run_difference()
+            assert _log_lines(diff_log) == ["Computing semantic difference..."]
+            assert len(compare_calls) == 0
+            await pilot.pause()
+            assert len(compare_calls) == 1
+            assert _log_lines(diff_log)[0] == "=== PUBRUN SEMANTIC DIFFERENCE ==="
+
+            # 2. ActionsPanel paints loading line synchronously before call_after_refresh runs clean_runs.
+            await _show_tab(app, pilot, "tab-actions")
+            panel = app.query_one("#actions-view", ActionsPanel)
+            prune_log = panel.query_one("#cleanup-log-output", RichLog)
+
+            prune_calls.clear()
+            panel.run_bulk_prune(dry_run=True)
+            assert _log_lines(prune_log) == ["Scanning runs for pruning (dry_run=True)..."]
+            assert len(prune_calls) == 0
+
+            await pilot.pause()
+            assert len(prune_calls) == 1
+            assert any("Dry run: no files were deleted." in line for line in _log_lines(prune_log))
+
+            # Two back-to-back requests execute only the latest one (stale request dropped).
+            prune_calls.clear()
+            panel.run_bulk_prune(dry_run=True)
+            panel.run_bulk_prune(dry_run=True)
+            assert len(prune_calls) == 0
+            await pilot.pause()
+            assert len(prune_calls) == 1
 
         _run_app(runs, _body, monkeypatch)
