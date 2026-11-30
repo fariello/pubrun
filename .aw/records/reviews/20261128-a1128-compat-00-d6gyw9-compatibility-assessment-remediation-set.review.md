@@ -109,3 +109,57 @@ AW-REVIEW: AGAIN
 - Checked: Round 2 made no edits to `E-*`/`V-*`, `- Scope-Paths:`, or `- Item-Dependencies:`, re-verified `aw ipd coverage` cleanly, and found zero new issues. Ready to finalize (`Step S7`).
 
 AW-REVIEW: DONE
+
+
+## Round 3
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-compat-00-d6gyw9-compatibility-assessment-remediation-set.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `steps/p-proofread.md`. Confirmed clear, concise sentences, first-use acronym expansions (`IPD`, `CLI`, `CI`, `PID`, `URI`, `PBS`, `I/O`), consistent terminology, and Mermaid `flowchart LR` agreement with the dependency prose. Zero wording or structural defects found.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+
+### Step R1
+
+- Checked: all three child plans in Set `a1128-compat` after their own Round 2 reviews (`lmu6rh`, `mcm1er`, `hs7ist`), `src/pubrun/_bench/scripts/submit_bench_pbs.sh:1-60`, and `aw ipd set --help` (`aw ipd set approved a1128-compat --by-human`).
+- Verified: every child filename, status (`reviewed`), readiness (`go-pending-approval`), dependency edge, deferred `COMPAT-10` claim (`submit_bench_pbs.sh:4-7,46`), and CLI approval command resolves accurately against the workspace.
+
+### Step R2
+
+- Checked: E/V 1:1 bijection (`E-01..E-03` <-> `V-01..V-03`, `Highest E allocated: 03`), `IPD-S407` orchestrator row conformance (`CONFIRM <id6> REACHED executed`), `IPD-S408` coverage (`aw ipd coverage d6gyw9` exited `0`: `Orchestrator d6gyw9 is ready for review.`), preflight `aw ipd lint --phase author --agent` (`outcome: clean`, `findings: 0`), `- Scope-Paths:` (orchestrator file only), `- Item-Dependencies: executed:lmu6rh, executed:mcm1er, executed:hs7ist`, concrete reachable evidence in `V-01..V-03`, and the complete five-clause orchestrator execution contract in `## Approval and execution gate`.
+
+### Step R7
+
+- Checked: full Set `a1128-compat` consistency against the post-Round-2 reviewed children `lmu6rh` (4 files, `none`), `mcm1er` (6 files, `none`), and `hs7ist` (10 files, `executed:lmu6rh, executed:mcm1er`):
+  - **Scope partition:** 20 files total across the three children, 100% file-disjoint.
+  - **Deliverable roll-up:** All nine findings (`COMPAT-01` through `COMPAT-09`), `lmu6rh` schema/redaction/share-safety/`jsonschema` checks, `mcm1er` Windows/macOS capture/liveness/`WinDLL`/`exec` seams, `hs7ist` Windows `normcase` path keys (including `file_io.py` swap-pop and completed-hash lookup), `pubrun report` alias parity plus `docs/cli.md` and `docs/functional_spec.md` sync, Python 3.10 `mypy` + CI step, and whole-Set `pytest tests/ -v -p randomly` plus four-way `mypy` validation roll up accurately with zero drift.
+  - **Deferred carrier alignment:** `hs7ist` points `COMPAT-10` to `- Carrier: d6gyw9`, and `d6gyw9` carries `- Carrier-Declined:` backed by `src/pubrun/_bench/scripts/submit_bench_pbs.sh:4-7,46`.
+
+### Step S5
+
+- Checked: `## Open questions` (`None.`), `## Deferred / out of scope (with reason)` (`COMPAT-10` with valid `- Carrier-Declined:`), and zero Round 3 findings. Zero open questions or human decisions remain.
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-1 | Review tier for `d6gyw9` in Round 3 | `orchestrator` (skip Step T) | Rate with Step T | `plan-review.md` step 3 and spec `k3yx72` Section 5.1 skip Check T for Order-00 orchestrators (`- Kind: orchestrator`). | yes |
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+
+### Step S6
+
+- Checked: Round 3 required zero plan edits beyond S7 status, readiness, and history finalization; `E-*`/`V-*`, `- Scope-Paths:`, and `- Item-Dependencies:` are unchanged. Ready to finalize (`Step S7`).
+
+AW-REVIEW: DONE

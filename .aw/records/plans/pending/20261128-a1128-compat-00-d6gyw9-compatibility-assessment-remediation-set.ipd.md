@@ -6,7 +6,8 @@
 - Scope: Coordination of three ordered, file-disjoint child plans for Set `a1128-compat`: `lmu6rh` (Order 01: bundle schema alignment and host-path redaction), `mcm1er` (Order 02: Windows and macOS capture, liveness, filesystem `WinDLL`, and `pubrun exec` resolution seams), and `hs7ist` (Order 03: Windows case-insensitive path keys, `pubrun report` alias parity and doc sync, Python 3.10 `mypy` compatibility and CI gate, and whole-Set validation). This orchestrator modifies no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261128-a1128-compat-00-d6gyw9-compatibility-assessment-remediation-set.ipd.md
 - Item-Dependencies: executed:lmu6rh, executed:mcm1er, executed:hs7ist
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
 - Coverage-Fingerprint: ceb952e66246fa6f6cff2458b9609202e47f406e0d97e7d309bc976cfab0cd93
@@ -24,6 +25,7 @@
 
 ## Workflow history
 
+- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE; no findings
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
 - 2026-11-29 coverage pass (aw agy run): fingerprint ceb952e66246, model by host-default
