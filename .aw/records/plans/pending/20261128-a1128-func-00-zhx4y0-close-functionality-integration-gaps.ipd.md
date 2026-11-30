@@ -6,10 +6,12 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_reconcile_consumers.py, tests/test_exec_consumers.py, tests/test_tui.py, docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
 - Item-Dependencies: executed:scycky, executed:h3m06z, executed:cs3zg3
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: d414f1b2307fd2a4f92f119fcd950d1a4f50bec594b12acd2a462448d4c13fd6
-- Coverage-Checked: 2026-11-29 by uri/its_direct/pt3-claude-opus-5.5-1m-us
+- Coverage-Fingerprint: ed399de55c45caf0e189fe6edb4397b541fa5ad6f9367774e3a6c8e97ed5cd46
+- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: high
 - Set: a1128-func
@@ -22,6 +24,8 @@
 
 ## Workflow history
 
+- 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203
+- 2026-11-30 coverage pass (aw oc run): fingerprint ed399de55c45, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
 - 2026-11-29 coverage pass (aw oc run): fingerprint d414f1b2307f, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
@@ -30,7 +34,9 @@
 
 ## Goal
 
-Close the eight verified end-to-end functionality integration gaps discovered by `/assess functionality` (run record `.aw/workflow-artifacts/assess-functionality/20261128-230700/`): integrate `reconciliation.json` sidecars across `inspect`, `show`, and `clean` (`scycky`), close `pubrun exec` Command-Line Interface (CLI), offline preflight, `--info`, and Terminal User Interface (TUI) parity gaps (`h3m06z`), and align user-facing documentation with shipped features (`cs3zg3`).
+Close the eight verified end-to-end functionality integration gaps (`FUNC-01` through `FUNC-08`) identified during the 2026-11-28 `/assess functionality` pass and detailed in child Implementation Plan Documents (IPDs) `scycky`, `h3m06z`, and `cs3zg3`: integrate High-Performance Computing (HPC) and local `reconciliation.json` sidecars across `inspect`, `show`, `assess_run`, and `clean` (`scycky`), close `pubrun exec` Command-Line Interface (CLI), offline preflight, `--info`, and Terminal User Interface (TUI) parity gaps (`h3m06z`), and align user-facing documentation with shipped features (`cs3zg3`).
+
+This orchestrator performs no implementation work itself. The runner retires it once all three child IPDs reach `executed`.
 
 ### Execution sequence diagram
 
@@ -62,7 +68,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Expected outcome: Child IPD `h3m06z` (`20261128-a1128-func-02-h3m06z-close-exec-cli-preflight-info-and-tui-feature-parity-gaps.ipd.md`) reaches terminal status `executed` under `.aw/records/plans/executed/`.
   - Execution state: pending
 - [ ] E-03 CONFIRM cs3zg3 REACHED executed
-  - Depends on: E-02
+  - Depends on: E-01, E-02
   - Expected outcome: Child IPD `cs3zg3` (`20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md`) reaches terminal status `executed` under `.aw/records/plans/executed/`.
   - Execution state: pending
 
@@ -76,20 +82,24 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Completion criteria (the whole Set is done only when)
 
-- `pubrun inspect` (including `--last-failed`), `pubrun show` (text and `--json`), `assess_run`, and `pubrun clean` honor valid `reconciliation.json` sidecars without mutating `manifest.json`, with end-to-end outcome tests passing. Owner: `scycky`
-- `pubrun exec --file-level sample_hash`, `pubrun inspect --preflight` executable/container checks for `exec` runs, `pubrun --info` (`force_console`), and TUI rerun/details/diff parity are implemented and verified by behavioral tests. Owner: `h3m06z`
+- `pubrun inspect` (including `--last-failed`), `pubrun show` (text and `--json`), `assess_run`, and `pubrun clean` honor valid `reconciliation.json` sidecars without mutating `manifest.json` (applying the human-resolved `ll3flk` OQ-01 Option 1 rule for remote-lock cleanup: valid `high`-confidence sidecar with matching `run_id`), with end-to-end outcome tests passing. Owner: `scycky`
+- `pubrun exec --file-level sample_hash`, `pubrun inspect --preflight` executable/container checks for `exec` runs, `pubrun --info` (`force_console`), and TUI rerun/details/diff parity are implemented and verified by behavioral tests and `mypy`. Owner: `h3m06z`
 - `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `README.md` match all shipped flags, `default.toml` keys, and reconciliation cleanup semantics, with zero em or en dashes in user-facing documentation and the full `pytest` suite passing. Owner: `cs3zg3`
 
 ## Cross-IPD validation
 
-- Verify no merge regressions across shared modules (`src/pubrun/__main__.py` and `src/pubrun/report/reproducibility.py`) edited by `scycky` and `h3m06z` by running the combined test suites for reconciliation, `exec` consumers, crash diagnostics, reproducibility, and TUI. Owner: `h3m06z`
-- Verify cross-document parity between code/config (`src/pubrun/resources/default.toml`, `src/pubrun/__main__.py`, `src/pubrun/status.py`) and updated docs (`docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, `README.md`) plus a full `pytest` pass over the integrated codebase. Owner: `cs3zg3`
+- Verify no merge regressions across shared modules (`src/pubrun/__main__.py` and `src/pubrun/report/reproducibility.py`) edited by `scycky` and `h3m06z` by running the combined test suites for reconciliation, `exec` consumers, crash diagnostics, reproducibility, and TUI plus `mypy`. Owner: `h3m06z`
+- Verify cross-document parity between code/config (`src/pubrun/resources/default.toml`, `src/pubrun/__main__.py`, `src/pubrun/status.py`) and updated docs (`docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/hpc.md`, `README.md`) via a section-scoped key audit, a Unicode em/en-dash check, and a full `pytest` pass over the integrated codebase. Owner: `cs3zg3`
+- Cross-Set pending plan overlaps, for reference (handled solely by each child's own overlap rule when it runs):
+  - Owner `scycky` (its cross-cutting rule 5): `ll3flk` (Set `a1128-usecase`) and `jgjmr4` E-03 (Set `a1128-bugs`) propose overlapping edits in `crash_diag.py`, `diagnostics.py`, `status.py`, and `__main__.py`.
+  - Owner `h3m06z` (its cross-Set sibling overlap rule): `1vjfcg` (Set `a1128-usecase`) overlaps `--file-level sample_hash` and `entrypoint_executable` preflight; `ogpfbh` (Set `a1128-usecase`) and `yr2aww` (Set `a1128-bugs`) overlap `_build_rerun_command`; `ll3flk` and `ogpfbh` overlap `RunDetailsView`; `ycln5u` (Set `a1128-uiux`) overlaps `DiffView` regression deltas.
+  - Owner `cs3zg3` (its Spec / documentation sync): `ll3flk` and `1vjfcg` also update `docs/cli.md`, `docs/functional_spec.md`, and `docs/hpc.md` if executed first.
 
 ## Deferred / out of scope (with reason)
 
 - `FUNC-09` (`pubrun.diff()` Python Application Programming Interface (API) regression-delta parity, Low severity, Remediation Risk: Medium-High on complexity): extending `pubrun.diff()`'s return structure affects public API compatibility for callers unpacking its five-key dictionary; deferred to a dedicated API design decision.
   - Carrier-Declined: Public API schema extension requires a dedicated design decision rather than an ad-hoc functionality fix; intentionally not scheduled in this Set.
-- `FUNC-10` (Roadmap and schema-reserved items: `[capture.determinism]`, `register_metadata()`, plugin/extension model, `config.source_files`, Windows process-tree metrics; Low severity, Remediation Risk: High on complexity): each is a multi-module feature epic honestly documented as reserved or planned; deferred to dedicated feature specifications.
+- `FUNC-10` (Roadmap and schema-reserved items: `[capture.determinism]`, `register_metadata()`, plugin/extension model, `config.source_files`, Windows process-tree metrics; Low severity, Remediation Risk: High on complexity): each is a multi-module feature epic honestly documented as reserved or planned; deferred to dedicated feature specifications (`register_metadata()` is also tracked by open backlog item `nwua8b` and Windows process-tree metrics by `nifmdx`).
   - Carrier-Declined: Each item is a multi-module roadmap epic intentionally left unscheduled until prioritized by the maintainer.
 
 ## Scope check
@@ -99,26 +109,26 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Required tests / validation
 
-This orchestrator plan runs no tests directly. Whole-Set regression validation (`pytest` across the full repository test suite plus `default.toml`-to-`docs/configuration.md` key-coverage check) is performed by child IPD `cs3zg3` after both `scycky` and `h3m06z` reach `executed`.
+This orchestrator plan runs no tests directly. Child `scycky` runs the targeted reconciliation and consumer `pytest` suites; child `h3m06z` runs the combined `exec`, TUI, reproducibility, and reconciliation `pytest` suites plus `mypy`; and child `cs3zg3` performs whole-Set validation (section-scoped `default.toml`-to-`docs/configuration.md` key-coverage audit, Unicode em/en-dash check, and full `python -m pytest`) after both `scycky` and `h3m06z` reach `executed`.
 
 ## Open questions
 
-None. All blocking design questions are resolved by existing repository contracts (`schemas/reconciliation.schema.json`, `schemas/manifest.schema.json`, `src/pubrun/resources/default.toml`, and `docs/functional_spec.md`).
+None. All blocking design questions are resolved by existing repository contracts (`schemas/reconciliation.schema.json`, `schemas/manifest.schema.json`, `src/pubrun/resources/default.toml`, and `docs/functional_spec.md`) and the human maintainer's 2026-11-29 `ll3flk` OQ-01 Option 1 decision (`high`-confidence valid sidecar with matching `run_id` for `pubrun clean`).
 
 ## Validation and cross-check (verify before reporting the Set complete)
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition) (as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted confirmation that `.aw/records/plans/executed/20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.ipd.md` exists with `- Status: executed` and all its `V-*` items marked `pass`.
+  - Required evidence: Paste the output of `ls .aw/records/plans/executed/ | grep scycky` and `grep -E "^- Status:|^- Result:" <that file>`, showing `20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.ipd.md` in `.aw/records/plans/executed/` with `- Status: executed` and every `V-*` item marked `pass`.
   - Observed evidence:
   - Result: pending
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted confirmation that `.aw/records/plans/executed/20261128-a1128-func-02-h3m06z-close-exec-cli-preflight-info-and-tui-feature-parity-gaps.ipd.md` exists with `- Status: executed` and all its `V-*` items marked `pass`.
+  - Required evidence: Paste the output of `ls .aw/records/plans/executed/ | grep h3m06z` and `grep -E "^- Status:|^- Result:" <that file>`, showing `20261128-a1128-func-02-h3m06z-close-exec-cli-preflight-info-and-tui-feature-parity-gaps.ipd.md` in `.aw/records/plans/executed/` with `- Status: executed` and every `V-*` item marked `pass`.
   - Observed evidence:
   - Result: pending
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted confirmation that `.aw/records/plans/executed/20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md` exists with `- Status: executed` and all its `V-*` items marked `pass`.
+  - Required evidence: Paste the output of `ls .aw/records/plans/executed/ | grep cs3zg3` and `grep -E "^- Status:|^- Result:" <that file>`, showing `20261128-a1128-func-03-cs3zg3-align-configuration-cli-api-hpc-and-readme-documentation-wit.ipd.md` in `.aw/records/plans/executed/` with `- Status: executed` and every `V-*` item marked `pass`.
   - Observed evidence:
   - Result: pending
 

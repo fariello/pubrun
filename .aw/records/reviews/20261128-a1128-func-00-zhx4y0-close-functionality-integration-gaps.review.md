@@ -2,8 +2,8 @@
 
 - Subject-Id: zhx4y0
 - Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Gemini 4 Neon (Low)
+- Reviewed-At: 2026-11-30
+- Reviewer: Antigravity (Gemini 4 Neon (High))
 - Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
@@ -57,3 +57,67 @@
 | ID | Question | Chosen | Alternatives considered | Basis | Reversible |
 |---|---|---|---|---|---|
 | (none) | - | - | - | - | - |
+
+
+## Round 2
+
+### Step P
+
+- Checked: the complete text of `.aw/records/plans/pending/20261128-a1128-func-00-zhx4y0-close-functionality-integration-gaps.ipd.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and Section 11.1 code-citation rules. The plan was tracked and unchanged (`git status --short` empty), so no pre-review snapshot commit was needed. Pre-pass `aw ipd lint --phase author --agent` exited `0` (`outcome: clean`, `findings: 0`) and `aw ipd coverage --no-commit zhx4y0` reported ready. Replaced the unresolvable local `.aw/workflow-artifacts/...` path in `Goal` with the tracked child IPDs, expanded `High-Performance Computing (HPC)` on first use before the Mermaid diagram, added an explicit statement that this orchestrator performs no implementation work itself, aligned `E-03` dependencies (`E-01, E-02`) with `cs3zg3` and the diagram, and tightened `V-01`..`V-03` to exact `ls` / `grep` commands. Requirement 12: the Mermaid `flowchart LR` matches all three children (`scycky`, `h3m06z`, `cs3zg3`), their dependency edges, and retirement into `zhx4y0`.
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| Front matter | Omitted `- Review-Depth: orchestrator` | Added `- Review-Depth: orchestrator` beside `- Readiness: go-pending-approval` | PR-202; S7 front-matter requirement |
+| `## Goal` | Cited nonexistent `.aw/workflow-artifacts/assess-functionality/20261128-230700/` and left `HPC` unexpanded before the diagram | Replaced with tracked child IPDs (`scycky`, `h3m06z`, `cs3zg3`), expanded `High-Performance Computing (HPC)`, and noted the orchestrator performs no implementation work | PR-202, PR-203; R1 and Requirement 1 |
+| `E-03`, `## Completion criteria`, `## Cross-IPD validation`, `## Deferred`, `## Required tests`, `## Open questions`, `V-01`..`V-03` | `E-03` depended only on `E-02`; omitted `ll3flk` OQ-01 Option 1 resolution, `h3m06z` `mypy`, child-owned cross-Set overlap rules, `nwua8b`/`nifmdx` cross-references on `FUNC-10`, and concrete `V-*` commands | Updated `E-03` to `Depends on: E-01, E-02`, aligned completion criteria / open questions with `ll3flk` OQ-01 Option 1, added `h3m06z` `mypy` and child-owned cross-Set overlaps, noted `nwua8b`/`nifmdx` in `FUNC-10`, and specified `ls` / `grep` commands in `V-01`..`V-03` | PR-203; R2 / R7 alignment |
+| Review record `### Decisions` | Round 1 placeholder row `(none)` with `Reversible = "-"` triggered `check.review-decision-unescalated` | Appended Round 2 with explicit `Reversible: yes` decision rows (`D-201`..`D-203`) | PR-201; clears `check.review-decision-unescalated` |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| None | - | No unresolved proofreading ambiguity remains after Round 2 revisions. | None | None | very strong |
+
+### Step R1
+
+- Checked: all three child plans in Set `a1128-func` (`scycky`, `h3m06z`, `cs3zg3`, all `- Status: reviewed`, `- Readiness: go-pending-approval`), all 17 declared `- Scope-Paths:` (16 present on disk; `tests/test_reconcile_consumers.py` is the new test file created by `scycky`), `schemas/reconciliation.schema.json`, `schemas/manifest.schema.json`, `src/pubrun/resources/default.toml`, `docs/functional_spec.md`, `.aw/system/workflows/release-review/fix-decision-policy.md`, and open backlog items `nwua8b` and `nifmdx`.
+- Found: `.aw/workflow-artifacts/assess-functionality/20261128-230700/` cited at `zhx4y0:33` does not exist in this workspace or git history (`find .aw` and `git log --all --grep="20261128-230700"` returned no matches) (PR-202).
+
+### Step R2
+
+- Checked: E/V bijection (`E-01`..`E-03` <-> `V-01`..`V-03`), typed child-tracking rows (`IPD-S407`: all three `CONFIRM <id6> REACHED executed` rows conform, rows 3 -> 3), exact 17-path `- Scope-Paths:` union matching `scycky` + `h3m06z` + `cs3zg3`, `- Item-Dependencies: executed:scycky, executed:h3m06z, executed:cs3zg3`, concrete `V-01`..`V-03` commands, `- Review-Depth: orchestrator`, deferred obligation carriers (`Carrier-Declined` on `FUNC-09` and `FUNC-10`), and the orchestrator execution contract.
+- Coverage check (`IPD-S408`):
+  - Pre-pass: `aw ipd coverage --no-commit zhx4y0` reported ready for review.
+  - Attempt 1 (after Round 2 edits): `aw ipd coverage --no-commit zhx4y0` exited `0` (`Orchestrator zhx4y0 is ready for review.`, fingerprint `ed399de55c45`, `- Coverage: pass`). Rows: 3 -> 3.
+
+### Step R7
+
+- Checked: Set-wide consistency across `zhx4y0` and its three recently re-reviewed children (`scycky`, `h3m06z`, `cs3zg3`). Verified exact 17-path `- Scope-Paths:` union, dependency chain (`scycky` -> `h3m06z` -> `cs3zg3` -> `zhx4y0`), alignment on human-resolved `ll3flk` OQ-01 Option 1 (`scycky` E-03 and `cs3zg3` E-02), `h3m06z` `mypy` and `cs3zg3` section-scoped key audit + em/en-dash check + full `pytest`, and cross-Set overlap rules (`ll3flk`, `jgjmr4`, `1vjfcg`, `ogpfbh`, `yr2aww`, `ycln5u`).
+
+### Step S5
+
+- Checked: `## Open questions` in `zhx4y0` and all three children (none; `ll3flk` OQ-01 was resolved by the human maintainer on 2026-11-29 with Option 1), `check.review-decision-unescalated` warning on Round 1's placeholder `### Decisions` row (PR-201), carriers on `FUNC-09` and `FUNC-10` (`Carrier-Declined:`), and Round 2 findings `PR-201`..`PR-203` (all Low remediation risk and fixed in place; all decisions reversible `yes`). Zero open or blocking questions remain for the human.
+
+### Step S6
+
+- Checked: Round 2 did not add/remove `E-*`/`V-*` items or change `- Scope-Paths:` / `- Item-Dependencies:`. Re-read the complete revised `zhx4y0` (lines 1-141), confirmed the broken `.aw/workflow-artifacts/` citation is removed, confirmed all three child filenames match on disk, confirmed `aw ipd coverage --no-commit zhx4y0` passed (`ed399de55c45`), and confirmed `aw ipd lint --phase review-finalize --agent` and `aw check plans --agent` clear `check.review-decision-unescalated` on `zhx4y0.review.md`.
+
+AW-REVIEW: DONE
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-201 | HIGH | IN-SCOPE | R2 / S5 Review decision gate | `aw check plans --agent` (`check.review-decision-unescalated` WARNING); `.aw/records/reviews/20261128-a1128-func-00-zhx4y0-close-functionality-integration-gaps.review.md:59` (placeholder `(none)` row with `Reversible = "-"`) | Round 1 wrote a placeholder row with `Reversible = "-"` in `### Decisions`, causing `aw check plans` to emit warning `check.review-decision-unescalated` because the value is neither `yes` nor escalated `no`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Appended Round 2 with concrete `### Decisions` rows (`D-201`..`D-203`, each `Reversible: yes`), clearing `check.review-decision-unescalated` in the active round. Recommendation strength: very strong. |
+| PR-202 | MEDIUM | IN-SCOPE | R1 / S7 Unresolvable citation and missing `Review-Depth` | `zhx4y0:9,33` (`.aw/workflow-artifacts/assess-functionality/20261128-230700/`); `ls`/`find .aw`/`git log` confirmed path does not exist; `.aw/system/workflows/plan-review/steps/s7-finalize.md:5` | `Goal` cited a nonexistent untracked `.aw/workflow-artifacts/...` directory, and front matter omitted `- Review-Depth: orchestrator`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Replaced the unresolvable path in `Goal` with the tracked child IPDs (`scycky`, `h3m06z`, `cs3zg3`) and added `- Review-Depth: orchestrator` beside `- Readiness:`. Recommendation strength: very strong. |
+| PR-203 | MEDIUM | IN-SCOPE | R7 / R2 / P Cross-plan sync, `E-03` dependency, `V-*` commands, and acronyms | `zhx4y0:33,65,79-123`; `scycky:93,77`, `h3m06z:48,127`, `cs3zg3:60,74` | `E-03` depended only on `E-02` (instead of `E-01, E-02` matching `cs3zg3` and the Mermaid diagram); `Completion criteria`, `Cross-IPD validation`, `Required tests`, and `Open questions` omitted the resolved `ll3flk` OQ-01 Option 1 rule, `h3m06z` `mypy`, `cs3zg3` section-scoped audit/dash checks, and child-owned cross-Set overlaps; `V-01`..`V-03` lacked concrete `ls`/`grep` commands; `HPC` was unexpanded before the diagram; `FUNC-10` omitted existing backlog pointers `nwua8b`/`nifmdx`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Synced `E-03` dependencies, Completion criteria, Cross-IPD validation, Deferred `FUNC-10`, Required tests, Open questions, and `V-01`..`V-03` with the three reviewed children and expanded `HPC`; verified `aw ipd coverage --no-commit zhx4y0` passes. Recommendation strength: strong. |
+
+### Decisions
+
+| ID | Question | Chosen | Alternatives considered | Basis | Reversible |
+|---|---|---|---|---|---|
+| D-201 | How to clear `check.review-decision-unescalated` on `zhx4y0.review.md`? | Append Round 2 with explicit `Reversible: yes` rows without altering Round 1 | Edit Round 1 in place (violates append-only audit trail) | `steps/_findings.md` requires appending a new round rather than rewriting earlier rounds | yes |
+| D-202 | Replace the missing `.aw/workflow-artifacts/assess-functionality/20261128-230700/` citation in `Goal`? | Yes; cite the tracked 2026-11-28 `/assess functionality` pass and child IPDs `scycky`, `h3m06z`, and `cs3zg3` | Keep dead untracked path | Verified absent from workspace and git history (`ls`, `find .aw`, `git log`); R1 requires resolving citations | yes |
+| D-203 | Keep `FUNC-10` as `Carrier-Declined:` while noting `nwua8b` and `nifmdx`? | Yes; note existing open backlog items `nwua8b` and `nifmdx` for those two sub-items while keeping `Carrier-Declined:` for the broader roadmap epic | Replace `Carrier-Declined:` with a single backlog ID (would under-represent the other unscheduled epic items) | `.aw/records/backlog/open/` contains `nwua8b` (`register_metadata`/`register_seed`) and `nifmdx` (Windows process-tree metrics) | yes |
