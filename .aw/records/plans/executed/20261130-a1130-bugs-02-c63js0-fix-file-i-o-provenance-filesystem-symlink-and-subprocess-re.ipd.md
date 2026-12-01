@@ -5,8 +5,9 @@
 - Concern: bugs
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/file_io.py, src/pubrun/tracker.py, src/pubrun/capture/filesystem.py, src/pubrun/capture/subprocesses.py, tests/test_file_io_provenance.py, tests/test_capture_engine_bugs.py, docs/manifest.md
+- Scope-Exceeded: tests/test_hook_ownership_rollback.py (Updated test_old_popen_wait_does_not_corrupt_new_run_records to re-call SubprocessSpy.get_records after p2.wait because E-05 BUG-08 changed get_records from returning live mutable dicts to returning s...)
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,12 +17,12 @@
 - Highest E allocated: 06
 - Author: OpenCode Claude Opus 5.5
 - Id: c63js0
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: c63js0 verified (set a1130-bugs, attempt 1). [Scope reconciliation - out-of-scope tests/test_hook_ownership_rollback.py: Updated test_old_popen_wait_does_not_corrupt_new_run_records to re-call SubprocessSpy.get_records() after p2.wait() because E-05 (BUG-08) changed get_records() from returning live mutable dicts to returning snapshot copies.]
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): status set to to-review
