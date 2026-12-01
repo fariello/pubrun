@@ -66,27 +66,27 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Win32 structures and function loader
 
-- [ ] E-01 In `src/pubrun/capture/resources.py`, after `_get_win32_foreign_rss_api`, add the structures and the cached loader.
+- [x] E-01 In `src/pubrun/capture/resources.py`, after `_get_win32_foreign_rss_api`, add the structures and the cached loader.
   - Add `class _PROCESSENTRY32W(ctypes.Structure)` at module level, next to `_PROCESS_MEMORY_COUNTERS`, with these fields in this order: `dwSize` (`ctypes.c_ulong`), `cntUsage` (`ctypes.c_ulong`), `th32ProcessID` (`ctypes.c_ulong`), `th32DefaultHeapID` (`ctypes.c_size_t`), `th32ModuleID` (`ctypes.c_ulong`), `cntThreads` (`ctypes.c_ulong`), `th32ParentProcessID` (`ctypes.c_ulong`), `pcPriClassBase` (`ctypes.c_long`), `dwFlags` (`ctypes.c_ulong`), `szExeFile` (`ctypes.c_wchar * 260`). Use `ctypes.c_ulong` for the Win32 `DWORD` type, as `_PROCESS_MEMORY_COUNTERS` does.
   - Add `class _FILETIME(ctypes.Structure)` with `dwLowDateTime` and `dwHighDateTime` (`ctypes.c_ulong`), and a helper `_filetime_to_int(ft) -> int` that returns `(ft.dwHighDateTime << 32) | ft.dwLowDateTime`. A module-level structure avoids importing `ctypes.wintypes` at import time.
   - Add constants `_TH32CS_SNAPPROCESS = 0x00000002`, `_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000`, and `_PROCESS_VM_READ = 0x0010`.
   - Add a module global `_WIN_TREE_API: Optional[Any] = None` and `def _get_win32_tree_api() -> Any`. Follow the double-checked locking pattern of `_get_win32_foreign_rss_api` under `_WIN_RSS_LOCK`. Raise `AttributeError` when `ctypes.WinDLL` is missing. Load `kernel32` with `use_last_error=True`, set `argtypes` and `restype` on `CreateToolhelp32Snapshot` (`[c_ulong, c_ulong]` -> `c_void_p`), `Process32FirstW` and `Process32NextW` (`[c_void_p, POINTER(_PROCESSENTRY32W)]` -> `c_int`), `OpenProcess` (`[c_ulong, c_int, c_ulong]` -> `c_void_p`), `CloseHandle` (`[c_void_p]` -> `c_int`), and `GetProcessTimes` (`[c_void_p]` plus four `POINTER(_FILETIME)` -> `c_int`). Resolve `K32GetProcessMemoryInfo` from `kernel32`, falling back to `psapi.GetProcessMemoryInfo`, with the same `argtypes` and `restype` as `_get_win32_foreign_rss_api`. Return a `types.SimpleNamespace` with the attributes `CreateToolhelp32Snapshot`, `Process32FirstW`, `Process32NextW`, `OpenProcess`, `CloseHandle`, `GetProcessTimes`, and `GetProcessMemoryInfo`. Import `types` locally inside the function.
   - Depends on: none
   - Expected outcome: `ctypes.sizeof(_PROCESSENTRY32W())` equals 568 on 64-bit Windows and 556 on 32-bit Windows; on Linux and macOS the structure still defines and `_get_win32_tree_api()` raises `AttributeError`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Snapshot and per-process readers
 
-- [ ] E-02 Add `def _win32_snapshot_children(api: Any) -> Optional[Dict[int, List[int]]]` to `src/pubrun/capture/resources.py`.
+- [x] E-02 Add `def _win32_snapshot_children(api: Any) -> Optional[Dict[int, List[int]]]` to `src/pubrun/capture/resources.py`.
   - Call `api.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)`. Treat `None`, `0`, `-1`, and `ctypes.c_void_p(-1).value` (the `INVALID_HANDLE_VALUE` sentinel) as failure and return `None` immediately without calling `api.CloseHandle` (no handle was opened).
   - Create one `_PROCESSENTRY32W`, set `dwSize = ctypes.sizeof(entry)`, and call `api.Process32FirstW(snapshot, ctypes.byref(entry))`, then `api.Process32NextW(snapshot, ctypes.byref(entry))` until the call returns a false value. For each entry, append `int(entry.th32ProcessID)` to the list for `int(entry.th32ParentProcessID)`. Skip process ID `0` (the System Idle Process), which Windows lists as its own parent.
   - Close a valid snapshot handle with `api.CloseHandle(snapshot)` in a `finally` block, including when an iteration call raises. Catch any `Exception` during snapshot creation or iteration, log it at `debug` level, and return `None` (consistent with `_win32_read_process`).
   - Return the map. Return an empty map when `Process32FirstW` returns a false value without raising.
   - Depends on: E-01
   - Expected outcome: For a fake snapshot of `(pid, ppid)` pairs the function returns the matching map; `CloseHandle` is called zero times when `CreateToolhelp32Snapshot` returns failure (`None`, `0`, `-1`, or `INVALID_HANDLE_VALUE`); `CloseHandle` is called exactly once with the snapshot handle on success, on false `Process32FirstW`, and when `Process32NextW` raises (which returns `None`).
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Add `def _win32_read_process(api: Any, pid: int) -> Optional[Tuple[int, int, int]]` to `src/pubrun/capture/resources.py`. It returns `(creation_100ns, cpu_100ns, rss_bytes)` or `None`.
+- [x] E-03 Add `def _win32_read_process(api: Any, pid: int) -> Optional[Tuple[int, int, int]]` to `src/pubrun/capture/resources.py`. It returns `(creation_100ns, cpu_100ns, rss_bytes)` or `None`.
   - Return `None` when `_is_valid_pid(pid, max_pid=0xFFFFFFFF)` is false (calling neither `OpenProcess` nor `CloseHandle`).
   - Open the process with `api.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_VM_READ, 0, pid)`. When that returns a false value, retry with `_PROCESS_QUERY_LIMITED_INFORMATION` alone, as `src/pubrun/capture/resources.py::_get_rss_windows` does. Return `None` without calling `CloseHandle` when both fail.
   - Call `api.GetProcessTimes(handle, byref(creation), byref(exit_t), byref(kernel_t), byref(user_t))` with four `_FILETIME` values. Return `None` when it fails. Otherwise set `creation_100ns = _filetime_to_int(creation)` and `cpu_100ns = _filetime_to_int(kernel_t) + _filetime_to_int(user_t)`.
@@ -94,11 +94,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Close the opened handle with `api.CloseHandle(handle)` in a `finally` block. Catch every `Exception`, log it at `debug` level, and return `None`.
   - Depends on: E-01
   - Expected outcome: For a fake process the function returns the expected triple; it returns `None` for an invalid ID, for two failed opens, and for a failed `GetProcessTimes`; it returns `rss_bytes == -1` for a failed memory read; every opened handle is closed exactly once; and invalid IDs or two failed opens call `CloseHandle` zero times.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Tree sampler
 
-- [ ] E-04 Add `class _WinTreeSample(NamedTuple)` with fields `pids: Tuple[int, ...]`, `rss_bytes: int`, and `cpu_100ns: int`, and `def _sample_tree_windows(pid: Optional[int] = None) -> Optional[_WinTreeSample]`, to `src/pubrun/capture/resources.py`. Import `NamedTuple` from `typing`.
+- [x] E-04 Add `class _WinTreeSample(NamedTuple)` with fields `pids: Tuple[int, ...]`, `rss_bytes: int`, and `cpu_100ns: int`, and `def _sample_tree_windows(pid: Optional[int] = None) -> Optional[_WinTreeSample]`, to `src/pubrun/capture/resources.py`. Import `NamedTuple` from `typing`.
   - Return `None` when `pid` is not `None` and `_is_valid_pid(pid, max_pid=0xFFFFFFFF)` is false. Use `os.getpid()` as the root when `pid` is `None`.
   - Do not check `sys.platform`. Call `_get_win32_tree_api()` through the module global name so tests can replace it. When the call raises, log at `debug` and return `None`; this is the path on Linux and macOS.
   - Call `_win32_snapshot_children(api)`; return `None` when it returns `None`. Then call `_win32_read_process(api, root)`; return `None` when it returns `None`.
@@ -107,11 +107,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Catch every `Exception` from the walk, log at `debug`, and return `None`. The function never raises.
   - Depends on: E-02, E-03
   - Expected outcome: A fake tree with a root, two children, and one grandchild returns all four IDs and the exact sums; a candidate created before its parent is excluded together with its own descendants; an unreadable child is excluded; a parent map cycle terminates.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Tests
 
-- [ ] E-05 Create `tests/test_resources_windows_tree.py`. Build a fake Win32 function set as a `types.SimpleNamespace` whose callables read a test-owned table of processes `{pid: (ppid, creation_100ns, kernel_100ns, user_100ns, working_set)}` and write results through `ptr._obj`, the pattern `tests/test_platform_capture_seams.py::test_get_rss_windows_ctypes_and_wmic_fallback` uses. Install it with `monkeypatch.setattr(resources, "_get_win32_tree_api", lambda: fake)`. Track every handle opened and closed. Add one test per behavior:
+- [x] E-05 Create `tests/test_resources_windows_tree.py`. Build a fake Win32 function set as a `types.SimpleNamespace` whose callables read a test-owned table of processes `{pid: (ppid, creation_100ns, kernel_100ns, user_100ns, working_set)}` and write results through `ptr._obj`, the pattern `tests/test_platform_capture_seams.py::test_get_rss_windows_ctypes_and_wmic_fallback` uses. Install it with `monkeypatch.setattr(resources, "_get_win32_tree_api", lambda: fake)`. Track every handle opened and closed. Add one test per behavior:
   - `_PROCESSENTRY32W` field order and names match E-01. In a separate size test, skip with a stated reason when `sys.platform != "win32"` (because `ctypes.c_ulong` and `ctypes.c_wchar` widths differ on POSIX platforms), and on Windows assert `ctypes.sizeof(_PROCESSENTRY32W)` equals `568` when `ctypes.sizeof(ctypes.c_void_p) == 8` and `556` otherwise.
   - `_get_win32_tree_api()` raises `AttributeError` when `ctypes.WinDLL` is patched away with `monkeypatch.delattr(ctypes, "WinDLL", raising=False)` and `_WIN_TREE_API` is reset to `None`.
   - `_win32_snapshot_children`: the map, the `INVALID_HANDLE_VALUE`, `-1`, and `0` failures (asserting `None` returned and `CloseHandle` called zero times), a false `Process32FirstW` (empty map, handle closed once), a raising `Process32NextW` (`None` returned, handle closed once), and process ID `0` skipped (handle closed once).
@@ -119,7 +119,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - `_sample_tree_windows`: the four-process tree sums; `pid=None` uses `os.getpid()`; a reused-parent-ID candidate created before its parent is excluded with its descendants; an unreadable child is excluded; a cycle terminates; an unreadable root, a failed snapshot, and a raising loader each return `None`; and on a non-Windows host with the real loader the function returns `None` without raising.
   - Depends on: E-01, E-02, E-03, E-04
   - Expected outcome: `python3 -m pytest tests/test_resources_windows_tree.py -v` passes with zero failures, and the only skip is the documented non-Windows structure-size skip.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -189,30 +189,88 @@ Not applicable for Order 1. The helpers are private and change no recorded outpu
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `PASSED` line of the structure field-order test, the `SKIPPED` line of the structure-size test with its non-Windows reason (on Linux/macOS) or `PASSED` line (on Windows), and the `PASSED` line of the loader `AttributeError` test from `python3 -m pytest tests/test_resources_windows_tree.py -v`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_resources_windows_tree.py::TestWin32StructuresAndLoader::test_processentry32w_field_order_and_names PASSED [  3%]
+    tests/test_resources_windows_tree.py::TestWin32StructuresAndLoader::test_processentry32w_sizeof_windows SKIPPED [  6%]
+    tests/test_resources_windows_tree.py::TestWin32StructuresAndLoader::test_get_win32_tree_api_raises_attribute_error_without_windll PASSED [  9%]
+    tests/test_resources_windows_tree.py::TestWin32StructuresAndLoader::test_filetime_to_int_combines_high_and_low_words PASSED [ 12%]
+    tests/test_resources_windows_tree.py::TestWin32StructuresAndLoader::test_get_win32_tree_api_caches_and_falls_back_to_psapi PASSED [ 15%]
+    SKIPPED [1] tests/test_resources_windows_tree.py:168: ctypes.c_ulong and ctypes.c_wchar widths differ on POSIX platforms
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `PASSED` lines of every `_win32_snapshot_children` test (map, `INVALID_HANDLE_VALUE`, `-1`, and `0` handles closed zero times; false `Process32FirstW`, raising `Process32NextW`, and process ID `0` skipped each closing the opened snapshot handle exactly once).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_builds_map_and_closes_once PASSED [ 18%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_invalid_handle_returns_none_without_closing[INVALID_HANDLE_VALUE] PASSED [ 21%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_invalid_handle_returns_none_without_closing[minus_one] PASSED [ 24%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_invalid_handle_returns_none_without_closing[zero] PASSED [ 27%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_invalid_handle_returns_none_without_closing[none] PASSED [ 30%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_false_process32first_returns_empty_map_and_closes_once PASSED [ 33%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_raising_process32next_returns_none_and_closes_once PASSED [ 36%]
+    tests/test_resources_windows_tree.py::TestWin32SnapshotChildren::test_win32_snapshot_children_skips_pid_zero_and_closes_once PASSED [ 39%]
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste the `PASSED` lines of every `_win32_read_process` test (triple, limited-rights fallback, failed `GetProcessTimes`, and failed memory read closing the opened handle exactly once; two failed opens and invalid IDs closing zero handles).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_returns_triple_and_closes_once PASSED [ 42%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_fallback_to_limited_rights_and_closes_once PASSED [ 45%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_two_failed_opens_return_none_without_closing PASSED [ 48%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_failed_get_process_times_returns_none_and_closes_once PASSED [ 51%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_failed_memory_read_returns_minus_one_rss_and_closes_once PASSED [ 54%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_invalid_pid_returns_none_without_opening_or_closing[zero] PASSED [ 57%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_invalid_pid_returns_none_without_opening_or_closing[neg] PASSED [ 60%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_invalid_pid_returns_none_without_opening_or_closing[bool] PASSED [ 63%]
+    tests/test_resources_windows_tree.py::TestWin32ReadProcess::test_win32_read_process_invalid_pid_returns_none_without_opening_or_closing[overflow] PASSED [ 66%]
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste the `PASSED` lines of every `_sample_tree_windows` test (four-process sums, `pid=None`, reused parent ID excluded with descendants, unreadable child, cycle, unreadable root, failed snapshot, raising loader, real loader on a non-Windows host).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_four_process_tree_sums PASSED [ 69%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_default_pid_uses_current_process PASSED [ 72%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_excludes_reused_ppid_created_before_parent_and_descendants PASSED [ 75%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_excludes_unreadable_child PASSED [ 78%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_sums_cpu_when_member_memory_unreadable PASSED [ 81%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_terminates_on_cycle PASSED [ 84%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_unreadable_root_returns_none PASSED [ 87%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_failed_snapshot_returns_none PASSED [ 90%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_raising_loader_returns_none PASSED [ 93%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_invalid_pid_returns_none PASSED [ 96%]
+    tests/test_resources_windows_tree.py::TestSampleTreeWindows::test_sample_tree_windows_real_loader_on_non_windows_returns_none PASSED [100%]
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Paste the final summary lines of required tests 1 and 2 showing zero failed, and the output of required test 3 showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    # Required test 1: python3 -m pytest tests/test_resources_windows_tree.py -v
+    ======================== 32 passed, 1 skipped in 0.10s =========================
+
+    # Required test 2: python3 -m pytest tests/test_resources.py tests/test_platform_capture_seams.py tests/test_exec_foundation.py -v
+    ============================== 60 passed in 5.61s ==============================
+
+    # Required test 3: mypy --python-version 3.10 && for p in linux win32 darwin; do mypy --platform "$p" || exit 1; done
+    Success: no issues found in 95 source files
+    === mypy --platform linux ===
+    Success: no issues found in 95 source files
+    === mypy --platform win32 ===
+    Success: no issues found in 95 source files
+    === mypy --platform darwin ===
+    Success: no issues found in 95 source files
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

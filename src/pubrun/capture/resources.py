@@ -6,7 +6,8 @@ import os
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from collections import deque
+from typing import Any, Deque, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from pubrun.capture.signals import finalization_lock, in_signal_finalization
 
@@ -63,9 +64,45 @@ class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
     ]
 
 
+class _PROCESSENTRY32W(ctypes.Structure):
+    """Win32 PROCESSENTRY32W for Toolhelp32 process snapshots."""
+
+    _fields_ = [
+        ("dwSize", ctypes.c_ulong),
+        ("cntUsage", ctypes.c_ulong),
+        ("th32ProcessID", ctypes.c_ulong),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", ctypes.c_ulong),
+        ("cntThreads", ctypes.c_ulong),
+        ("th32ParentProcessID", ctypes.c_ulong),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", ctypes.c_ulong),
+        ("szExeFile", ctypes.c_wchar * 260),
+    ]
+
+
+class _FILETIME(ctypes.Structure):
+    """Win32 FILETIME structure in 100-nanosecond intervals."""
+
+    _fields_ = [
+        ("dwLowDateTime", ctypes.c_ulong),
+        ("dwHighDateTime", ctypes.c_ulong),
+    ]
+
+
+def _filetime_to_int(ft: _FILETIME) -> int:
+    """Convert a Win32 FILETIME structure to a 64-bit integer of 100 ns intervals."""
+    return int((ft.dwHighDateTime << 32) | ft.dwLowDateTime)
+
+
+_TH32CS_SNAPPROCESS = 0x00000002
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_PROCESS_VM_READ = 0x0010
+
 _WIN_RSS_LOCK = threading.Lock()
 _WIN_RSS_API: Optional[Tuple[Any, Any]] = None
 _WIN_FOREIGN_RSS_API: Optional[Tuple[Any, Any, Any]] = None
+_WIN_TREE_API: Optional[Any] = None
 
 
 def _is_valid_pid(pid: Any, *, max_pid: Optional[int] = None) -> bool:
@@ -144,6 +181,198 @@ def _get_win32_foreign_rss_api() -> Tuple[Any, Any, Any]:
 
         _WIN_FOREIGN_RSS_API = (open_process, close_handle, get_mem_info)
         return _WIN_FOREIGN_RSS_API
+
+
+def _get_win32_tree_api() -> Any:
+    """Lazily initialize and cache private WinDLL handles for Windows tree sampling."""
+    global _WIN_TREE_API
+    cached = _WIN_TREE_API
+    if cached is not None:
+        return cached
+    with _WIN_RSS_LOCK:
+        cached = _WIN_TREE_API
+        if cached is not None:
+            return cached
+        win_dll_cls = getattr(ctypes, "WinDLL", None)
+        if win_dll_cls is None:
+            raise AttributeError("ctypes.WinDLL is unavailable on this platform")
+        import types
+
+        kernel32 = win_dll_cls("kernel32", use_last_error=True)
+
+        create_snapshot = kernel32.CreateToolhelp32Snapshot
+        create_snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
+        create_snapshot.restype = ctypes.c_void_p
+
+        process32_first = kernel32.Process32FirstW
+        process32_first.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PROCESSENTRY32W)]
+        process32_first.restype = ctypes.c_int
+
+        process32_next = kernel32.Process32NextW
+        process32_next.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PROCESSENTRY32W)]
+        process32_next.restype = ctypes.c_int
+
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        open_process.restype = ctypes.c_void_p
+
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [ctypes.c_void_p]
+        close_handle.restype = ctypes.c_int
+
+        get_process_times = kernel32.GetProcessTimes
+        get_process_times.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(_FILETIME),
+            ctypes.POINTER(_FILETIME),
+            ctypes.POINTER(_FILETIME),
+            ctypes.POINTER(_FILETIME),
+        ]
+        get_process_times.restype = ctypes.c_int
+
+        get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+        if get_mem_info is None:
+            psapi = win_dll_cls("psapi", use_last_error=True)
+            get_mem_info = psapi.GetProcessMemoryInfo
+        get_mem_info.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+            ctypes.c_ulong,
+        ]
+        get_mem_info.restype = ctypes.c_int
+
+        _WIN_TREE_API = types.SimpleNamespace(
+            CreateToolhelp32Snapshot=create_snapshot,
+            Process32FirstW=process32_first,
+            Process32NextW=process32_next,
+            OpenProcess=open_process,
+            CloseHandle=close_handle,
+            GetProcessTimes=get_process_times,
+            GetProcessMemoryInfo=get_mem_info,
+        )
+        return _WIN_TREE_API
+
+
+def _win32_snapshot_children(api: Any) -> Optional[Dict[int, List[int]]]:
+    """Read a Toolhelp32 process snapshot and return a parent-PID to child-PIDs map."""
+    try:
+        snapshot = api.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        invalid_handle = ctypes.c_void_p(-1).value
+        if not snapshot or snapshot == -1 or snapshot == invalid_handle:
+            return None
+        try:
+            children_of: Dict[int, List[int]] = {}
+            entry = _PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(entry)
+            ok = api.Process32FirstW(snapshot, ctypes.byref(entry))
+            while ok:
+                proc_pid = int(entry.th32ProcessID)
+                if proc_pid != 0:
+                    ppid = int(entry.th32ParentProcessID)
+                    children_of.setdefault(ppid, []).append(proc_pid)
+                ok = api.Process32NextW(snapshot, ctypes.byref(entry))
+            return children_of
+        finally:
+            api.CloseHandle(snapshot)
+    except Exception as e:
+        logger.debug("pubrun failed Windows Toolhelp32 snapshot: %s", e)
+        return None
+
+
+def _win32_read_process(api: Any, pid: int) -> Optional[Tuple[int, int, int]]:
+    """Read (creation_100ns, cpu_100ns, rss_bytes) for one Windows process, or None."""
+    if not _is_valid_pid(pid, max_pid=0xFFFFFFFF):
+        return None
+    try:
+        handle = api.OpenProcess(
+            _PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_VM_READ, 0, pid
+        )
+        if not handle:
+            handle = api.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+        if not handle:
+            return None
+        try:
+            creation = _FILETIME()
+            exit_t = _FILETIME()
+            kernel_t = _FILETIME()
+            user_t = _FILETIME()
+            if not api.GetProcessTimes(
+                handle,
+                ctypes.byref(creation),
+                ctypes.byref(exit_t),
+                ctypes.byref(kernel_t),
+                ctypes.byref(user_t),
+            ):
+                return None
+            creation_100ns = _filetime_to_int(creation)
+            cpu_100ns = _filetime_to_int(kernel_t) + _filetime_to_int(user_t)
+
+            counters = _PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(counters)
+            if api.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                rss_bytes = int(counters.WorkingSetSize)
+            else:
+                rss_bytes = -1
+            return (creation_100ns, cpu_100ns, rss_bytes)
+        finally:
+            api.CloseHandle(handle)
+    except Exception as e:
+        logger.debug("pubrun failed Windows process read for pid %s: %s", pid, e)
+        return None
+
+
+class _WinTreeSample(NamedTuple):
+    """Snapshot of a Windows process tree's member PIDs, RSS bytes, and CPU time."""
+
+    pids: Tuple[int, ...]
+    rss_bytes: int
+    cpu_100ns: int
+
+
+def _sample_tree_windows(pid: Optional[int] = None) -> Optional[_WinTreeSample]:
+    """Walk a Windows process tree via Toolhelp32 and sum working set and CPU time."""
+    if pid is not None and not _is_valid_pid(pid, max_pid=0xFFFFFFFF):
+        return None
+    root = os.getpid() if pid is None else pid
+    try:
+        api = _get_win32_tree_api()
+    except Exception as e:
+        logger.debug("pubrun failed to load Windows tree API: %s", e)
+        return None
+    try:
+        children_of = _win32_snapshot_children(api)
+        if children_of is None:
+            return None
+        root_info = _win32_read_process(api, root)
+        if root_info is None:
+            return None
+        root_creation, root_cpu, root_rss = root_info
+        pids: List[int] = [root]
+        visited: Set[int] = {root}
+        total_cpu = root_cpu
+        total_rss = root_rss if root_rss >= 0 else 0
+        queue: Deque[Tuple[int, int]] = deque([(root, root_creation)])
+        while queue:
+            member_pid, member_creation = queue.popleft()
+            for candidate_pid in children_of.get(member_pid, ()):
+                if candidate_pid in visited:
+                    continue
+                candidate_info = _win32_read_process(api, candidate_pid)
+                if candidate_info is None:
+                    continue
+                cand_creation, cand_cpu, cand_rss = candidate_info
+                if cand_creation < member_creation:
+                    continue
+                visited.add(candidate_pid)
+                pids.append(candidate_pid)
+                total_cpu += cand_cpu
+                if cand_rss >= 0:
+                    total_rss += cand_rss
+                queue.append((candidate_pid, cand_creation))
+        return _WinTreeSample(pids=tuple(pids), rss_bytes=total_rss, cpu_100ns=total_cpu)
+    except Exception as e:
+        logger.debug("pubrun failed Windows tree walk for pid %s: %s", root, e)
+        return None
 
 
 def set_poll_timeout(seconds: float) -> None:
