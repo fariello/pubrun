@@ -18,7 +18,7 @@ from pubrun.exec_wrapper import runner as exec_runner
 from pubrun.exec_wrapper import signals as exec_signals
 from pubrun.exec_wrapper.runner import run_exec
 from pubrun.exec_wrapper.signals import ExecSignalForwarder
-from pubrun.status import RunInfo, STATUS_RUNNING
+from pubrun.status import RunInfo, STATUS_RUNNING, clean_runs
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "manifest.schema.json"
 _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
@@ -323,6 +323,104 @@ class TestParentRunDoubleTrackingGuard:
         manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
         jsonschema.validate(manifest, _load_schema())
         assert manifest["run"]["parent_run_id"] == "outer999"
+
+
+class TestExecWrapperLivenessAcrossExecHop:
+    """Regression tests for BUG-18: exec wrapper remains alive after child execve()."""
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX exec/nice subprocess liveness test")
+    @pytest.mark.parametrize("case", ["shell_exec", "nice_exec"])
+    def test_live_exec_run_survives_child_exec_hop(self, tmp_path, case):
+        runs_dir = tmp_path / "runs"
+        ready_file = tmp_path / "ready.pid"
+        if case == "shell_exec":
+            script = _make_script(
+                tmp_path / "run_model.sh",
+                (
+                    "#!/bin/sh\n"
+                    f"echo $$ > '{ready_file}'\n"
+                    "exec sleep 5\n"
+                ),
+            )
+            cmd = [str(script)]
+        else:
+            cmd = ["nice", "-n", "1", "sleep", "5"]
+
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
+        env["PUBRUN_AUTO_START"] = "false"
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{_SRC_DIR}{os.pathsep}{existing_pp}" if existing_pp else _SRC_DIR
+
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "pubrun",
+                "exec",
+                "--dir",
+                str(runs_dir),
+                "--console",
+                "basic",
+                "--sample-interval",
+                "0.2",
+                "--",
+                *cmd,
+            ],
+            cwd=str(tmp_path),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        run_dir = None
+        try:
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    out, err = proc.communicate(timeout=5)
+                    pytest.fail(
+                        f"pubrun exec exited early (rc={proc.returncode}): stdout={out!r} stderr={err!r}"
+                    )
+                if runs_dir.exists():
+                    dirs = [
+                        p
+                        for p in runs_dir.iterdir()
+                        if p.is_dir() and p.name.startswith("pubrun-")
+                    ]
+                    if dirs and (dirs[0] / ".pubrun.lock").exists():
+                        if case != "shell_exec" or (
+                            ready_file.exists() and ready_file.read_text(encoding="utf-8").strip()
+                        ):
+                            run_dir = dirs[0]
+                            break
+                time.sleep(0.05)
+
+            assert run_dir is not None, "timed out waiting for .pubrun.lock"
+            # Allow the wrapped child to finish its exec hop into sleep.
+            time.sleep(0.35)
+
+            assert RunInfo(run_dir).status == STATUS_RUNNING
+            assert clean_runs(output_dir=str(runs_dir), status_filter="crashed", yes=True) == 0
+            assert (run_dir / ".pubrun.lock").exists()
+
+            rc = proc.wait(timeout=15)
+            assert rc == 0
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+
+        assert (run_dir / "stdout.log").exists()
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["status"]["outcome"] == "completed"
 
 
 class TestTtySafeSignalForwarding:
@@ -1232,6 +1330,51 @@ class TestExecLifecycleCleanupAndSignalSafety:
         assert tee.log_failed is False
         assert tee.lines_captured == 1
         assert log_path.read_text(encoding="utf-8") == "line-before-detach\n"
+
+    @pytest.mark.parametrize(
+        ("chunks", "expected_log", "expected_lines"),
+        [
+            ([b"a" * 10 + b"\r", b"\nb\n", b""], "a" * 10 + "\nb\n", 2),
+            ([b"\r", b"\n", b""], "\n", 1),
+            ([b"x\r", b""], "x\r\n", 1),
+        ],
+        ids=["split-crlf", "lone-cr-then-lf", "trailing-cr-eof"],
+    )
+    def test_pipe_tee_normalizes_split_crlf_and_preserves_eof_cr(
+        self, tmp_path, chunks, expected_log, expected_lines
+    ):
+        class _FakePipe:
+            def __init__(self, items: List[bytes]) -> None:
+                self._iter = iter(items)
+
+            def read1(self, _n: int) -> bytes:
+                return next(self._iter, b"")
+
+            def close(self) -> None:
+                pass
+
+        class _SinkStream:
+            def write(self, data: str) -> int:
+                return len(data)
+
+            def flush(self) -> None:
+                pass
+
+        log_path = tmp_path / "split_crlf.log"
+        with open(log_path, "w", encoding="utf-8", newline="\n") as log_fh:
+            tee = exec_runner._PipeTeeThread(
+                _FakePipe(chunks),
+                _SinkStream(),  # type: ignore[arg-type]
+                log_fh,
+                timestamped=False,
+                name="t",
+            )
+            tee.run()
+
+        with open(log_path, "r", encoding="utf-8", newline="") as fh:
+            actual = fh.read()
+        assert actual == expected_log
+        assert tee.lines_captured == expected_lines
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal forwarding safety test")
     def test_signal_forwarder_duck_typed_proc_without_returncode_caps_pending_and_clears_on_restore(

@@ -1782,7 +1782,11 @@ class TestModalAndArchiveDestructiveRegressions:
         from pubrun.tui.widgets.actions import ActionsPanel, ConfirmDeleteModal
 
         runs = tmp_path / "runs"
-        active_dir = _write_manifest(runs / "pubrun-actarch1", "actarch1")
+        active_dir = _write_manifest(
+            runs / "pubrun-actarch1",
+            "actarch1",
+            extra={"status": {"outcome": "running"}},
+        )
         (active_dir / ".pubrun.lock").write_text(
             json.dumps(
                 {
@@ -2183,10 +2187,11 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
             runs / "pubrun-execfb01",
             "execfb01",
             extra={
+                "status": {"outcome": "running"},
                 "invocation": {
                     "entrypoint_type": "exec",
                     "rerun_command": "",
-                }
+                },
             },
         )
         (run_dir / ".pubrun.lock").write_text(

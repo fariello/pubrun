@@ -921,3 +921,202 @@ class TestStatusEdgeCaseHardening:
         out = capsys.readouterr().out
         assert "unknown" not in out
         assert out.count("days ago") >= 2
+
+
+# --------------------------------------------------------------------------
+# BUG-18: exec wrapper liveness fallback to wrapper_pid
+# --------------------------------------------------------------------------
+
+class TestBug18ExecWrapperLiveness:
+    def test_exec_wrapper_alive_via_wrapper_pid_protects_status_and_closeout(
+        self, runs_base, monkeypatch
+    ):
+        from pubrun.status import (
+            STATUS_CRASHED,
+            _inspect_run_lock,
+            can_safely_auto_close_crashed_run,
+        )
+
+        monkeypatch.setattr("pubrun.status.get_hostname", lambda: "local-host")
+        probed_pids = []
+
+        def fake_is_same(pid, started_at, expected_script=None):
+            probed_pids.append(pid)
+            return pid == 8887
+
+        monkeypatch.setattr("pubrun.status.is_same_process", fake_is_same)
+
+        run_dir = runs_base / "pubrun-run_model.sh-20261130T000000Z-8888-wrap0001"
+        run_dir.mkdir()
+        lock = {
+            "pid": 8888,
+            "wrapper_pid": 8887,
+            "exec_wrapper": True,
+            "hostname": "local-host",
+            "started_at_utc": time.time() - 5.0,
+            "script": "run_model.sh",
+            "run_id": "wrap0001",
+        }
+        (run_dir / ".pubrun.lock").write_text(json.dumps(lock), encoding="utf-8")
+
+        assert RunInfo(run_dir).status == STATUS_RUNNING
+        assert can_safely_auto_close_crashed_run(run_dir, lock) is False
+        assert _inspect_run_lock(run_dir) == ("active_local", None)
+
+        close_out_crashed_run(run_dir, lock)
+        assert (run_dir / ".pubrun.lock").exists()
+        assert not (run_dir / "manifest.json").exists()
+
+        # Negative guard 1: lock without exec_wrapper=True stays crashed.
+        non_exec_dir = runs_base / "pubrun-run_model.sh-20261130T000000Z-8888-wrap0002"
+        non_exec_dir.mkdir()
+        non_exec_lock = dict(lock)
+        non_exec_lock["run_id"] = "wrap0002"
+        del non_exec_lock["exec_wrapper"]
+        (non_exec_dir / ".pubrun.lock").write_text(json.dumps(non_exec_lock), encoding="utf-8")
+        assert RunInfo(non_exec_dir).status == STATUS_CRASHED
+
+        # Negative guard 2: bool wrapper_pid=True must not probe PID 1 and stays crashed.
+        probed_pids.clear()
+        bool_dir = runs_base / "pubrun-run_model.sh-20261130T000000Z-8888-wrap0003"
+        bool_dir.mkdir()
+        bool_lock = dict(lock)
+        bool_lock["run_id"] = "wrap0003"
+        bool_lock["wrapper_pid"] = True
+        (bool_dir / ".pubrun.lock").write_text(json.dumps(bool_lock), encoding="utf-8")
+        assert RunInfo(bool_dir).status == STATUS_CRASHED
+        assert 1 not in probed_pids
+        assert probed_pids == [8888]
+
+
+# --------------------------------------------------------------------------
+# BUG-19: terminal manifest beats any lock; remote lock without start ages by mtime
+# --------------------------------------------------------------------------
+
+class TestBug19RemoteLockAndTerminalManifest:
+    def test_finalized_manifest_wins_over_fresh_remote_lock_and_sidecar(
+        self, runs_base, capsys
+    ):
+        now = time.time()
+        run_dir = runs_base / "pubrun-train-20261130T000000Z-4321-remfin01"
+        run_dir.mkdir()
+        lock = {
+            "pid": 4321,
+            "hostname": "other-node.invalid",
+            "started_at_utc": now - 60.0,
+            "script": "train.py",
+            "run_id": "remfin01",
+        }
+        (run_dir / ".pubrun.lock").write_text(json.dumps(lock), encoding="utf-8")
+        manifest = {
+            "schema_version": "1.0",
+            "run": {"run_id": "remfin01"},
+            "status": {"outcome": "completed"},
+            "timing": {
+                "started_at_utc": now - 60.0,
+                "ended_at_utc": now - 10.0,
+                "elapsed_seconds": 50.0,
+            },
+            "invocation": {"script": {"basename": "train.py"}, "argv": ["train.py"]},
+            "signals": {"exit_code": 0},
+            "host": {"hostname": "other-node.invalid"},
+            "process": {"pid": 4321},
+        }
+        (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        info = RunInfo(run_dir)
+        assert info.status == STATUS_COMPLETED
+        assert info.outcome == "completed"
+        assert info.exit_code == 0
+
+        assert (
+            clean_runs(
+                output_dir=str(runs_base),
+                dry_run=True,
+                force_remote_locks=True,
+            )
+            == 0
+        )
+        out = capsys.readouterr().out
+        assert "1 run(s) eligible for removal." in out
+
+        # Same finalized manifest beside a reconciliation sidecar with status="failed"
+        # keeps STATUS_COMPLETED and reconciled is False.
+        sidecar = {
+            "schema_version": "1.0",
+            "record_type": "pubrun-reconciliation",
+            "run_id": "remfin01",
+            "final": True,
+            "status": "failed",
+            "adapter": "slurm",
+            "reason": "job_failed",
+            "confidence": "high",
+            "reconciled_at_utc": now,
+        }
+        (run_dir / "reconciliation.json").write_text(
+            json.dumps(sidecar), encoding="utf-8"
+        )
+        info_with_sidecar = RunInfo(run_dir)
+        assert info_with_sidecar.status == STATUS_COMPLETED
+        assert info_with_sidecar.reconciled is False
+
+    def test_remote_lock_without_started_at_ages_by_mtime(self, runs_base):
+        import os
+        from pubrun.status import STATUS_CRASHED
+
+        run_dir = runs_base / "pubrun-train-20261130T000000Z-4321-remage01"
+        run_dir.mkdir()
+        lock_path = run_dir / ".pubrun.lock"
+        lock = {
+            "pid": 4321,
+            "hostname": "other-node.invalid",
+            "script": "train.py",
+            "run_id": "remage01",
+        }
+        lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        old_mtime = time.time() - 400 * 86400
+        os.utime(lock_path, (old_mtime, old_mtime))
+
+        assert RunInfo(run_dir).status == STATUS_CRASHED
+
+
+# --------------------------------------------------------------------------
+# BUG-20: crashed-run close-out end time from latest regular artifact mtime
+# --------------------------------------------------------------------------
+
+class TestBug20CrashedCloseoutArtifactMtime:
+    def test_close_out_uses_latest_artifact_mtime_instead_of_startup_lock(self, runs_base):
+        import os
+
+        t_start = 1_700_000_000.0
+        run_dir = runs_base / "pubrun-train-20261130T000000Z-999999-mtime001"
+        run_dir.mkdir()
+        manifest_path = run_dir / "manifest.json"
+        lock_path = run_dir / ".pubrun.lock"
+        stdout_path = run_dir / "stdout.log"
+        events_path = run_dir / "events.jsonl"
+
+        manifest = {
+            "schema_version": "1.0",
+            "run": {"run_id": "mtime001"},
+            "status": {"outcome": "running"},
+            "timing": {"started_at_utc": t_start},
+        }
+        lock = {"run_id": "mtime001", "pid": 999999, "started_at_utc": t_start}
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        stdout_path.write_text("line 1\n", encoding="utf-8")
+        events_path.write_text('{"type": "heartbeat"}\n', encoding="utf-8")
+
+        os.utime(manifest_path, (t_start, t_start))
+        os.utime(lock_path, (t_start, t_start))
+        os.utime(stdout_path, (t_start + 600.0, t_start + 600.0))
+        os.utime(events_path, (t_start + 600.0, t_start + 600.0))
+
+        close_out_crashed_run(run_dir, lock)
+        updated = json.loads(manifest_path.read_text(encoding="utf-8"))
+        timing = updated["timing"]
+        assert timing["ended_at_utc"] == pytest.approx(t_start + 600.0)
+        assert timing["elapsed_seconds"] == pytest.approx(600.0)
+        assert timing["duration_clock"] == "wall_clock_estimated"
+        assert timing["elapsed_basis"] == "crashed_estimate"

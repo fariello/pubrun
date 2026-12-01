@@ -440,7 +440,7 @@ class TestLiveRunningAndCrashedCloseout:
         assert info.elapsed == 0.0
         assert info.timing_semantics["label"] == "Elapsed (running, wall-clock estimate)"
 
-    def test_crashed_closeout_backward_mtime_clamps_and_preserves_workload_none(self, tmp_path):
+    def test_crashed_closeout_no_artifact_after_start_leaves_timing_unknown(self, tmp_path):
         run_dir = tmp_path / "runs" / "pubrun-crash-1-crsh0001"
         run_dir.mkdir(parents=True)
         manifest = {
@@ -458,30 +458,32 @@ class TestLiveRunningAndCrashedCloseout:
                 "capture_state": {"status": "partial"},
             },
         }
-        (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        manifest_path = run_dir / "manifest.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         lock_path = run_dir / ".pubrun.lock"
         lock_data = {"run_id": "crsh0001", "pid": 999999, "started_at_utc": 2000.0}
         lock_path.write_text(json.dumps(lock_data), encoding="utf-8")
-        # Set lock mtime BEFORE started_at_utc to simulate clock skew/rollback
+        # Set both manifest and lock mtimes BEFORE started_at_utc so no artifact post-dates start.
+        os.utime(manifest_path, (1500.0, 1500.0))
         os.utime(lock_path, (1500.0, 1500.0))
 
         close_out_crashed_run(run_dir, lock_data)
-        updated = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        updated = json.loads(manifest_path.read_text(encoding="utf-8"))
         t = updated["timing"]
         assert updated["status"]["outcome"] == "crashed"
-        assert t["ended_at_utc"] == pytest.approx(1500.0)
-        assert t["elapsed_seconds"] == 0.0
+        assert t["ended_at_utc"] is None
+        assert t["elapsed_seconds"] is None
         assert t["workload_seconds"] is None
-        assert t["duration_clock"] == "wall_clock_estimated"
-        assert t["elapsed_basis"] == "crashed_estimate"
+        assert t["duration_clock"] is None
+        assert t["elapsed_basis"] is None
         assert t["interval_scope"] == "tracked_interval"
         assert t["capture_state"] == {"status": "partial"}
 
         info = RunInfo(run_dir)
         assert info.status == STATUS_CRASHED
-        assert info.elapsed == 0.0
-        assert info.timing_semantics["label"] == "Estimated elapsed (crashed, wall-clock)"
-        assert "Estimated elapsed (crashed, wall-clock): 0.000s" in render_inspect(info)
+        assert info.elapsed is None
+        assert info.timing_semantics["is_incomplete"] is True
+        assert "Elapsed: unknown" in render_inspect(info)
 
     def test_crashed_closeout_missing_or_corrupt_started_at_degrades_to_none(self, tmp_path):
         run_dir = tmp_path / "runs" / "pubrun-crash-bad-crsh0002"

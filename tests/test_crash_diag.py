@@ -1063,3 +1063,44 @@ class TestPrintReportCrashBanner:
                 assert "\x1b[2m" not in txt
         finally:
             _out.set_color_mode(None)
+
+    def test_exec_wrapper_alive_via_wrapper_pid_not_applicable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pubrun.capture.liveness as liveness
+
+        monkeypatch.setattr(liveness, "get_hostname", lambda: "node01")
+        monkeypatch.setattr(
+            liveness,
+            "is_same_process",
+            lambda pid, *a, **kw: pid == 8887,
+        )
+
+        lock_data = {
+            "pid": 8888,
+            "wrapper_pid": 8887,
+            "exec_wrapper": True,
+            "hostname": "node01",
+            "started_at_utc": time.time() - 5.0,
+            "script": "run_model.sh",
+        }
+        assert is_crash_diagnostic_applicable(None, lock_data=lock_data) is False
+
+        running_exec_manifest = _base_manifest(
+            outcome="running",
+            exit_code=None,
+            extra={
+                "process": {"pid": 8888},
+                "host": {"hostname": "node01"},
+                "invocation": {
+                    "entrypoint_type": "exec",
+                    "argv": ["run_model.sh"],
+                    "script": {},
+                    "executable": {"basename": "run_model.sh"},
+                },
+            },
+        )
+        assert (
+            is_crash_diagnostic_applicable(running_exec_manifest, lock_data=lock_data)
+            is False
+        )

@@ -464,6 +464,36 @@ class TestLivenessAndPidRecycling:
         assert not (run_dir / RECONCILIATION_FILENAME).exists()
         assert seen_same_args == [(8888, 1732800000.0, "train.py")]
 
+    def test_live_exec_wrapper_pid_emits_non_terminal_and_writes_no_sidecar(
+        self, tmp_path: Path
+    ) -> None:
+        run_dir = tmp_path / "run-exec-live"
+        _write_json(
+            run_dir / ".pubrun.lock",
+            {
+                "run_id": "execlive1",
+                "pid": 8888,
+                "wrapper_pid": 8887,
+                "exec_wrapper": True,
+                "hostname": "node-alpha",
+                "started_at_utc": 1732800000.0,
+                "script": "run_model.sh",
+            },
+        )
+
+        adapter = _make_adapter(
+            tmp_path,
+            alive=True,
+            is_same_process_fn=lambda pid, st, expected_script=None: pid == 8887,
+        )
+        registry = AdapterRegistry()
+        registry.register(adapter)
+
+        summary = reconcile_runs([run_dir], registry=registry, now_utc=1732800500.0)
+        assert summary.still_running == 1
+        assert summary.reconciled == 0
+        assert not (run_dir / RECONCILIATION_FILENAME).exists()
+
     def test_recycled_pid_without_oom_classifies_process_missing(
         self, tmp_path: Path
     ) -> None:

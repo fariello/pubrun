@@ -608,6 +608,14 @@ def _evaluate_applicability(
             alive = _check_local_process_alive(
                 pid, hostname, started_at, expected_script
             )
+            if alive is not True and lock_data.get("exec_wrapper") is True:
+                wrapper_pid = _as_int(lock_data.get("wrapper_pid"))
+                if wrapper_pid is not None and wrapper_pid > 0 and wrapper_pid != pid:
+                    wrapper_alive = _check_local_process_alive(
+                        wrapper_pid, hostname, started_at, expected_script
+                    )
+                    if wrapper_alive is True:
+                        alive = True
             if alive is True:
                 return False, False
             return True, False
@@ -630,19 +638,46 @@ def _evaluate_applicability(
         timing_sec = _as_dict(manifest.get("timing"))
         inv_sec = _as_dict(manifest.get("invocation"))
         script_sec = _as_dict(inv_sec.get("script"))
+        exec_sec = _as_dict(inv_sec.get("executable"))
 
         pid = _as_int(process_sec.get("pid"))
         hostname = _unwrap_hostname(host_sec.get("hostname"))
         started_at = _as_finite_float(timing_sec.get("started_at_utc"))
         raw_script = script_sec.get("basename")
+        if not (isinstance(raw_script, str) and raw_script.strip()):
+            raw_script = exec_sec.get("basename")
+        lock_script: Optional[str] = None
+        if isinstance(lock_data, dict):
+            raw_lock_script = lock_data.get("script")
+            if isinstance(raw_lock_script, str) and raw_lock_script.strip():
+                lock_script = raw_lock_script.strip()
         expected_script = (
             raw_script.strip()
             if isinstance(raw_script, str) and raw_script.strip()
-            else None
+            else lock_script
         )
         alive = _check_local_process_alive(
             pid, hostname, started_at, expected_script
         )
+        if (
+            alive is not True
+            and isinstance(lock_data, dict)
+            and lock_data.get("exec_wrapper") is True
+        ):
+            wrapper_pid = _as_int(lock_data.get("wrapper_pid"))
+            if wrapper_pid is not None and wrapper_pid > 0 and wrapper_pid != pid:
+                wrapper_host = hostname or _unwrap_hostname(lock_data.get("hostname"))
+                wrapper_start = (
+                    started_at
+                    if started_at is not None
+                    else _as_finite_float(lock_data.get("started_at_utc"))
+                )
+                wrapper_script = expected_script or lock_script
+                wrapper_alive = _check_local_process_alive(
+                    wrapper_pid, wrapper_host, wrapper_start, wrapper_script
+                )
+                if wrapper_alive is True:
+                    alive = True
         if alive is False:
             return True, True
         return False, False

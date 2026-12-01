@@ -413,7 +413,25 @@ class LocalReconciliationAdapter:
             else:
                 same_process = False
 
-            if pid_alive and same_process:
+            wrapper_alive_and_same = False
+            if not (pid_alive and same_process):
+                wrapper_pid = _valid_pid(candidate.wrapper_pid)
+                if wrapper_pid is not None and wrapper_pid != pid:
+                    wrapper_pid_alive = bool(self._is_pid_alive_fn(wrapper_pid))
+                    if wrapper_pid_alive:
+                        if cand_started is not None:
+                            wrapper_same = bool(
+                                self._is_same_process_fn(
+                                    wrapper_pid,
+                                    cand_started,
+                                    expected_script=candidate.raw_script,
+                                )
+                            )
+                        else:
+                            wrapper_same = True
+                        wrapper_alive_and_same = wrapper_same
+
+            if (pid_alive and same_process) or wrapper_alive_and_same:
                 observations[candidate.run_dir] = ReconciliationObservation(
                     adapter=self.name,
                     terminal=False,

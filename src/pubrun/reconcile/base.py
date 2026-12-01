@@ -47,6 +47,7 @@ class ReconciliationCandidate:
     cgroup_oom_kill_start: Optional[int] = None
     cgroup_oom_group_kill_start: Optional[int] = None
     scheduler: Optional[Dict[str, Any]] = None
+    wrapper_pid: Optional[int] = None
 
 
 @dataclass(frozen=True)

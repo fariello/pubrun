@@ -1426,7 +1426,11 @@ class TestRunDetailsGit:
     @pytest.mark.parametrize("git_val", [None, ["x"], "abc"])
     def test_non_dict_git_section_falls_back_to_lock_fields(self, tmp_path, monkeypatch, git_val):
         runs = tmp_path / "runs"
-        run_dir = _write_run(runs, "git00005", extra={"git": git_val})
+        run_dir = _write_run(
+            runs,
+            "git00005",
+            extra={"status": {"outcome": "running"}, "git": git_val},
+        )
         (run_dir / ".pubrun.lock").write_text(
             json.dumps(
                 {

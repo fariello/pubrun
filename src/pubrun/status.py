@@ -9,6 +9,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import sys
 import time
 from datetime import datetime, timezone
@@ -252,6 +253,22 @@ def _as_int(value: Any) -> Optional[int]:
             return None
         return int(f)
     return None
+
+
+def _lock_owner_alive(
+    pid: int,
+    started_at_utc: float,
+    script: Optional[str],
+    lock: Dict[str, Any],
+) -> bool:
+    """Return True if the lock's PID or (for exec wrappers) wrapper_pid is the same process."""
+    if is_same_process(pid, started_at_utc, expected_script=script):
+        return True
+    if lock.get("exec_wrapper") is True:
+        wrapper_pid = _as_int(lock.get("wrapper_pid"))
+        if wrapper_pid is not None and wrapper_pid > 0 and wrapper_pid != pid:
+            return is_same_process(wrapper_pid, started_at_utc, expected_script=script)
+    return False
 
 
 def _as_nonempty_str(value: Any) -> Optional[str]:
@@ -694,28 +711,29 @@ class RunInfo:
         has_lock = lock_path.exists()
 
         if has_lock:
-            self._load_from_lock(lock_path)
+            loaded_terminal = False
             if has_manifest:
-                # If the lock PID is dead on this host but manifest.json already
-                # carries a finalized terminal outcome (e.g., process exited after
-                # atomic manifest write before lock unlink), trust the manifest.
-                loaded_terminal = False
-                if self.status == STATUS_CRASHED:
-                    try:
-                        with open(manifest_path, "r", encoding="utf-8") as f:
-                            mdata = json.load(f)
-                        if isinstance(mdata, dict):
-                            m_outcome = (
-                                mdata.get("status", {}).get("outcome")
-                                if isinstance(mdata.get("status"), dict)
-                                else None
-                            )
-                            if m_outcome in ("completed", "failed", "interrupted", "ghost"):
-                                self._load_from_manifest(manifest_path)
-                                loaded_terminal = True
-                    except Exception:
-                        pass
-                if not loaded_terminal:
+                # If manifest.json already carries a finalized terminal outcome
+                # (e.g., process exited after atomic manifest write before lock
+                # unlink, or a remote lock lingered), trust the manifest
+                # whatever the lock's host or liveness.
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as f:
+                        mdata = json.load(f)
+                    if isinstance(mdata, dict):
+                        m_outcome = (
+                            mdata.get("status", {}).get("outcome")
+                            if isinstance(mdata.get("status"), dict)
+                            else None
+                        )
+                        if m_outcome in ("completed", "failed", "interrupted", "ghost"):
+                            self._load_from_manifest(manifest_path)
+                            loaded_terminal = True
+                except Exception:
+                    pass
+            if not loaded_terminal:
+                self._load_from_lock(lock_path)
+                if has_manifest:
                     self._enrich_from_manifest(manifest_path)
         elif has_manifest:
             self._load_from_manifest(manifest_path)
@@ -993,7 +1011,13 @@ class RunInfo:
             if self.hostname and self.hostname != current_host:
                 # Different host -- can't verify PID liveness
                 # If started more than 48 hours ago, assume crashed (stale lock from synced dir or dead node)
-                age = time.time() - self.started_at_utc if self.started_at_utc is not None else 0.0
+                if self.started_at_utc is not None:
+                    age = time.time() - self.started_at_utc
+                else:
+                    try:
+                        age = time.time() - lock_path.stat().st_mtime
+                    except OSError:
+                        age = 0.0
                 if age > 172800:  # 48 hours
                     self.status = STATUS_CRASHED
                     self.elapsed = None
@@ -1007,7 +1031,7 @@ class RunInfo:
                     )
             elif self.pid and self.started_at_utc is not None:
                 expected_script = raw_lock_script if isinstance(raw_lock_script, str) else None
-                if is_same_process(self.pid, self.started_at_utc, expected_script=expected_script):
+                if _lock_owner_alive(self.pid, self.started_at_utc, expected_script, data):
                     self.status = STATUS_RUNNING
                     self.elapsed = max(0.0, time.time() - self.started_at_utc)
                     # Fetch live resource usage
@@ -1268,10 +1292,11 @@ def can_safely_auto_close_crashed_run(
     if not pid or pid <= 0 or started_at is None:
         return False
 
-    return not is_same_process(
+    return not _lock_owner_alive(
         pid,
         started_at,
-        expected_script=script if isinstance(script, str) else None,
+        script if isinstance(script, str) else None,
+        disk_lock,
     )
 
 
@@ -1300,10 +1325,11 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                     and l_pid
                     and l_pid > 0
                     and l_start is not None
-                    and is_same_process(
+                    and _lock_owner_alive(
                         l_pid,
                         l_start,
-                        expected_script=l_script if isinstance(l_script, str) else None,
+                        l_script if isinstance(l_script, str) else None,
+                        disk_lock,
                     )
                 ):
                     return
@@ -1466,27 +1492,45 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
             "capture_state": {"status": "complete"},
         }
 
-        # Estimate ended_at_utc from lock file modification time if available, or current time
-        ended_at = time.time()
-        if lock_path.exists():
+        # Estimate ended_at_utc from the latest modification time of regular
+        # non-symlink run artifacts (logs, events, manifest, and lock).
+        latest_mtime: Optional[float] = None
+        for artifact_name in (
+            "events.jsonl",
+            "stdout.log",
+            "stderr.log",
+            "console.log",
+            "manifest.json",
+            _LOCK_FILENAME,
+        ):
+            artifact_path = run_dir / artifact_name
             try:
-                ended_at = lock_path.stat().st_mtime
+                st = os.lstat(artifact_path)
             except OSError:
-                pass
+                continue
+            if stat.S_ISREG(st.st_mode) and math.isfinite(st.st_mtime):
+                if latest_mtime is None or st.st_mtime > latest_mtime:
+                    latest_mtime = float(st.st_mtime)
 
         raw_timing = manifest.get("timing")
         timing = raw_timing if isinstance(raw_timing, dict) else {}
-        timing["ended_at_utc"] = ended_at
         started_at_val = _as_float(timing.get("started_at_utc"))
         if started_at_val is None:
             started_at_val = _as_float(started_at)
         if started_at_val is not None:
             timing["started_at_utc"] = started_at_val
-            timing["elapsed_seconds"] = max(0.0, ended_at - started_at_val)
-            timing["duration_clock"] = "wall_clock_estimated"
-            timing["elapsed_basis"] = "crashed_estimate"
+            if latest_mtime is not None and latest_mtime > started_at_val:
+                timing["ended_at_utc"] = latest_mtime
+                timing["elapsed_seconds"] = latest_mtime - started_at_val
+                timing["duration_clock"] = "wall_clock_estimated"
+                timing["elapsed_basis"] = "crashed_estimate"
+            else:
+                timing["ended_at_utc"] = None
+                timing["elapsed_seconds"] = None
+                timing["duration_clock"] = None
+                timing["elapsed_basis"] = None
         else:
-            fallback_start = ended_at
+            fallback_start: Optional[float] = None
             for probe in (lock_path, run_dir):
                 try:
                     if probe.exists():
@@ -1494,7 +1538,10 @@ def close_out_crashed_run(run_dir: Path, lock_data: Optional[Dict[str, Any]]) ->
                         break
                 except OSError:
                     pass
+            if fallback_start is None:
+                fallback_start = time.time()
             timing["started_at_utc"] = fallback_start
+            timing["ended_at_utc"] = None
             timing["elapsed_seconds"] = None
             timing["duration_clock"] = None
             timing["elapsed_basis"] = None
@@ -3117,10 +3164,11 @@ def _inspect_run_lock(run_dir: Path) -> Tuple[str, Optional[str]]:
     if not pid or pid <= 0 or started_at is None:
         return "unreadable", None
 
-    if is_same_process(
+    if _lock_owner_alive(
         pid,
         started_at,
-        expected_script=script if isinstance(script, str) else None,
+        script if isinstance(script, str) else None,
+        disk_lock,
     ):
         return "active_local", None
     return "stale_local", None

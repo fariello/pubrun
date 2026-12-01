@@ -311,8 +311,13 @@ def candidate_from_run_dir(
     )
 
     pid: Optional[int] = None
+    wrapper_pid: Optional[int] = None
     if isinstance(lock_data, dict):
         pid = _as_optional_int(lock_data.get("pid"))
+        if lock_data.get("exec_wrapper") is True:
+            raw_wrapper_pid = _as_optional_int(lock_data.get("wrapper_pid"))
+            if raw_wrapper_pid is not None and raw_wrapper_pid > 0:
+                wrapper_pid = raw_wrapper_pid
     if pid is None and isinstance(manifest_data, dict):
         proc_sec = manifest_data.get("process")
         if isinstance(proc_sec, dict):
@@ -367,6 +372,7 @@ def candidate_from_run_dir(
         cgroup_oom_kill_start=cgroup_oom_kill_start,
         cgroup_oom_group_kill_start=cgroup_oom_group_kill_start,
         scheduler=scheduler,
+        wrapper_pid=wrapper_pid,
     )
 
 

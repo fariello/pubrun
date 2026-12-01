@@ -99,6 +99,7 @@ class _PipeTeeThread(threading.Thread):
         self.lines_captured: int = 0
         self.log_failed: bool = False
         self._line_buffer: str = ""
+        self._pending_cr: str = ""
 
     def detach_log_file(self) -> None:
         """Flush best-effort and detach the log handle so closing cannot race writes."""
@@ -130,6 +131,14 @@ class _PipeTeeThread(threading.Thread):
         """Split decoded text into lines and write each completed line to the log file."""
         if not text:
             return
+        if self._pending_cr:
+            text = self._pending_cr + text
+            self._pending_cr = ""
+        if text.endswith("\r"):
+            self._pending_cr = "\r"
+            text = text[:-1]
+            if not text:
+                return
         normalized = text.replace("\r\n", "\n")
         if "\n" not in normalized:
             self._line_buffer += normalized
@@ -196,6 +205,9 @@ class _PipeTeeThread(threading.Thread):
             tail = decoder.decode(b"", final=True)
             if tail:
                 self._process_decoded_text(tail)
+            if self._pending_cr:
+                self._line_buffer += self._pending_cr
+                self._pending_cr = ""
             if self._line_buffer:
                 self._emit_log_line(self._line_buffer)
                 self._line_buffer = ""
