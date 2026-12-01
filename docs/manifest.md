@@ -32,9 +32,11 @@ Run identity.
 | `parent_run_id` | string \| null | Optional parent run identifier populated when a child run is explicitly recorded under an active `PUBRUN_PARENT_RUN_ID` (for example `pubrun exec --nested` or `PUBRUN_ALLOW_NESTED=1`). Omitted when unset. |
 | `group_id` | string \| null | Optional user-supplied run group identifier (`pubrun.start(group=...)`, `pubrun exec --group`, `PUBRUN_GROUP`, or `[core].group`). Omitted when unset. |
 | `run_label` | string \| null | Optional user-supplied human-readable label for the run (for example `pubrun exec --label`). Omitted when unset. |
-| `library_version` | string \| null | Installed or active `pubrun` package version string (resolved from package metadata via `importlib.metadata`, or fallback `"1.0.0"` when metadata is unavailable). |
+| `library_version` | string \| null | Installed or active `pubrun` package version string, resolved from `importlib.metadata`, a verified source checkout's `pyproject.toml`, or packaged `_build_meta.json`, falling back to `"0.0.0+unknown"` when metadata is unavailable. |
 | `library_commit` | string \| null | 40- or 64-character hex commit Secure Hash Algorithm (SHA) identifying the `pubrun` library itself, or `null` when unknown, timed out, nested, or stale. |
 | `capture_state` | object | See [Capture State](#capture-state). |
+
+`schemas/manifest.schema.json` (`$defs.run`) also defines `session_id` and `profile` as schema-reserved optional fields (not populated by current runtime capture).
 
 **`library_commit` resolution semantics:** `pubrun.__commit__` resolves lazily through Python Enhancement Proposal 562 (PEP 562) module `__getattr__` and caches the result under a lock on first access, so importing `pubrun.minimal` or `pubrun.noauto` spawns zero `git` processes. Resolution follows two strict paths:
 
@@ -64,8 +66,8 @@ Durations are therefore **not** recomputed as `ended_at_utc - started_at_utc`. S
 | `startup_overhead_seconds` | float \| null | Monotonic duration of synchronous startup capture, from `started_at_utc` to `workload_started_at_utc`. |
 | `finalization_overhead_seconds` | float \| null | Monotonic duration of pre-manifest finalization, from `ended_at_utc` to `finalized_at_utc`. Includes waiting for hardware capture, engine teardown, the package refresh, and writing `config.resolved.json`. Excludes the final atomic write of `manifest.json` itself, because the value must be known before that file is written. |
 | `session_seconds` | float \| null | Monotonic duration from `started_at_utc` to `finalized_at_utc`. Equals `startup_overhead_seconds + workload_seconds + finalization_overhead_seconds` (within floating-point rounding). |
-| `hardware_wait_seconds` | float \| null | Time finalization spent waiting (up to 2 s) for background hardware capture to finish. A sub-interval of `finalization_overhead_seconds`; do not add it to that value. |
-| `background_hardware_seconds` | float \| null | How long the background hardware, host, and filesystem capture took. It runs concurrently with your code, so it **overlaps** `workload_seconds` and must not be added to it. `0.0` when `[capture.hardware].depth = "off"` (collected synchronously during startup instead). |
+| `hardware_wait_seconds` | float \| null \| absent | Time finalization spent waiting (up to 2 s) for background hardware capture to finish. A sub-interval of `finalization_overhead_seconds`; do not add it to that value. Absent on `pubrun exec` runs, which capture hardware synchronously before spawning the child. |
+| `background_hardware_seconds` | float \| null \| absent | How long the background hardware, host, and filesystem capture took. It runs concurrently with your code, so it **overlaps** `workload_seconds` and must not be added to it. `0.0` when `[capture.hardware].depth = "off"` (collected synchronously during startup instead). Absent on `pubrun exec` runs, which capture hardware synchronously before spawning the child. |
 | `duration_clock` | string \| null | Which clock produced the durations: `"monotonic"` for new manifests, `"wall_clock"` for legacy semantics, `"wall_clock_estimated"` for a crashed-run closeout estimate. `null` when no duration is available (ghost mode). |
 | `elapsed_basis` | string \| null | What `elapsed_seconds` measures: `"workload"` (new manifests), `"session"`, `"wall_clock_legacy"`, or `"crashed_estimate"`. `null` when no duration is available. |
 | `interval_scope` | string \| null | Always `"tracked_interval"`: the durations cover only the interval `pubrun` tracked, never the whole process lifetime. |
@@ -156,9 +158,9 @@ Console capture metadata.
 | Field | Type | Description |
 |---|---|---|
 | `capture_mode` | string | `"off"`, `"basic"`, `"standard"`, or `"deep"`. |
-| `stdout` | object | `{"captured": bool, "path": string \| null, "lines_captured": int \| null}`. |
-| `stderr` | object | `{"captured": bool, "path": string \| null, "lines_captured": int \| null}`. |
-| `combined` | object | `{"captured": bool, "path": string \| null, "lines_captured": int \| null}`. Always `{"captured": false, "path": null, "lines_captured": null}`, because `pubrun` writes only the split logs. |
+| `stdout` | object \| absent | `{"captured": bool, "path": string \| null, "lines_captured": int \| null}`. On `pubrun exec` runs with active console capture (`"basic"`, `"standard"`, or `"deep"`) when log setup succeeds, also includes `encoding` (always `"utf-8"`) and `line_timestamps` (`bool`: `true` for `"standard"` and `"deep"`, `false` for `"basic"`). |
+| `stderr` | object \| absent | `{"captured": bool, "path": string \| null, "lines_captured": int \| null}`. On `pubrun exec` runs with active console capture (`"basic"`, `"standard"`, or `"deep"`) when log setup succeeds, also includes `encoding` (always `"utf-8"`) and `line_timestamps` (`bool`: `true` for `"standard"` and `"deep"`, `false` for `"basic"`). |
+| `combined` | object \| absent | `{"captured": bool, "path": string \| null, "lines_captured": int \| null}`. Always `{"captured": false, "path": null, "lines_captured": null}` when present, because `pubrun` writes only the split logs. |
 | `capture_state` | object | See [Capture State](#capture-state). |
 
 In the startup manifest (written before the run finishes) the `console` section is already
@@ -167,8 +169,11 @@ the run finishes, `capture_state.status` is updated to `"complete"`, `"partial"`
 `"console log write failed during execution"`), `"unavailable"` (with detail
 `"console interceptor was not started"`, when a `ConsoleInterceptor` is stopped without being
 started), or `"failed"` (when the interceptor could not start).
-For `pubrun exec`, if a background process still holds the stdout or stderr pipe after the tee join
-timeout, `pubrun exec` writes `capture_state.status = "partial"` with detail
+For `pubrun exec`, when `capture_mode` is `"off"`, the section contains only `capture_mode` and
+`capture_state: {"status": "suppressed"}` (`stdout`, `stderr`, and `combined` are omitted). When
+`pubrun exec` log setup fails, `capture_state.status` is `"failed"` and `stdout` and `stderr` omit
+`encoding` and `line_timestamps`. If a background process still holds the stdout or stderr pipe
+after the tee join timeout, `pubrun exec` writes `capture_state.status = "partial"` with detail
 `"console capture stopped before a background process closed stdout or stderr"`, and the logs end
 where capture stopped. If both a log write failure and a lingering pipe occur, the two detail
 messages are joined with `"; "`. It is never emitted as an empty object, so a consumer reading a run
@@ -354,7 +359,7 @@ OS signals received during execution and the process exit code. This section is 
 |---|---|---|
 | `signals_received` | list[object] | Signals received during execution, capped at 1,000 entries per run. Each entry has `signal` (int), `signal_name` (string), and `timestamp_utc` (float). |
 | `signals_truncated` | int \| absent | Number of additional signals omitted after the 1,000-entry cap was reached. Present only when greater than `0`; `capture_state` also becomes `partial` when not already `failed` or unavailable. |
-| `exit_code` | int \| null | Process exit code at finalization. Records codes from `sys.exit()`, `exit()`, `quit()`, and unhandled exceptions (`1`). At interpreter-exit finalization, records `0` only when the main module finished normally, records `raise SystemExit(N)` in the main module on Python 3.12 and later, and leaves `exit_code` as `null` otherwise. |
+| `exit_code` | int \| null | Process exit code at finalization. Records codes from `sys.exit()`, `exit()`, `quit()`, and unhandled exceptions (`1`). At interpreter-exit finalization, records `0` only when the main module finished normally, records `raise SystemExit(N)` in the main module on Python 3.12 and later, and leaves `exit_code` as `null` otherwise. On `pubrun exec` runs, records the wrapped command's exit code, or `128 + N` when terminated by POSIX signal `N` (for example `143` for `SIGTERM`, signal 15). |
 | `exit_exception` | string \| null | String representation of the exit-causing exception (e.g., `"SystemExit(42)"`), or null. |
 | `capture_state` | object | See [Capture State](#capture-state). |
 
@@ -406,6 +411,8 @@ Physical hardware details.
 | `model` | string | CPU model string (e.g., `"Intel(R) Core(TM) i7-12700H"`). |
 | `logical_cores` | int | Number of logical CPU cores. |
 | `architecture` | string | CPU architecture (e.g., `"x86_64"`, `"aarch64"`). |
+
+`schemas/manifest.schema.json` (`$defs.cpu_record`) also defines `physical_cores`, `clock_speed_mhz`, and `floating_point_precision` as schema-reserved optional fields (not populated by current runtime capture).
 
 ### `hardware.gpus[]`
 
@@ -477,7 +484,7 @@ Runtime resource utilization, sampled by a background thread.
 | `system_memory` | object \| absent | System-wide memory (Linux), present when `[capture.resources].system_metrics = true`. `{"start": {...}, "last": {...}, "min_available": {...}}`, each with `total_bytes`/`available_bytes`/`free_bytes`/`cached_bytes`. |
 | `load_average` | object \| absent | `{"start": {...}, "last": {...}, "max_1min": float}`, each of start/last being `{"1min","5min","15min"}`. |
 | `system_iowait_pct` | object \| absent | `{"last": float, "max": float}`. **NODE-WIDE, indicative only** - `/proc/stat` iowait is a system-wide counter, not run-scoped, and is unreliable on shared/multi-core nodes. A hint that the *node* was I/O-bound, not a per-run measurement. |
-| `io_counters` | object \| absent | Per-**process** cumulative I/O byte counters from Linux `/proc/self/io`, present when `system_metrics` is on. `{"start": {...}, "last": {...}, "delta": {...}}` with `rchar`/`wchar` (bytes through read()/write(), incl. cache) and `read_bytes`/`write_bytes` (bytes to/from storage). The `delta` is this run's I/O volume. Linux-only; omitted elsewhere. |
+| `io_counters` | object \| absent | Per-**process** cumulative input/output (I/O) counters from Linux `/proc/<pid>/io` (`/proc/self/io` for in-process runs), present when `system_metrics` is on. `{"start": {...}, "last": {...}, "delta": {...}}`: `start` and `last` include `rchar`/`wchar` (bytes through `read()`/`write()`, including cache), `read_bytes`/`write_bytes` (bytes to/from storage), and `syscr`/`syscw` (read and write system-call counts), whereas `delta` contains only the four byte counters `rchar`, `wchar`, `read_bytes`, and `write_bytes` (this run's I/O volume). Linux-only; omitted elsewhere. |
 | `capture_state` | object | See [Capture State](#capture-state). |
 
 The `system_memory`/`load_average`/`system_iowait_pct` sections are omitted on platforms
@@ -582,8 +589,8 @@ Run-level capture metadata.
 
 | Field | Type | Description |
 |---|---|---|
-| `output_base_dir` | string | The base output directory (e.g., `"./runs"`). |
-| `run_dir` | string | Full path to this run's directory. |
+| `output_base_dir` | string | Base output directory, following the configured `output_dir`: relative when `output_dir` is relative (for example `"out"` under `PUBRUN_OUTPUT_DIR=./out`), or absolute when `output_dir` is absolute or defaulted to `<cwd>/runs`. |
+| `run_dir` | string | Path to this run's directory, as configured: relative when `output_dir` is relative (for example `out/pubrun-...` under `PUBRUN_OUTPUT_DIR=./out`), or absolute when `output_dir` is absolute or defaulted. |
 | `event_stream_enabled` | bool | Whether `events.jsonl` was active. |
 | `console_capture_mode` | string | The configured `[console].capture_mode` (default `"off"`), normalized to lower case, read before import-mode forcing (`full`, `noconsole`) and the Jupyter and non-TTY guards. An unrecognized configured value (or a non-table `[console]` section) is recorded as `"off"`. The mode actually used is `console.capture_mode`. |
 | `subprocesses_enabled` | bool | Whether the subprocess spy was installed for this run. Lets tooling distinguish "subprocess tracking was OFF" from "on but no subprocesses ran" (an empty `subprocesses` list is otherwise ambiguous). |
@@ -594,7 +601,7 @@ Run-level capture metadata.
 
 ## `pubrun_imports`
 
-Import-mode provenance metadata. Records how pubrun was imported, which mode was selected, and whether any conflicts occurred.
+Import-mode provenance metadata. Records how pubrun was imported, which mode was selected, and whether any conflicts occurred. Absent on `pubrun exec` manifests, because no Python import selects a mode in the wrapper process.
 
 | Field | Type | Description |
 |---|---|---|
@@ -630,6 +637,8 @@ Run outcome.
 | Field | Type | Description |
 |---|---|---|
 | `outcome` | string | Values written by `pubrun`: `"running"` (startup and in-progress manifests), `"completed"`, `"failed"`, `"interrupted"`, `"crashed"`, and `"ghost"`. Plain `pubrun status` and `pubrun show` write `"crashed"` into a run directory when they close out a confirmed dead local lock file, unless a `reconciliation.json` sidecar (or symlink) is already present. Once a run directory carries `reconciliation.json`, `pubrun status` never overwrites `manifest.json`. `"partial"` and `"unknown"` are in the schema enum, though `pubrun` does not write them directly; readers display `"unknown"` when the field is missing. See [`pubrun.stop()`](api.md#pubrunstop) for the outcome classification rules. |
+| `exit_code` | int \| null \| absent | Present on `pubrun exec` runs: `null` in the startup manifest before the wrapped command exits, then the wrapped command's exit code once finalized (including `128 + N` when terminated by signal `N`). Absent on in-process Python runs. |
+| `signal` | int \| null \| absent | Present on `pubrun exec` runs: the positive Portable Operating System Interface (POSIX) signal number that terminated the wrapped command, else `null`. Absent on in-process Python runs. |
 | `capture_state` | object | See [Capture State](#capture-state). |
 
 > [!NOTE]
@@ -691,7 +700,8 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 
 | Field | Type | Description |
 |---|---|---|
-| `pid` | int | Process ID of the running script. |
+| `pid` | int | Process Identifier (PID) of the running script on in-process Python runs, or of the wrapped child process on `pubrun exec` runs. |
+| `wrapper_pid` | int | Present on `pubrun exec` runs only: PID of the `pubrun exec` wrapper process, while `pid` holds the wrapped child's PID. |
 | `started_at_utc` | float | POSIX epoch timestamp of when the run started. Used with PID to detect PID recycling. |
 | `script` | string | Script name (stem of `sys.argv[0]`). |
 | `run_id` | string | 8-character hex run ID. |
@@ -700,10 +710,15 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
 | `cwd` | string | Working directory of the process. |
 | `argv` | list[string] | Command-line arguments (excluding `sys.argv[0]`). Sensitive values are redacted. |
 | `sys_argv` | list[string] | Full `sys.argv` list (including `sys.argv[0]`). Sensitive values are redacted. Used when reconstructing invocation commands from a lock file (for example during crashed-run closeout or `pubrun rerun`). |
-| `import_mode` | string \| null | The active import mode (`"auto"`, `"noauto"`, `"nopatch"`, `"noconsole"`, `"minimal"`, or `"full"`). |
-| `import_selected_by` | string \| null | Who selected the mode (e.g., `"pubrun"`, `"pubrun.noauto"`). |
+| `import_mode` | string \| null | The active import mode (`"auto"`, `"noauto"`, `"nopatch"`, `"noconsole"`, `"minimal"`, or `"full"`). Omitted on `pubrun exec` runs. |
+| `import_selected_by` | string \| null | Who selected the mode (e.g., `"pubrun"`, `"pubrun.noauto"`). Omitted on `pubrun exec` runs. |
+| `exec_wrapper` | bool | `true` on `pubrun exec` runs; absent on in-process Python runs. |
+| `module_name` | string | Optional resolved Python module or package name when executed via `python -m <module>`; omitted otherwise. |
+| `inline_code` | string | Optional whitespace-collapsed, bounded (up to 200 characters), and redacted preview of inline code passed via `python -c`; omitted otherwise. |
 | `scheduler` | object | Optional compact scheduler subset (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, omitting absent keys) captured from `os.environ` before writing `.pubrun.lock` so live and crashed scheduler tasks group in `pubrun status`. Omitted outside a detected scheduler allocation. |
 | `group_id` | string | Optional user-supplied run group identifier (`PUBRUN_GROUP` / `pubrun.start(group=...)`), preserved on crash closeout. Omitted when unset. |
+| `run_label` | string | Optional user-supplied human-readable label for the run, omitted when unset; in-process Python runs only. |
+| `parent_run_id` | string | Optional parent run identifier when explicitly recorded under an active `PUBRUN_PARENT_RUN_ID`, omitted when unset; written by both in-process Python and `pubrun exec` runs. |
 | `boot_id` | string | Optional Linux-only kernel boot Universally Unique Identifier (UUID) read from `/proc/sys/kernel/random/boot_id` with zero subprocesses. Stored solely in ephemeral `.pubrun.lock` (never written into `manifest.json` or `reconciliation.json`) so local reconciliation can detect host reboots before checking Process Identifier (PID) liveness. |
 | `cgroup_version` | int | Optional Linux-only control group (cgroup) hierarchy version (`1` or `2`) read from `/proc/self/cgroup` with zero subprocesses. Stored solely in ephemeral `.pubrun.lock` (never in `manifest.json`). |
 | `cgroup_path` | string | Optional Linux-only relative cgroup path validated against traversal. Stored solely in ephemeral `.pubrun.lock` (never written into `manifest.json` or `reconciliation.json`). |
