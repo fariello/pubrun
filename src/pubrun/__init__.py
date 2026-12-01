@@ -532,8 +532,68 @@ from pubrun._bootstrap import (  # noqa: E402
 
 if _is_spec_probe():
     # Spec probe targeting pubrun: skip eager core loading, boot sequence, and
-    # atexit registration. Follow-up attribute access resolves lazily via PEP 562.
-    pass
+    # atexit registration, and install a one-shot __spec__ hook so the first
+    # later `import pubrun` runs the normal boot sequence.
+    def _install_deferred_boot_hook() -> None:
+        import types as _types
+        from pubrun._bootstrap import is_mode_selected as _is_mode_selected
+
+        class _DeferredBootModule(_types.ModuleType):
+            def __getattribute__(self, name: str) -> _Any:
+                if name == "__spec__":
+                    if _is_mode_selected():
+                        with _core_export_lock:
+                            if (
+                                object.__getattribute__(self, "__class__")
+                                is _DeferredBootModule
+                            ):
+                                object.__setattr__(
+                                    self, "__class__", _types.ModuleType
+                                )
+                        return _types.ModuleType.__getattribute__(self, name)
+                    is_root_import = False
+                    try:
+                        import dis as _dis
+
+                        caller = sys._getframe(1)
+                        lasti = caller.f_lasti
+                        for instr in _dis.get_instructions(caller.f_code):
+                            if instr.offset == lasti:
+                                is_root_import = (
+                                    instr.opname == "IMPORT_NAME"
+                                    and instr.argval == "pubrun"
+                                )
+                                break
+                    except Exception:
+                        is_root_import = False
+                    if is_root_import:
+                        should_boot = False
+                        with _core_export_lock:
+                            if (
+                                object.__getattribute__(self, "__class__")
+                                is _DeferredBootModule
+                            ):
+                                object.__setattr__(
+                                    self, "__class__", _types.ModuleType
+                                )
+                                should_boot = not _is_mode_selected()
+                        if should_boot:
+                            try:
+                                from pubrun.core import (
+                                    _execute_boot_sequence as _boot,
+                                )
+
+                                _boot()
+                            except Exception:
+                                pass
+                return _types.ModuleType.__getattribute__(self, name)
+
+        mod = sys.modules.get(__name__)
+        if mod is not None:
+            object.__setattr__(mod, "__class__", _DeferredBootModule)
+
+    _install_deferred_boot_hook()
+    del _install_deferred_boot_hook
 elif not _is_mode_import():
     # Root import: load core and execute boot sequence (auto-start if configured)
     from pubrun.core import (  # noqa: F401, E402

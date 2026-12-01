@@ -1846,6 +1846,89 @@ print(json.dumps({{"active": active}}))
         data = json.loads(result.stdout.strip().splitlines()[-1])
         assert data["active"] is True
 
+    def test_followup_root_import_auto_starts_after_find_spec_tracker(self, tmp_path):
+        script = """
+import importlib.util
+
+spec = importlib.util.find_spec("pubrun.tracker")
+assert spec is not None
+
+import pubrun
+print(pubrun.get_current_run() is not None)
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        assert result.stdout.strip().splitlines()[-1] == "True"
+        manifests = sorted((tmp_path / "runs").glob("*/manifest.json"))
+        assert len(manifests) == 1
+        manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+        assert manifest["status"]["outcome"] == "completed"
+
+    def test_followup_root_import_auto_starts_after_relative_find_spec(self, tmp_path):
+        script = """
+import importlib.util
+
+spec = importlib.util.find_spec(".tracker", package="pubrun")
+assert spec is not None
+
+import pubrun
+print(pubrun.get_current_run() is not None)
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        assert result.stdout.strip().splitlines()[-1] == "True"
+        manifests = sorted((tmp_path / "runs").glob("*/manifest.json"))
+        assert len(manifests) == 1
+        manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+        assert manifest["status"]["outcome"] == "completed"
+
+    def test_followup_noauto_import_after_find_spec_has_no_active_run_or_conflicts(
+        self, tmp_path
+    ):
+        script = """
+import importlib.util, json
+
+spec = importlib.util.find_spec("pubrun.tracker")
+assert spec is not None
+
+import pubrun.noauto as pubrun
+from pubrun._bootstrap import get_import_metadata
+
+meta = get_import_metadata()
+print(json.dumps({
+    "active": pubrun.get_current_run() is not None,
+    "selected_mode": meta["selected_mode"],
+    "conflicts_detected": meta["conflicts_detected"],
+}))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=str(tmp_path),
+            env=self._clean_env(),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["active"] is False
+        assert data["selected_mode"] == "noauto"
+        assert data["conflicts_detected"] == 0
+
     @pytest.mark.parametrize(
         "cov_target",
         ["pubrun.config", "pubrun.tracker", "pubrun.capture.subprocesses"],

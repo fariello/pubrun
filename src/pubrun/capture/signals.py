@@ -242,6 +242,14 @@ class SignalExitCapture:
         self._previous_sys_exit: Optional[Callable] = None
         self._installed_sys_exit: Optional[Callable] = None
         self._prev_sys_exit_owner_ref: Optional[Any] = None
+        self._previous_builtin_exits: Dict[str, Any] = {}
+        self._installed_builtin_exits: Dict[str, Callable] = {}
+        self._prev_builtin_exit_owner_refs: Dict[str, Any] = {}
+        self._main_frame: Optional[Any] = None
+        self._has_system_exit_arg: bool = False
+        self._last_system_exit_arg: Any = None
+        self._mon_tool_id: Optional[int] = None
+        self._mon_code_obj: Optional[Any] = None
 
     # ------------------------------------------------------------------
     # Public interface
@@ -262,6 +270,8 @@ class SignalExitCapture:
             self._install_signal_handlers()
             self._install_excepthook()
             self._install_sys_exit()
+            self._install_builtin_exits()
+            self._install_main_frame_monitoring()
         except Exception as e:
             from pubrun.capture.redaction import format_safe_error_detail
             self._active = False
@@ -277,6 +287,14 @@ class SignalExitCapture:
                 pass
             try:
                 self._restore_sys_exit()
+            except Exception:
+                pass
+            try:
+                self._restore_builtin_exits()
+            except Exception:
+                pass
+            try:
+                self._cleanup_main_frame_monitoring()
             except Exception:
                 pass
             raise
@@ -305,6 +323,14 @@ class SignalExitCapture:
             pass
         try:
             self._restore_sys_exit()
+        except Exception:
+            pass
+        try:
+            self._restore_builtin_exits()
+        except Exception:
+            pass
+        try:
+            self._cleanup_main_frame_monitoring()
         except Exception:
             pass
 
@@ -648,6 +674,196 @@ class SignalExitCapture:
         self._installed_sys_exit = None
         self._prev_sys_exit_owner_ref = None
 
+    # ------------------------------------------------------------------
+    # builtins.exit / builtins.quit wrappers (site.Quitter raises directly)
+    # ------------------------------------------------------------------
+
+    def _install_builtin_exits(self) -> None:
+        """Wrap ``builtins.exit`` and ``builtins.quit`` when defined.
+
+        ``site.Quitter.__call__`` raises ``SystemExit`` directly without going
+        through ``sys.exit``, so wrapping both builtins captures ``exit(N)``
+        and ``quit(N)`` with the same owner-slot lifecycle as ``sys.exit``.
+        Skipped when a name is absent (for example under ``python -S``).
+        """
+        import builtins
+
+        for attr_name, kind in (("exit", "builtin_exit"), ("quit", "builtin_quit")):
+            if not hasattr(builtins, attr_name):
+                continue
+            prev = getattr(builtins, attr_name)
+            if not callable(prev):
+                continue
+            if (
+                getattr(prev, "_pubrun_shim_kind", None) == kind
+                and isinstance(getattr(prev, "_pubrun_owner_slot", None), list)
+            ):
+                owner_slot = getattr(prev, "_pubrun_owner_slot")
+                prev_owner_ref = owner_slot[0]
+                owner_slot[0] = weakref.ref(self)
+                self._previous_builtin_exits[attr_name] = getattr(
+                    prev, "_pubrun_prev", None
+                )
+                self._installed_builtin_exits[attr_name] = prev
+                self._prev_builtin_exit_owner_refs[attr_name] = prev_owner_ref
+                continue
+
+            self._previous_builtin_exits[attr_name] = prev
+            self._installed_builtin_exits.pop(attr_name, None)
+            self._prev_builtin_exit_owner_refs.pop(attr_name, None)
+            owner_slot = [weakref.ref(self)]
+            shim = _build_builtin_exit_shim(prev, owner_slot, kind)
+            setattr(builtins, attr_name, shim)
+            self._installed_builtin_exits[attr_name] = shim
+
+    def _restore_builtin_exits(self) -> None:
+        """Clear weakref slots and restore ``builtins.exit``/``quit`` if still ours."""
+        import builtins
+
+        for attr_name, installed in list(self._installed_builtin_exits.items()):
+            previous = self._previous_builtin_exits.get(attr_name)
+            prev_owner_ref = self._prev_builtin_exit_owner_refs.get(attr_name)
+            keep_installed = False
+            owner_slot = getattr(installed, "_pubrun_owner_slot", None)
+            if isinstance(owner_slot, list) and owner_slot:
+                cur_ref = owner_slot[0]
+                cur_owner = cur_ref() if cur_ref is not None else None
+                if cur_owner is self:
+                    prev_owner = (
+                        prev_owner_ref() if prev_owner_ref is not None else None
+                    )
+                    if prev_owner is not None and prev_owner._active:
+                        owner_slot[0] = prev_owner_ref
+                        keep_installed = True
+                    else:
+                        owner_slot[0] = None
+                elif cur_owner is not None and cur_owner._active:
+                    keep_installed = True
+            if (
+                not keep_installed
+                and previous is not None
+                and getattr(builtins, attr_name, None) is installed
+            ):
+                setattr(builtins, attr_name, previous)
+        self._previous_builtin_exits.clear()
+        self._installed_builtin_exits.clear()
+        self._prev_builtin_exit_owner_refs.clear()
+
+    # ------------------------------------------------------------------
+    # Main-module frame tracking and Python 3.12+ sys.monitoring CALL hook
+    # ------------------------------------------------------------------
+
+    def _install_main_frame_monitoring(self) -> None:
+        """Locate the ``__main__`` module frame and monitor ``SystemExit`` on 3.12+."""
+        self._main_frame = None
+        self._has_system_exit_arg = False
+        self._last_system_exit_arg = None
+        self._main_frame = _find_main_module_frame()
+        if self._main_frame is None:
+            return
+        if sys.version_info >= (3, 12):
+            mon = sys.monitoring
+            reserved = {
+                getattr(mon, attr, None)
+                for attr in (
+                    "DEBUGGER_ID",
+                    "COVERAGE_ID",
+                    "PROFILER_ID",
+                    "OPTIMIZER_ID",
+                )
+            }
+            claimed_id: Optional[int] = None
+            for candidate in range(6):
+                if candidate in reserved:
+                    continue
+                try:
+                    if mon.get_tool(candidate) is not None:
+                        continue
+                    mon.use_tool_id(candidate, "pubrun")
+                    claimed_id = candidate
+                    break
+                except ValueError:
+                    continue
+            if claimed_id is not None:
+                code_obj = self._main_frame.f_code
+                self._mon_tool_id = claimed_id
+                self._mon_code_obj = code_obj
+                callback = _build_monitoring_call_callback(
+                    weakref.ref(self),
+                    mon.MISSING,
+                    mon.DISABLE,
+                )
+                try:
+                    mon.register_callback(claimed_id, mon.events.CALL, callback)
+                    mon.set_local_events(claimed_id, code_obj, mon.events.CALL)
+                except Exception:
+                    self._release_monitoring_tool()
+
+    def _release_monitoring_tool(self) -> None:
+        """Clear local CALL events, unregister callback, and free claimed tool id."""
+        tid = self._mon_tool_id
+        code_obj = self._mon_code_obj
+        self._mon_tool_id = None
+        self._mon_code_obj = None
+        if tid is not None and sys.version_info >= (3, 12):
+            mon = sys.monitoring
+            if code_obj is not None:
+                try:
+                    mon.set_local_events(tid, code_obj, 0)
+                except Exception:
+                    pass
+            try:
+                mon.register_callback(tid, mon.events.CALL, None)
+            except Exception:
+                pass
+            try:
+                mon.free_tool_id(tid)
+            except Exception:
+                pass
+
+    def _cleanup_main_frame_monitoring(self) -> None:
+        """Release monitoring resources and drop references to the main frame and exit arg."""
+        self._release_monitoring_tool()
+        self._main_frame = None
+        self._has_system_exit_arg = False
+        self._last_system_exit_arg = None
+
+    def main_frame_exit_evidence(self) -> Tuple[str, Optional[int]]:
+        """Inspect the saved ``__main__`` frame's stop instruction at implicit finalization.
+
+        Returns ``("returned", None)`` when the main module finished on a return
+        opcode (``RETURN_VALUE`` or ``RETURN_CONST``), ``("raised", code)`` when
+        it stopped on ``RAISE_VARARGS`` and a ``SystemExit(...)`` call was
+        recorded in the main module (Python 3.12+), and ``("unknown", None)``
+        otherwise.
+        """
+        frame = self._main_frame
+        if frame is None:
+            return ("unknown", None)
+        try:
+            import dis
+
+            lasti = frame.f_lasti
+            opname: Optional[str] = None
+            for instr in dis.get_instructions(frame.f_code):
+                if instr.offset == lasti:
+                    opname = instr.opname
+                    break
+        except Exception:
+            return ("unknown", None)
+
+        if opname in ("RETURN_VALUE", "RETURN_CONST"):
+            return ("returned", None)
+        if opname == "RAISE_VARARGS" and self._has_system_exit_arg:
+            try:
+                code, _ = _exit_details(
+                    SystemExit(self._last_system_exit_arg), self._config
+                )
+                return ("raised", code)
+            except Exception:
+                return ("unknown", None)
+        return ("unknown", None)
+
 
 # --------------------------------------------------------------------------
 # Weakref-backed shim builders (never close over SignalExitCapture or config)
@@ -815,6 +1031,123 @@ def _build_sys_exit_shim(
     setattr(_sys_exit, "_pubrun_owner_slot", owner_slot)
     setattr(_sys_exit, "_pubrun_prev", prev_exit)
     return _sys_exit
+
+
+class _BuiltinExitShim:
+    """Callable shim for ``builtins.exit`` and ``builtins.quit``.
+
+    Implemented as a class so ``repr(exit)`` and ``str(exit)`` forward to the
+    underlying ``site.Quitter`` object (Python looks up special methods on the
+    type rather than the instance dictionary).
+    """
+
+    def __init__(
+        self,
+        prev: Callable,
+        owner_slot: List[Optional[Any]],
+        kind: str,
+    ) -> None:
+        self._pubrun_shim_kind = kind
+        self._pubrun_owner_slot = owner_slot
+        self._pubrun_prev = prev
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        valid = False
+        status: Any = None
+        if not kwargs and len(args) <= 1:
+            valid = True
+            status = args[0] if args else None
+        elif not args and len(kwargs) == 1 and "code" in kwargs:
+            valid = True
+            status = kwargs["code"]
+
+        if valid:
+            owner_ref = self._pubrun_owner_slot[0]
+            owner = owner_ref() if owner_ref is not None else None
+            if (
+                owner is not None
+                and owner._active
+                and threading.current_thread() is threading.main_thread()
+            ):
+                try:
+                    code, exit_exc_str = _exit_details(
+                        SystemExit(status), owner._config
+                    )
+                    owner._set_exit(
+                        code, exit_exc_str, "SystemExit", from_sys_exit=True
+                    )
+                except Exception:
+                    pass  # Recording must never change how the process exits.
+            owner = None
+        return self._pubrun_prev(*args, **kwargs)
+
+    def __repr__(self) -> str:
+        return repr(self._pubrun_prev)
+
+    def __str__(self) -> str:
+        return str(self._pubrun_prev)
+
+
+def _build_builtin_exit_shim(
+    prev: Callable,
+    owner_slot: List[Optional[Any]],
+    kind: str,
+) -> Callable:
+    """Build a ``builtins.exit``/``quit`` shim holding only a weakref slot."""
+    return _BuiltinExitShim(prev, owner_slot, kind)
+
+
+def _find_main_module_frame() -> Optional[Any]:
+    """Return the active ``__main__`` top-level module frame on the main thread, or ``None``."""
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    main_mod = sys.modules.get("__main__")
+    if main_mod is None:
+        return None
+    main_globals = getattr(main_mod, "__dict__", None)
+    if main_globals is None:
+        return None
+    try:
+        frame: Optional[Any] = sys._getframe(1)
+    except (AttributeError, ValueError):
+        return None
+    while frame is not None:
+        if frame.f_globals is main_globals and frame.f_code.co_name == "<module>":
+            return frame
+        frame = frame.f_back
+    return None
+
+
+def _build_monitoring_call_callback(
+    owner_ref: Any,
+    missing_sentinel: Any,
+    disable_sentinel: Any,
+) -> Callable:
+    """Build a ``sys.monitoring`` ``CALL`` callback holding only a weakref to its owner."""
+
+    def _on_call(
+        code: Any,
+        instruction_offset: int,
+        callable_obj: Any,
+        arg0: Any,
+    ) -> Any:
+        try:
+            owner = owner_ref()
+            if owner is None or not owner._active:
+                return disable_sentinel
+            if threading.current_thread() is not threading.main_thread():
+                return None
+            if isinstance(callable_obj, type) and issubclass(callable_obj, SystemExit):
+                owner._last_system_exit_arg = (
+                    None if arg0 is missing_sentinel else arg0
+                )
+                owner._has_system_exit_arg = True
+                return None
+            return disable_sentinel
+        except Exception:
+            return None
+
+    return _on_call
 
 
 # --------------------------------------------------------------------------

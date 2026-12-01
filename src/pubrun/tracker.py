@@ -2377,7 +2377,26 @@ class Run:
                         else:
                             self.signal_capture.record_exit_code(1)
                     elif self._outcome == "completed":
-                        self.signal_capture.record_exit_code(0)
+                        if getattr(self, "_stop_anchor", None) is not None:
+                            self.signal_capture.record_exit_code(0)
+                        else:
+                            existing_code = self.signal_capture.get_records().get(
+                                "exit_code"
+                            )
+                            if existing_code is None:
+                                evidence, ev_code = (
+                                    self.signal_capture.main_frame_exit_evidence()
+                                    if hasattr(
+                                        self.signal_capture, "main_frame_exit_evidence"
+                                    )
+                                    else ("unknown", None)
+                                )
+                                if evidence == "returned":
+                                    self.signal_capture.record_exit_code(0)
+                                elif evidence == "raised" and ev_code is not None:
+                                    self.signal_capture.record_exit_code(ev_code)
+                                    if ev_code != 0 and self._outcome == "completed":
+                                        self._outcome = "failed"
                     elif self._outcome == "failed":
                         # Unhandled exception -- exit code will be 1
                         self.signal_capture.record_exit_code(1)

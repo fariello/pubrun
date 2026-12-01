@@ -139,6 +139,190 @@ class TestExitOutcomeRecording:
         assert m["status"]["outcome"] == "completed"
         assert m["signals"]["exit_code"] == 0
 
+    def test_builtin_exit_nonzero_records_failed_and_code(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            exit(4)
+        """)
+        assert res.returncode == 4
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "failed"
+        assert m["signals"]["exit_code"] == 4
+
+    def test_builtin_exit_keyword_code_records_failed_and_code(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            exit(code=4)
+        """)
+        assert res.returncode == 4
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "failed"
+        assert m["signals"]["exit_code"] == 4
+
+    def test_builtin_quit_nonzero_records_failed_and_code(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            quit(6)
+        """)
+        assert res.returncode == 6
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "failed"
+        assert m["signals"]["exit_code"] == 6
+
+    def test_builtin_exit_no_arg_records_completed_and_zero(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            exit()
+        """)
+        assert res.returncode == 0
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "completed"
+        assert m["signals"]["exit_code"] == 0
+
+    def test_builtin_exit_after_two_stopped_runs_exits_and_preserves_repr(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import builtins
+            import pubrun.noauto as pubrun
+
+            for i in range(2):
+                run = pubrun.start(capture={"hardware": {"depth": "off"}})
+                pubrun.stop()
+
+            print(repr(builtins.exit), flush=True)
+            exit(3)
+        """)
+        assert res.returncode == 3
+        assert "exit" in res.stdout.lower()
+        manifests = sorted((tmp_path / "runs").glob("*/manifest.json"))
+        assert len(manifests) == 2
+        for mf in manifests:
+            m = json.loads(mf.read_text(encoding="utf-8"))
+            assert m["status"]["outcome"] == "completed"
+            assert m["signals"]["exit_code"] == 0
+
+    def test_raise_system_exit_nonzero_in_main_module(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            raise SystemExit(3)
+        """)
+        assert res.returncode == 3
+        m = _only_manifest(tmp_path / "runs")
+        if sys.version_info >= (3, 12):
+            assert m["signals"]["exit_code"] == 3
+            assert m["status"]["outcome"] == "failed"
+        else:
+            assert m["signals"]["exit_code"] is None
+
+    def test_raise_system_exit_main_idiom(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+
+            def main():
+                return 2
+
+            raise SystemExit(main())
+        """)
+        assert res.returncode == 2
+        m = _only_manifest(tmp_path / "runs")
+        if sys.version_info >= (3, 12):
+            assert m["signals"]["exit_code"] == 2
+            assert m["status"]["outcome"] == "failed"
+        else:
+            assert m["signals"]["exit_code"] is None
+
+    def test_raise_system_exit_zero_in_main_module(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            raise SystemExit(0)
+        """)
+        assert res.returncode == 0
+        m = _only_manifest(tmp_path / "runs")
+        assert m["status"]["outcome"] == "completed"
+        if sys.version_info >= (3, 12):
+            assert m["signals"]["exit_code"] == 0
+        else:
+            assert m["signals"]["exit_code"] is None
+
+    def test_caught_raise_system_exit_then_normal_end_records_zero(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+            try:
+                raise SystemExit(5)
+            except SystemExit:
+                pass
+            x = 1 + 1
+        """)
+        assert res.returncode == 0
+        m = _only_manifest(tmp_path / "runs")
+        assert m["signals"]["exit_code"] == 0
+        assert m["status"]["outcome"] == "completed"
+
+    def test_caught_raise_system_exit_then_sys_exit_zero_records_zero(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import sys, pubrun
+            try:
+                raise SystemExit(5)
+            except SystemExit:
+                pass
+            sys.exit(0)
+        """)
+        assert res.returncode == 0
+        m = _only_manifest(tmp_path / "runs")
+        assert m["signals"]["exit_code"] == 0
+        assert m["status"]["outcome"] == "completed"
+
+    def test_caught_raise_system_exit_then_deep_raise_records_none(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+
+            def deep():
+                raise SystemExit(7)
+
+            try:
+                raise SystemExit(5)
+            except SystemExit:
+                pass
+            deep()
+        """)
+        assert res.returncode == 7
+        m = _only_manifest(tmp_path / "runs")
+        assert m["signals"]["exit_code"] is None
+
+    def test_deep_helper_raise_system_exit_records_none(self, tmp_path):
+        res = _run_script(tmp_path, """
+            import pubrun
+
+            def deep():
+                raise SystemExit(7)
+
+            deep()
+        """)
+        assert res.returncode == 7
+        m = _only_manifest(tmp_path / "runs")
+        assert m["signals"]["exit_code"] is None
+
+    def test_python_m_module_normal_end_records_zero(self, tmp_path):
+        mod_file = tmp_path / "child_mod.py"
+        mod_file.write_text(
+            textwrap.dedent("""
+                import pubrun
+                x = 1 + 1
+            """),
+            encoding="utf-8",
+        )
+        res = subprocess.run(
+            [PYTHON, "-m", "child_mod"],
+            cwd=str(tmp_path),
+            env=_child_env(tmp_path),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert res.returncode == 0, f"stderr: {res.stderr}"
+        m = _only_manifest(tmp_path / "runs")
+        assert m["signals"]["exit_code"] == 0
+        assert m["status"]["outcome"] == "completed"
+
 
 class TestSysExitWrapperContract:
     def test_install_wraps_and_uninstall_restores_sys_exit(self):
