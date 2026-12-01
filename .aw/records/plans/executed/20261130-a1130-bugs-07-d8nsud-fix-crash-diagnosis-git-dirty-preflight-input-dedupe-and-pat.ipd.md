@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/capture/git.py, src/pubrun/report/reproducibility.py, src/pubrun/analysis/diff.py, docs/manifest.md, docs/configuration.md, tests/test_crash_diag.py, tests/test_config_capture_modes.py, tests/test_reproducibility_preflight.py, tests/test_diff_regression.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,12 +16,12 @@
 - Highest E allocated: 05
 - Author: OpenCode Claude Opus 5.5
 - Id: d8nsud
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: d8nsud verified (set a1130-bugs, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 to-review (aw set): status set to to-review
