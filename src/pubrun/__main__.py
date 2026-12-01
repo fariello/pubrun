@@ -5286,7 +5286,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         argv: Full argument vector including the program name (defaults to ``sys.argv``).
     """
     try:
-        _main_impl(argv)
+        try:
+            _main_impl(argv)
+        finally:
+            if sys.stdout is not None and not getattr(sys.stdout, "closed", False):
+                sys.stdout.flush()
     except OSError as exc:
         from pubrun.report.json_output import (
             _is_broken_pipe_error,
@@ -5330,7 +5334,12 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
 
             # UX-01 / UX-12: Rewrite "invalid choice" errors to show only primary
             # commands in alphabetical order and suggest close matches.
-            if "invalid choice" in message and _PRIMARY_COMMANDS:
+            if (
+                self.prog == prog_name
+                and message.startswith("argument <command>:")
+                and "invalid choice" in message
+                and _PRIMARY_COMMANDS
+            ):
                 import difflib
 
                 bad = re.search(r"'([^']+)'", message)
@@ -6179,6 +6188,18 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         _sec = getattr(args, "section", None)
         _extra = getattr(args, "config_extra", None)  # optional run id after `show run config`
         _out_dir = getattr(args, "dir", None)
+        if _extra is not None and not (_rd == "run" and _sec == "config"):
+            from pubrun.report.diagnostics import SHOW_SECTIONS
+
+            _first_sec = _rd if _rd in SHOW_SECTIONS else (_sec if _sec in SHOW_SECTIONS else None)
+            if _extra in SHOW_SECTIONS and _first_sec is not None:
+                _print_error(
+                    f"Multiple sections specified: '{_first_sec}' and '{_extra}'. "
+                    f"Pass at most one section ({', '.join(SHOW_SECTIONS)})."
+                )
+            else:
+                _print_error(f"Unexpected extra argument '{_extra}'.")
+            sys.exit(2)
         if _rd == "config":
             if _sec is None:
                 _run_show_config(

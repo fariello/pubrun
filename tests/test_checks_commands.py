@@ -1296,3 +1296,59 @@ class TestInspectReproducibilityAndPreflightCLI:
         monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: sub))
         findings = checks._config_file_findings()
         assert any(f["code"] == "config_invalid" and str(proj / ".pubrun.toml") in f["message"] for f in findings)
+
+    def test_self_check_ignores_home_dotconfig_when_no_local_config_found(self, tmp_path, monkeypatch):
+        home = tmp_path / "home"
+        xdg = tmp_path / "xdg"
+        (home / ".config" / "pubrun").mkdir(parents=True)
+        xdg.mkdir(parents=True)
+        (home / ".config" / "pubrun" / "config.toml").write_text("bad = [\n", encoding="utf-8")
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+        monkeypatch.setenv("APPDATA", str(xdg))
+        monkeypatch.chdir(home)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: home))
+
+        from pubrun.config import find_local_config_dir
+
+        assert find_local_config_dir() is None
+        findings = checks._config_file_findings()
+        assert not any(f["code"] == "config_invalid" for f in findings)
+
+    def test_self_check_ignores_home_dotconfig_beside_valid_home_pubrun_toml(self, tmp_path, monkeypatch):
+        home = tmp_path / "home"
+        xdg = tmp_path / "xdg"
+        (home / ".config" / "pubrun").mkdir(parents=True)
+        xdg.mkdir(parents=True)
+        (home / ".config" / "pubrun" / "config.toml").write_text("bad = [\n", encoding="utf-8")
+        (home / ".pubrun.toml").write_text('[core]\noutput_dir = "runs"\n', encoding="utf-8")
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+        monkeypatch.setenv("APPDATA", str(xdg))
+        monkeypatch.chdir(home)
+        monkeypatch.setattr(Path, "cwd", classmethod(lambda cls: home))
+
+        from pubrun.config import find_local_config_dir
+
+        assert find_local_config_dir() == home
+        findings = checks._config_file_findings()
+        assert not any(f["code"] == "config_invalid" for f in findings)
+
+    def test_self_check_strict_subprocess_ignores_unloaded_home_dotconfig(self, tmp_path):
+        home = tmp_path / "home"
+        xdg = tmp_path / "xdg"
+        (home / ".config" / "pubrun").mkdir(parents=True)
+        xdg.mkdir(parents=True)
+        (home / ".config" / "pubrun" / "config.toml").write_text("bad = [\n", encoding="utf-8")
+        env = {
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "XDG_CONFIG_HOME": str(xdg),
+            "APPDATA": str(xdg),
+            "NO_COLOR": "1",
+        }
+        res = run_pubrun("self-check", "--strict", "--json", cwd=str(home), env=env)
+        data = json.loads(res.stdout)
+        assert not any(f["code"] == "config_invalid" for f in data["findings"])

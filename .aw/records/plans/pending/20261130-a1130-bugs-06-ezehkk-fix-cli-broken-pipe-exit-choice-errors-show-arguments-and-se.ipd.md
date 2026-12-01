@@ -53,15 +53,15 @@ Test rule for every E-item: tests call `pubrun.__main__.main([...])` in-process 
 
 ### Task group 1: CLI entry point and parser (`BUG-23`, `BUG-24`, `BUG-25`)
 
-- [ ] E-01 Flush stdout inside the broken-pipe guard of `src/pubrun/__main__.py::main` (`BUG-23`), with tests in `tests/test_cli_negative_paths.py`.
+- [x] E-01 Flush stdout inside the broken-pipe guard of `src/pubrun/__main__.py::main` (`BUG-23`), with tests in `tests/test_cli_negative_paths.py`.
   - Depends on: none
   - Change: in `src/pubrun/__main__.py::main`, wrap the `_main_impl(argv)` call in an inner `try`/`finally` whose `finally` flushes `sys.stdout` when `sys.stdout is not None and not getattr(sys.stdout, "closed", False)`, and keep the existing outer `except OSError` branch, so a broken-pipe error raised by that flush also reaches `_neutralize_broken_stdout` and `sys.exit(0)`. The flush runs on normal return and on `SystemExit`; when the flush fails with a broken pipe during a `SystemExit`, the outer branch exits `0`, as the existing guard already does for a broken pipe raised during a write. Guarding on `closed` prevents an already-closed stream from raising `ValueError` and masking an exit. A non-broken-pipe `OSError` from the flush is re-raised, as today.
   - Tests to add (`tests/test_cli_negative_paths.py`, Portable Operating System Interface (POSIX) only, `skipif(os.name == "nt")` because Windows reports a closed pipe with different errors):
     - Parametrized over `["--version"]`, `["show", "default", "config"]`, and `["status", "--dir", <runs>]` (with one completed run written by `_write_run`): create `r, w = os.pipe()`, close `r`, start `[sys.executable, "-m", "pubrun", *args]` with `stdout=w`, `stderr=subprocess.PIPE`, `PYTHONPATH` set to `src`, and `NO_COLOR=1`/`PUBRUN_AUTO_START=false`, then close `w` in the parent. Assert `returncode == 0` and `stderr == b""`. HEAD (measured): `returncode == 120` and stderr `Exception ignored while flushing sys.stdout:` followed by `BrokenPipeError`.
   - Expected outcome: the new tests pass, and existing broken-pipe text-command exit behavior (currently covered by tests such as `tests/test_report_checks_bugs.py::test_broken_pipe_exits_zero_silently_on_text_commands`) continues to pass.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Rewrite an `invalid choice` error as an unknown command only for the root parser's command positional, in `src/pubrun/__main__.py::_SubcommandAwareArgumentParser.error` (`BUG-24`), with tests in `tests/test_cli_negative_paths.py`.
+- [x] E-02 Rewrite an `invalid choice` error as an unknown command only for the root parser's command positional, in `src/pubrun/__main__.py::_SubcommandAwareArgumentParser.error` (`BUG-24`), with tests in `tests/test_cli_negative_paths.py`.
   - Depends on: E-01
   - Change: apply the User Experience (UX)-01/UX-12 branch (the `"invalid choice" in message and _PRIMARY_COMMANDS` block) only when `self.prog == prog_name` and `message.startswith("argument <command>:")`. Any other `invalid choice` message (a subparser's `choices=` option, or the `roots` parser's `<action>` positional) falls through to `super().error(message)`, which prints that parser's usage and the standard `argument --style: invalid choice: 'mla2' (choose from 'apa', 'mla', 'chicago', 'bibtex')` text and exits `2`. The subcommand branch above it is unchanged.
   - Tests to add (`tests/test_cli_negative_paths.py`, class `TestCliUxErgonomics26vvpj`, in-process `main()` as `test_unknown_command_suggests_close_match` does):
@@ -69,9 +69,9 @@ Test rule for every E-item: tests call `pubrun.__main__.main([...])` in-process 
     - `["pubrun", "exec", "--console", "stat", "--", "true"]` exits `2`; stderr contains `argument --console` and does not contain `Did you mean: status`. HEAD (measured): `Did you mean: status?`.
     - `["pubrun", "roots", "lst"]` exits `2`; stderr contains `invalid choice: 'lst'` and `'list'` and does not contain `unknown command`. HEAD (measured): the top-level command list.
   - Expected outcome: the new tests pass, and existing unknown-command suggestion and primary-command-only error behaviors (currently covered by tests such as `test_unknown_command_suggests_close_match` and `test_unknown_command_lists_primary_commands_only`) continue to pass.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Reject a third `show`/`report` positional outside `show run config <id>` with exit `2`, in `src/pubrun/__main__.py::_main_impl` (`BUG-25`), with tests in `tests/test_cli_negative_paths.py`.
+- [x] E-03 Reject a third `show`/`report` positional outside `show run config <id>` with exit `2`, in `src/pubrun/__main__.py::_main_impl` (`BUG-25`), with tests in `tests/test_cli_negative_paths.py`.
   - Depends on: E-02
   - Change: at the top of the `if args.command in {"show", "report"}:` block that handles the `show config` keyword forms, before any of those forms returns, check `_extra` (`config_extra`). When `_extra is not None` and the form is not `_rd == "run"` with `_sec == "config"`, call `_print_error` and `sys.exit(2)`. Compute `_first_sec = _rd if _rd in SHOW_SECTIONS else (_sec if _sec in SHOW_SECTIONS else None)` (importing `SHOW_SECTIONS` from `pubrun.report.diagnostics`, as the shifting block below does). If `_extra in SHOW_SECTIONS and _first_sec is not None`, print `f"Multiple sections specified: '{_first_sec}' and '{_extra}'. Pass at most one section ({', '.join(SHOW_SECTIONS)})."` (matching the existing two-section error format); otherwise (including when `_extra` is a section keyword but neither `_rd` nor `_sec` is, such as `show 1 bogus logs` or `show config default logs`) print `f"Unexpected extra argument '{_extra}'."`
   - Tests to add (`tests/test_cli_negative_paths.py`, subprocess `run_pubrun` with `--dir <runs>` and one completed run):
@@ -79,11 +79,11 @@ Test rule for every E-item: tests call `pubrun.__main__.main([...])` in-process 
     - `show 1 env bogus`, `show config default extra`, and `show 1 bogus logs` exit `2`, stderr contains `Unexpected extra argument` (and never `'None'`). HEAD: exit `0` for `show 1 env bogus` and `show config default extra`.
     - Guard: `show run config 1` exits `0`. Must keep passing.
   - Expected outcome: the new tests pass, and existing unknown-section rejection, filtered section show, and swapped/double-section behaviors (currently covered by tests such as `test_show_unknown_section_exits_2_and_lists_valid_sections`, `test_show_section_with_filter_flags_still_succeeds`, and `tests/test_cli_diff_bugs.py::test_show_section_before_run_selector_swaps_and_double_section_exits_2`) continue to pass.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Self-check config findings (`BUG-26`)
 
-- [ ] E-04 Make `src/pubrun/report/checks.py::_config_file_findings` list only files the loader reads (`BUG-26`), with tests in `tests/test_checks_commands.py`.
+- [x] E-04 Make `src/pubrun/report/checks.py::_config_file_findings` list only files the loader reads (`BUG-26`), with tests in `tests/test_checks_commands.py`.
   - Depends on: none
   - Change: drop the `or Path.cwd()` fallback (and remove the unused `from pathlib import Path` local import). When `find_local_config_dir()` returns `None`, check only the global file. Otherwise add `<dir>/.config/pubrun/config.toml` only when `pubrun.config._allow_dotconfig_in_dir(local_dir, home_dir=_safe_home_dir(), global_cfg_file=global_cfg)` is True (which replaces the local `same_as_global` comparison because that predicate already covers it), then add `<dir>/.pubrun.toml`. A malformed `.pubrun.toml` in cwd is still found, because `find_local_config_dir` returns cwd for any `.pubrun.toml` that is a file.
   - Tests to add (`tests/test_checks_commands.py`, beside `test_self_check_warns_on_malformed_ancestor_project_config`):
@@ -91,15 +91,15 @@ Test rule for every E-item: tests call `pubrun.__main__.main([...])` in-process 
     - Same layout with an additional valid `home/.pubrun.toml` (`[core]\noutput_dir = "runs"\n`) beside the malformed `home/.config/pubrun/config.toml`: `find_local_config_dir()` returns `home`, and `checks._config_file_findings()` still has no `config_invalid` finding (exercises the `_allow_dotconfig_in_dir(...) is False` guard directly). HEAD: one `config_invalid` finding naming `home/.config/pubrun/config.toml`.
     - Subprocess check: `run_pubrun("self-check", "--strict", "--json", cwd=<home>, env=<those variables>)` with malformed `home/.config/pubrun/config.toml` and no `.pubrun.toml`: the parsed `findings` contain no `config_invalid` code. HEAD (measured): `config_invalid` present, which alone made `--strict` exit `1`.
   - Expected outcome: the new tests pass, and existing ancestor malformed-config detection and malformed root/local/user/`--strict` config checks (currently covered by tests such as `test_self_check_warns_on_malformed_ancestor_project_config` and `tests/test_report_checks_bugs.py::TestMalformedConfigDetected`) continue to pass.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Child validation
 
-- [ ] E-05 Run the affected test files and full `mypy` type-check commands (matching `.github/workflows/ci.yml` `typecheck`).
+- [x] E-05 Run the affected test files and full `mypy` type-check commands (matching `.github/workflows/ci.yml` `typecheck`).
   - Depends on: E-01, E-02, E-03, E-04
   - Commands: `python -m pytest tests/test_cli_negative_paths.py tests/test_checks_commands.py tests/test_report_checks_bugs.py tests/test_cli_diff_bugs.py tests/test_show_sections.py tests/test_cli.py -v --no-cov -p randomly`, then `mypy`, `mypy --python-version 3.10`, `mypy --platform win32`, and `mypy --platform darwin`.
   - Expected outcome: every command exits `0` with zero failures and `Success: no issues found in <N> source files` (re-derived at execution time). Post-push note (`AGENTS.md#Matrix-validation discipline`): CLI entry paths and cross-platform config discovery must also be validated on the full 3-OS x Python 3.8 to 3.14 Continuous Integration (CI) matrix after push.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -156,30 +156,186 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `git diff` hunk for `main()` in `src/pubrun/__main__.py` (confirming `sys.stdout is not None and not getattr(sys.stdout, "closed", False)` flush inside the guard). Paste `pytest` output with exit code `0`, confirming at execution time that all three parametrized real-pipe cases pass alongside existing text-command broken-pipe behavior (non-binding pointer in E-01). Paste the output of `python -m pubrun show default config | head -1; echo "rc=${PIPESTATUS[0]}"` showing `rc=0` and no `Exception ignored` line (the observation is produced by `src/pubrun/__main__.py::main`, which E-01 changes).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/__main__.py b/src/pubrun/__main__.py
+    @@ -5286,7 +5286,11 @@ def main(argv: Optional[List[str]] = None) -> None:
+             argv: Full argument vector including the program name (defaults to ``sys.argv``).
+         """
+         try:
+    -        _main_impl(argv)
+    +        try:
+    +            _main_impl(argv)
+    +        finally:
+    +            if sys.stdout is not None and not getattr(sys.stdout, "closed", False):
+    +                sys.stdout.flush()
+         except OSError as exc:
+             from pubrun.report.json_output import (
+                 _is_broken_pipe_error,
+    ```
+    Pytest output (exit code `0`, `--randomly-seed=2501909513`):
+    ```text
+    tests/test_cli_negative_paths.py::test_closed_stdout_pipe_exits_zero_silently[version] PASSED [ 24%]
+    tests/test_cli_negative_paths.py::test_closed_stdout_pipe_exits_zero_silently[show-default-config] PASSED [ 24%]
+    tests/test_cli_negative_paths.py::test_closed_stdout_pipe_exits_zero_silently[status] PASSED [ 25%]
+    tests/test_report_checks_bugs.py::TestCliEdgeCaseHardening::test_broken_pipe_exits_zero_silently_on_text_commands[status] PASSED [ 70%]
+    tests/test_report_checks_bugs.py::TestCliEdgeCaseHardening::test_broken_pipe_exits_zero_silently_on_text_commands[show] PASSED [ 70%]
+    tests/test_report_checks_bugs.py::TestCliEdgeCaseHardening::test_broken_pipe_exits_zero_silently_on_text_commands[methods] PASSED [ 71%]
+    ============================= 426 passed in 51.21s =============================
+    ```
+    Runtime closed-pipe check (`PYTHONPATH=src python -m pubrun show default config | head -1; echo "rc=${PIPESTATUS[0]}"`, exit code `0`):
+    ```text
+    # ==========================================
+    rc=0
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `git diff` hunk for `src/pubrun/__main__.py::_SubcommandAwareArgumentParser.error`. Paste `pytest` output with exit code `0`, confirming at execution time that the `cite --style`, `exec --console`, and `roots lst` tests pass alongside existing unknown-command suggestion and primary-command-only error behaviors (non-binding pointers in E-02).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/__main__.py b/src/pubrun/__main__.py
+    @@ -5330,7 +5334,12 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
 
-- [ ] V-03 validates E-03
+                 # UX-01 / UX-12: Rewrite "invalid choice" errors to show only primary
+                 # commands in alphabetical order and suggest close matches.
+    -            if "invalid choice" in message and _PRIMARY_COMMANDS:
+    +            if (
+    +                self.prog == prog_name
+    +                and message.startswith("argument <command>:")
+    +                and "invalid choice" in message
+    +                and _PRIMARY_COMMANDS
+    +            ):
+                     import difflib
+    ```
+    Pytest output (exit code `0`, `--randomly-seed=2501909513`):
+    ```text
+    tests/test_cli_negative_paths.py::TestTopLevelCliInProcess::test_unknown_command_lists_primary_commands_only PASSED [ 26%]
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_invalid_exec_console_choice_does_not_suggest_top_level_command PASSED [ 30%]
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_invalid_cite_style_choice_reports_real_choices PASSED [ 30%]
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_unknown_command_suggests_close_match PASSED [ 34%]
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_invalid_roots_action_choice_reports_roots_actions PASSED [ 34%]
+    ============================= 426 passed in 51.21s =============================
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the `git diff` hunk for the `config_extra` check in `src/pubrun/__main__.py::_main_impl` (confirming `_first_sec is not None` guard before `Multiple sections specified`). Paste `pytest` output with exit code `0`, confirming at execution time that the five rejection tests (including `show 1 bogus logs`), the `show run config 1` guard, and existing unknown-section, filtered-section, and double-section `show` behaviors pass (non-binding pointers in E-03).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/__main__.py b/src/pubrun/__main__.py
+    @@ -6179,6 +6188,18 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
+             _sec = getattr(args, "section", None)
+             _extra = getattr(args, "config_extra", None)  # optional run id after `show run config`
+             _out_dir = getattr(args, "dir", None)
+    +        if _extra is not None and not (_rd == "run" and _sec == "config"):
+    +            from pubrun.report.diagnostics import SHOW_SECTIONS
+    +
+    +            _first_sec = _rd if _rd in SHOW_SECTIONS else (_sec if _sec in SHOW_SECTIONS else None)
+    +            if _extra in SHOW_SECTIONS and _first_sec is not None:
+    +                _print_error(
+    +                    f"Multiple sections specified: '{_first_sec}' and '{_extra}'. "
+    +                    f"Pass at most one section ({', '.join(SHOW_SECTIONS)})."
+    +                )
+    +            else:
+    +                _print_error(f"Unexpected extra argument '{_extra}'.")
+    +            sys.exit(2)
+             if _rd == "config":
+    ```
+    Pytest output (exit code `0`, `--randomly-seed=2501909513`):
+    ```text
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_third_positional_multiple_sections_exits_2[run-sec-sec] PASSED [ 17%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_run_config_with_selector_still_succeeds PASSED [ 17%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_unknown_section_exits_2_and_lists_valid_sections PASSED [ 19%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_unexpected_third_positional_exits_2[run-sec-bogus] PASSED [ 19%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_unexpected_third_positional_exits_2[config-default-extra] PASSED [ 20%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_third_positional_multiple_sections_exits_2[sec-run-sec] PASSED [ 23%]
+    tests/test_cli_negative_paths.py::TestDiagnosticsNegativePaths::test_show_unexpected_third_positional_exits_2[run-bogus-sec] PASSED [ 23%]
+    tests/test_cli_negative_paths.py::TestCliUxErgonomics26vvpj::test_show_section_with_filter_flags_still_succeeds PASSED [ 32%]
+    tests/test_cli_diff_bugs.py::TestCliSelectorsAndFixesKk83rk::test_show_section_before_run_selector_swaps_and_double_section_exits_2 PASSED [ 88%]
+    ============================= 426 passed in 51.21s =============================
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste the `git diff` hunk for `src/pubrun/report/checks.py::_config_file_findings`. Paste `pytest` output with exit code `0`, confirming at execution time that all three home-directory tests (no `.pubrun.toml`, valid `.pubrun.toml` + malformed `.config/pubrun/config.toml`, and subprocess `self-check --strict --json`) pass alongside existing ancestor malformed-config and malformed root/local/user/`--strict` config behaviors (non-binding pointers in E-04).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/report/checks.py b/src/pubrun/report/checks.py
+    @@ -122,23 +122,24 @@ def _config_file_findings() -> List[Dict[str, Any]]:
+         """WARN for each config file ``resolve_config()`` would load that fails to parse."""
+         findings: List[Dict[str, Any]] = []
+         try:
+    -        from pathlib import Path
+    -        from pubrun.config import find_local_config_dir, get_global_config_dir, tomllib
+    +        from pubrun.config import (
+    +            _allow_dotconfig_in_dir,
+    +            _safe_home_dir,
+    +            find_local_config_dir,
+    +            get_global_config_dir,
+    +            tomllib,
+    +        )
+             global_cfg = get_global_config_dir() / "config.toml"
+    -        local_dir = find_local_config_dir() or Path.cwd()
+    -        local_deep = local_dir / ".config" / "pubrun" / "config.toml"
+             candidates = [global_cfg]
+    -        same_as_global = False
+    -        try:
+    -            same_as_global = os.path.samefile(local_deep, global_cfg)
+    -        except OSError:
+    -            same_as_global = (
+    -                os.path.normcase(os.path.abspath(local_deep))
+    -                == os.path.normcase(os.path.abspath(global_cfg))
+    -            )
+    -        if not same_as_global:
+    -            candidates.append(local_deep)
+    -        candidates.append(local_dir / ".pubrun.toml")
+    +        local_dir = find_local_config_dir()
+    +        if local_dir is not None:
+    +            if _allow_dotconfig_in_dir(
+    +                local_dir,
+    +                home_dir=_safe_home_dir(),
+    +                global_cfg_file=global_cfg,
+    +            ):
+    +                candidates.append(local_dir / ".config" / "pubrun" / "config.toml")
+    +            candidates.append(local_dir / ".pubrun.toml")
+         except Exception:
+             return findings
+    ```
+    Pytest output (exit code `0`, `--randomly-seed=2501909513`):
+    ```text
+    tests/test_checks_commands.py::TestInspectReproducibilityAndPreflightCLI::test_self_check_ignores_home_dotconfig_when_no_local_config_found PASSED [  3%]
+    tests/test_checks_commands.py::TestInspectReproducibilityAndPreflightCLI::test_self_check_ignores_home_dotconfig_beside_valid_home_pubrun_toml PASSED [  4%]
+    tests/test_checks_commands.py::TestInspectReproducibilityAndPreflightCLI::test_self_check_warns_on_malformed_ancestor_project_config PASSED [  5%]
+    tests/test_checks_commands.py::TestInspectReproducibilityAndPreflightCLI::test_self_check_strict_subprocess_ignores_unloaded_home_dotconfig PASSED [  5%]
+    tests/test_report_checks_bugs.py::TestMalformedConfigDetected::test_self_check_strict_exits_nonzero_on_malformed_config PASSED [ 80%]
+    tests/test_report_checks_bugs.py::TestMalformedConfigDetected::test_malformed_root_pubrun_toml_warns PASSED [ 80%]
+    tests/test_report_checks_bugs.py::TestMalformedConfigDetected::test_malformed_user_config_warns PASSED [ 80%]
+    tests/test_report_checks_bugs.py::TestMalformedConfigDetected::test_valid_config_emits_no_config_invalid PASSED [ 81%]
+    tests/test_report_checks_bugs.py::TestMalformedConfigDetected::test_malformed_local_config_dir_toml_warns PASSED [ 81%]
+    ============================= 426 passed in 51.21s =============================
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Paste the output and exit code of every E-05 command: the six-file `pytest` run (exit `0`, zero failures) and all four `mypy` runs (`mypy`, `mypy --python-version 3.10`, `mypy --platform win32`, `mypy --platform darwin`, each exiting `0` with `Success: no issues found in <N> source files`, re-derived at execution time).
   - Observed evidence:
-  - Result: pending
+    Six-file `pytest` command (`python -m pytest tests/test_cli_negative_paths.py tests/test_checks_commands.py tests/test_report_checks_bugs.py tests/test_cli_diff_bugs.py tests/test_show_sections.py tests/test_cli.py -v --no-cov -p randomly`, exit code `0`):
+    ```text
+    Using --randomly-seed=2501909513
+    collected 426 items
+    ============================= 426 passed in 51.21s =============================
+    ```
+    Four `mypy` commands (each exit code `0`):
+    ```text
+    mypy -> Success: no issues found in 94 source files (rc=0)
+    mypy --python-version 3.10 -> Success: no issues found in 94 source files (rc=0)
+    mypy --platform win32 -> Success: no issues found in 94 source files (rc=0)
+    mypy --platform darwin -> Success: no issues found in 94 source files (rc=0)
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

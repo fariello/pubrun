@@ -1,5 +1,6 @@
 """Negative-path and flag-coverage tests for pubrun CLI diagnostics, diff, status, and top-level dispatch."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -200,6 +201,54 @@ class TestDiagnosticsNegativePaths:
         assert res.stdout == ""
         assert 'capture_mode = "standard"' in res.stderr
         assert "pubrun.full" in res.stderr
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["show", "1", "env", "logs"],
+            ["show", "env", "1", "logs"],
+        ],
+        ids=["run-sec-sec", "sec-run-sec"],
+    )
+    def test_show_third_positional_multiple_sections_exits_2(self, tmp_path, args):
+        runs_dir = tmp_path / "runs"
+        m = _good_manifest("aaaa1111", 1000.0)
+        m["environment"] = {"variables": [{"name": "DEMO_VAR", "value": "ok"}]}
+        _write_run(runs_dir, "pubrun-good", manifest=m)
+        res = run_pubrun(*args, "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 2
+        assert res.stdout == ""
+        assert "Multiple sections specified" in res.stderr
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["show", "1", "env", "bogus"],
+            ["show", "config", "default", "extra"],
+            ["show", "1", "bogus", "logs"],
+        ],
+        ids=["run-sec-bogus", "config-default-extra", "run-bogus-sec"],
+    )
+    def test_show_unexpected_third_positional_exits_2(self, tmp_path, args):
+        runs_dir = tmp_path / "runs"
+        m = _good_manifest("aaaa1111", 1000.0)
+        m["environment"] = {"variables": [{"name": "DEMO_VAR", "value": "ok"}]}
+        _write_run(runs_dir, "pubrun-good", manifest=m)
+        res = run_pubrun(*args, "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 2
+        assert res.stdout == ""
+        assert "Unexpected extra argument" in res.stderr
+        assert "'None'" not in res.stderr
+
+    def test_show_run_config_with_selector_still_succeeds(self, tmp_path):
+        runs_dir = tmp_path / "runs"
+        run_dir = _write_run(runs_dir, "pubrun-good", manifest=_good_manifest("aaaa1111", 1000.0))
+        (run_dir / "config.resolved.json").write_text(
+            json.dumps({"core": {"output_dir": str(runs_dir)}}),
+            encoding="utf-8",
+        )
+        res = run_pubrun("show", "run", "config", "1", "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        assert res.returncode == 0, res.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -753,6 +802,41 @@ class TestCliUxErgonomics26vvpj:
         assert "unknown command 'stats' (choose from: bench, bundle," in err
         assert "Did you mean: status?" in err
 
+    def test_invalid_cite_style_choice_reports_real_choices(self, monkeypatch, capsys):
+        from pubrun.__main__ import main
+
+        monkeypatch.setattr(sys, "argv", ["pubrun", "cite", "--style", "mla2"])
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 2
+        err = capsys.readouterr().err
+        assert "invalid choice: 'mla2'" in err
+        assert "'bibtex'" in err
+        assert "unknown command" not in err
+
+    def test_invalid_exec_console_choice_does_not_suggest_top_level_command(self, monkeypatch, capsys):
+        from pubrun.__main__ import main
+
+        monkeypatch.setattr(sys, "argv", ["pubrun", "exec", "--console", "stat", "--", "true"])
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 2
+        err = capsys.readouterr().err
+        assert "argument --console" in err
+        assert "Did you mean: status" not in err
+
+    def test_invalid_roots_action_choice_reports_roots_actions(self, monkeypatch, capsys):
+        from pubrun.__main__ import main
+
+        monkeypatch.setattr(sys, "argv", ["pubrun", "roots", "lst"])
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 2
+        err = capsys.readouterr().err
+        assert "invalid choice: 'lst'" in err
+        assert "'list'" in err
+        assert "unknown command" not in err
+
     def test_clean_non_tty_refuses_with_exit_1(self, tmp_path):
         runs_dir = tmp_path / "runs"
         run_dir = _write_run(runs_dir, "pubrun-clean-1", manifest=_good_manifest("aaaa1111", 1000.0))
@@ -876,3 +960,41 @@ class TestCliUxErgonomics26vvpj:
         confirm_section = out.split("will be permanently deleted:", 1)[1]
         data_row = next(line for line in confirm_section.splitlines() if "bbbb2222" in line)
         assert data_row[exit_col:exit_col + 4].strip() == "7"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX closed-pipe broken-pipe semantics")
+@pytest.mark.parametrize(
+    "cmd_builder",
+    [
+        lambda runs_dir: ["--version"],
+        lambda runs_dir: ["show", "default", "config"],
+        lambda runs_dir: ["status", "--dir", str(runs_dir)],
+    ],
+    ids=["version", "show-default-config", "status"],
+)
+def test_closed_stdout_pipe_exits_zero_silently(tmp_path, cmd_builder):
+    runs_dir = tmp_path / "runs"
+    _write_run(runs_dir, "pubrun-pipe-1", manifest=_good_manifest("aaaa1111", 1000.0))
+    args = cmd_builder(runs_dir)
+
+    env = dict(os.environ)
+    src_dir = Path(__file__).resolve().parents[1] / "src"
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
+    env.update(_CLI_ENV)
+
+    r_fd, w_fd = os.pipe()
+    os.close(r_fd)
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "pubrun", *args],
+            stdout=w_fd,
+            stderr=subprocess.PIPE,
+            cwd=str(tmp_path),
+            env=env,
+        )
+    finally:
+        os.close(w_fd)
+    _, stderr = proc.communicate(timeout=30)
+    assert proc.returncode == 0, stderr.decode("utf-8", errors="replace")
+    assert stderr == b""

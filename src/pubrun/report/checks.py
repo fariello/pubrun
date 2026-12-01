@@ -122,23 +122,24 @@ def _config_file_findings() -> List[Dict[str, Any]]:
     """WARN for each config file ``resolve_config()`` would load that fails to parse."""
     findings: List[Dict[str, Any]] = []
     try:
-        from pathlib import Path
-        from pubrun.config import find_local_config_dir, get_global_config_dir, tomllib
+        from pubrun.config import (
+            _allow_dotconfig_in_dir,
+            _safe_home_dir,
+            find_local_config_dir,
+            get_global_config_dir,
+            tomllib,
+        )
         global_cfg = get_global_config_dir() / "config.toml"
-        local_dir = find_local_config_dir() or Path.cwd()
-        local_deep = local_dir / ".config" / "pubrun" / "config.toml"
         candidates = [global_cfg]
-        same_as_global = False
-        try:
-            same_as_global = os.path.samefile(local_deep, global_cfg)
-        except OSError:
-            same_as_global = (
-                os.path.normcase(os.path.abspath(local_deep))
-                == os.path.normcase(os.path.abspath(global_cfg))
-            )
-        if not same_as_global:
-            candidates.append(local_deep)
-        candidates.append(local_dir / ".pubrun.toml")
+        local_dir = find_local_config_dir()
+        if local_dir is not None:
+            if _allow_dotconfig_in_dir(
+                local_dir,
+                home_dir=_safe_home_dir(),
+                global_cfg_file=global_cfg,
+            ):
+                candidates.append(local_dir / ".config" / "pubrun" / "config.toml")
+            candidates.append(local_dir / ".pubrun.toml")
     except Exception:
         return findings
     for path in candidates:
