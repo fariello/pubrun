@@ -73,7 +73,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Subprocess, batching, and warning helpers
 
-- [ ] E-01 Create `src/pubrun/reconcile/_scheduler_cli.py` with a module docstring, `from __future__ import annotations`, standard-library imports only (Python 3.8 compatible typing), and these public names:
+- [x] E-01 Create `src/pubrun/reconcile/_scheduler_cli.py` with a module docstring, `from __future__ import annotations`, standard-library imports only (Python 3.8 compatible typing), and these public names:
   - Constants: `SCHED_MAX_BATCH_SIZE = 200`, `SCHED_DEFAULT_TIMEOUT_SECONDS = 15.0`, `MAX_WARNINGS_PER_TOOL = 5`, `STDERR_SNIPPET_LIMIT = 200`, and `START_SKEW_SECONDS = 300.0`.
   - `validate_batch_size(value: Any, maximum: int = SCHED_MAX_BATCH_SIZE) -> int`. Raise `ValueError` when `value` is a `bool`, is not an `int`, is below 1, or is above `maximum`. Return `value` otherwise.
   - `validate_timeout_seconds(value: Any) -> float`. Raise `ValueError` when `value` is a `bool`, is not an `int` or `float`, is not finite, or is 0 or less. Return `float(value)` otherwise.
@@ -86,11 +86,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - `class BoundedWarnings`. The constructor takes `tool: str` and `limit: int = MAX_WARNINGS_PER_TOOL`; raise `ValueError` when `limit` is a `bool`, is not an `int`, or is negative. `add(message: str) -> None` keeps the first `limit` messages and counts the rest. `finish() -> List[str]` returns a new list containing the kept messages and, when any were dropped, one final message `"Suppressed <N> additional <tool> warning(s)."` without mutating internal state (idempotent on repeated calls).
   - Depends on: none
   - Expected outcome: The module imports with no third-party package and no `pubrun.core`, and each listed name exists with the stated behavior.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Parsing and identity helpers
 
-- [ ] E-02 Add the parsing and identity helpers to `src/pubrun/reconcile/_scheduler_cli.py`:
+- [x] E-02 Add the parsing and identity helpers to `src/pubrun/reconcile/_scheduler_cli.py`:
   - `parse_scheduler_timestamp_utc(raw: Any) -> Optional[float]`. Return a finite Portable Operating System Interface (POSIX) epoch `float`, or `None`. Treat the text as UTC, because every adapter runs its command with `TZ=UTC`. Accept exactly these forms, after stripping and collapsing whitespace:
     - The C `ctime` form `Www Mmm D HH:MM:SS YYYY`, for example `"Mon Nov 30 10:00:00 2026"` and `"Mon Nov  3 09:05:07 2026"` (PBS and Son of Grid Engine). Restrict `Www` to the seven English three-letter weekday abbreviations (`"Mon"` through `"Sun"`, any case).
     - The LSF form with **exactly one** four-digit year: either `Mmm D HH:MM[:SS] YYYY` or `Mmm D YYYY HH:MM[:SS]`, for example `"Nov 30 10:00:00 2026"` and `"Nov 30 2026 10:00"`. Default omitted seconds to `0`. Return `None` when no year is present (never guess a year) or when two years are present. Return `None` when the text ends in an estimate marker (` L`, ` E`, or ` X`, as in `"Nov 30 10:00 2026 L"`), because an estimate is not a recorded time.
@@ -106,11 +106,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - `scheduler_ids(candidate: ReconciliationCandidate, kind: str) -> Optional[Tuple[str, Optional[str], Optional[str]]]`. When `candidate.scheduler` is a `dict` whose `kind` equals `kind`, return the stripped string values of `job_id`, `array_job_id`, and `array_task_id`. Treat a non-string or blank value as `None`. Return `None` when `job_id` is `None`, or when the dictionary or kind does not match.
   - Depends on: E-01
   - Expected outcome: Each helper returns the stated value for each listed example and `None` (or `False`) for each listed rejection.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Unit tests
 
-- [ ] E-03 Create `tests/test_reconcile_scheduler_cli.py`. Each test calls the helpers and asserts on return values, raised exceptions, or the arguments a fake `runner` received. No test reads source code. Cover:
+- [x] E-03 Create `tests/test_reconcile_scheduler_cli.py`. Each test calls the helpers and asserts on return values, raised exceptions, or the arguments a fake `runner` received. No test reads source code. Cover:
   - `validate_batch_size` accepts 1 and 200 and rejects 0, -1, 201, `True`, and `"5"`. `validate_timeout_seconds` accepts 1 and 0.5 and rejects 0, -1.0, `float("nan")`, `float("inf")`, and `True`.
   - `chunk_ids` with 450 distinct IDs plus 2 duplicates returns chunks of 200, 200, and 50 in first-seen order; empty input returns `[]`; invalid `batch_size` raises `ValueError`.
   - `resolve_binary` with `None` (monkeypatched `shutil.which`), `""`, `"  "`, and `" /opt/pbs/bin/qstat "`.
@@ -123,7 +123,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - `scheduler_ids` for a matching kind, a different kind, a non-dict, a blank `job_id`, and non-string fields.
   - Depends on: E-01, E-02
   - Expected outcome: `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v` passes with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -182,20 +182,193 @@ None. The formats come from research `f13s5j`. Live-cluster confirmation is carr
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the lines of `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v` for the validation, chunking, binary, environment, command (including `disable_spy` active and unloaded-module isolation), sanitizing, snippet-truncation, and `BoundedWarnings` tests, each marked `PASSED`. Paste the output of `python3 -c "import sys, types; p = types.ModuleType('pubrun'); p.__path__ = ['src/pubrun']; r = types.ModuleType('pubrun.reconcile'); r.__path__ = ['src/pubrun/reconcile']; sys.modules['pubrun'] = p; sys.modules['pubrun.reconcile'] = r; import pubrun.reconcile._scheduler_cli; print(sorted(k for k in sys.modules if k.startswith('pubrun.')))"` and show that it lists no `pubrun.core` and no `pubrun.capture.subprocesses` (stubbing `pubrun` and `pubrun.reconcile` avoids triggering `src/pubrun/__init__.py` eager core boot and auto-start).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_scheduler_cli.py::test_module_constants PASSED      [  0%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_accepts_valid[1] PASSED [  1%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_accepts_valid[50] PASSED [  1%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_accepts_valid[200] PASSED [  2%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[0] PASSED [  3%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[-1] PASSED [  3%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[201] PASSED [  4%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[True] PASSED [  5%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[False] PASSED [  5%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[5] PASSED [  6%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[1.5] PASSED [  7%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_rejects_invalid[None] PASSED [  7%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_batch_size_custom_maximum PASSED [  8%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_accepts_valid[1-1.0] PASSED [  9%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_accepts_valid[0.5-0.5] PASSED [  9%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_accepts_valid[15.0-15.0] PASSED [ 10%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[0] PASSED [ 11%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[0.0] PASSED [ 11%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[-1.0] PASSED [ 12%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[nan] PASSED [ 13%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[inf] PASSED [ 13%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[-inf] PASSED [ 14%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[True] PASSED [ 15%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[False] PASSED [ 15%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[5] PASSED [ 16%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[None] PASSED [ 17%]
+    tests/test_reconcile_scheduler_cli.py::test_validate_timeout_seconds_rejects_invalid[overflow_int] PASSED [ 17%]
+    tests/test_reconcile_scheduler_cli.py::test_chunk_ids_deduplicates_and_splits_in_order PASSED [ 18%]
+    tests/test_reconcile_scheduler_cli.py::test_chunk_ids_empty_and_invalid_batch_size PASSED [ 19%]
+    tests/test_reconcile_scheduler_cli.py::test_resolve_binary_behavior PASSED [ 19%]
+    tests/test_reconcile_scheduler_cli.py::test_build_scheduler_env_strips_and_overrides_without_mutating_environ PASSED [ 20%]
+    tests/test_reconcile_scheduler_cli.py::test_run_scheduler_cmd_passes_safe_arguments_and_propagates_exceptions PASSED [ 21%]
+    tests/test_reconcile_scheduler_cli.py::test_run_scheduler_cmd_does_not_import_subprocesses_when_unloaded PASSED [ 21%]
+    tests/test_reconcile_scheduler_cli.py::test_run_scheduler_cmd_activates_disable_spy_when_loaded PASSED [ 22%]
+    tests/test_reconcile_scheduler_cli.py::test_sanitize_text_strips_ansi_controls_and_handles_non_strings PASSED [ 23%]
+    tests/test_reconcile_scheduler_cli.py::test_truncate_snippet_bounds_and_edge_limits PASSED [ 23%]
+    tests/test_reconcile_scheduler_cli.py::test_bounded_warnings_cap_idempotence_and_validation PASSED [ 24%]
+    ```
+    Isolated import check output (no `pubrun.core` and no `pubrun.capture.subprocesses`):
+    ```text
+    ['pubrun.reconcile', 'pubrun.reconcile._scheduler_cli']
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the lines of the same pytest run for the timestamp, duration, memory, signal, `start_time_matches`, and `scheduler_ids` tests, each marked `PASSED`. Paste the output of `python3 -m mypy --python-version 3.10 src/pubrun/reconcile/_scheduler_cli.py` and the three-platform `mypy` loop showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Mon Nov 30 10:00:00 2026-1796032800.0] PASSED [ 25%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Mon Nov  3 09:05:07 2026-1793696707.0] PASSED [ 25%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[sun jan 1 00:00:00 2026-1767225600.0] PASSED [ 26%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Nov 30 10:00:00 2026-1796032800.0] PASSED [ 27%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Nov 30 10:00 2026-1796032800.0] PASSED [ 27%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Nov 30 2026 10:00-1796032800.0] PASSED [ 28%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Nov 30 2026 10:00:00-1796032800.0] PASSED [ 29%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[11/30/2026 10:00:00-1796032800.0] PASSED [ 29%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[11/30/2026 10:00:00.123-1796032800.123] PASSED [ 30%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[11/30/2026 10:00:00.5-1796032800.5] PASSED [ 31%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[11/30/2026 10:00:00.123456789-1796032800.123456] PASSED [ 31%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[1796032800-1796032800.0] PASSED [ 32%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[1796032800.25-1796032800.25] PASSED [ 33%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_valid[Fri Jan  1 00:00:00 1960--315619200.0] PASSED [ 33%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[None] PASSED [ 34%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[] PASSED [ 35%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[   ] PASSED [ 35%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[-] PASSED [ 36%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[-/-] PASSED [ 37%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[N/A] PASSED [ 37%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[n/a] PASSED [ 38%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[unknown] PASSED [ 39%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[UNKNOWN] PASSED [ 39%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 10:00] PASSED [ 40%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 10:00:00] PASSED [ 41%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 2026 10:00 2026] PASSED [ 41%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 2026 10:00:00 2026] PASSED [ 42%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 10:00 2026 L] PASSED [ 43%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 10:00 2026 E] PASSED [ 43%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 10:00 2026 X] PASSED [ 44%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Nov 30 2026 10:00 L] PASSED [ 45%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Foo Nov 30 10:00:00 2026] PASSED [ 45%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Mon Foo 30 10:00:00 2026] PASSED [ 46%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[Mon Feb 30 10:00:00 2026] PASSED [ 47%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[02/30/2026 10:00:00] PASSED [ 47%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[13/01/2026 10:00:00] PASSED [ 48%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[11/30/2026 25:00:00] PASSED [ 49%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[11/30/2026 10:00:00.] PASSED [ 49%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[0] PASSED [ 50%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[0.0] PASSED [ 50%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[-1] PASSED [ 51%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[-100.5] PASSED [ 52%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[True] PASSED [ 52%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[False] PASSED [ 53%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[nan] PASSED [ 54%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[inf] PASSED [ 54%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[-inf] PASSED [ 55%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[overflow_int] PASSED [ 56%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[raw34] PASSED [ 56%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_scheduler_timestamp_utc_rejected[raw35] PASSED [ 57%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[01:02:03-3723.0] PASSED [ 58%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[100:00:00-360000.0] PASSED [ 58%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[0:00:00-0.0] PASSED [ 59%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[3600 second(s)-3600.0] PASSED [ 60%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[3600SECOND(S)-3600.0] PASSED [ 60%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[3600s-3600.0] PASSED [ 61%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[3600 S-3600.0] PASSED [ 62%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[300-300.0] PASSED [ 62%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[300.5-300.5] PASSED [ 63%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[0-0.0] PASSED [ 64%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_valid[  12.25 s  -12.25] PASSED [ 64%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[None] PASSED [ 65%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[300] PASSED [ 66%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[300.5] PASSED [ 66%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[True] PASSED [ 67%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[] PASSED [ 68%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[   ] PASSED [ 68%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[-5] PASSED [ 69%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[-01:00:00] PASSED [ 70%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[01:99:00] PASSED [ 70%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[01:00:60] PASSED [ 71%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[+300] PASSED [ 72%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[1_000] PASSED [ 72%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[1e5] PASSED [ 73%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[nan] PASSED [ 74%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[inf] PASSED [ 74%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[300 seconds] PASSED [ 75%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[300m] PASSED [ 76%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_duration_seconds_rejected[overflow_str] PASSED [ 76%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[1048576kb-1073741824] PASSED [ 77%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[123 Mbytes-128974848] PASSED [ 78%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[1.5G-1610612736] PASSED [ 78%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[0.000B-0] PASSED [ 79%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[4096-4096] PASSED [ 80%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[2b-2] PASSED [ 80%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[2K-2048] PASSED [ 81%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[2KiB-2048] PASSED [ 82%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[2 kbytes-2048] PASSED [ 82%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[3m-3145728] PASSED [ 83%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[3MB-3145728] PASSED [ 84%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[3MiB-3145728] PASSED [ 84%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[4gb-4294967296] PASSED [ 85%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[4GiB-4294967296] PASSED [ 86%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[4 Gbytes-4294967296] PASSED [ 86%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[1T-1099511627776] PASSED [ 87%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[1TB-1099511627776] PASSED [ 88%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[1TiB-1099511627776] PASSED [ 88%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_valid[1 tbytes-1099511627776] PASSED [ 89%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[None] PASSED [ 90%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[1024] PASSED [ 90%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[True] PASSED [ 91%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[] PASSED [ 92%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[   ] PASSED [ 92%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[-10M] PASSED [ 93%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[+10M] PASSED [ 94%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[NaN] PASSED [ 94%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[inf] PASSED [ 95%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[10PB] PASSED [ 96%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[10foo] PASSED [ 96%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[1e5K] PASSED [ 97%]
+    tests/test_reconcile_scheduler_cli.py::test_parse_memory_bytes_rejected[overflow_mem] PASSED [ 98%]
+    tests/test_reconcile_scheduler_cli.py::test_resolve_signal_name_and_signal_exit_fields PASSED [ 98%]
+    tests/test_reconcile_scheduler_cli.py::test_start_time_matches_window_unknowns_and_validation PASSED [ 99%]
+    tests/test_reconcile_scheduler_cli.py::test_scheduler_ids_extraction PASSED [100%]
+    ```
+    `mypy` output (Python 3.10 and `linux`, `win32`, `darwin`):
+    ```text
+    Success: no issues found in 1 source file
+    platform=linux
+    Success: no issues found in 1 source file
+    platform=win32
+    Success: no issues found in 1 source file
+    platform=darwin
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste the final summary line of `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v` showing zero failed and zero skipped, and the final summary line of `python3 -m pytest tests/test_report_subpackage_integrity.py -v` showing zero failed.
   - Observed evidence:
-  - Result: pending
+    ```text
+    ============================= 151 passed in 0.46s ==============================
+    ============================== 14 passed in 3.52s ==============================
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
