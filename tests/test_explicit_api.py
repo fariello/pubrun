@@ -634,6 +634,40 @@ def test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively(
     assert (tracker.run_dir / "sub" / "events.jsonl").read_text(encoding="utf-8") == "ok\n"
 
 
+def test_artifact_rejects_reserved_methods_filenames_case_insensitively(
+    tmp_path, caplog
+):
+    import logging
+
+    run = pubrun.start(
+        output_dir=str(tmp_path / "runs"),
+        capture={"hardware": {"depth": "off"}},
+    )
+    try:
+        with caplog.at_level(logging.WARNING, logger="pubrun"):
+            pubrun.artifact("methods.md", "USER-A")
+            pubrun.artifact("METHODS.TEX", "USER-B")
+            pubrun.artifact("notes/methods.md", "USER-C")
+    finally:
+        pubrun.stop()
+
+    warn_msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("methods.md" in m for m in warn_msgs)
+    assert any("METHODS.TEX" in m for m in warn_msgs)
+
+    methods_md = run.run_dir / "methods.md"
+    assert methods_md.exists()
+    assert "USER-A" not in methods_md.read_text(encoding="utf-8")
+
+    for entry in run.run_dir.iterdir():
+        if entry.is_file() and entry.name.lower() == "methods.tex":
+            assert "USER-B" not in entry.read_text(encoding="utf-8")
+    assert not (run.run_dir / "METHODS.TEX").exists()
+    assert not (run.run_dir / "methods.tex").exists()
+
+    assert (run.run_dir / "notes" / "methods.md").read_text(encoding="utf-8") == "USER-C"
+
+
 def test_report_sanitizes_non_finite_floats_and_non_json_types(active_run, tmp_path, caplog):
     import logging
 

@@ -1288,6 +1288,8 @@ _RESERVED_RUN_FILES = frozenset(
         "stdout.log",
         "stderr.log",
         "reconciliation.json",
+        "methods.md",
+        "methods.tex",
     }
 )
 

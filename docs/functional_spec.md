@@ -1081,7 +1081,7 @@ A valid implementation must satisfy all of the following:
 
 1. `import pubrun` works cleanly.
 2. `from pubrun import start` works cleanly.
-3. Plain import is lightweight and safe (boot failure does not crash, and `importlib.util.find_spec` module discovery suppresses auto-start so probing never starts a run or deadlocks under the import lock).
+3. Plain import is lightweight and safe (boot failure does not crash; `importlib.util.find_spec` module discovery defers auto-start so the probe itself never starts a run or deadlocks under the import lock, and the first later `import pubrun` runs the normal boot sequence).
 4. Configuration is discovered from home and local locations.
 5. `pubrun --create-config` creates a fully commented default config.
 6. `pubrun --show-config` displays the default config (deprecated hidden compatibility flag; prefer `pubrun show default config`).
