@@ -1,5 +1,6 @@
 - Id: 3tym2t
-- Status: open
+- Status: graduated
+- Graduated-To: 3tym2t
 - Set: 3tym2t
 - Work-Kind: bug
 - Priority: high
@@ -10,6 +11,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-01 graduated (aw backlog): graduated by run run-20261201T034340Z-3137431: n8km0z
 - 2026-11-30 created (aw backlog): Fix mypy --platform win32 os.killpg attr-defined errors in src/pubrun/exec_wrapper/runner.py lines 687 and 718
 
 ## Context
