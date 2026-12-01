@@ -1,5 +1,6 @@
 - Id: fw6yj1
-- Status: open
+- Status: graduated
+- Graduated-To: sched-recon
 - Set: a1128-usecase
 - Work-Kind: feature
 - Priority: low
@@ -9,6 +10,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-01 graduated (aw backlog): graduated by run run-20261130T235759Z-2811763: 6010qd, hgfk8u, nayeq7, qdem95, vz6eqy, yln0d9, z4ubi0
 - 2026-11-29 open (aw backlog): Deferred work carried by orchestrator vyqd2t; parked carriers count as abandoned
 - 2026-11-29 created (aw backlog): Deferred from orchestrator vyqd2t (UC-08) at plan review
 

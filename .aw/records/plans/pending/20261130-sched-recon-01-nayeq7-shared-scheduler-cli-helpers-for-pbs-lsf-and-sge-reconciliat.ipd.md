@@ -1,0 +1,201 @@
+# IPD: Shared scheduler CLI helpers for PBS, LSF, and SGE reconciliation
+
+- Date: 2026-11-30
+- Kind: child
+- Concern: Backlog item `fw6yj1` asks for out-of-band reconciliation adapters for Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE). The three adapters need the same subprocess, batching, warning, and parsing logic. Writing that logic three times would let the copies drift apart.
+- Scope: Add one private, standard-library-only helper module, `src/pubrun/reconcile/_scheduler_cli.py`, and its unit tests. The module holds input validation, ID batching, safe subprocess execution, text sanitizing, bounded warnings, timestamp, duration, memory, and signal parsing, and a job-ID reuse guard. This plan adds no adapter and changes no existing file.
+- Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, tests/test_reconcile_scheduler_cli.py
+- Item-Dependencies: none
+- Status: to-review
+- Work-Kind: feature
+- Priority: low
+- From-Backlog: fw6yj1
+- Set: sched-recon
+- Order: 1
+- Highest E allocated: 03
+- Author: Claude Opus 5.5
+- Id: nayeq7
+
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+## Workflow history
+
+- 2026-12-01 to-review (aw set): status set to to-review
+- 2026-12-01 draft (Claude Opus 5.5): created.
+
+## Goal
+
+Give the PBS (`hgfk8u`), LSF (`vz6eqy`), and SGE (`z4ubi0`) adapters one tested set of helpers, so that each adapter file holds only its scheduler's command line, output parser, and state mapping. The helpers copy the safety rules that the Slurm adapter (`src/pubrun/reconcile/slurm.py`) already follows: no shell, a bounded timeout, a UTC time zone, the C locale, at most 200 IDs per call, and a bounded number of warnings.
+
+The class diagram shows which helper each adapter uses. The adapters are added by the later children; this plan adds only `_scheduler_cli`.
+
+```mermaid
+classDiagram
+    class _scheduler_cli {
+        +SCHED_MAX_BATCH_SIZE = 200
+        +SCHED_DEFAULT_TIMEOUT_SECONDS = 15.0
+        +validate_batch_size()
+        +validate_timeout_seconds()
+        +chunk_ids()
+        +resolve_binary()
+        +build_scheduler_env()
+        +run_scheduler_cmd()
+        +sanitize_text()
+        +truncate_snippet()
+        +BoundedWarnings
+        +parse_scheduler_timestamp_utc()
+        +parse_duration_seconds()
+        +parse_memory_bytes()
+        +signal_exit_fields()
+        +start_time_matches()
+        +scheduler_ids()
+    }
+    class PbsReconciliationAdapter
+    class LsfReconciliationAdapter
+    class SgeReconciliationAdapter
+    PbsReconciliationAdapter ..> _scheduler_cli : uses
+    LsfReconciliationAdapter ..> _scheduler_cli : uses
+    SgeReconciliationAdapter ..> _scheduler_cli : uses
+```
+
+## Detailed Implementation Checklist (TODO)
+
+Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
+
+### Task group 1: Subprocess, batching, and warning helpers
+
+- [ ] E-01 Create `src/pubrun/reconcile/_scheduler_cli.py` with a module docstring, `from __future__ import annotations`, standard-library imports only (Python 3.8 compatible typing), and these public names:
+  - Constants: `SCHED_MAX_BATCH_SIZE = 200`, `SCHED_DEFAULT_TIMEOUT_SECONDS = 15.0`, `MAX_WARNINGS_PER_TOOL = 5`, `STDERR_SNIPPET_LIMIT = 200`, and `START_SKEW_SECONDS = 300.0`.
+  - `validate_batch_size(value: Any, maximum: int = SCHED_MAX_BATCH_SIZE) -> int`. Raise `ValueError` when `value` is a `bool`, is not an `int`, is below 1, or is above `maximum`. Return `value` otherwise.
+  - `validate_timeout_seconds(value: Any) -> float`. Raise `ValueError` when `value` is a `bool`, is not an `int` or `float`, is not finite, or is 0 or less. Return `float(value)` otherwise.
+  - `chunk_ids(ids: Sequence[str], batch_size: int) -> List[List[str]]`. Validate `batch_size` with `validate_batch_size`, remove duplicates while keeping first-seen order, and return slices of at most `batch_size` IDs.
+  - `resolve_binary(configured: Optional[str], default_name: str) -> Optional[str]`. Return `shutil.which(default_name)` when `configured` is `None`. Return `None` when `configured` is empty or only whitespace, without searching `PATH`. Otherwise return `configured.strip()`.
+  - `build_scheduler_env(*, strip_prefixes: Sequence[str] = (), strip_names: Sequence[str] = (), overrides: Optional[Mapping[str, str]] = None) -> Dict[str, str]`. Copy `os.environ`, drop every key that starts with one of `strip_prefixes` or equals one of `strip_names`, set `TZ=UTC` and `LC_ALL=C`, then apply `overrides`.
+  - `run_scheduler_cmd(runner: Callable[..., Any], cmd: List[str], *, timeout_seconds: float, env: Mapping[str, str]) -> Any`. Call `runner(cmd, shell=False, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_seconds, env=dict(env))`. When `sys.modules` already holds `pubrun.capture.subprocesses` and it exposes a callable `disable_spy`, make the call inside `with disable_spy():`. Do not import that module when it is not loaded. Copy the pattern in `SlurmReconciliationAdapter._run_slurm_cmd`. Let exceptions from `runner` propagate; each adapter handles them.
+  - `sanitize_text(raw: Any) -> str`. Return `""` for a non-string. Remove American National Standards Institute (ANSI) escape sequences (reuse the expression in `slurm._ANSI_ESC_RE` by copying it, not by importing it), replace each ASCII control character and DEL with a space, and collapse runs of whitespace to one space.
+  - `truncate_snippet(raw: Any, limit: int = STDERR_SNIPPET_LIMIT) -> str`. Sanitize, then cut to `limit` characters, ending in `...` when cut.
+  - `class BoundedWarnings`. The constructor takes `tool: str` and `limit: int = MAX_WARNINGS_PER_TOOL`. `add(message: str) -> None` keeps the first `limit` messages and counts the rest. `finish() -> List[str]` returns the kept messages and, when any were dropped, one final message `"Suppressed <N> additional <tool> warning(s)."`.
+  - Depends on: none
+  - Expected outcome: The module imports with no third-party package and no `pubrun.core`, and each listed name exists with the stated behavior.
+  - Execution state: pending
+
+### Task group 2: Parsing and identity helpers
+
+- [ ] E-02 Add the parsing and identity helpers to `src/pubrun/reconcile/_scheduler_cli.py`:
+  - `parse_scheduler_timestamp_utc(raw: Any) -> Optional[float]`. Return a finite POSIX epoch `float`, or `None`. Treat the text as UTC, because every adapter runs its command with `TZ=UTC`. Accept exactly these forms, after stripping and collapsing whitespace:
+    - The C `ctime` form `Www Mmm D HH:MM:SS YYYY`, for example `"Mon Nov 30 10:00:00 2026"` and `"Mon Nov  3 09:05:07 2026"` (PBS and Son of Grid Engine).
+    - The LSF form `Mmm D [YYYY] HH:MM[:SS] [YYYY]`, for example `"Nov 30 10:00:00 2026"` and `"Nov 30 2026 10:00"`. Return `None` when no year is present; never guess a year. Return `None` when the text ends in an estimate marker (` L`, ` E`, or ` X`, as in `"Nov 30 10:00 2026 L"`), because an estimate is not a recorded time.
+    - The Univa and Altair Grid Engine form `MM/DD/YYYY HH:MM:SS[.fff]`, for example `"11/30/2026 10:00:00.123"`.
+    - A non-`bool` `int` or `float` that is finite and greater than 0, returned as a `float` epoch.
+    - Return `None` for `None`, `""`, `"-"`, `"-/-"`, `"N/A"`, and `"unknown"` (any case), and for any other text.
+    - Map month names with a fixed English table (`"Jan"` to `"Dec"`, any case). Do not use `time.strptime` or `datetime.strptime` with `%a` or `%b`, because those depend on the process locale. Build the value with `datetime(..., tzinfo=timezone.utc)` and return `None` when that raises `ValueError` or `OverflowError`.
+  - `parse_duration_seconds(raw: Any) -> Optional[float]`. Accept `HH:MM:SS` with any number of hour digits (`"01:02:03"` is 3723.0, `"100:00:00"` is 360000.0), `"<N> second(s)"`, `"<N>s"`, and a bare non-negative decimal (`"300"`, `"300.5"`). Return `None` for negative, non-finite, empty, or other text.
+  - `parse_memory_bytes(raw: Any) -> Optional[int]`. Accept a non-negative decimal followed by an optional space and an optional unit, matched case-insensitively. Accept `b`, `k`, `kb`, `kib`, `kbytes`, `m`, `mb`, `mib`, `mbytes`, `g`, `gb`, `gib`, `gbytes`, `t`, `tb`, `tib`, and `tbytes`. Multiply each unit by a power of 1024. Examples: `"1048576kb"` is 1073741824, `"123 Mbytes"` is 128974848, `"1.5G"` is 1610612736, and `"0.000B"` is 0. Round to the nearest `int`. Return `None` for a negative value, `NaN`, infinity, or an unknown unit.
+  - `resolve_signal_name(sig: int) -> str`. Return `signal.Signals(sig).name`, falling back to a fixed table for signals 1 to 15, 24, and 25 (copy `slurm._POSIX_SIGNAL_NAMES`), then to `f"SIG{sig}"`.
+  - `signal_exit_fields(sig: Any) -> Optional[Tuple[int, int, str]]`. For a non-`bool` `int` from 1 to 64, return `(128 + sig, sig, resolve_signal_name(sig))`. Return `None` otherwise.
+  - `start_time_matches(candidate_started_at: Optional[float], job_started_at: Optional[float], job_ended_at: Optional[float], *, skew_seconds: float = START_SKEW_SECONDS) -> bool`. Return `False` when `candidate_started_at` and `job_started_at` are both known and `candidate_started_at < job_started_at - skew_seconds`. Return `False` when `candidate_started_at` and `job_ended_at` are both known and `candidate_started_at > job_ended_at + skew_seconds`. Return `True` otherwise. The adapters use this check to reject a record that belongs to an older job with a reused ID.
+  - `scheduler_ids(candidate: ReconciliationCandidate, kind: str) -> Optional[Tuple[str, Optional[str], Optional[str]]]`. When `candidate.scheduler` is a `dict` whose `kind` equals `kind`, return the stripped string values of `job_id`, `array_job_id`, and `array_task_id`. Treat a non-string or blank value as `None`. Return `None` when `job_id` is `None`, or when the dictionary or kind does not match.
+  - Depends on: E-01
+  - Expected outcome: Each helper returns the stated value for each listed example and `None` (or `False`) for each listed rejection.
+  - Execution state: pending
+
+### Task group 3: Unit tests
+
+- [ ] E-03 Create `tests/test_reconcile_scheduler_cli.py`. Each test calls the helpers and asserts on return values, raised exceptions, or the arguments a fake `runner` received. No test reads source code. Cover:
+  - `validate_batch_size` accepts 1 and 200 and rejects 0, -1, 201, `True`, and `"5"`. `validate_timeout_seconds` accepts 1 and 0.5 and rejects 0, -1.0, `float("nan")`, `float("inf")`, and `True`.
+  - `chunk_ids` with 450 distinct IDs plus 2 duplicates returns chunks of 200, 200, and 50 in first-seen order.
+  - `resolve_binary` with `None` (monkeypatched `shutil.which`), `""`, `"  "`, and `" /opt/pbs/bin/qstat "`.
+  - `build_scheduler_env` strips a listed prefix and a listed name, keeps other keys, sets `TZ=UTC` and `LC_ALL=C`, and applies an override.
+  - `run_scheduler_cmd` passes `shell=False`, `capture_output=True`, `text=True`, `encoding="utf-8"`, `errors="replace"`, the timeout, and the environment to a fake `runner`. A second test imports `pubrun.capture.subprocesses`, records `_spy_depth()` inside the fake `runner`, and asserts that the depth is 1 or more during the call.
+  - `sanitize_text` removes an ANSI color sequence and control characters. `truncate_snippet` cuts a 300-character string to 200 characters ending in `...`.
+  - `BoundedWarnings` with 7 messages returns 5 messages plus `"Suppressed 2 additional qstat warning(s)."`, and with 3 messages returns exactly those 3.
+  - `parse_scheduler_timestamp_utc` for every accepted example and every rejected value listed in E-02, comparing against epochs computed with `calendar.timegm`.
+  - `parse_duration_seconds`, `parse_memory_bytes`, `signal_exit_fields` (9 gives `(137, 9, "SIGKILL")`, and 0, 65, and `True` give `None`), and `start_time_matches` (inside the window, 301 seconds before the job start, 301 seconds after the job end, and unknown values).
+  - `scheduler_ids` for a matching kind, a different kind, a non-dict, a blank `job_id`, and non-string fields.
+  - Depends on: E-01, E-02
+  - Expected outcome: `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v` passes with zero failures and zero skips.
+  - Execution state: pending
+
+## Project conventions discovered (Step 0)
+
+- `src/pubrun/reconcile/slurm.py::SlurmReconciliationAdapter._run_slurm_cmd` sets `TZ=UTC` and `LC_ALL=C`, removes `SQUEUE_*` and `SACCT_*` variables, calls the injected `runner` with `shell=False`, and wraps the call in `disable_spy()` only when `pubrun.capture.subprocesses` is already in `sys.modules`.
+- `src/pubrun/reconcile/slurm.py` limits warnings to `_MAX_WARNINGS_PER_TOOL = 5` per tool and adds one `"Suppressed N additional ... warning(s)."` line.
+- `src/pubrun/reconcile/__init__.py` states that the package uses only the Python standard library and never imports `pubrun.core`. `tests/test_report_subpackage_integrity.py` checks that `import pubrun` does not load `pubrun.reconcile`.
+- `src/pubrun/reconcile/base.py::ReconciliationCandidate.scheduler` is an optional `dict`, filled by `src/pubrun/reconcile/engine.py::_extract_scheduler` from `.pubrun.lock` and `manifest.json`. `src/pubrun/capture/scheduler.py::get_scheduler_info` writes `kind` as `"pbs"`, `"lsf"`, or `"sge"` with string `job_id`, `array_job_id`, and `array_task_id`.
+- Research `f13s5j` (`.aw/records/research/20261130-sched-recon-01-f13s5j-pbs-lsf-sge-accounting-cli-formats.claude-opus.findings.md`) records the timestamp, duration, and memory formats used here. None was checked on a live cluster.
+- Tests run with `python3 -m pytest <file> -v`, and type checks run with `python3 -m mypy --platform <p>` for `linux`, `win32`, and `darwin`.
+
+## Findings
+
+| ID | Concerns | Severity | Remediation Risk | Persona | Summary |
+|---|---|---|---|---|---|
+| `SRC-01` | maintainability | Medium | Low | Architect | Three adapters need the same subprocess, batching, and warning rules. One shared module keeps them identical. |
+| `SRC-02` | correctness | High | Low | Domain Expert | PBS, LSF, and SGE print local-format dates with English month names. Locale-dependent `strptime` with `%b` can fail on a non-English host, so a fixed month table is used. |
+| `SRC-03` | correctness; safety | High | Low | Red-Teamer | PBS and SGE job numbers wrap and are reused. Without a start-time check, an adapter could attach an old job's outcome to a new run. |
+
+## Proposed changes (ordered, validatable)
+
+1. `E-01` (`src/pubrun/reconcile/_scheduler_cli.py`): constants, input validation, ID batching, binary lookup, environment building, safe command execution, text sanitizing, and bounded warnings.
+2. `E-02` (`src/pubrun/reconcile/_scheduler_cli.py`): timestamp, duration, memory, and signal parsing, the job-ID reuse guard, and candidate ID extraction.
+3. `E-03` (`tests/test_reconcile_scheduler_cli.py`): behavior tests for every helper.
+
+## Deferred / out of scope (with reason)
+
+- Moving `src/pubrun/reconcile/slurm.py` onto these helpers is not part of this plan. The Slurm adapter is executed, tested, and in use, and a refactor would risk a regression for no user-visible gain.
+  - Carrier-Declined: the Slurm adapter is stable, and the duplicated code is small.
+- The PBS adapter that uses these helpers is added by sibling child `hgfk8u` (Order 2).
+  - Carrier: hgfk8u
+- The LSF adapter that uses these helpers is added by sibling child `vz6eqy` (Order 3).
+  - Carrier: vz6eqy
+- The SGE adapter that uses these helpers is added by sibling child `z4ubi0` (Order 4).
+  - Carrier: z4ubi0
+
+## Scope check
+
+- Over-scope: none. The plan adds one new source file and one new test file.
+- Under-scope: none for Order 1. Adapters, registration, and documentation belong to Orders 2 to 6 of Set `sched-recon`.
+
+## Required tests / validation
+
+1. `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v`
+2. `for p in linux win32 darwin; do python3 -m mypy --platform "$p" src/pubrun/reconcile/_scheduler_cli.py || exit 1; done`
+3. `python3 -m pytest tests/test_report_subpackage_integrity.py -v`, to show that `import pubrun` still does not load `pubrun.reconcile`.
+
+## Spec / documentation sync
+
+N/A for Order 1. The module is private (leading underscore). Child `qdem95` (Order 6) lists it in `docs/architecture.md`.
+
+## Open questions
+
+None. The formats come from research `f13s5j`. Live-cluster confirmation is carried by backlog item `yxptdx` through the adapter children.
+
+## Validation and cross-check (verify before reporting done)
+
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+
+- [ ] V-01 validates E-01
+  - Required evidence: Paste the lines of `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v` for the validation, chunking, binary, environment, command, sanitizing, and `BoundedWarnings` tests, each marked `PASSED`. Paste the output of `python3 -c "import pubrun.reconcile._scheduler_cli as m, sys; print(sorted(k for k in sys.modules if k.startswith('pubrun.')))"` and show that it lists no `pubrun.core`.
+  - Observed evidence:
+  - Result: pending
+
+- [ ] V-02 validates E-02
+  - Required evidence: Paste the lines of the same pytest run for the timestamp, duration, memory, signal, `start_time_matches`, and `scheduler_ids` tests, each marked `PASSED`. Paste the output of the three-platform `mypy` loop showing `Success: no issues found` for each platform.
+  - Observed evidence:
+  - Result: pending
+
+- [ ] V-03 validates E-03
+  - Required evidence: Paste the final summary line of `python3 -m pytest tests/test_reconcile_scheduler_cli.py -v` showing zero failed and zero skipped, and the final summary line of `python3 -m pytest tests/test_report_subpackage_integrity.py -v` showing zero failed.
+  - Observed evidence:
+  - Result: pending
+
+## Approval and execution gate
+
+- Size assessment: standard
+- Cohesion rationale: not required
+
+Execution contract (applies once a human approves this plan):
+1. **Open questions gate:** This plan has no open questions.
+2. **Scope fence:** Edit only `src/pubrun/reconcile/_scheduler_cli.py` and `tests/test_reconcile_scheduler_cli.py`. Do not edit `src/pubrun/reconcile/slurm.py`. If another path must change, justify it with `--scope-reason` at finalization; stop only for a genuinely unsafe condition, such as an unresolvable concurrent edit.
+3. **Honesty rule:** Paste actual command output in every `V-*` `Observed evidence:` field. Never claim that tests or type checks passed without running them.
+4. **Path-scoped commits:** Commit only this plan's files with `aw commit nayeq7 -- <paths>`. Never use `git add -A`, and never push.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize nayeq7 --actor '<agent/model>' --message '<summary>' --apply`.
