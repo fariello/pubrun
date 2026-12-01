@@ -93,12 +93,12 @@ No source change is expected, because findings F-02 to F-04 show the fix in plac
 
 ## Deferred / out of scope (with reason)
 
-- Full CI matrix confirmation (3 operating systems by Python 3.8 to 3.14). This requires a push, and the execution contract forbids pushing without an explicit human request. The maintainer confirms it on the next push.
-- Refactoring `use_pg` or other code in `_terminate_and_reap_unawaited_child`. The backlog item asks only for static narrowing without runtime change.
+- None.
 
 ## Scope check
 
-- Over-scope: none.
+- Over-scope: none. Refactoring `use_pg` or other code in `_terminate_and_reap_unawaited_child` is not part of this plan, because the backlog item asks only for static narrowing without runtime change.
+- CI matrix: no source change is expected, so the plan creates no new cross-platform behavior to confirm. The existing CI job in `.github/workflows/ci.yml` already runs `mypy --platform win32` and `mypy --platform darwin` on every push. If E-04 does change `src/pubrun/exec_wrapper/runner.py`, the executor must state in the execution notes that full CI matrix confirmation is outstanding until a maintainer pushes.
 - Under-scope: none. The three mypy checks and the test file named in the backlog acceptance criteria are each covered by an E-item and a V-item.
 
 ## Required tests / validation
