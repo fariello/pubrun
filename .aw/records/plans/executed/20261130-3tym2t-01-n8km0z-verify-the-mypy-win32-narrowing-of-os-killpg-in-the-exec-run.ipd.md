@@ -6,7 +6,7 @@
 - Scope: Confirm that the inline `sys.platform != "win32"` guards on both `os.killpg` calls in `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child` are present. Run `mypy` for the host platform, `win32`, and `darwin`, and run `tests/test_exec_runner.py`. Edit the helper only if one of these checks fails.
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: simple
 - Work-Kind: bug
@@ -18,12 +18,12 @@
 - Highest E allocated: 04
 - Author: opencode
 - Id: n8km0z
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: n8km0z verified (set 3tym2t, attempt 1). [Scope reconciliation - in-scope-unmodified src/pubrun/exec_wrapper/runner.py: declared-but-unmodified (auto-acknowledged by aw agy run)] [Scope delta - no declared Scope-Paths were modified since the frozen base (1 declared path(s) unmodified; work may have landed before the begin baseline or not at all): src/pubrun/exec_wrapper/runner.py]
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 draft (opencode): created.
