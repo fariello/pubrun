@@ -59,7 +59,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: PBS ID, record, and state helpers
 
-- [ ] E-01 Create `src/pubrun/reconcile/pbs.py` (standard library only, `from __future__ import annotations`, Python 3.8 compatible typing) with these module-level helpers. Import shared helpers from `src/pubrun/reconcile/_scheduler_cli.py` (`pubrun.reconcile._scheduler_cli`, added by `nayeq7`); do not copy them.
+- [x] E-01 Create `src/pubrun/reconcile/pbs.py` (standard library only, `from __future__ import annotations`, Python 3.8 compatible typing) with these module-level helpers. Import shared helpers from `src/pubrun/reconcile/_scheduler_cli.py` (`pubrun.reconcile._scheduler_cli`, added by `nayeq7`); do not copy them.
   - `_PBS_JOB_ID_RE = re.compile(r"\A[0-9]+(?:\[[0-9]*\])?(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,252})?\Z")`. It rejects a leading `-`, whitespace, commas, and shell characters.
   - `_pbs_query_id(candidate: ReconciliationCandidate) -> Optional[str]`. Call `scheduler_ids(candidate, "pbs")`. Validate `job_id` with `_PBS_JOB_ID_RE`. When `job_id` contains `[]` and `array_task_id` is non-empty American Standard Code for Information Interchange (ASCII) digits (`re.fullmatch(r"[0-9]+", array_task_id)`), return `job_id` with `[]` replaced by `[<array_task_id>]`, for example `"1234[].srv"` with task `"5"` gives `"1234[5].srv"`. Otherwise return `job_id`. Return `None` for an invalid or missing ID.
   - `_pbs_match_key(job_id: str) -> Optional[Tuple[str, Optional[str]]]`. Match leading ASCII digits plus an optional bracketed index (`[digits]` or `[]`) followed by end-of-string or `.`. Return `(digits, index)` so that `"1234[5].srv"` and `"1234[5].srv.example.org"` both give `("1234", "5")`, `"1234[].srv"` gives `("1234", "")` (distinct from non-array `"1234.srv"`, which gives `("1234", None)`), and non-matching keys return `None`.
@@ -80,11 +80,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - `_PBS_EXEC_CODE_NAMES`: a dictionary from the negative codes in research `f13s5j` (`-1`, `-2`, `-3`, `-4`, `-24` to `-29`) to their `job.h` names, used only in `detail` and `evidence`.
   - Depends on: none
   - Expected outcome: Each helper returns the stated value for each listed input.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: `PbsReconciliationAdapter`
 
-- [ ] E-02 Add `class PbsReconciliationAdapter` to `src/pubrun/reconcile/pbs.py`, conforming to `src/pubrun/reconcile/base.py::ReconciliationAdapter`:
+- [x] E-02 Add `class PbsReconciliationAdapter` to `src/pubrun/reconcile/pbs.py`, conforming to `src/pubrun/reconcile/base.py::ReconciliationAdapter`:
   - Class attributes `name: str = "pbs"` and `priority: int = 11`. The priority places PBS after `slurm` (10) and before `local` (20), so a PBS run on the current host is judged by the scheduler before the local process identifier (PID) check.
   - Constructor `__init__(self, batch_size: int = SCHED_MAX_BATCH_SIZE, timeout_seconds: float = SCHED_DEFAULT_TIMEOUT_SECONDS, qstat_bin: Optional[str] = None, runner: Optional[Callable[..., Any]] = None)`. Validate with `validate_batch_size` and `validate_timeout_seconds`. Default `runner` to `subprocess.run`.
   - `can_handle(candidate)` returns `_pbs_query_id(candidate) is not None`.
@@ -110,11 +110,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     12. Never raise. Malformed records, non-`dict` values, and unknown types leave the run unresolved.
   - Depends on: E-01
   - Expected outcome: The adapter turns each fixture `qstat` response into the observation described above, with at most 200 IDs per call and no exception for any malformed input.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Tests
 
-- [ ] E-03 Create `tests/test_reconcile_pbs.py`. Model it on `tests/test_reconcile_slurm.py`: build `src/pubrun/reconcile/base.py::ReconciliationCandidate` values directly, pass a fake `runner` that records each command and returns `subprocess.CompletedProcess`, and assert on observations, warnings, and recorded commands. Define the `qstat` JSON fixtures in the test module from the format in research `f13s5j`, and say in a module comment that they are synthesized, not captured from a cluster. Cover:
+- [x] E-03 Create `tests/test_reconcile_pbs.py`. Model it on `tests/test_reconcile_slurm.py`: build `src/pubrun/reconcile/base.py::ReconciliationCandidate` values directly, pass a fake `runner` that records each command and returns `subprocess.CompletedProcess`, and assert on observations, warnings, and recorded commands. Define the `qstat` JSON fixtures in the test module from the format in research `f13s5j`, and say in a module comment that they are synthesized, not captured from a cluster. Cover:
   - Constructor validation for `batch_size` (1 and 200 accepted; 0, 201, and `True` rejected) and `timeout_seconds` (0, `NaN`, and `True` rejected).
   - `can_handle` accepts `"1234.srv"`, `"1234[5].srv"`, and `"1234[].srv"` with task `"5"`, and rejects `"-x"`, `"1234;rm"`, `"12 34"`, a `job_id` of `True`, and `kind` `"slurm"`; verify `"1234[].srv"` with non-ASCII digit `array_task_id` (such as `"²"`) does not substitute the non-ASCII digit.
   - Batching: 450 distinct IDs plus two candidates that share one ID produce 3 calls of 200, 200, and 50 IDs, and both sharing candidates receive an observation.
@@ -129,7 +129,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - End to end: `src/pubrun/reconcile/engine.py::reconcile_runs` with a `src/pubrun/reconcile/base.py::AdapterRegistry` that holds only `PbsReconciliationAdapter` writes a `reconciliation.json` that validates against `schemas/reconciliation.schema.json` (with `jsonschema.Draft202012Validator`), and leaves `manifest.json` byte-for-byte unchanged.
   - Depends on: E-01, E-02
   - Expected outcome: `python3 -m pytest tests/test_reconcile_pbs.py -v` passes with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -194,20 +194,89 @@ Not applicable for Order 2. No spec governs reconciliation. Child `qdem95` (Orde
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `PASSED` lines of `python3 -m pytest tests/test_reconcile_pbs.py -v` for the `can_handle` tests, the matching tests (including alias `evidence["job_id"]`, exact-vs-collision isolation, and `[]` non-aliasing), the attribute/timestamp/`elapsed_seconds`-fallback tests, and each `_map_pbs_outcome` row (`F` with `0`, `3`, `256`, `321`, `-27`, `"-27"`, `-26`, `-29`, `-28`, `-1`, `271`; `X` with `0`; `R` and `Q` with `ended_at_utc is None`; `M`, missing `Exit_status`, and `bool` `Exit_status`/`substate`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_accepts_valid_pbs_ids_and_array_substitution PASSED [  1%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[None] PASSED [  3%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler1] PASSED [  5%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler2] PASSED [  7%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler3] PASSED [  9%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler4] PASSED [ 11%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler5] PASSED [ 13%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler6] PASSED [ 15%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler7] PASSED [ 17%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler8] PASSED [ 19%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler9] PASSED [ 21%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler10] PASSED [ 23%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_pbs[scheduler11] PASSED [ 25%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_pbs_match_key_and_index_jobs PASSED [ 27%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_pbs_attr_and_parse_pbs_exit_status PASSED [ 29%]
+    tests/test_reconcile_pbs.py::TestPbsHelpersAndCanHandle::test_is_unknown_job_only_stderr PASSED [ 31%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_0-F-0-completed-completed-0-None-None-None] PASSED [ 39%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_3-F-3-failed-failed-3-None-None-None] PASSED [ 41%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_256-F-256-failed-failed-256-None-None-None] PASSED [ 43%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_321-F-321-failed-failed-321-None-None-None] PASSED [ 45%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_neg27_oom-F--27-crashed-oom_killed-None-None-None-JOB_EXEC_KILL_MEM] PASSED [ 47%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_str_neg27_oom-F--27-crashed-oom_killed-None-None-None-JOB_EXEC_KILL_MEM] PASSED [ 49%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_neg26_vmem-F--26-crashed-oom_killed-None-None-None-JOB_EXEC_KILL_VMEM] PASSED [ 50%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_neg29_walltime-F--29-crashed-timeout-None-None-None-JOB_EXEC_KILL_WALLTIME] PASSED [ 52%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_neg28_cput-F--28-crashed-timeout-None-None-None-JOB_EXEC_KILL_CPUT] PASSED [ 54%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_neg1_fail1-F--1-crashed-failed-None-None-None-JOB_EXEC_FAIL1] PASSED [ 56%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_271_sigterm-F-271-crashed-failed-143-15-SIGTERM-None] PASSED [ 58%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[X_0_subjob-X-0-completed-completed-0-None-None-None] PASSED [ 60%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_active_states_running_without_ended_at_or_exit_status_none[R] PASSED [ 62%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_active_states_running_without_ended_at_or_exit_status_none[Q] PASSED [ 64%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_unresolved_states_missing_exit_status_and_bool_coercion PASSED [ 66%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_matching_alias_fqdn_exact_vs_collision_brackets_and_subjob PASSED [ 68%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_timestamps_ctime_numeric_resources_nested_flat_and_elapsed_fallback PASSED [ 70%]
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `PASSED` lines for constructor validation, the batching test (3 calls of 200, 200, and 50), the command and environment test (including `PBS_SERVER` preservation), the reuse-guard test, every failure-handling test (including `OSError` chunk abort, `TimeoutExpired` continuation, empty `stdout`+`stderr` warning, and non-`dict` `"Jobs"` handling), the privacy test, and the `medium` confidence test. Paste the output of `python3 -m mypy --python-version 3.10 src/pubrun/reconcile/pbs.py` and the three-platform `mypy` loop showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_pbs.py::TestPbsConstructorBatchingAndEnv::test_constructor_validation_batch_size_and_timeout PASSED [ 33%]
+    tests/test_reconcile_pbs.py::TestPbsConstructorBatchingAndEnv::test_batching_450_distinct_ids_plus_shared_id PASSED [ 35%]
+    tests/test_reconcile_pbs.py::TestPbsConstructorBatchingAndEnv::test_command_flags_shell_false_and_env_preserves_pbs_server PASSED [ 37%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[F_0-F-0-completed-completed-0-None-None-None] PASSED [ 39%]
+    tests/test_reconcile_pbs.py::TestPbsOutcomeMappingMatchingAndTimestamps::test_job_id_reuse_guard_rejects_mismatched_start_time PASSED [ 72%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_no_eligible_candidates_skips_path_lookup PASSED [ 74%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_missing_qstat_binary_empty_string_and_which_none PASSED [ 76%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_oserror_aborts_remaining_chunks PASSED [ 78%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_timeout_on_chunk1_continues_to_chunk2 PASSED [ 80%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_malformed_empty_and_unknown_job_outputs[non_json-not-json{{{-qstat: syntax error-1-True] PASSED [ 82%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_malformed_empty_and_unknown_job_outputs[json_list-[]--0-True] PASSED [ 84%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_malformed_empty_and_unknown_job_outputs[jobs_not_dict-{"Jobs": "bad"}--0-True] PASSED [ 86%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_malformed_empty_and_unknown_job_outputs[empty_both---0-True] PASSED [ 88%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_malformed_empty_and_unknown_job_outputs[non_str_outputs-None-None-0-True] PASSED [ 90%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_malformed_empty_and_unknown_job_outputs[unknown_job_only--qstat: Unknown Job Id 1234.srv\n-153-False] PASSED [ 92%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_nonzero_exit_with_valid_partial_json_and_raw_control_chars PASSED [ 94%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_bounded_warnings_more_than_five_failures PASSED [ 96%]
+    tests/test_reconcile_pbs.py::TestPbsFailureHandlingAndPrivacy::test_privacy_allowlist_strips_sensitive_pbs_attributes PASSED [ 98%]
 
-- [ ] V-03 validates E-03
+    $ python3 -m mypy --python-version 3.10 src/pubrun/reconcile/pbs.py && for p in linux win32 darwin; do echo "platform=$p"; python3 -m mypy --platform "$p" src/pubrun/reconcile/pbs.py || exit 1; done
+    Success: no issues found in 1 source file
+    platform=linux
+    Success: no issues found in 1 source file
+    platform=win32
+    Success: no issues found in 1 source file
+    platform=darwin
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the `PASSED` line of the end-to-end schema test and the final summary line of `python3 -m pytest tests/test_reconcile_pbs.py -v`, showing zero failed and zero skipped.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_pbs.py::TestPbsEndToEndPersistence::test_reconcile_runs_writes_schema_valid_sidecar_without_mutating_manifest PASSED [100%]
+
+    ============================== 51 passed in 0.33s ==============================
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
