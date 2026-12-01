@@ -6,7 +6,7 @@
 - Scope: Add `PbsReconciliationAdapter` in `src/pubrun/reconcile/pbs.py`. It runs batched `qstat -x -f -F json` calls (at most 200 job IDs per call) through the shared helpers from `nayeq7`, maps `job_state` and `Exit_status` to a reconciliation observation, and caps every terminal verdict at `medium` confidence. Add `tests/test_reconcile_pbs.py`, which drives the adapter with a fake `runner` and fixture output. Registration in the default registry belongs to child `6010qd`.
 - Scope-Paths: src/pubrun/reconcile/pbs.py, tests/test_reconcile_pbs.py
 - Item-Dependencies: executed:nayeq7
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 03
 - Author: Claude Opus 5.5
 - Id: hgfk8u
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: hgfk8u verified (set sched-recon, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): status set to to-review
