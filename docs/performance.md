@@ -82,8 +82,9 @@ both `/4` (stored stats) and `/5` (recomputed) files, producing identical output
 > machines/OSes/Python versions (they vary by hardware, filesystem, and Python
 > version, so single-machine figures are not published as representative). A
 > sample single-machine result is committed under `benchmarks/results/` so the
-> aggregation and plotting scripts have real input. Run the harness locally for
-> numbers specific to your environment.
+> aggregation and plotting scripts have real input, and a committed
+> single-machine aggregate is at `benchmarks/data/summary.md`. Run the harness
+> locally for numbers specific to your environment.
 
 | Scenario | What it measures | Overhead (median) |
 |---|---|---:|
@@ -161,7 +162,7 @@ All four `[core].artifact_durability` policies preserve atomic visibility throug
 - `"fsync"` (default) synchronizes each written snapshot file before replacement without synchronizing the parent directory.
 - `"finalize"` avoids `fsync` during startup and hardware refresh while synchronizing finalized artifacts at run end (upgrading an unchanged startup `config.resolved.json` in place without rewriting it). On local `ext4`, this shifts `fsync` cost from startup (`~352 ms` to `~338 ms`) into finalization (`2` total `fsync` calls instead of `3` to `4`).
 - `"atomic"` eliminates `os.fsync()` completely (`0` calls, `0.00 ms` sync time, cutting `cpu_burn` finalization to `4.11 ms` on this host) while keeping concurrent readers safe, at the cost of delegating disk flush timing to the operating system.
-- `"strict"` adds best-effort Portable Operating System Interface (POSIX) parent-directory `os.fsync()` after `os.replace()`, doubling `fsync` calls (`6` to `8`) and adding `+15` to `+20 ms` on local `ext4`.
+- `"strict"` adds best-effort Portable Operating System Interface (POSIX) parent-directory `os.fsync()` after `os.replace()`, raising `fsync` calls from `3` or `4` to `6` and adding `+15` to `+20 ms` on local `ext4`.
 
 Local `ext4` measurements understate synchronization costs on shared cluster storage. On Network File System (NFS) or Lustre mounts, each `fsync` triggers synchronous network writeback and remote procedure call (RPC) round trips, so removing redundant `config.resolved.json` writes or opting into `"finalize"` or `"atomic"` saves substantially more wall-clock time than on local disk. To measure your own shared filesystem locally without external submission or scheduler jobs, pass `--workdir` to the breakdown script:
 

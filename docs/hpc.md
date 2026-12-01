@@ -104,7 +104,7 @@ export PUBRUN_META_REF=/shared/proj/meta.json
 python train.py
 ```
 
-Add the shared directory to `[report].meta_ref_allowed_dirs` in `.pubrun.toml` (or set `[report].allow_external_meta_ref = true` to permit any external `.json` path):
+Add the shared directory to `[report].meta_ref_allowed_dirs` in `.pubrun.toml` (or set `[report].allow_external_meta_ref = true` to permit any external `.json` path). The allowlist is read by the process that reads the child manifest (any hydrating caller: `pubrun show` / `report`, `pubrun inspect`, `pubrun methods`, `pubrun diff`, `pubrun res`, `pubrun rerun --preflight`, `pubrun bundle`, `pubrun ui`, or the Python Application Programming Interface (API) `pubrun.diff()`), from the configuration resolved in that process's working directory (`src/pubrun/report/utils.py::_is_meta_ref_allowed` calls `resolve_config()`), so it must be visible where reports or bundle exports run, not only where the compute jobs ran:
 
 ```toml
 [report]
@@ -113,7 +113,7 @@ meta_ref_allowed_dirs = ["/shared/proj"]
 
 Relative `meta_ref` paths resolve against each child's run directory (`Path(manifest_path).parent`), not the current working directory. Before checking whether the file exists, `pubrun` checks the `.json` extension and directory policy; any path outside the run directory and configured allowlist is blocked by policy.
 
-At read time, `pubrun` fills missing or incomplete hydrable sections (`hardware`, `process`, `python`, `packages`, `environment`, `git`, `host`) from the parent snapshot in memory only, reporting inherited sections as weaker evidence than direct child capture. Note that `pubrun meta` writes 6 sections (`hardware`, `python`, `packages`, `git`, `environment`, `host`); it does not capture `process`. All hydrating callers use this same hydration path: `pubrun show` (and hidden alias `report`), `pubrun res` (`resources`, `cpu`, `mem`), `pubrun methods` (including `--all`), `pubrun inspect`, `pubrun rerun --preflight`, `pubrun diff`, Python `pubrun.diff()`, and the TUI (`pubrun ui`, `tui`, `gui`).
+At read time, `pubrun` fills missing or incomplete hydrable sections (`hardware`, `process`, `python`, `packages`, `environment`, `git`, `host`) from the parent snapshot in memory only, reporting inherited sections as weaker evidence than direct child capture. Note that `pubrun meta` writes 6 sections (`hardware`, `python`, `packages`, `git`, `environment`, `host`); it does not capture `process`. All hydrating callers use this same hydration path: `pubrun show` (and hidden alias `report`), `pubrun res` (`resources`, `cpu`, `mem`), `pubrun methods` (including `--all`), `pubrun inspect`, `pubrun rerun --preflight`, `pubrun diff`, `pubrun bundle`, Python `pubrun.diff()`, and the TUI (`pubrun ui`, `tui`, `gui`).
 
 The Parent Metadata category checks the snapshot before trusting it:
 

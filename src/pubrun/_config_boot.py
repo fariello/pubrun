@@ -10,8 +10,9 @@ Resolution order (highest to lowest):
 1. PUBRUN_IMPORT_MODE environment variable
 2. PUBRUN_AUTO_START environment variable (legacy alias)
 3. Config files, searched in the same precedence order as
-   ``pubrun.config.resolve_config`` (highest first): ``./.pubrun.toml``,
-   ``./.config/pubrun/config.toml``, then the user global ``config.toml``.
+   ``pubrun.config.resolve_config`` (highest first): ``.pubrun.toml`` and
+   ``.config/pubrun/config.toml`` in the nearest ancestor project directory
+   (see ``_find_local_config_dir``), then the user global ``config.toml``.
    The first file that sets a valid ``[imports].mode`` or a recognized
    ``[core].auto_start`` (``[imports].mode`` wins within one file) decides.
 4. Built-in default: "auto"

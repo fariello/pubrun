@@ -187,12 +187,17 @@ See [Manifest Reference](manifest.md#timing) for the full field table.
 
 ### 4.2 Optional Artifacts
 
-Depending on configuration, a run may also produce:
+Depending on configuration and API or CLI usage, a run directory may also contain:
 
+- `.pubrun.lock`: Ephemeral lock file for live process tracking (present while the run is active; removed on normal finalization)
+- `reconciliation.json`: Immutable write-once sidecar (written by `pubrun status --reconcile` for unfinalized runs)
 - `stdout.log`: Captured standard output (if console capture enabled)
 - `stderr.log`: Captured standard error (if console capture enabled)
 - `events.jsonl`: Structured event stream (if events enabled)
-- `methods.md` or `methods.tex` - Auto-generated methodology paragraph
+- `methods.md` or `methods.tex`: Auto-generated methodology paragraph (if methods generation enabled)
+- `profile-<phase>.prof`: Phase profiler dump (one per profiled phase when `[capture.profiling].enabled = true`)
+- `<name>.json` or `<name>.txt`: Structured or plain-text report file (written by `pubrun.report()`)
+- `<filename>`: Raw text or binary artifact file saved in the run directory (written by `pubrun.artifact()`)
 
 ---
 

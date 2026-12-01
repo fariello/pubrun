@@ -3,8 +3,8 @@
 > **Outcome as of 2026-11-25**
 >
 > - Recommendation 1 shipped as `resources.io_counters` (Linux `/proc/self/io`, implemented in `src/pubrun/capture/system_metrics.py::get_proc_io`).
-> - Recommendation 2 shipped as `pubrun.open()` with `ProvenanceFileProxy` (now in `src/pubrun/capture/file_io.py`) and `pubrun.register_file()`, `pubrun.register_input()`, and `pubrun.register_output()`. The `[capture.file_io].level` progression is `none < name < stat < realpath < hash`, with default `stat`.
-> - The "Proposed config knob" section below is superseded: its `level = "none"` default, level order, and `mode` and `exclude` keys were not shipped. The shipped keys under `[capture.file_io]` are `level`, `max_tracked_files`, `max_hash_bytes`, `max_total_hash_bytes`, `max_total_hash_seconds`, and `hash_algorithm`.
+> - Recommendation 2 shipped as `pubrun.open()` with `ProvenanceFileProxy` (now in `src/pubrun/capture/file_io.py`) and `pubrun.register_file()`, `pubrun.register_input()`, and `pubrun.register_output()`. The `[capture.file_io].level` progression is `none < name < stat < realpath < sample_hash < hash`, with default `stat`.
+> - The "Proposed config knob" section below is superseded: its `level = "none"` default, level order, and `mode` and `exclude` keys were not shipped. The shipped keys under `[capture.file_io]` are `level`, `max_tracked_files`, `max_hash_bytes`, `max_total_hash_bytes`, `max_total_hash_seconds`, `hash_algorithm`, `on_over_budget`, `directory_fingerprint`, `dir_max_entries`, `dir_max_depth`, `dir_max_content_files`, `dir_max_hash_bytes`, and `dir_max_seconds`.
 > - The proxy correctness gaps listed in Mechanism A were addressed: `ProvenanceFileProxy` now intercepts `read1`, `readinto`, `readinto1`, and `seek`, and text-mode hashes are computed from the on-disk bytes.
 > - Recommendation 3 (`sys.addaudithook`) is not implemented, and the Recommendation 4 rejection stands.
 > - The `core.py` line references in this record describe the code as of 2026-07-06.
@@ -12,10 +12,10 @@
 
 - Date: 2026-07-06
 - Status: **Phase 0 (evaluation only - NO code).** This document is the deliverable of
-  Gate 1 of IPD `20260706-open-interception-evaluation.md`. It analyzes options and makes a
+  Gate 1 of Implementation Plan Document (IPD) `.aw/records/plans/executed/20260706-2135-04-open-interception-evaluation.md`. It analyzes options and makes a
   recommendation. **No implementation is authorized by this document**; a specific Phase-1
   mechanism requires explicit maintainer sign-off (Gate 2).
-- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us)
+- Author: OpenCode
 
 ## Question
 

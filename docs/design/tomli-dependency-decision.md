@@ -2,7 +2,7 @@
 
 - Date: 2026-07-08
 - Status: **Decided - keep `tomli` as a conditional dependency for Python 3.8-3.10.**
-- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us), on maintainer request.
+- Author: OpenCode, on maintainer request.
 
 ## Question
 
@@ -16,13 +16,14 @@ This documents the decision and the data behind it.
 
 ## Current mechanism
 
-TOML is parsed in five functions:
+TOML is parsed in six functions:
 
 - `src/pubrun/config.py::load_default_config`: loads the bundled default configuration.
 - `src/pubrun/config.py::_safe_load_toml`: loads user and local configuration files, including `TOMLDecodeError` handling.
 - `src/pubrun/_config_boot.py::_load_toml_file`: loads boot-time import-mode configuration (returns `None` when `tomli` is missing on Python 3.8-3.10).
-- `src/pubrun/__init__.py::_pyproject_declares_pubrun`: reads `pyproject.toml` while resolving `__commit__`, with a fallback parser when neither module imports.
+- `src/pubrun/__init__.py::_read_pyproject_project_meta`: reads `pyproject.toml` (called by `_pyproject_declares_pubrun` and `_resolve_version`), with a fallback parser when neither `tomllib` nor `tomli` imports.
 - `src/pubrun/report/checks.py::_config_file_findings`: inspects configuration files for `pubrun self-check` findings.
+- `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings`: parses an existing `.pubrun.toml` via `tomllib.load` (failing closed when unreadable or malformed) and validates serialized TOML via `tomllib.loads` before saving Terminal User Interface (TUI) settings.
 
 The import is a standard stdlib-first / backport-fallback shim:
 
