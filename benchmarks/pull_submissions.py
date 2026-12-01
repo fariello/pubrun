@@ -12,7 +12,7 @@ authenticated as the maintainer via `gh`. It:
      a tightened 256 KB store cap BEFORE parsing, and runs the SAME fail-closed validation
      (schema /5 + share-safety + semantic) as the server, by IMPORTING the existing validator.
   4. Stores each accepted, redacted result content-addressed at
-     benchmarks/data/accepted/<sha256>.json with a <sha256>.meta.json sidecar (dedupe by hash;
+     benchmarks/data/accepted/<sha256>.redacted.json with a <sha256>.meta.json sidecar (dedupe by hash;
      the sidecar records ALL contributing issues in a `sources` list).
   5. Aggregates the accepted corpus locally via benchmarks/aggregate.py (summary.csv/summary.md).
   6. Re-tags issues status:accepted / status:needs-fix (always dropping status:pending), and

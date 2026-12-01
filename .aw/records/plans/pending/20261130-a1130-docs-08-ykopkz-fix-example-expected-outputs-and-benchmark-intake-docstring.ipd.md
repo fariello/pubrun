@@ -42,35 +42,35 @@ Invariant for every E-item in this plan: add no em dash (U+2014) or en dash (U+2
 
 ### Task group 1: Minimal research workflow example
 
-- [ ] E-01 Fix `examples/minimal-research-workflow/expected_methods.md`:
+- [x] E-01 Fix `examples/minimal-research-workflow/expected_methods.md`:
   - **In the fenced `markdown` sample**: replace `"Standard library dependencies were utilized."` with `"Recorded third-party dependencies include <package> (v<version>), ..."` (`src/pubrun/report/methods.py::generate_report`, the `Recorded third-party dependencies include` branch taken when packages are recorded but none is highlighted). Replace the `[1]` line with the exact line `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE` produces (copied from the Background above: `[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582`).
   - **`Notes on template variations:` first bullet**: replace the claim that `analysis.py` prints the standard-library sentence with: `pubrun` records the installed distributions it can see (at least `pubrun` itself), so the paragraph lists them; it prints `Standard library dependencies were utilized.` only when no third-party package is recorded, and highlighted libraries such as `numpy` or `pandas` are listed as `"Key dependencies tracked include ..."` instead.
   - Depends on: none
   - Expected outcome: The sample and its notes match the `src/pubrun/report/methods.py::generate_report` branch a real run takes and the `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE` reference line.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Fix `examples/minimal-research-workflow/manifest_excerpt.json`:
+- [x] E-02 Fix `examples/minimal-research-workflow/manifest_excerpt.json`:
   - Change `git.remote_url` to `{"representation": "plain", "value": "REDACTED"}`; the default `[redaction]` settings record a credential-free remote as plain (`src/pubrun/capture/git.py::get_git`).
   - Add `"os_release": "REDACTED"` and `"os_version": "REDACTED"` to `host` (`src/pubrun/capture/host.py::get_host`).
   - Change `capture.output_base_dir` to `"/REDACTED/examples/minimal-research-workflow/runs"` and `capture.run_dir` to `"/REDACTED/examples/minimal-research-workflow/runs/pubrun-analysis-REDACTED"`, matching the absolute paths a default script run records (`src/pubrun/tracker.py::Run.__init__`) and the `/REDACTED/...` form the file already uses for `invocation` paths.
   - Keep the file valid JSON with two-space indentation, and change no `timing` value: `README.md#What timing metrics measure` and `examples/minimal-research-workflow/README.md` describe those numbers as synthetic but internally consistent.
   - Depends on: E-01
   - Expected outcome: Every field shown in `examples/minimal-research-workflow/manifest_excerpt.json` has the shape a real run records, with valid JSON and unchanged `timing` values.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Docstrings
 
-- [ ] E-03 Fix the module docstring of `examples/07_file_capture.py`:
+- [x] E-03 Fix the module docstring of `examples/07_file_capture.py`:
   - Replace `"with metadata (path, size, hash)"` with `"with metadata (path, size, and timestamps; an MD5 hash only when \`[capture.inputs].compute_md5 = true\`)"` (`src/pubrun/resources/default.toml` `"compute_md5 = false"`; `src/pubrun/capture/invocation.py::get_invocation` computes an MD5 digest only when `compute_md5` is `true`, within `max_md5_bytes`). Change only docstring text inside lines 1-6 (before `import os`).
   - Depends on: E-02
   - Expected outcome: The docstring matches what the default configuration records, with zero code changes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Fix the module docstring of `benchmarks/pull_submissions.py`:
+- [x] E-04 Fix the module docstring of `benchmarks/pull_submissions.py`:
   - In step 4, replace `"benchmarks/data/accepted/<sha256>.json"` with `"benchmarks/data/accepted/<sha256>.redacted.json"` (`benchmarks/pull_submissions.py::store_accepted` writes `f"{sha}.redacted.json"`; `benchmarks/data/README.md` already uses the `.redacted.json` name). Change only docstring text inside lines 1-27 (before `from __future__ import annotations`).
   - Depends on: E-03
   - Expected outcome: The docstring names the `.redacted.json` file `benchmarks/pull_submissions.py::store_accepted` writes, with zero code changes.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -143,25 +143,222 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff -- examples/minimal-research-workflow/expected_methods.md`, pasted heading check `exit=1`, and pasted methods-probe output (code paths `examples/minimal-research-workflow/analysis.py`, `src/pubrun/report/methods.py::generate_report`, and `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE`) whose dependency sentence form and `[1]` line match the edited sample.
   - Observed evidence:
-  - Result: pending
+    `git diff -- examples/minimal-research-workflow/expected_methods.md`:
+    ~~~diff
+    diff --git a/examples/minimal-research-workflow/expected_methods.md b/examples/minimal-research-workflow/expected_methods.md
+    index 1e5d1b2..dfbb23f 100644
+    --- a/examples/minimal-research-workflow/expected_methods.md
+    +++ b/examples/minimal-research-workflow/expected_methods.md
+    @@ -7,17 +7,17 @@ The exact text generated by `pubrun methods --format markdown` depends on the lo
 
-- [ ] V-02 validates E-02
+     Computational experiments were executed on a machine running <OS> equipped with an <CPU model> and <RAM> GB of RAM. The execution environment relied on Python <version> (Cpython).
+
+    -Standard library dependencies were utilized.
+    +Recorded third-party dependencies include <package> (v<version>), ...
+
+     To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `<8-char-sha>` (origin: <remote-url>). Environment and execution provenance were captured with pubrun v<version> [1].
+
+     **References:**
+    -[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://doi.org/10.5281/zenodo.20801582 (https://github.com/fariello/pubrun)
+    +[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
+     ```
+
+     Notes on template variations:
+
+    -- `analysis.py` uses only the Python standard library, so the sample prints `Standard library dependencies were utilized.` When a tracked script imports highlighted libraries such as `numpy` or `pandas`, `pubrun methods` lists their names and versions in that paragraph instead.
+    +- `pubrun` records the installed distributions it can see (at least `pubrun` itself), so the paragraph lists them; it prints `Standard library dependencies were utilized.` only when no third-party package is recorded, and highlighted libraries such as `numpy` or `pandas` are listed as `"Key dependencies tracked include ..."` instead.
+     - `(origin: <remote-url>)` appears only when a Git remote URL is available and not redacted, and `pubrun v<version>` may include `(commit <8-char-sha>)` when `pubrun` records its own library commit.
+
+     To generate current methods text from the latest local run:
+    ~~~
+    Heading check (`git diff -U0 -- examples/minimal-research-workflow/expected_methods.md | grep -E '^[-+]#{1,6} '; echo "exit=$?"`):
+    ```text
+    exit=1
+    ```
+    Methods probe (`examples/minimal-research-workflow/analysis.py`, `src/pubrun/report/methods.py::generate_report`, `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE`):
+    ```text
+    --- Generated Computational Methods Section ---
+    -----------------------------------------------
+
+    Recorded third-party dependencies include pubrun (v1.4.0), setuptools (v80.10.2).
+    [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
+    ```
+    Markdown link check on `examples/minimal-research-workflow/expected_methods.md`: `links=0 broken=0`.
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff -- examples/minimal-research-workflow/manifest_excerpt.json` showing the `remote_url`, `host`, and `capture` changes with no `timing` line changed, and pasted JSON check `exit=0`.
   - Observed evidence:
-  - Result: pending
+    `git diff -- examples/minimal-research-workflow/manifest_excerpt.json`:
+    ```diff
+    diff --git a/examples/minimal-research-workflow/manifest_excerpt.json b/examples/minimal-research-workflow/manifest_excerpt.json
+    index 517178b..2f2e12e 100644
+    --- a/examples/minimal-research-workflow/manifest_excerpt.json
+    +++ b/examples/minimal-research-workflow/manifest_excerpt.json
+    @@ -55,11 +55,14 @@
+         "branch": "main",
+         "dirty": false,
+         "remote_url": {
+    -      "representation": "redacted"
+    +      "representation": "plain",
+    +      "value": "REDACTED"
+         }
+       },
+       "host": {
+         "os_name": "REDACTED",
+    +    "os_version": "REDACTED",
+    +    "os_release": "REDACTED",
+         "hostname": "REDACTED"
+       },
+       "signals": {
+    @@ -71,7 +74,7 @@
+         "outcome": "completed"
+       },
+       "capture": {
+    -    "output_base_dir": "./runs",
+    -    "run_dir": "./runs/pubrun-analysis-REDACTED"
+    +    "output_base_dir": "/REDACTED/examples/minimal-research-workflow/runs",
+    +    "run_dir": "/REDACTED/examples/minimal-research-workflow/runs/pubrun-analysis-REDACTED"
+       }
+     }
+    ```
+    JSON check (`python3 -m json.tool examples/minimal-research-workflow/manifest_excerpt.json >/dev/null; echo "exit=$?"`):
+    ```text
+    exit=0
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `git diff -U0 -- examples/07_file_capture.py` showing only docstring lines (lines 1-6, before `import os`) changed, and pasted `pytest` output confirming `07_file_capture.py` executes and captures `invocation.inputs` (re-derived at execution time).
   - Observed evidence:
-  - Result: pending
+    `git diff -U0 -- examples/07_file_capture.py`:
+    ```diff
+    diff --git a/examples/07_file_capture.py b/examples/07_file_capture.py
+    index 4479205..ec71b3a 100755
+    --- a/examples/07_file_capture.py
+    +++ b/examples/07_file_capture.py
+    @@ -5 +5 @@ Verifies that pubrun detects file arguments in sys.argv and records them
+    -with metadata (path, size, hash) in the manifest's invocation.inputs list.
+    +with metadata (path, size, and timestamps; an MD5 hash only when `[capture.inputs].compute_md5 = true`) in the manifest's invocation.inputs list.
+    ```
+    Focused `pytest` run (`python3 -m pytest tests/test_examples_smoke.py -k 07_file_capture -v --no-header`; `examples/07_file_capture.py` asserts `dummy_input_dataset.csv` is present in `manifest["invocation"]["inputs"]`):
+    ```text
+    ============================= test session starts ==============================
+    collecting ... collected 16 items / 15 deselected / 1 selected
 
-- [ ] V-04 validates E-04
+    tests/test_examples_smoke.py::test_example_runs_and_creates_manifest[07_file_capture.py] PASSED [100%]
+
+    ======================= 1 passed, 15 deselected in 0.32s =======================
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted `git diff -U0 -- benchmarks/pull_submissions.py` showing only docstring lines (lines 1-27, before `from __future__ import annotations`) changed. Pasted `pytest` output confirming minimal research workflow, example smoke, and benchmark intake suites pass (re-derived at execution time), `python3 examples/verify_all.py; echo "exit=$?"` showing `exit=0`, dash check `exit=1`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
-  - Result: pending
+    `git diff -U0 -- benchmarks/pull_submissions.py`:
+    ```diff
+    diff --git a/benchmarks/pull_submissions.py b/benchmarks/pull_submissions.py
+    index d5fd87e..2614acd 100644
+    --- a/benchmarks/pull_submissions.py
+    +++ b/benchmarks/pull_submissions.py
+    @@ -15 +15 @@ authenticated as the maintainer via `gh`. It:
+    -     benchmarks/data/accepted/<sha256>.json with a <sha256>.meta.json sidecar (dedupe by hash;
+    +     benchmarks/data/accepted/<sha256>.redacted.json with a <sha256>.meta.json sidecar (dedupe by hash;
+    ```
+    Focused test suites (`python3 -m pytest tests/test_example_minimal_research_workflow.py tests/test_examples_smoke.py tests/test_benchmark_intake_bugs.py -q`):
+    ```text
+    ........................................................................ [ 75%]
+    ........................                                                 [100%]
+    96 passed in 7.66s
+    ```
+    Example verifier (`python3 examples/verify_all.py; echo "exit=$?"`):
+    ```text
+    Starting pubrun examples verification...
+    ============================================================
+    Executing 00_auto_start.py...
+    Testing 00_auto_start...
+    [PASS] PASS: 00_auto_start.py
+    ------------------------------------------------------------
+    Executing 01_minimal_start_stop.py...
+    Testing 01_minimal_start_stop...
+    [PASS] PASS: 01_minimal_start_stop.py
+    ------------------------------------------------------------
+    Executing 02_context_manager.py...
+    Testing 02_context_manager...
+    [PASS] PASS: 02_context_manager.py
+    ------------------------------------------------------------
+    Executing 03_audit_decorator.py...
+    Testing 03_audit_decorator...
+    [PASS] PASS: 03_audit_decorator.py
+    ------------------------------------------------------------
+    Executing 04_annotate_events.py...
+    Testing 04_annotate_events...
+    [PASS] PASS: 04_annotate_events.py
+    ------------------------------------------------------------
+    Executing 05_execution_phases.py...
+    Testing 05_execution_phases...
+    [PASS] PASS: 05_execution_phases.py
+    ------------------------------------------------------------
+    Executing 06_subprocess_spy.py...
+    Testing 06_subprocess_spy...
+    [PASS] PASS: 06_subprocess_spy.py
+    ------------------------------------------------------------
+    Executing 07_file_capture.py...
+    Testing 07_file_capture...
+    [PASS] PASS: 07_file_capture.py
+    ------------------------------------------------------------
+    Executing 08_diff_engine.py...
+    Testing 08_diff_engine...
+    [PASS] PASS: 08_diff_engine.py
+    ------------------------------------------------------------
+    Executing 09_cli_methods.py...
+    Testing 09_cli_methods...
+    [PASS] PASS: 09_cli_methods.py
+    ------------------------------------------------------------
+    Executing 10_hardware_probe.py...
+    Testing 10_hardware_probe...
+    [PASS] PASS: 10_hardware_probe.py
+    ------------------------------------------------------------
+    Executing 11_cli_report.py...
+    Testing 11_cli_report...
+    [PASS] PASS: 11_cli_report.py
+    ------------------------------------------------------------
+    Executing 12_external_file_provenance.py...
+    Testing 12_external_file_provenance...
+    [PASS] PASS: 12_external_file_provenance.py
+    ------------------------------------------------------------
+    Executing 13_hpc_array_meta_ref.py...
+    Testing 13_hpc_array_meta_ref...
+    [PASS] PASS: 13_hpc_array_meta_ref.py
+    ------------------------------------------------------------
+    Executing 14_ml_train_eval.py...
+    Testing 14_ml_train_eval...
+    [PASS] PASS: 14_ml_train_eval.py
+    ------------------------------------------------------------
+    Executing 15_exec_and_bundle.py...
+    Testing 15_exec_and_bundle...
+    [PASS] PASS: 15_exec_and_bundle.py
+    ------------------------------------------------------------
+    Executing minimal-research-workflow/analysis.py...
+    ------------------------------------------------------------
+    [SUCCESS] All examples passed.
+    exit=0
+    ```
+    Dash check (`git diff -U0 -- examples/minimal-research-workflow/expected_methods.md examples/minimal-research-workflow/manifest_excerpt.json examples/07_file_capture.py benchmarks/pull_submissions.py | grep '^+' | grep -v '^+++' | grep -nP '[\x{2013}\x{2014}]'; echo "exit=$?"`):
+    ```text
+    exit=1
+    ```
+    Path-leak checks:
+    ```text
+    # python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"
+    exit=0
+    # python3 scripts/sanitize_paths.py --check examples/minimal-research-workflow/expected_methods.md examples/minimal-research-workflow/manifest_excerpt.json examples/07_file_capture.py benchmarks/pull_submissions.py; echo "exit=$?"
+    exit=0
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

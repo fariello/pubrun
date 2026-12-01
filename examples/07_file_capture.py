@@ -2,7 +2,7 @@
 """Test 07: Input file capture from sys.argv.
 
 Verifies that pubrun detects file arguments in sys.argv and records them
-with metadata (path, size, hash) in the manifest's invocation.inputs list.
+with metadata (path, size, and timestamps; an MD5 hash only when `[capture.inputs].compute_md5 = true`) in the manifest's invocation.inputs list.
 """
 import os
 os.environ["PUBRUN_AUTO_START"] = "false"

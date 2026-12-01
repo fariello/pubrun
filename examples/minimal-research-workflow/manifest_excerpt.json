@@ -55,11 +55,14 @@
     "branch": "main",
     "dirty": false,
     "remote_url": {
-      "representation": "redacted"
+      "representation": "plain",
+      "value": "REDACTED"
     }
   },
   "host": {
     "os_name": "REDACTED",
+    "os_version": "REDACTED",
+    "os_release": "REDACTED",
     "hostname": "REDACTED"
   },
   "signals": {
@@ -71,7 +74,7 @@
     "outcome": "completed"
   },
   "capture": {
-    "output_base_dir": "./runs",
-    "run_dir": "./runs/pubrun-analysis-REDACTED"
+    "output_base_dir": "/REDACTED/examples/minimal-research-workflow/runs",
+    "run_dir": "/REDACTED/examples/minimal-research-workflow/runs/pubrun-analysis-REDACTED"
   }
 }
