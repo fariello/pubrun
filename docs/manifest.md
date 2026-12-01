@@ -447,7 +447,7 @@ mount. Each entry keyed by path label (`output_dir`, `run_dir`, `tmpdir`):
 | Field | Type | Description |
 |---|---|---|
 | `<label>.path` | string | The path that was classified. |
-| `<label>.mount_point` | string | The mount point backing the path (longest-prefix match). |
+| `<label>.mount_point` | string | The mount point backing the path (longest-prefix match; symlinks in the path are resolved before matching on POSIX). |
 | `<label>.fstype` | string | Filesystem type (`ext4`, `xfs`, `tmpfs`, `nfs4`, `lustre`, …). |
 | `<label>.is_network` | bool | Whether the filesystem is a network/remote filesystem. |
 | `capture_state` | object | See [Capture State](#capture-state). `suppressed`/`failed` when unavailable. |
@@ -533,7 +533,7 @@ observed: `sampled_3x1mib_v1` and `dir_fingerprint_v1` never populate `sha256`.
 | `observation_time` | string \| null | When the evidence was gathered: `during_stream` \| `at_close` \| `at_registration` \| `at_finalization` \| `caller_supplied` \| `not_observed`. |
 | `change_detected` | bool | `true` when the file's identity (size, mtime, and inode/device where reported) changed while pubrun observed it. |
 | `change_details` | object \| null | Before/after identity fields that differed. |
-| `access_observations` | object \| null | `pubrun.open()` only: `bytes_read`, `bytes_written`, `read_calls`, `write_calls`, `seek_used`, `truncate_used`, `eof_reached`, `raw_or_buffer_accessed`. |
+| `access_observations` | object \| null | `pubrun.open()` only: `bytes_read`, `bytes_written`, `read_calls`, `write_calls`, `seek_used`, `truncate_used`, `eof_reached`, `raw_or_buffer_accessed`, plus `chars_read` and `chars_written` for text-mode opens (where `bytes_read` and `bytes_written` are `null`). |
 | `hash_stats` | object \| null | `bytes_hashed`, `extra_read_bytes` (bytes pubrun read beyond what the caller read; `0` for a streamed digest), `hash_duration_seconds`, and optional `sampled_windows` (list of `[offset, length]` byte windows read by `sampled_3x1mib_v1`). |
 | `directory_fingerprint` | object \| null | Structured summary for `dir_fingerprint_v1` directory records (`$defs.directory_fingerprint_summary`, see below); `null` or absent for non-directory records. |
 | `registration_count` | int | Number of registrations merged into this record (>= 1). |

@@ -791,7 +791,19 @@ class SubprocessSpy:
 
     @classmethod
     def get_records(cls) -> List[Dict[str, Any]]:
-        return cls._records
+        """Return a snapshot copy of recorded subprocess entries."""
+        with finalization_lock(cls._lock, 0.25):
+            snapshot: List[Dict[str, Any]] = []
+            for rec in list(cls._records):
+                rec_copy = dict(rec)
+                capture_state = rec_copy.get("capture_state")
+                if isinstance(capture_state, dict):
+                    rec_copy["capture_state"] = dict(capture_state)
+                argv = rec_copy.get("argv")
+                if isinstance(argv, list):
+                    rec_copy["argv"] = list(argv)
+                snapshot.append(rec_copy)
+            return snapshot
 
     @staticmethod
     def pause() -> None:

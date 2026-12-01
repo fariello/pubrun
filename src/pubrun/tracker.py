@@ -2107,13 +2107,20 @@ class Run:
             if is_rollback:
                 self.resource_watcher = None
 
-        # 4. Pending deferred external file registrations (finalization only)
-        if is_finalization and getattr(self, "_pending_file_registrations", None):
-            try:
-                from pubrun.capture.file_io import finalize_pending_registrations
-                finalize_pending_registrations(self)
-            except Exception as exc:
-                self._record_capture_error("data_files", stage, exc)
+        # 4. Pending deferred external file registrations and open file proxies (finalization only)
+        if is_finalization:
+            if getattr(self, "_pending_file_registrations", None):
+                try:
+                    from pubrun.capture.file_io import finalize_pending_registrations
+                    finalize_pending_registrations(self)
+                except Exception as exc:
+                    self._record_capture_error("data_files", stage, exc)
+            if getattr(self, "_live_file_proxies", None):
+                try:
+                    from pubrun.capture.file_io import finalize_open_proxies
+                    finalize_open_proxies(self)
+                except Exception as exc:
+                    self._record_capture_error("data_files", stage, exc)
 
         # 5. EventStream
         if self.event_stream is not None:

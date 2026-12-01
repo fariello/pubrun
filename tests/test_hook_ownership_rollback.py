@@ -253,6 +253,7 @@ class TestSubprocessSpyOwnershipRollback:
             assert run2_recs[0]["capture_state"]["status"] == "partial"
 
             assert p2.wait() == 0
+            run2_recs = SubprocessSpy.get_records()
             assert run2_recs[0]["exit_code"] == 0
             assert run2_recs[0]["capture_state"]["status"] == "complete"
         finally:

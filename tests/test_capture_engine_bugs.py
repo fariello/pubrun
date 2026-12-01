@@ -874,6 +874,25 @@ class TestFilesystemCrossPlatformFixes:
         assert res["out"]["fstype"] == "nfs"
         assert res["out"]["is_network"] is True
 
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX symlink resolution")
+    def test_posix_symlink_classifies_target_mount_and_keeps_original_path(
+        self, tmp_path, monkeypatch
+    ):
+        real = tmp_path.resolve() / "real"
+        real.mkdir()
+        link = tmp_path / "link"
+        link.symlink_to(real)
+
+        monkeypatch.setattr(fs.sys, "platform", "darwin")
+        monkeypatch.setattr(
+            fs, "_mac_mount_table", lambda: [("/", "apfs"), (str(real), "nfs")]
+        )
+        res = fs.get_filesystem({}, {"run_dir": str(link)})
+        assert res["run_dir"]["mount_point"] == str(real)
+        assert res["run_dir"]["fstype"] == "nfs"
+        assert res["run_dir"]["is_network"] is True
+        assert res["run_dir"]["path"] == str(link)
+
 
 # ---------------------------------------------------------------------------
 # IPD ohej4n (BUG-09..BUG-16): file_io, signals, console, resources, liveness
@@ -1786,3 +1805,64 @@ class TestSubprocessSpyConcurrencyAndBounds:
         monkeypatch.undo()
         assert SubprocessSpy._installed is False
         assert SubprocessSpy._config is None
+
+    def test_get_records_returns_snapshot_isolated_from_completion(self):
+        SubprocessSpy.install()
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        try:
+            snap = SubprocessSpy.get_records()
+            assert len(snap) == 1
+            assert snap[0]["exit_code"] is None
+            assert "ended_at_utc" not in snap[0]
+            proc.wait(timeout=10.0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5.0)
+
+        assert snap[0]["exit_code"] is None
+        assert "ended_at_utc" not in snap[0]
+        fresh = SubprocessSpy.get_records()
+        assert len(fresh) == 1
+        assert fresh[0]["exit_code"] == 0
+        assert "ended_at_utc" in fresh[0]
+        assert snap[0] is not fresh[0]
+        assert snap[0]["capture_state"] is not fresh[0]["capture_state"]
+        assert snap[0]["argv"] is not fresh[0]["argv"]
+
+    def test_concurrent_subprocess_completion_and_json_serialization_never_raises(self):
+        import json
+
+        SubprocessSpy.install(max_records=5000)
+        stop_at = time.monotonic() + 2.0
+        worker_errors: list = []
+
+        def _worker():
+            try:
+                while time.monotonic() < stop_at:
+                    res = subprocess.run(
+                        [sys.executable, "-c", "pass"],
+                        timeout=15.0,
+                        check=False,
+                    )
+                    assert res.returncode == 0
+            except Exception as exc:
+                worker_errors.append(exc)
+
+        threads = [threading.Thread(target=_worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        try:
+            serializations = 0
+            while any(t.is_alive() for t in threads):
+                json.dumps(SubprocessSpy.get_records())
+                serializations += 1
+            for t in threads:
+                t.join(timeout=20.0)
+                assert not t.is_alive()
+            json.dumps(SubprocessSpy.get_records())
+        finally:
+            SubprocessSpy.uninstall()
+
+        assert worker_errors == []
+        assert serializations > 0

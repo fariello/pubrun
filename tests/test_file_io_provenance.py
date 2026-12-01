@@ -933,6 +933,71 @@ class TestProxyEdgeMethods:
         assert rec["observation_time"] == "during_stream"
         assert rec["sha256"] == hashlib.sha256(b"exclusive\n").hexdigest()
 
+    def test_text_mode_read_counts_chars_null_bytes_and_sets_eof(self, tmp_path):
+        p = tmp_path / "crlf_utf8.txt"
+        raw_text = "a\r\nü\r\n" * 3
+        with open(p, "w", encoding="utf-8", newline="") as raw_fh:
+            raw_fh.write(raw_text)
+
+        decoded_holder = []
+
+        def _work(_base, _run):
+            with pubrun.open(p, "r", encoding="utf-8") as fh:
+                decoded_holder.append(fh.read())
+
+        m = _run_with_file_io(tmp_path, {"level": "stat"}, _work)
+        obs = m["data_files"]["inputs"][0]["access_observations"]
+        assert obs["eof_reached"] is True
+        assert obs["bytes_read"] is None
+        assert obs["bytes_written"] is None
+        assert obs["chars_read"] == len(decoded_holder[0])
+        assert obs["chars_written"] == 0
+
+    def test_text_mode_writelines_counts_chars_and_null_bytes(self, tmp_path):
+        p = tmp_path / "text_lines.txt"
+
+        def _work(_base, _run):
+            with pubrun.open(p, "w", encoding="utf-8") as fh:
+                fh.writelines(["ab", "cd"])
+
+        m = _run_with_file_io(tmp_path, {"level": "stat"}, _work)
+        obs = m["data_files"]["outputs"][0]["access_observations"]
+        assert obs["chars_written"] == 4
+        assert obs["bytes_written"] is None
+        assert obs["bytes_read"] is None
+        assert obs["write_calls"] == 2
+
+    def test_binary_append_writelines_counts_bytes_and_calls(self, tmp_path):
+        p = tmp_path / "append_lines.bin"
+
+        def _work(_base, _run):
+            with pubrun.open(p, "ab") as fh:
+                fh.writelines([b"abc", b"def"])
+
+        m = _run_with_file_io(tmp_path, {"level": "stat"}, _work)
+        obs = m["data_files"]["outputs"][0]["access_observations"]
+        assert obs["bytes_written"] == 6
+        assert obs["write_calls"] == 2
+        assert "chars_read" not in obs
+        assert "chars_written" not in obs
+
+    def test_binary_wb_seek_then_writelines_counts_all_written_bytes(self, tmp_path):
+        p = tmp_path / "seek_writelines.bin"
+
+        def _work(_base, _run):
+            with pubrun.open(p, "wb") as fh:
+                fh.write(b"abcd")
+                fh.seek(0, 2)
+                fh.writelines([b"abc", b"def"])
+
+        m = _run_with_file_io(tmp_path, {"level": "stat"}, _work)
+        obs = m["data_files"]["outputs"][0]["access_observations"]
+        assert obs["bytes_written"] == 10
+        assert obs["write_calls"] == 3
+        assert obs["seek_used"] is True
+        assert "chars_read" not in obs
+        assert "chars_written" not in obs
+
 
 class TestIndexingScalingAndWarningCap:
 
@@ -1612,6 +1677,41 @@ class TestStreamingHashFastPath:
         assert df["records_truncated"] == total_attempts - cap
         TestMaxTrackedFilesCapAndSchema()._validate_manifest_schema(m)
 
+    def test_uncapped_stream_hash_records_nonzero_duration_and_summary(
+        self, tmp_path, monkeypatch
+    ):
+        p = tmp_path / "stream_timed.bin"
+        payload = b"S" * (64 * 1024)
+        p.write_bytes(payload)
+
+        clock = [100.0]
+
+        def _fake_monotonic():
+            val = clock[0]
+            clock[0] += 0.5
+            return val
+
+        def _work(_base, _run):
+            read_chunks = []
+            with monkeypatch.context() as mp:
+                mp.setattr("pubrun.capture.file_io.time.monotonic", _fake_monotonic)
+                with pubrun.open(p, "rb") as fh:
+                    while True:
+                        chunk = fh.read(4096)
+                        if not chunk:
+                            break
+                        read_chunks.append(chunk)
+            assert b"".join(read_chunks) == payload
+
+        m = _run_with_file_io(tmp_path, {"level": "hash"}, _work)
+        rec = m["data_files"]["inputs"][0]
+        assert rec["observation_time"] == "during_stream"
+        assert rec["sha256"] == hashlib.sha256(payload).hexdigest()
+        dur = rec["hash_stats"]["hash_duration_seconds"]
+        assert dur > 0
+        summary = m["data_files"]["hashing_summary"]
+        assert summary["total_hash_seconds"] == dur
+
 
 class TestFileProvenanceNulFifoAndCloseErrors:
     """Regression tests for NUL-byte paths, FIFO swap non-blocking open, and failed output close."""
@@ -1988,3 +2088,73 @@ class TestWindowsCaseInsensitiveFileIoKeys:
         assert found is seeded
         assert found["registration_count"] == 2
         assert found["path"] == mixed_path
+
+
+class TestUnclosedFileProvenance:
+    """BUG-04: unclosed pubrun.open() proxies still record provenance."""
+
+    def test_garbage_collected_unclosed_input_records_provenance(self, tmp_path):
+        import gc
+
+        p = tmp_path / "payload.json"
+        p.write_text('{"k": 1}', encoding="utf-8")
+
+        def _work(_base, _run):
+            data = json.load(pubrun.open(p, "r", encoding="utf-8"))
+            assert data == {"k": 1}
+            gc.collect()
+
+        m = _run_with_file_io(tmp_path, {"level": "stat"}, _work)
+        inputs = m["data_files"]["inputs"]
+        assert len(inputs) == 1
+        assert inputs[0]["path"] == os.path.normpath(os.path.abspath(str(p)))
+        assert inputs[0]["size_bytes"] == p.stat().st_size
+
+    def test_open_output_at_finalization_records_without_closing_handle(self, tmp_path):
+        q = tmp_path / "still_open.txt"
+        pubrun.tracker._active_run = None
+        fh = None
+        try:
+            run = pubrun.start(
+                console={"capture_mode": "off"},
+                capture={"file_io": {"level": "stat"}},
+            )
+            fh = pubrun.open(q, "w", encoding="utf-8")
+            fh.write("x" * 5)
+            run.stop()
+
+            assert not fh.closed
+            manifest_path = Path(run.run_dir) / "manifest.json"
+            m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            outputs = m["data_files"]["outputs"]
+            assert len(outputs) == 1
+            assert outputs[0]["path"] == os.path.normpath(os.path.abspath(str(q)))
+            assert outputs[0]["observation_time"] == "at_finalization"
+            assert outputs[0]["size_bytes"] == 5
+
+            fh.close()
+            fh = None
+            m_after = json.loads(manifest_path.read_text(encoding="utf-8"))
+            assert len(m_after["data_files"]["outputs"]) == 1
+            assert len(run.data_files["outputs"]) == 1
+        finally:
+            if fh is not None and not fh.closed:
+                fh.close()
+            pubrun.tracker._active_run = None
+
+    def test_context_manager_does_not_double_register_on_gc(self, tmp_path):
+        import gc
+
+        p = tmp_path / "with_block.txt"
+        p.write_text("hello", encoding="utf-8")
+
+        def _work(_base, _run):
+            with pubrun.open(p, "r", encoding="utf-8") as f:
+                assert f.read() == "hello"
+            del f
+            gc.collect()
+
+        m = _run_with_file_io(tmp_path, {"level": "stat"}, _work)
+        inputs = m["data_files"]["inputs"]
+        assert len(inputs) == 1
+        assert inputs[0]["registration_count"] == 1

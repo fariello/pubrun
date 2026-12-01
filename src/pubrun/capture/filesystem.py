@@ -5,13 +5,16 @@ so a later ``pubrun inspect`` can flag when a run lived on a slow network filesy
 (NFS/Lustre/GPFS/CIFS) — a common cause of inflated I/O on HPC clusters.
 
 CRITICAL DESIGN CONSTRAINT: this must NEVER block on a hung/stale network mount — the
-very failure it is meant to detect. ``os.statvfs()``, ``df``, and ``stat`` all block
+very failure it is meant to detect. ``os.statvfs()`` and ``df`` block
 indefinitely on a wedged NFS/Lustre mount. Because this runs in the ``pubrun-hw`` startup
 thread whose result the finalizer waits on with only a ~2s budget, a blocking probe would
 either miss that window or wedge a subprocess. Therefore classification is done by
 PARSING ``/proc/mounts`` / ``/proc/self/mountinfo`` on Linux (pure file reads that never
 touch the target mount) and by reading the pre-fetched ``mount`` table (with a hard
-subprocess timeout) on macOS. We never call ``statvfs``/``df``/``stat`` on the target path.
+subprocess timeout) on macOS. On POSIX, ``os.path.realpath()`` resolves symlinks on the
+already-created or already-opened run paths before matching the mount table so a symlink
+crossing mounts is classified on its target filesystem, while ``statvfs``/``df`` remain
+excluded.
 """
 import contextlib
 import os
@@ -211,15 +214,21 @@ def _classify_path_linux(
     entries: List[Tuple[str, str]],
     *,
     case_insensitive: bool = False,
+    resolved: Optional[str] = None,
 ) -> Dict[str, Any]:
     import posixpath
 
-    # posixpath.abspath + normpath is pure string manipulation (non-blocking) and
-    # remains POSIX-semantic even when exercised from unit tests on Windows.
-    resolved = posixpath.normpath(posixpath.abspath(path))
-    if resolved.startswith("//"):
-        resolved = "/" + resolved.lstrip("/")
-    match = _longest_prefix_fstype(resolved, entries, case_insensitive=case_insensitive)
+    # When ``resolved`` is not supplied, posixpath.abspath + normpath is pure
+    # string manipulation (non-blocking) and remains POSIX-semantic even when
+    # exercised from unit tests on Windows.
+    target = (
+        resolved
+        if resolved is not None
+        else posixpath.normpath(posixpath.abspath(path))
+    )
+    if target.startswith("//"):
+        target = "/" + target.lstrip("/")
+    match = _longest_prefix_fstype(target, entries, case_insensitive=case_insensitive)
     if match is None:
         return {"path": path, "capture_state": {"status": "failed", "detail": "no matching mount"}}
     mount_point, fstype = match
@@ -342,8 +351,17 @@ def get_filesystem(config: Dict[str, Any], paths: Dict[str, str]) -> Dict[str, A
             if not path:
                 continue
             try:
+                resolved: Optional[str] = None
+                if os.name == "posix":
+                    try:
+                        resolved = os.path.realpath(path)
+                    except OSError:
+                        resolved = None
                 res[label] = _classify_path_linux(
-                    path, entries, case_insensitive=case_insensitive
+                    path,
+                    entries,
+                    case_insensitive=case_insensitive,
+                    resolved=resolved,
                 )
             except Exception as e:  # per-path failure must not abort the rest
                 res[label] = {"path": path, "capture_state": {"status": "failed", "detail": str(e)}}

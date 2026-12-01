@@ -14,6 +14,7 @@ import stat
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
@@ -1862,7 +1863,7 @@ def append_or_deduplicate_record(
     new_key = _record_dedup_key(record)
     max_tracked = _resolve_max_tracked_files(run_instance)
 
-    with lock:
+    with finalization_lock(lock, 0.25):
         data_files = _ensure_data_files_buckets(run_instance)
         bucket = data_files[bucket_name]
         dedup_bucket, completed_bucket = _get_synced_bucket_indexes(
@@ -3162,6 +3163,55 @@ def finalize_pending_registrations(run_instance: Any) -> None:
             )
 
 
+def finalize_open_proxies(run_instance: Any) -> None:
+    """Register provenance for still-open ``pubrun.open()`` proxies at finalization.
+
+    Snapshots the run's live proxy ``WeakSet`` under ``finalization_lock``, then
+    flushes writable handles, captures file identity, invalidates streaming, and
+    registers provenance with ``observation_time="at_finalization"`` outside the
+    lock without closing the user's underlying file handles.
+    """
+    lock = getattr(run_instance, "_data_files_lock", _fallback_data_files_lock)
+    with finalization_lock(lock, 0.25):
+        live_proxies = getattr(run_instance, "_live_file_proxies", None)
+        if live_proxies is None:
+            return
+        proxies = list(live_proxies)
+
+    for proxy in proxies:
+        try:
+            if (
+                getattr(proxy, "_closed", True)
+                or getattr(proxy, "_provenance_registered", True)
+                or getattr(proxy, "_level", "none") == "none"
+            ):
+                continue
+            close_identity: Optional[FileIdentity] = None
+            if getattr(proxy, "_max_tracked_files", 0) > 0:
+                if getattr(proxy, "_role", "input") in ("output", "input_output"):
+                    try:
+                        proxy._file_obj.flush()
+                    except Exception:
+                        pass
+                if proxy._level in ("stat", "realpath", "sample_hash", "hash"):
+                    try:
+                        fileno = proxy._file_obj.fileno()
+                        if isinstance(fileno, int):
+                            close_identity = FileIdentity.from_fd(fileno)
+                    except Exception:
+                        close_identity = None
+            proxy._invalidate_stream()
+            proxy._register_provenance(
+                close_identity, observation_time="at_finalization"
+            )
+        except Exception as exc:
+            logger.warning(
+                "pubrun: failed to finalize open file proxy for '%s': %s",
+                getattr(proxy, "_raw_path", "<unknown>"),
+                exc,
+            )
+
+
 class ProvenanceFileProxy:
     """Hardened proxy wrapping a stream opened via ``pubrun.open()``.
 
@@ -3192,6 +3242,7 @@ class ProvenanceFileProxy:
         self._run = run_instance
         self._level: str = level if level in FILE_IO_LEVELS else "stat"
         self._closed: bool = False
+        self._provenance_registered: bool = False
 
         self._role, self._open_disposition = classify_open_mode(self._mode)
         self._is_binary: bool = "b" in self._mode
@@ -3199,6 +3250,8 @@ class ProvenanceFileProxy:
         # Access observations
         self._bytes_read: int = 0
         self._bytes_written: int = 0
+        self._chars_read: int = 0
+        self._chars_written: int = 0
         self._read_calls: int = 0
         self._write_calls: int = 0
         self._seek_used: bool = False
@@ -3229,6 +3282,22 @@ class ProvenanceFileProxy:
 
         if self._level == "hash" and self._max_tracked_files > 0:
             self._init_streaming()
+
+        if self._run is not None:
+            lock = getattr(self._run, "_data_files_lock", _fallback_data_files_lock)
+            with finalization_lock(lock, 0.25):
+                live_proxies: Any = getattr(self._run, "_live_file_proxies", None)
+                if live_proxies is None:
+                    live_proxies = weakref.WeakSet()
+                    try:
+                        self._run._live_file_proxies = live_proxies
+                    except Exception:
+                        live_proxies = None
+                if live_proxies is not None:
+                    try:
+                        live_proxies.add(self)
+                    except Exception:
+                        pass
 
     def _init_streaming(self) -> None:
         """Evaluate whether single-pass streaming hashing is eligible."""
@@ -3275,7 +3344,9 @@ class ProvenanceFileProxy:
             return
         budget = self._budget
         if budget is None or not budget._has_caps:
+            t0 = time.monotonic()
             self._stream_hasher.update(data)
+            self._stream_elapsed += max(0.0, time.monotonic() - t0)
             self._stream_bytes += n
             return
 
@@ -3290,21 +3361,21 @@ class ProvenanceFileProxy:
             self._invalidate_stream()
             return
 
-        if budget.max_total_hash_seconds > 0.0:
-            t0 = time.monotonic()
-            self._stream_hasher.update(data)
-            dt = max(0.0, time.monotonic() - t0)
-            self._stream_elapsed += dt
-            if self._stream_elapsed > budget.max_total_hash_seconds:
-                self._stream_over_budget = True
-                self._stream_over_budget_reason = (
-                    f"streamed hash time ({self._stream_elapsed:.4f}s) exceeded "
-                    f"max_total_hash_seconds ({budget.max_total_hash_seconds}s)"
-                )
-                self._invalidate_stream()
-                return
-        else:
-            self._stream_hasher.update(data)
+        t0 = time.monotonic()
+        self._stream_hasher.update(data)
+        dt = max(0.0, time.monotonic() - t0)
+        self._stream_elapsed += dt
+        if (
+            budget.max_total_hash_seconds > 0.0
+            and self._stream_elapsed > budget.max_total_hash_seconds
+        ):
+            self._stream_over_budget = True
+            self._stream_over_budget_reason = (
+                f"streamed hash time ({self._stream_elapsed:.4f}s) exceeded "
+                f"max_total_hash_seconds ({budget.max_total_hash_seconds}s)"
+            )
+            self._invalidate_stream()
+            return
 
         if self._stream_bytes_since_check >= DEFAULT_CHUNK_SIZE:
             self._stream_bytes_since_check = 0
@@ -3339,7 +3410,14 @@ class ProvenanceFileProxy:
                     self._eof_reached = True
         else:
             if data:
-                self._bytes_read += len(data)
+                self._chars_read += len(data)
+                size_arg = args[0] if args else kwargs.get("size", -1)
+                if size_arg is None or (isinstance(size_arg, int) and size_arg < 0):
+                    self._eof_reached = True
+            else:
+                size_arg = args[0] if args else kwargs.get("size", -1)
+                if size_arg != 0:
+                    self._eof_reached = True
         return data
 
     def read1(self, *args: Any, **kwargs: Any) -> Any:
@@ -3370,7 +3448,11 @@ class ProvenanceFileProxy:
                     self._eof_reached = True
         else:
             if data:
-                self._bytes_read += len(data)
+                self._chars_read += len(data)
+            else:
+                size_arg = args[0] if args else kwargs.get("size", -1)
+                if size_arg != 0:
+                    self._eof_reached = True
         return data
 
     def readlines(self, *args: Any, **kwargs: Any) -> Any:
@@ -3388,7 +3470,10 @@ class ProvenanceFileProxy:
         else:
             for line in lines:
                 if line:
-                    self._bytes_read += len(line)
+                    self._chars_read += len(line)
+            hint = args[0] if args else kwargs.get("hint", -1)
+            if hint is None or (isinstance(hint, int) and hint <= 0):
+                self._eof_reached = True
         return lines
 
     def readinto(self, b: Any) -> Any:
@@ -3456,20 +3541,12 @@ class ProvenanceFileProxy:
                                     self._update_stream_hash(slice_view)
         else:
             if isinstance(n, int) and n > 0:
-                self._bytes_written += n
+                self._chars_written += n
         return n
 
     def writelines(self, lines: Any) -> None:
-        if (
-            self._is_binary
-            and self._open_disposition in ("write", "exclusive_create")
-            and self._stream_valid
-        ):
-            for chunk in lines:
-                self.write(chunk)
-            return
-        self._write_calls += 1
-        self._file_obj.writelines(lines)
+        for chunk in lines:
+            self.write(chunk)
 
     def seek(self, *args: Any, **kwargs: Any) -> Any:
         pos = self._file_obj.seek(*args, **kwargs)
@@ -3536,17 +3613,48 @@ class ProvenanceFileProxy:
         close_identity: Optional[FileIdentity],
         *,
         close_error: Optional[BaseException] = None,
+        observation_time: str = "at_close",
     ) -> None:
         try:
+            lock = getattr(self._run, "_data_files_lock", _fallback_data_files_lock)
+            with finalization_lock(lock, 0.25):
+                if self._provenance_registered:
+                    return
+                self._provenance_registered = True
+
             if _resolve_max_tracked_files(self._run) == 0:
-                lock = getattr(self._run, "_data_files_lock", _fallback_data_files_lock)
-                with lock:
+                with finalization_lock(lock, 0.25):
                     data_files = _ensure_data_files_buckets(self._run)
                     _increment_records_truncated(data_files)
                 return
 
             level = self._level
             now = time.time()
+            if self._is_binary:
+                access_observations: Dict[str, Any] = {
+                    "bytes_read": self._bytes_read,
+                    "bytes_written": self._bytes_written,
+                    "read_calls": self._read_calls,
+                    "write_calls": self._write_calls,
+                    "seek_used": self._seek_used,
+                    "truncate_used": self._truncate_used,
+                    "eof_reached": self._eof_reached,
+                    "raw_or_buffer_accessed": self._raw_or_buffer_accessed,
+                }
+            else:
+                access_observations = {
+                    "bytes_read": None,
+                    "bytes_written": None,
+                    "chars_read": self._chars_read,
+                    "chars_written": self._chars_written,
+                    "read_calls": self._read_calls,
+                    "write_calls": self._write_calls,
+                    "seek_used": self._seek_used,
+                    "truncate_used": self._truncate_used,
+                    "eof_reached": self._eof_reached,
+                    "raw_or_buffer_accessed": self._raw_or_buffer_accessed,
+                }
+
             record: Dict[str, Any] = {
                 "path": self._raw_path,
                 "role": self._role,
@@ -3558,16 +3666,7 @@ class ProvenanceFileProxy:
                 "change_detected": False,
                 "registered_at_utc": now,
                 "last_observed_at_utc": now,
-                "access_observations": {
-                    "bytes_read": self._bytes_read,
-                    "bytes_written": self._bytes_written,
-                    "read_calls": self._read_calls,
-                    "write_calls": self._write_calls,
-                    "seek_used": self._seek_used,
-                    "truncate_used": self._truncate_used,
-                    "eof_reached": self._eof_reached,
-                    "raw_or_buffer_accessed": self._raw_or_buffer_accessed,
-                },
+                "access_observations": access_observations,
             }
 
             if self._role == "input":
@@ -3618,7 +3717,7 @@ class ProvenanceFileProxy:
                 record["hash_algorithm"] = None
                 record["digest"] = None
                 record["sha256"] = None
-                record["observation_time"] = "at_close"
+                record["observation_time"] = observation_time
                 record["evidence_source"] = "observed"
                 record["evidence_strength"] = "unavailable"
             elif level == "name":
@@ -3627,7 +3726,7 @@ class ProvenanceFileProxy:
                 record["hash_status"] = "disabled"
                 record["hash_status_detail"] = "level is 'name'"
                 record["hash_algorithm"] = None
-                record["observation_time"] = "at_close"
+                record["observation_time"] = observation_time
                 record["evidence_source"] = "observed"
                 record["evidence_strength"] = "path_only"
             elif level not in ("sample_hash", "hash"):
@@ -3646,13 +3745,15 @@ class ProvenanceFileProxy:
                 record["hash_status"] = "disabled"
                 record["hash_status_detail"] = f"level is '{level}'"
                 record["hash_algorithm"] = None
-                record["observation_time"] = "at_close"
+                record["observation_time"] = observation_time
                 record["evidence_source"] = "observed"
                 record["evidence_strength"] = (
                     "metadata_only" if observed_id is not None else "path_only"
                 )
             else:
-                self._populate_hash_fields(record, close_identity)
+                self._populate_hash_fields(
+                    record, close_identity, observation_time=observation_time
+                )
 
             stored = append_or_deduplicate_record(self._run, record)
             if stored is None:
@@ -3688,7 +3789,11 @@ class ProvenanceFileProxy:
             )
 
     def _apply_checked_hash_result(
-        self, record: Dict[str, Any], res: Dict[str, Any]
+        self,
+        record: Dict[str, Any],
+        res: Dict[str, Any],
+        *,
+        observation_time: str = "at_close",
     ) -> None:
         """Populate manifest hash fields from a checked hash or sample-hash result."""
         record["hash_status"] = res["hash_status"]
@@ -3706,7 +3811,7 @@ class ProvenanceFileProxy:
             record["change_details"] = res["change_details"]
         record["evidence_source"] = res["evidence_source"]
         record["evidence_strength"] = res["evidence_strength"]
-        record["observation_time"] = "at_close"
+        record["observation_time"] = observation_time
         if res.get("hash_stats") is not None:
             record["hash_stats"] = res["hash_stats"]
         if res.get("entry_type") is not None:
@@ -3715,7 +3820,11 @@ class ProvenanceFileProxy:
             self._populate_stat_fields(record, res["identity"])
 
     def _populate_hash_fields(
-        self, record: Dict[str, Any], close_identity: Optional[FileIdentity]
+        self,
+        record: Dict[str, Any],
+        close_identity: Optional[FileIdentity],
+        *,
+        observation_time: str = "at_close",
     ) -> None:
         budget = self._budget or get_or_create_budget_tracker(self._run)
         is_sample_level = self._level == "sample_hash"
@@ -3738,7 +3847,7 @@ class ProvenanceFileProxy:
             record["change_details"] = self._open_identity.diff_details(close_identity)
             record["sha256"] = None
             record["digest"] = None
-            record["observation_time"] = "at_close"
+            record["observation_time"] = observation_time
             record["evidence_source"] = "observed"
             record["evidence_strength"] = "changed_unverified"
             record["hash_stats"] = {
@@ -3759,7 +3868,9 @@ class ProvenanceFileProxy:
                 budget=budget,
                 expected_identity=expected_identity,
             )
-            self._apply_checked_hash_result(record, res)
+            self._apply_checked_hash_result(
+                record, res, observation_time=observation_time
+            )
             return
 
         # 2. Evaluate sequential binary streaming digest.
@@ -3818,7 +3929,9 @@ class ProvenanceFileProxy:
                     expected_identity=expected_identity,
                     downgrade_reason=downgrade_msg,
                 )
-                self._apply_checked_hash_result(record, res)
+                self._apply_checked_hash_result(
+                    record, res, observation_time=observation_time
+                )
                 return
 
             budget.record_outcome("over_budget")
@@ -3826,7 +3939,7 @@ class ProvenanceFileProxy:
             record["hash_status_detail"] = over_detail
             record["digest"] = None
             record["sha256"] = None
-            record["observation_time"] = "at_close"
+            record["observation_time"] = observation_time
             record["evidence_source"] = "observed"
             record["evidence_strength"] = "metadata_only"
             record["hash_stats"] = {
@@ -3863,7 +3976,9 @@ class ProvenanceFileProxy:
                     expected_identity=expected_identity,
                     downgrade_reason=downgrade_msg,
                 )
-                self._apply_checked_hash_result(record, res)
+                self._apply_checked_hash_result(
+                    record, res, observation_time=observation_time
+                )
                 return
 
         res = hash_file_checked(
@@ -3872,7 +3987,20 @@ class ProvenanceFileProxy:
             budget=budget,
             expected_identity=expected_identity,
         )
-        self._apply_checked_hash_result(record, res)
+        self._apply_checked_hash_result(
+            record, res, observation_time=observation_time
+        )
+
+    def __del__(self) -> None:
+        try:
+            if getattr(self, "_closed", True):
+                return
+            run_obj = getattr(self, "_run", None)
+            if not getattr(run_obj, "is_active", False):
+                return
+            self.close()
+        except Exception:
+            pass
 
     def __enter__(self) -> "ProvenanceFileProxy":
         return self
