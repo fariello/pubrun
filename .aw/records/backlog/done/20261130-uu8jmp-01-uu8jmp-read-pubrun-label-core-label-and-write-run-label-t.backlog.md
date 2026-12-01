@@ -1,5 +1,5 @@
 - Id: uu8jmp
-- Status: graduated
+- Status: done
 - Graduated-To: uu8jmp
 - Set: uu8jmp
 - Work-Kind: followup
@@ -10,6 +10,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-01 done (aw backlog): closed by aw agy run: IPD ev5v7m executed (every IPD carrier is executed and this run executed .aw/records/plans/executed/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md); evidence .aw/records/plans/executed/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md
 - 2026-12-01 graduated (aw backlog): graduated by run run-20261201T034340Z-3137431: ev5v7m
 - 2026-11-30 created (aw backlog): Read PUBRUN_LABEL/[core].label and write run_label to .pubrun.lock in pubrun exec (exec_wrapper/runner.py)
 
