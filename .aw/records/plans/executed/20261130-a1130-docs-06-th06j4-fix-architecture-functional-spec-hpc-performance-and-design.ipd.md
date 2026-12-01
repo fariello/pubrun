@@ -6,7 +6,7 @@
 - Scope: `docs/architecture.md`, the module docstring of `src/pubrun/_config_boot.py`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/performance.md`, `docs/design/file-io-provenance-evaluation.md`, and `docs/design/tomli-dependency-decision.md`.
 - Scope-Paths: docs/architecture.md, src/pubrun/_config_boot.py, docs/functional_spec.md, docs/hpc.md, docs/performance.md, docs/design/file-io-provenance-evaluation.md, docs/design/tomli-dependency-decision.md
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
@@ -16,12 +16,12 @@
 - Highest E allocated: 05
 - Author: OpenCode Claude Opus 5.5
 - Id: th06j4
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: th06j4 verified (set a1130-docs, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004..PR-005
 - 2026-12-01 to-review (aw set): demoted reviewed -> to-review: re-review requested via agy review
