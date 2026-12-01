@@ -6,7 +6,7 @@
 - Scope: Three child plans in Set `win-tree`: a standard-library Toolhelp32 tree sampler, its wiring into `ResourceWatcher`, and the documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 - Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py, tests/test_exec_foundation.py, README.md, docs/configuration.md, docs/functional_spec.md, docs/manifest.md, docs/cli.md, docs/architecture.md, src/pubrun/resources/default.toml, CHANGELOG.md
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -20,11 +20,13 @@
 - Highest E allocated: 03
 - Author: Claude Opus 5.5
 - Id: zl01gw
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 coverage pass (aw oc run): fingerprint 1c8aaaa33794, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-12-01 coverage pass (aw oc run): fingerprint 6647601ab8ec, model uri/its_direct/pt3-claude-opus-5.5-1m-us

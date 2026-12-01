@@ -6,7 +6,7 @@
 - Scope: Add `SgeReconciliationAdapter` in `src/pubrun/reconcile/sge.py`. It runs one `qacct -j <job_number>` call per distinct job number (at most 200 calls per reconciliation pass) through the shared helpers from `nayeq7`, parses the accounting records, maps `failed` and `exit_status` to a reconciliation observation, and caps every terminal verdict at `medium` confidence. Add `tests/test_reconcile_sge.py`, which drives the adapter with a fake `runner` and fixture output. Registration in the default registry belongs to child `6010qd`.
 - Scope-Paths: src/pubrun/reconcile/sge.py, tests/test_reconcile_sge.py
 - Item-Dependencies: executed:nayeq7
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,11 +17,13 @@
 - Highest E allocated: 03
 - Author: Claude Opus 5.5
 - Id: z4ubi0
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): status set to to-review
 - 2026-12-01 draft (Claude Opus 5.5): created.

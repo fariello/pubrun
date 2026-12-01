@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/invocation.py, src/pubrun/capture/git.py, src/pubrun/capture/packages.py, src/pubrun/capture/system_metrics.py, src/pubrun/capture/_markers.py, tests/test_invocation.py, tests/test_config_capture_modes.py, tests/test_platform_capture_seams.py, tests/test_package_transitive.py, docs/configuration.md
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,11 +16,13 @@
 - Highest E allocated: 06
 - Author: OpenCode Claude Opus 5.5
 - Id: ny80gv
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 to-review (aw set): status set to to-review
 - 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 5 changes

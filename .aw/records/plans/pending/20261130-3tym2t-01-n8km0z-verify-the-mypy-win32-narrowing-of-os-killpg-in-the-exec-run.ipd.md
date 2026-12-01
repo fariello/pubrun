@@ -6,7 +6,7 @@
 - Scope: Confirm that the inline `sys.platform != "win32"` guards on both `os.killpg` calls in `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child` are present. Run `mypy` for the host platform, `win32`, and `darwin`, and run `tests/test_exec_runner.py`. Edit the helper only if one of these checks fails.
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: simple
 - Work-Kind: bug
@@ -18,11 +18,13 @@
 - Highest E allocated: 04
 - Author: opencode
 - Id: n8km0z
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 draft (opencode): created.
 - 2026-12-01 to-review (opencode): authored from backlog item 3tym2t. Authoring found that the fix already landed in commit `5c52a2f` (IPD `jgjmr4`), so this plan verifies the fix and records evidence for the backlog acceptance criteria.

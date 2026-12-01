@@ -6,7 +6,7 @@
 - Scope: Update every statement about tree-scope platform support in `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, `docs/architecture.md`, and the `scope` comment in `src/pubrun/resources/default.toml`, and add a `CHANGELOG.md` entry. Keep every statement about the Windows limits that this Set does not remove.
 - Scope-Paths: README.md, docs/configuration.md, docs/functional_spec.md, docs/manifest.md, docs/cli.md, docs/architecture.md, src/pubrun/resources/default.toml, CHANGELOG.md
 - Item-Dependencies: executed:q5wb9o
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,11 +17,13 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: 20ickl
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 draft (Claude Opus 5.5): created.
 

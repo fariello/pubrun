@@ -6,7 +6,7 @@
 - Scope: Six child plans in Set `sched-recon`: shared helpers, one adapter per scheduler, registration with command-line tests, and documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 - Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, src/pubrun/reconcile/pbs.py, src/pubrun/reconcile/lsf.py, src/pubrun/reconcile/sge.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/__init__.py, src/pubrun/__main__.py, tests/test_reconcile_scheduler_cli.py, tests/test_reconcile_pbs.py, tests/test_reconcile_lsf.py, tests/test_reconcile_sge.py, tests/test_reconcile_cli.py, docs/hpc.md, docs/cli.md, docs/functional_spec.md, docs/architecture.md, docs/manifest.md, README.md, CHANGELOG.md
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -20,11 +20,13 @@
 - Highest E allocated: 06
 - Author: Claude Opus 5.5
 - Id: yln0d9
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
 - 2026-12-01 coverage pass (aw oc run): fingerprint 33a72c91a928, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-12-01 to-review (aw set): status set to to-review

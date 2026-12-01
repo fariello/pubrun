@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/tui/widgets/config.py, scripts/sanitize_paths.py, tests/test_tui_bugs.py, tests/test_sanitize_paths.py
 - Item-Dependencies: executed:92iawz, executed:c63js0, executed:ny80gv, executed:xksu8b, executed:pug9c6, executed:ezehkk, executed:d8nsud
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,11 +16,13 @@
 - Highest E allocated: 05
 - Author: OpenCode Claude Opus 5.5
 - Id: a67a3m
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 to-review (aw set): status set to to-review
 - 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 3 changes

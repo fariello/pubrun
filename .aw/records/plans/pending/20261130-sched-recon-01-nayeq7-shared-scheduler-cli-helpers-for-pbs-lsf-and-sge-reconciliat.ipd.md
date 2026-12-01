@@ -6,7 +6,7 @@
 - Scope: Add one private, standard-library-only helper module, `src/pubrun/reconcile/_scheduler_cli.py`, and its unit tests. The module holds input validation, ID batching, safe subprocess execution, text sanitizing, bounded warnings, timestamp, duration, memory, and signal parsing, and a job-ID reuse guard. This plan adds no adapter and changes no existing file.
 - Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, tests/test_reconcile_scheduler_cli.py
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,11 +17,13 @@
 - Highest E allocated: 03
 - Author: Claude Opus 5.5
 - Id: nayeq7
+- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): status set to to-review
 - 2026-12-01 draft (Claude Opus 5.5): created.
