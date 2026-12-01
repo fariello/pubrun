@@ -5,8 +5,9 @@
 - Concern: bugs
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/status.py, src/pubrun/report/crash_diag.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/engine.py, src/pubrun/reconcile/local.py, src/pubrun/exec_wrapper/runner.py, docs/manifest.md, tests/test_status_bugs.py, tests/test_exec_runner.py, tests/test_reconcile_local.py, tests/test_crash_diag.py, tests/test_timing_consumers.py
+- Scope-Exceeded: tests/test_tui_bugs.py (Update two TUI test fixtures to set status.outcome=running so they model active runs rather than relying on BUG-19); tests/test_tui_widgets.py (Update one TUI test fixture to set status.outcome=running so it models an active run rather than relying on BUG-19)
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: bug
@@ -16,12 +17,12 @@
 - Highest E allocated: 05
 - Author: OpenCode Claude Opus 5.5
 - Id: pug9c6
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: pug9c6 verified (set a1130-bugs, attempt 1). [Scope reconciliation - out-of-scope tests/test_tui_bugs.py: Update two TUI test fixtures to set status.outcome=running so they model active runs rather than relying on BUG-19; out-of-scope tests/test_tui_widgets.py: Update one TUI test fixture to set status.outcome=running so it models an active run rather than relying on BUG-19]
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 to-review (aw set): status set to to-review
