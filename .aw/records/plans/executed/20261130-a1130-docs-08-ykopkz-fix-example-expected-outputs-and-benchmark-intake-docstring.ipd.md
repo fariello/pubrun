@@ -6,7 +6,7 @@
 - Scope: `examples/minimal-research-workflow/expected_methods.md`, `examples/minimal-research-workflow/manifest_excerpt.json`, the module docstring of `examples/07_file_capture.py`, and the module docstring of `benchmarks/pull_submissions.py`.
 - Scope-Paths: examples/minimal-research-workflow/expected_methods.md, examples/minimal-research-workflow/manifest_excerpt.json, examples/07_file_capture.py, benchmarks/pull_submissions.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
@@ -16,12 +16,12 @@
 - Highest E allocated: 04
 - Author: OpenCode Claude Opus 5.5
 - Id: ykopkz
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ykopkz verified (set a1130-docs, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
