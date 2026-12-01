@@ -6,7 +6,9 @@
 - Scope: `docs/configuration.md` and the comments (not the values) in `src/pubrun/resources/default.toml`.
 - Scope-Paths: docs/configuration.md, src/pubrun/resources/default.toml
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: chore
 - Priority: medium
 - Set: a1130-docs
@@ -15,10 +17,11 @@
 - Author: OpenCode Claude Opus 5.5
 - Id: mwjvg3
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
 - 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 10 verified findings in `docs/configuration.md` and `src/pubrun/resources/default.toml` comments.
 - 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
@@ -36,29 +39,29 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 Invariant for every E-item in this plan: do not add, remove, or change any Markdown heading line (`#` to `######`), and add no em dash (U+2014) or en dash (U+2013) to any added or edited line. `AGENTS.md` forbids those dashes in user-facing prose. In `default.toml`, change comment lines only: no key, value, or table header may change.
 
 - [ ] E-01 Fix the import-mode statements in `docs/configuration.md`:
-  - **`[core]` table, `auto_start` row**: replace "Equivalent to `[imports].mode = \"noauto\"` when set to `false`." with: consulted only when the same config file does not set `[imports].mode`; within one file `[imports].mode` wins (`src/pubrun/_config_boot.py::resolve_import_mode`, which checks `[imports].mode` before `[core].auto_start` for each file). Add that a file written by `pubrun --create-config` copies `default.toml` and so sets `[imports].mode = "auto"`; in such a file set `[imports].mode = "noauto"` to disable auto-start.
-  - **`## Configuration Discovery` precedence table, priority 2 row**: remove `PUBRUN_AUTO_START=false` from the example column, or qualify it: it is read only once at import time to choose the import mode (`resolve_import_mode`) and is not a layer of `src/pubrun/config.py::resolve_config`.
+  - **`[core]` table, `auto_start` row**: replace "Equivalent to `[imports].mode = \"noauto\"` when set to `false`." with: consulted only when the same config file does not set `[imports].mode`; within one file `[imports].mode` wins (`src/pubrun/_config_boot.py::resolve_import_mode`, which checks `[imports].mode` before `[core].auto_start` for each file). Add that a file written by `pubrun init` or `pubrun --create-config` copies `default.toml` (`src/pubrun/__main__.py::_create_config`) and so sets `[imports].mode = "auto"`; in such a file set `[imports].mode = "noauto"` to disable auto-start.
+  - **`## Configuration Discovery` precedence table, priority 2 row**: remove `PUBRUN_AUTO_START=false` from the example column (preferred), or qualify it: it is read only once at import time to choose the import mode (`src/pubrun/_config_boot.py::resolve_import_mode`) and is not a layer of `src/pubrun/config.py::resolve_config`.
   - Depends on: none
   - Expected outcome: The `auto_start` row and the priority 2 row match `resolve_import_mode` and `resolve_config`.
   - Execution state: pending
 
 - [ ] E-02 Fix the `### \`[redaction]\`` section of `docs/configuration.md`:
-  - **`representation` row**: state that it applies to environment-variable values only. A sensitive command-line value is always replaced by the literal string `"[REDACTED]"` (`src/pubrun/capture/redaction.py::redact_argv`). Add that any value other than `"hashed"` is treated as `"redacted"` (`redact_value` returns the redacted form unless `_get_representation` returns `"hashed"`).
-  - **After the `**Default sensitive_keys_regex:**` block**: add a short paragraph stating that the value of every environment variable whose name does not match the regex is still scanned (`_redact_value_string_heuristics`): credentials in `scheme://user:pass@host` and `scheme://token@host` URIs, `sk-` prefixed API keys, and the word after `bearer`, `token`, or `auth` are replaced with `[REDACTED]`, and a value that parses as JSON is redacted key by key.
+  - **`representation` row**: state that it applies to environment-variable values only. A sensitive command-line value is always replaced by the literal string `"[REDACTED]"` (`src/pubrun/capture/redaction.py::redact_argv`). Add that any value other than `"hashed"` is treated as `"redacted"` (`src/pubrun/capture/redaction.py::redact_value` returns the redacted form unless `src/pubrun/capture/redaction.py::_get_representation` returns `"hashed"`).
+  - **After the `**Default sensitive_keys_regex:**` block**: add a short paragraph stating that when `[redaction].env_enabled = true` (the default; skipped when `env_enabled = false`, `src/pubrun/capture/redaction.py::redact_env_vars`), the value of every environment variable whose name does not match the regex is still scanned (`src/pubrun/capture/redaction.py::_redact_value_string_heuristics`): credentials in `scheme://user:pass@host` and `scheme://token@host` Uniform Resource Identifiers (URIs), `sk-` prefixed Application Programming Interface (API) keys, and the word after `bearer`, `token`, or `auth` are replaced with `[REDACTED]`, and a value that parses as JavaScript Object Notation (JSON) is redacted key by key.
   - **`[!IMPORTANT]` note**: keep it, and add that the `{"representation": "redacted"}` object is the environment-variable form.
   - Depends on: E-01
-  - Expected outcome: The `[redaction]` section matches `redact_argv`, `redact_value`, and `_redact_value_string_heuristics`.
+  - Expected outcome: The `[redaction]` section matches `redact_argv`, `redact_value`, `redact_env_vars`, and `_redact_value_string_heuristics`.
   - Execution state: pending
 
 - [ ] E-03 Fix the `## Environment Variables` table in `docs/configuration.md`:
-  - **`PUBRUN_COLOR`, `PUBRUN_ICONS`, and `PUBRUN_ELAPSED_FORMAT` rows**: state that `PUBRUN_COLOR` and `PUBRUN_ICONS` also accept `1`/`true`/`yes`/`on` (as `always`) and `0`/`false`/`no`/`off` (as `never`) (`src/pubrun/report/output.py::_normalize_display_mode`), and that an unrecognized value for any of the three is ignored and the setting falls back to `auto` (`hms` for the elapsed format), even when a config file sets a different value. Observed at assessment time with `.pubrun.toml` setting `elapsed_format = "units"` and `icons = "always"`: `PUBRUN_ELAPSED_FORMAT=bogus` gave `hms` and `PUBRUN_ICONS=bogus` gave plain text on a pipe.
+  - **`PUBRUN_COLOR`, `PUBRUN_ICONS`, and `PUBRUN_ELAPSED_FORMAT` rows**: state that `PUBRUN_COLOR` and `PUBRUN_ICONS` also accept `1`/`true`/`yes`/`on`/`force` (as `always`) and `0`/`false`/`no`/`off` (as `never`) (`src/pubrun/report/output.py::_normalize_display_mode`), and that an unrecognized non-empty value for any of the three overwrites the config-file layer (`src/pubrun/config.py::_resolve_layers_with_anchor`) and then falls back to `auto` (`hms` for the elapsed format), even when a config file sets a different value. Observed at assessment time with `.pubrun.toml` setting `elapsed_format = "units"` and `icons = "always"`: `PUBRUN_ELAPSED_FORMAT=bogus` gave `hms` and `PUBRUN_ICONS=bogus` gave plain text on a pipe.
   - **After the table**: add one sentence stating that the benchmark and batch-submission scripts read their own variables (`PUBRUN_UNREDACTED`, `PUBRUN_REDACTED_OUT`, `PUBRUN_PY`, `PUBRUN_REPO`, `PUBRUN_BENCH_ARGS`, the `PUBRUN_BENCH_FILE_*` and `PUBRUN_BENCH_IO_TARGET` workload variables, and the scheduler options `PUBRUN_PARTITION`, `PUBRUN_ACCOUNT`, `PUBRUN_EXCLUDE`, `PUBRUN_QUEUE`, `PUBRUN_PROJECT`, `PUBRUN_PE`), and link to `../benchmarks/README.md` and `hpc.md` for them.
   - Depends on: E-02
   - Expected outcome: The three display rows state accepted and invalid values, and the benchmark variables are discoverable from the table.
   - Execution state: pending
 
 - [ ] E-04 Fix the capture-switch and caller-provenance rows in `docs/configuration.md`:
-  - **`[capture.process]`, `[capture.host]`, `[capture.python]`, `[capture.git]` `depth` rows**: state that only `"off"` changes behavior; every other value captures the same fields (`src/pubrun/capture/process.py`, `host.py`, `python_runtime.py`, and `git.py` each compare `depth` only with `"off"`).
+  - **`[capture.process]`, `[capture.host]`, `[capture.python]`, `[capture.git]` `depth` rows**: state that only `"off"` changes behavior; every other value captures the same fields (`src/pubrun/capture/process.py::get_process_info`, `src/pubrun/capture/host.py::get_host`, `src/pubrun/capture/python_runtime.py::get_python_runtime`, and `src/pubrun/capture/git.py::get_git` each compare `depth` only with `"off"`).
   - **Same four tables**: add an `enabled` row (bool, default `true`): `false` suppresses the section, like `depth = "off"`. The key is not in `default.toml`, so it defaults to `true` (`cfg.get("enabled", True)` in each engine).
   - **`[imports]` table, `record_provenance` and `provenance_path_mode` rows**: after "pubrun records the caller's file name exactly as Python reports it", add that pubrun skips any stack frame whose file path contains `pubrun`, `importlib`, or `<frozen` (`src/pubrun/_bootstrap.py::_get_caller_info`), so a script stored under a directory whose name contains `pubrun` is recorded as the next outer frame, or as no caller.
   - Depends on: E-03
@@ -68,36 +71,36 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 ### Task group 2: `src/pubrun/resources/default.toml` comments
 
 - [ ] E-05 Fix two comment blocks in `src/pubrun/resources/default.toml`:
-  - **Header `# Resolution Order` item 2**: add the environment variables `resolve_config` also reads that the list omits: `PUBRUN_LABEL` and `PUBRUN_PROFILE`. Add a separate comment line stating that `PUBRUN_RUN_MODE_OVERRIDE`, `PUBRUN_IMPORT_MODE`, and `PUBRUN_AUTO_START` choose the import mode at import time (`src/pubrun/_config_boot.py::resolve_import_mode`).
+  - **Header `# Resolution Order` item 2**: add the environment variables `src/pubrun/config.py::resolve_config` also reads that the list omits: `PUBRUN_LABEL` and `PUBRUN_PROFILE`. Move `PUBRUN_IMPORT_MODE` out of item 2's flat list into a separate comment line stating that `PUBRUN_RUN_MODE_OVERRIDE` (`src/pubrun/_bootstrap.py::select_mode`), `PUBRUN_IMPORT_MODE`, and `PUBRUN_AUTO_START` (`src/pubrun/_config_boot.py::resolve_import_mode`) choose the import mode at import time.
   - **`[redaction]` `representation` comment**: state that it applies to environment-variable values, and that a sensitive command-line value always becomes `[REDACTED]`.
-  - Keep the strings `tests/test_cli.py::test_default_toml_comments_accuracy_and_gpu_clock_active` requires: `PUBRUN_OUTPUT_DIR`, `.config/pubrun/config.toml`, `RESERVED (no effect)`, `[imports].mode`, `"off"`, and `env_enabled = true`.
+  - Keep the strings `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active` requires: `PUBRUN_OUTPUT_DIR`, `.config/pubrun/config.toml`, `RESERVED (no effect)`, `[imports].mode`, `"off"`, and `env_enabled = true`.
   - Depends on: E-04
-  - Expected outcome: The `default.toml` header lists every configuration-layer variable, the redaction comment matches `redact_argv`, and no key or value changed.
+  - Expected outcome: The `default.toml` header lists every configuration-layer variable, separates the import-mode variables accurately, the redaction comment matches `redact_argv`, and no key or value changed.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
 - `AGENTS.md` forbids em and en dashes (U+2014, U+2013) in user-facing prose.
-- `src/pubrun/resources/default.toml` is printed verbatim by `pubrun show default config` and copied by `pubrun --create-config`; its comments are user-facing documentation.
-- `tests/test_cli.py::test_default_toml_comments_accuracy_and_gpu_clock_active` asserts substrings of the printed `default.toml` (listed in E-05).
+- `src/pubrun/resources/default.toml` is printed verbatim by `pubrun show default config` and copied by `pubrun init` and `pubrun --create-config`; its comments are user-facing documentation.
+- `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active` asserts substrings of the printed `default.toml` (listed in E-05).
 - The `default.toml` `[core]` `auto_start` comment ("Legacy fallback when [imports].mode is unset ...") is already accurate; this plan does not change it.
 - Executed plan `pqcx6o` is the model for the dash, heading, table, and link checks used here.
-- Cite code by SYMBOL (`module.function`) or by a quoted content string, with a line number only appended to one of those and never alone: an offset expires before this plan executes (advisory `IPD-C801`).
+- Cite code by `path::Symbol`, Markdown headings by `path#Heading text`, or quoted text by `` `path` "text" ``, with a line number appended only as a hint and never alone (advisory `IPD-C801`).
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Persona | Evidence | Finding |
 |---|---|---|---|---|---|
-| CFG-01 | Medium | Low | Operator | `[core]` `auto_start` row vs `src/pubrun/_config_boot.py::resolve_import_mode` | Says `auto_start = false` equals `[imports].mode = "noauto"`; in a `--create-config` file `[imports].mode = "auto"` wins and auto-start stays on. |
-| CFG-02 | Medium | Low | Security reviewer | `representation` row vs `src/pubrun/capture/redaction.py::redact_argv`, `redact_value` | `representation` affects environment values only; argv always becomes `"[REDACTED]"`; any value other than `"hashed"` acts as `"redacted"`. |
-| CFG-03 | Low | Low | Operator | `PUBRUN_COLOR`/`PUBRUN_ICONS`/`PUBRUN_ELAPSED_FORMAT` rows vs `src/pubrun/report/output.py` | Synonyms are undocumented, and an invalid value silently overrides the config file and falls back to `auto`/`hms`. |
-| CFG-04 | Low | Low | Security reviewer | `[redaction]` vs `_redact_value_string_heuristics` | URI credential, `sk-` key, bearer token, and JSON scanning of non-sensitive variables is undocumented, so users cannot predict partial redaction in values. |
-| CFG-05 | Low | Low | Operator | `[capture.process/host/python/git]` `depth` rows vs each engine | The rows imply graded depth; only `"off"` is checked. |
-| CFG-06 | Low | Low | Operator | Priority 2 row vs `src/pubrun/config.py::resolve_config` | Lists `PUBRUN_AUTO_START` as a configuration-layer variable; it is boot-only. |
-| CFG-07 | Low | Low | Researcher | `record_provenance` row vs `src/pubrun/_bootstrap.py::_get_caller_info` | Says the caller file is recorded exactly; frames whose path contains `pubrun` are skipped. |
-| CFG-08 | Low | Low | Operator | Four capture tables vs `cfg.get("enabled", True)` in each engine | The `enabled` switch is undocumented. |
-| CFG-09 | Low | Low | HPC operator | `## Environment Variables` vs `src/pubrun/_bench/scripts/*.sh` | Benchmark and scheduler variables are absent with no pointer to where they are documented. |
-| CFG-11 | Low | Low | Operator | `default.toml` header `# Resolution Order` | Omits `PUBRUN_LABEL` and `PUBRUN_PROFILE`, and does not separate the import-mode variables. |
+| CFG-01 | Medium | Low | Operator | `docs/configuration.md#[core]` `auto_start` row vs `src/pubrun/_config_boot.py::resolve_import_mode` | Says `auto_start = false` equals `[imports].mode = "noauto"`; in a `pubrun init` or `--create-config` file `[imports].mode = "auto"` wins and auto-start stays on. |
+| CFG-02 | Medium | Low | Security reviewer | `docs/configuration.md#[redaction]` `representation` row vs `src/pubrun/capture/redaction.py::redact_argv`, `src/pubrun/capture/redaction.py::redact_value` | `representation` affects environment values only; argv always becomes `"[REDACTED]"`; any value other than `"hashed"` acts as `"redacted"`. |
+| CFG-03 | Low | Low | Operator | `docs/configuration.md#Environment Variables` `PUBRUN_COLOR`/`PUBRUN_ICONS`/`PUBRUN_ELAPSED_FORMAT` rows vs `src/pubrun/report/output.py::_normalize_display_mode`, `src/pubrun/config.py::_resolve_layers_with_anchor` | Synonyms (including `force`) are undocumented, and an invalid value silently overrides the config file and falls back to `auto`/`hms`. |
+| CFG-04 | Low | Low | Security reviewer | `docs/configuration.md#[redaction]` vs `src/pubrun/capture/redaction.py::redact_env_vars`, `src/pubrun/capture/redaction.py::_redact_value_string_heuristics` | URI credential, `sk-` key, bearer token, and JSON scanning of non-sensitive variables (when `env_enabled = true`) is undocumented, so users cannot predict partial redaction in values. |
+| CFG-05 | Low | Low | Operator | `docs/configuration.md#[capture.process]`/`[capture.host]`/`[capture.python]`/`[capture.git]` `depth` rows vs `src/pubrun/capture/process.py::get_process_info`, `host.py::get_host`, `python_runtime.py::get_python_runtime`, `git.py::get_git` | The rows imply graded depth; only `"off"` is checked. |
+| CFG-06 | Low | Low | Operator | `docs/configuration.md#Configuration Discovery` priority 2 row vs `src/pubrun/config.py::resolve_config` | Lists `PUBRUN_AUTO_START` as a configuration-layer variable; it is boot-only. |
+| CFG-07 | Low | Low | Researcher | `docs/configuration.md#[imports]` `record_provenance` row vs `src/pubrun/_bootstrap.py::_get_caller_info` | Says the caller file is recorded exactly; frames whose path contains `pubrun`, `importlib`, or `<frozen` are skipped. |
+| CFG-08 | Low | Low | Operator | `docs/configuration.md` four capture tables vs `cfg.get("enabled", True)` in `get_process_info`, `get_host`, `get_python_runtime`, `get_git` | The `enabled` switch is undocumented. |
+| CFG-09 | Low | Low | High-Performance Computing (HPC) operator | `docs/configuration.md#Environment Variables` vs `src/pubrun/_bench/scripts/*.sh` | Benchmark and scheduler variables are absent with no pointer to where they are documented. |
+| CFG-11 | Low | Low | Operator | `src/pubrun/resources/default.toml` header `# Resolution Order` vs `src/pubrun/config.py::resolve_config`, `src/pubrun/_bootstrap.py::select_mode`, `src/pubrun/_config_boot.py::resolve_import_mode` | Omits `PUBRUN_LABEL` and `PUBRUN_PROFILE`, and does not separate the import-mode variables. |
 
 ## Proposed changes (ordered, validatable)
 
@@ -144,14 +147,58 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   git diff -U0 -- src/pubrun/resources/default.toml | grep -E '^[-+]' | grep -vE '^(\+\+\+|---)' | grep -vE '^[-+][[:space:]]*(#|$)'; echo "exit=$?"
   ```
 
-- Table check. Reuse the table-width script from executed plan `pqcx6o` `## Required tests / validation` on `docs/configuration.md`; it must print `mismatched=0`.
-- Link and anchor check. Reuse the link script from executed plan `pqcx6o` on `README.md docs/*.md`; it must print `broken=0`.
-- `python3 -m pytest tests/test_cli.py -k "default_toml" -q` passes.
+- Table check (from executed plan `pqcx6o`). The command must print `mismatched=0`:
+
+  ```sh
+  python3 - docs/configuration.md <<'PY'
+  import re, sys, pathlib
+  bad = 0
+  for f in sys.argv[1:]:
+      lines = re.sub(r"```.*?```", lambda m: "\n" * m.group(0).count("\n"), pathlib.Path(f).read_text(encoding="utf-8"), flags=re.S).split("\n")
+      width = None
+      for n, line in enumerate(lines, 1):
+          s = line.strip()
+          if not s.startswith("|"):
+              width = None; continue
+          cells = len(re.split(r"(?<!\\)\|", re.sub(r"`[^`]*`", "x", s).strip("|")))
+          if width is None:
+              width = cells
+          elif cells != width:
+              bad += 1; print("MISMATCH %s:%d header=%d row=%d" % (f, n, width, cells))
+  print("mismatched=%d" % bad)
+  PY
+  ```
+
+- Link and anchor check (from executed plan `pqcx6o`). The command must print `broken=0`:
+
+  ```sh
+  python3 - README.md docs/*.md <<'PY'
+  import re, sys, pathlib
+  def load(p):
+      body = re.sub(r"```.*?```", "", p.read_text(encoding="utf-8"), flags=re.S)
+      return body, {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#{1,6} +(.+?) *$", body, flags=re.M)}
+  bad = 0
+  for f in sys.argv[1:]:
+      p = pathlib.Path(f); body, own = load(p)
+      for t in re.findall(r"\]\(([^)\s]+)\)", body):
+          if t.startswith(("http://", "https://", "mailto:")):
+              continue
+          path, _, anchor = t.partition("#")
+          target = p.parent / path if path else p
+          if path.startswith("file:") or not target.exists():
+              bad += 1; print("BROKEN", f, t); continue
+          if anchor and target.suffix == ".md" and anchor not in (own if not path else load(target)[1]):
+              bad += 1; print("BROKEN", f, t)
+  print("broken=%d" % bad)
+  PY
+  ```
+
+- `python3 -m pytest tests/test_cli.py -k "default_toml" -q` passes (validating that `pubrun show default config` succeeds and preserves the documented `default.toml` comment invariants).
 - `python3 scripts/sanitize_paths.py --check --all` exits 0.
 
 ## Spec / documentation sync
 
-- Pure documentation synchronization with shipped code; no runtime behavior changes. Sibling `wjwssz` states the auto-start, precedence, and argv-redaction facts in `README.md`; use the same wording.
+- Pure documentation synchronization with shipped code; no runtime behavior changes. Sibling `wjwssz` states the auto-start, precedence, and argv-redaction facts in `README.md`; use consistent wording.
 
 ## Open questions
 
@@ -162,17 +209,17 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted `git diff -- docs/configuration.md` hunks for the `auto_start` row (naming the within-file precedence and `--create-config`) and the priority 2 row. Pasted output of `grep -n 'Equivalent to \`\[imports\].mode = "noauto"\`' docs/configuration.md; echo "exit=$?"` showing `exit=1`.
+  - Required evidence: Pasted `git diff -- docs/configuration.md` hunks for the `auto_start` row (naming the within-file precedence, `pubrun init`, and `--create-config`) and the priority 2 row. Pasted output of `grep -n 'Equivalent to \`\[imports\].mode = "noauto"\`' docs/configuration.md; echo "exit=$?"` showing `exit=1`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted `git diff -- docs/configuration.md` hunks for the `representation` row (environment-only, argv `"[REDACTED]"`, non-`hashed` fallback), the new heuristics paragraph (URI, `sk-`, bearer/token/auth, JSON), and the `[!IMPORTANT]` note.
+  - Required evidence: Pasted `git diff -- docs/configuration.md` hunks for the `representation` row (environment-only, argv `"[REDACTED]"`, non-`hashed` fallback), the new heuristics paragraph (`env_enabled = true` condition, URI, `sk-`, bearer/token/auth, JSON), and the `[!IMPORTANT]` note.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted `git diff -- docs/configuration.md` hunks for the three display rows and the benchmark-variable sentence. Pasted table check `mismatched=0` and link check `broken=0`.
+  - Required evidence: Pasted `git diff -- docs/configuration.md` hunks for the three display rows (including `force` synonym and config-layer override on unrecognized values) and the benchmark-variable sentence. Pasted table check `mismatched=0` and link check `broken=0`.
   - Observed evidence:
   - Result: pending
 
@@ -182,7 +229,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted `git diff -- src/pubrun/resources/default.toml`, comment-only check `exit=1`, and the pasted tail of `python3 -m pytest tests/test_cli.py -k "default_toml" -q` showing the selected tests passed. Pasted dash-check `exit=1` for both files, heading-check `exit=1`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
+  - Required evidence: Pasted `git diff -- src/pubrun/resources/default.toml`, comment-only check `exit=1`, and the pasted tail of `python3 -m pytest tests/test_cli.py -k "default_toml" -q` verifying that `pubrun show default config` succeeds and preserves the documented `default.toml` comment invariants (re-derived at execution time). Pasted dash-check `exit=1` for both files, heading-check `exit=1`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
   - Result: pending
 

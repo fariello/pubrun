@@ -2,11 +2,13 @@
 
 - Date: 2026-11-30
 - Kind: child
-- Concern: `README.md` recommends a `pubrun.start(console=...)` call that has no effect under the default auto import mode, misstates what `pubrun clean --older-than 7d --yes` deletes, omits the run-directory-name substring selector, quotes a Methods reference line that `pubrun methods` no longer prints, and misstates how the `meta_ref` policy, `PUBRUN_AUTO_START`, `[core].auto_start`, and argv redaction behave; `CONTRIBUTING.md` says benchmark submission targets Slurm only; the bug-report issue form shows a stale example version; `CITATION.cff` carries a short title that disagrees with `.zenodo.json`.
+- Concern: `README.md` recommends a `pubrun.start(console=...)` call that has no effect under the default auto import mode, misstates what `pubrun clean --older-than 7d --yes` deletes, omits the run-directory-name substring selector, says benchmark submission on a High-Performance Computing (HPC) login node targets Slurm only, quotes a Methods reference line that `pubrun methods` no longer prints, and misstates how the `meta_ref` policy, `PUBRUN_AUTO_START`, `[core].auto_start`, and argv redaction behave; `CONTRIBUTING.md` says benchmark submission targets Slurm only; the bug-report issue form shows a stale example version; `CITATION.cff` carries a short title that disagrees with `.zenodo.json`.
 - Scope: `README.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug.yml`, and `CITATION.cff`.
 - Scope-Paths: README.md, CONTRIBUTING.md, .github/ISSUE_TEMPLATE/bug.yml, CITATION.cff
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: chore
 - Priority: high
 - Set: a1130-docs
@@ -15,10 +17,11 @@
 - Author: OpenCode Claude Opus 5.5
 - Id: wjwssz
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
 - 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 11 verified findings across `README.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug.yml`, and `CITATION.cff`.
 - 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
@@ -35,76 +38,77 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 Invariant for every E-item in this plan: do not add, remove, or change any Markdown heading line (`#` to `######`), and add no em dash (U+2014) or en dash (U+2013) to any added or edited line. `AGENTS.md` forbids those dashes in user-facing prose.
 
-- [ ] E-01 Fix the CLI statements in `README.md`:
-  - **`### \`pubrun clean\`` example block**: change the comment on `pubrun clean --older-than 7d --yes` from "delete all completed runs older than 7 days" to "delete every non-running run older than 7 days". Without `--status`, `clean` selects completed, failed, interrupted, broken pipe, crashed, and ghost runs (`src/pubrun/status.py::clean_runs`; `docs/cli.md` `### \`clean\`: Run Cleanup` already says this).
-  - **`**Selecting a run.**` paragraph under `## CLI Reference`**: add the fourth selector form, a unique substring of the run directory name (for example `pubrun show train-20260509`), and state that `status` and `combined` accept the index, run-id prefix, and name substring but not a directory path (`src/pubrun/status.py::find_run`; `docs/cli.md` `### Selecting a run` is the authoritative table, so link to it).
+- [ ] E-01 Fix the Command-Line Interface (CLI) statements in `README.md`:
+  - **`### \`pubrun clean\`` example block**: change the comment on `pubrun clean --older-than 7d --yes` from "delete all completed runs older than 7 days" to "delete every non-running run older than 7 days". Without `--status`, `clean` selects completed, failed, interrupted, broken pipe, crashed, and ghost runs (`src/pubrun/status.py::clean_runs`; `docs/cli.md#clean: Run Cleanup` already says this).
+  - **`**Selecting a run.**` paragraph under `## CLI Reference`**: add the fourth selector form, a unique substring of the run directory name (for example `pubrun show train-20260509`), alongside recency index, run-id prefix, and direct run directory or `manifest.json` path. Confirm that every command that takes a run, including `status` and `combined`, accepts all four forms (`src/pubrun/status.py::find_run`, `src/pubrun/__main__.py::_resolve_run_selector_or_path`, and `docs/cli.md#Selecting a run`), and link to the authoritative table at `https://github.com/fariello/pubrun/blob/main/docs/cli.md#selecting-a-run`.
+  - **`**Contribute a benchmark result.**` paragraph under `### \`pubrun bench\``**: replace "On an HPC login node it offers to submit the job to Slurm and, if you accept, waits for the job and then contributes from the login node." so it matches `src/pubrun/__main__.py::_detect_schedulers` and `src/pubrun/__main__.py::_run_bench`: on a High-Performance Computing (HPC) login node, `pubrun` detects the batch scheduler (Slurm, PBS, LSF, or SGE; overridable with `--scheduler`) and offers to submit the job to it; for Slurm, accepting also waits for the job and contributes from the login node, whereas for PBS, LSF, and SGE (or if a Slurm wait is interrupted) it submits and exits so you contribute the written `*.redacted.json` later with `pubrun bench --submit-file <path>`.
   - Depends on: none
-  - Expected outcome: The `clean` example comment and the run-selector paragraph in `README.md` match `clean_runs`, `find_run`, and `docs/cli.md`.
+  - Expected outcome: The `clean` example comment, the run-selector paragraph, and the benchmark-contribution HPC sentence in `README.md` match `clean_runs`, `find_run`, `_resolve_run_selector_or_path`, `_detect_schedulers`, and `docs/cli.md`.
   - Execution state: pending
 
-- [ ] E-02 Fix the configuration, HPC, and redaction statements in `README.md`:
-  - **"Legacy approaches still work" line (after the `pubrun run --mode minimal` example)**: state that `[core].auto_start = false` takes effect only in a config file that does not also set `[imports].mode`, because `[imports].mode` wins within one file (`src/pubrun/_config_boot.py::resolve_import_mode`), and that a file written by `pubrun --create-config` sets `[imports].mode = "auto"` (it copies `src/pubrun/resources/default.toml`, whose `[imports]` table contains `mode = "auto"`), so in such a file set `[imports].mode = "noauto"` instead.
-  - **`## Configuration` precedence list, item 2**: keep `PUBRUN_OUTPUT_DIR` as the example and either remove `PUBRUN_AUTO_START=false` or add that it is read only once at import time to pick the import mode and is not a configuration-layer override (`src/pubrun/_config_boot.py::resolve_import_mode` is its only reader; `src/pubrun/config.py::resolve_config` never reads it).
-  - **`meta_ref` policy paragraph (begins "Use an absolute path in `PUBRUN_META_REF`")**: replace "from the `.pubrun.toml` in the current working directory or the user config `~/.config/pubrun/config.toml`" with: the policy comes from the fully resolved configuration (`src/pubrun/report/utils.py::_is_meta_ref_allowed` calls `pubrun.config.resolve_config()`), which includes the nearest `.pubrun.toml` or `.config/pubrun/config.toml` found by walking up from the current working directory (unless `PUBRUN_NO_CONFIG_WALK` is set), the user config, and environment variables.
+- [ ] E-02 Fix the configuration, HPC hydration, redaction, and console-capture statements in `README.md`:
+  - **"Legacy approaches still work" line (after the `pubrun run --mode minimal` example)**: state that `[core].auto_start = false` takes effect only in a config file that does not also set `[imports].mode`, because `[imports].mode` wins within one file (`src/pubrun/_config_boot.py::resolve_import_mode`), and that a file written by `pubrun init` or `pubrun --create-config` sets `[imports].mode = "auto"` (both call `src/pubrun/__main__.py::_create_config`, which copies `src/pubrun/resources/default.toml`, whose `[imports]` table contains `mode = "auto"`), so in such a file set `[imports].mode = "noauto"` instead.
+  - **`## Configuration` precedence list, item 2**: keep `PUBRUN_OUTPUT_DIR` as the example and remove `PUBRUN_AUTO_START=false` from the configuration-layer list (preferred), or explicitly qualify it as an import-time-only selector that is read once at import time (`src/pubrun/_config_boot.py::resolve_import_mode` is its only reader; `src/pubrun/config.py::resolve_config` never reads it).
+  - **`meta_ref` policy paragraph (begins "Use an absolute path in `PUBRUN_META_REF`")**: replace "from the `.pubrun.toml` in the current working directory or the user config `~/.config/pubrun/config.toml`" with: the policy comes from the resolved configuration (`src/pubrun/report/utils.py::_is_meta_ref_allowed` calls `src/pubrun/config.py::resolve_config`), which checks the nearest `.pubrun.toml` or `.config/pubrun/config.toml` found by walking up from the current working directory (stopping at `$HOME` or `.git`, unless `PUBRUN_NO_CONFIG_WALK` is set) and the user config (`~/.config/pubrun/config.toml`), with no environment-variable override for `[report]` keys.
   - **`## Security & Redaction` first paragraph**: state that the `{"representation": "redacted"}` object (or the hashed form) applies to environment-variable values, while a sensitive command-line value is always replaced by the literal string `"[REDACTED]"` regardless of `[redaction].representation` (`src/pubrun/capture/redaction.py::redact_argv`).
-  - **`> [!NOTE]` `**Console capture**` note (after "When the script exits")**: replace "or via `pubrun.start(console={\"capture_mode\": \"standard\"})`" with a form that works: under the default auto import mode `import pubrun` has already started the run, so a later `pubrun.start(console=...)` joins it and leaves capture off (observed: the manifest records `console.capture_mode = "off"`). Say to set `capture_mode` in `.pubrun.toml`, or to use `import pubrun.noauto as pubrun` followed by `pubrun.start(console={"capture_mode": "standard"})` (observed: records `"standard"`). Use the wording sibling `p577gc` writes in `docs/api.md`.
+  - **`> [!NOTE]` `**Console capture**` note (after "When the script exits")**: replace "or via `pubrun.start(console={\"capture_mode\": \"standard\"})`" with a form that works: under the default auto import mode, `import pubrun` has already started the run, so a later `pubrun.start(console=...)` joins it and leaves capture off (observed: the manifest records `console.capture_mode = "off"`). State to set `capture_mode = "standard"` in `.pubrun.toml`, or use `import pubrun.noauto as pubrun` followed by `pubrun.start(console={"capture_mode": "standard"})` (observed: records `"standard"`), and add one sentence stating that `console=` passed after a plain `import pubrun` leaves console capture off. Keep this advice aligned with sibling `p577gc` E-01 (do not assume `p577gc` has already modified `docs/api.md` on disk, because the two plans have no dependency edge).
   - Depends on: E-01
-  - Expected outcome: The five README statements match `resolve_import_mode`, `resolve_config`, `_is_meta_ref_allowed`, `redact_argv`, and the observed console-capture behavior.
+  - Expected outcome: The five `README.md` statements match `resolve_import_mode`, `resolve_config`, `_is_meta_ref_allowed`, `redact_argv`, and the observed console-capture behavior.
   - Execution state: pending
 
 - [ ] E-03 Replace the stale Methods reference line in the `README.md` sample Methods output (the block quote beginning `> ### Computational Methods`):
-  - Change the `[1]` line to the exact `[1]` line of `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE` (the template `pubrun methods --format markdown` fills for script runs; `src/pubrun/report/methods.py::_render_exec_methods_body` emits the same line for `pubrun exec` runs): `[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582`. The current line puts the DOI first and the repository URL in parentheses, which no current release prints.
-  - Leave the `Key dependencies tracked include torch (v2.0.1), numpy (v1.24.3).` sentence unchanged: it is the real highlighted-package branch of `methods.py`.
+  - Change the `[1]` line to the exact `[1]` line of `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE` (the template `pubrun methods --format markdown` fills for script runs; `src/pubrun/report/methods.py::_render_exec_methods_body` emits the same line for `pubrun exec` runs): `[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582`. The current line puts the Digital Object Identifier (DOI) first and the repository URL in parentheses, which no current release prints.
+  - Leave the `Key dependencies tracked include torch (v2.0.1), numpy (v1.24.3).` sentence unchanged: it is the real highlighted-package branch of `src/pubrun/report/methods.py::generate_report`.
   - Depends on: E-02
-  - Expected outcome: The README sample reference line is byte-identical to the line `pubrun methods --format markdown` prints.
+  - Expected outcome: The `README.md` sample reference line is byte-identical to the line `pubrun methods --format markdown` prints.
   - Execution state: pending
 
 ### Task group 2: Contributor guide, issue form, and citation metadata
 
 - [ ] E-04 Fix `CONTRIBUTING.md` and `.github/ISSUE_TEMPLATE/bug.yml`:
-  - **`CONTRIBUTING.md` benchmark-contribution step 4** ("On an HPC login node, pubrun offers to submit the job to Slurm"): say it detects the batch scheduler (Slurm, PBS, LSF, or SGE) and offers to submit the job to it (`src/pubrun/__main__.py::_detect_schedulers`; `pubrun bench --scheduler {auto,slurm,pbs,lsf,sge,local}`).
-  - **`.github/ISSUE_TEMPLATE/bug.yml` `Environment Info` placeholder**: change `pubrun version: e.g., 1.1.2` to `e.g., 1.4.0`, and add to that field's `description` a sentence saying `pubrun report-bug --no-browser` prints these diagnostics ready to paste. Keep the file valid YAML and keep every `id`.
+  - **`CONTRIBUTING.md` benchmark-contribution step 4** ("On an HPC login node, pubrun offers to submit the job to Slurm"): state that `pubrun` detects the batch scheduler (Slurm, PBS, LSF, or SGE; overridable via `pubrun bench --scheduler {auto,slurm,pbs,lsf,sge,local}`) and offers to submit the job to it (`src/pubrun/__main__.py::_detect_schedulers`). Distinguish the post-submission behavior per `src/pubrun/__main__.py::_run_bench`: for Slurm, accepting waits for the job to finish and contributes from the login node; for PBS, LSF, and SGE (or if the Slurm wait is interrupted), `pubrun` submits and exits, and you finish later with `pubrun bench --submit-file <path>`.
+  - **`.github/ISSUE_TEMPLATE/bug.yml` `Environment Info` placeholder**: change `pubrun version: e.g., 1.1.2` to `pubrun version: e.g., 1.4.0`, and add to that field's `description` a sentence saying `pubrun report-bug --no-browser` prints these diagnostics ready to paste (`src/pubrun/__main__.py::_run_bug_report`). Keep the file valid YAML and keep every `id` (`description`, `reproduction`, `expected`, `environment`, `logs`, `context`).
   - Depends on: none
-  - Expected outcome: `CONTRIBUTING.md` names all four schedulers, and the issue form shows the current version and the diagnostics command.
+  - Expected outcome: `CONTRIBUTING.md` names all four schedulers and distinguishes the Slurm wait-and-contribute path from PBS/LSF/SGE manual `--submit-file`, and the issue form shows version `1.4.0` and the diagnostics command while remaining valid YAML with all field IDs intact.
   - Execution state: pending
 
 - [ ] E-05 Align the `CITATION.cff` `title` with `.zenodo.json`:
-  - Change `title: "pubrun"` to `title: "pubrun: Low-friction execution provenance for Python research"`, the `.zenodo.json` `"title"` and the title `pubrun cite` prints. Change no other field, so `tests/test_cli.py::TestCitationConsistency` (which reads `version`, `given-names`, `family-names`, `license`, `orcid`, and the DOI `value`) still passes.
+  - Change `title: "pubrun"` to `title: "pubrun: Low-friction execution provenance for Python research"`, the `.zenodo.json` `"title"` and the title `pubrun cite` prints (`src/pubrun/__main__.py::_run_cite`). Change no other field, so `tests/test_cli.py::TestCitationConsistency` (which reads `version`, `given-names`, `family-names`, `license`, `orcid`, and the DOI `value`) still passes.
   - Depends on: none
-  - Expected outcome: `CITATION.cff` and `.zenodo.json` carry the same title, and the citation tests pass.
+  - Expected outcome: `CITATION.cff` and `.zenodo.json` carry the same title, and the citation consistency tests pass.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
 - `AGENTS.md` forbids em and en dashes (U+2014, U+2013) in user-facing prose (`README.md`, `CONTRIBUTING.md`).
-- `README.md` links to other docs by absolute `https://github.com/fariello/pubrun/blob/main/...` URLs, so the link check below finds nothing to break in it; keep that style for any new link.
-- `tests/test_cli.py::TestCitationConsistency` parses `CITATION.cff` with a line reader and asserts the DOI appears in `README.md`; it does not read `title`.
-- `docs/cli.md` already documents the `clean` default selection, the four selector forms, and the `status`/`combined` path restriction (executed plan `pqcx6o`); this plan brings `README.md` into line with it.
-- Executed plan `pqcx6o` is the model for the dash, heading, and sanitizer checks used here.
-- Cite code by SYMBOL (`module.function`) or by a quoted content string, with a line number only appended to one of those and never alone: an offset expires before this plan executes (advisory `IPD-C801`).
+- `README.md` links to other docs by absolute `https://github.com/fariello/pubrun/blob/main/...` URLs; keep that style for any new link (including `https://github.com/fariello/pubrun/blob/main/docs/cli.md#selecting-a-run`), while `CONTRIBUTING.md` uses relative links (`docs/architecture.md#...`, `CODE_OF_CONDUCT.md`) verified by the link check in `## Required tests / validation`.
+- `tests/test_cli.py::TestCitationConsistency` parses `CITATION.cff` with a line reader (`partition(":")`, so a colon inside the quoted `title` parses cleanly) and asserts the DOI appears in `README.md`; it does not assert `title`.
+- `docs/cli.md` already documents the `clean` default selection (`docs/cli.md#clean: Run Cleanup`) and all four selector forms across every command, including `status` and `combined` (`docs/cli.md#Selecting a run`, backed by `src/pubrun/__main__.py::_resolve_run_selector_or_path`); this plan brings `README.md` into line with both the code and `docs/cli.md`.
+- Executed plan `pqcx6o` is the model for the dash, heading, link, and sanitizer checks used here.
+- Cite code by `path::Symbol`, Markdown headings by `path#Heading text`, or quoted text by `` `path` "text" ``, with a line number appended only as a hint and never alone (advisory `IPD-C801`).
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Persona | Evidence | Finding |
 |---|---|---|---|---|---|
 | CLI-01 | High | Low | Operator | `README.md` `pubrun clean --older-than 7d --yes` comment vs `src/pubrun/status.py::clean_runs` | The comment says "completed runs"; the command deletes every non-running run older than 7 days, including failed and crashed runs a user may want to keep. |
-| CLI-13 | Low | Low | Novice | `README.md` `**Selecting a run.**` vs `src/pubrun/status.py::find_run` | Omits the directory-name substring form and the `status`/`combined` path restriction. |
+| CLI-13 | Low | Low | Novice | `README.md` `**Selecting a run.**` vs `src/pubrun/status.py::find_run`, `src/pubrun/__main__.py::_resolve_run_selector_or_path`, and `docs/cli.md#Selecting a run` | Omits the directory-name substring form and a link to the authoritative selector table in `docs/cli.md`. |
 | EX-01 (README part) | Medium | Low | Researcher | `README.md` sample `[1]` line vs `src/pubrun/report/templates.py::MARKDOWN_TEMPLATE` | The sample reference line orders the DOI and URL differently from what `pubrun methods` prints, so a researcher comparing the two sees a mismatch. |
-| CFG-01 (README part) | Medium | Low | Operator | `README.md` "Legacy approaches still work" vs `src/pubrun/_config_boot.py::resolve_import_mode` | `[core].auto_start = false` is silently overridden by `[imports].mode` in the same file, which every `--create-config` file sets to `"auto"`. |
-| CFG-06 | Low | Low | Operator | `README.md` `## Configuration` item 2 vs `resolve_import_mode`, `src/pubrun/config.py::resolve_config` | Lists `PUBRUN_AUTO_START` as a configuration-layer override; it is read only at import time to choose the import mode. |
-| CFG-10 | Low | Low | HPC operator | `README.md` `meta_ref` policy paragraph vs `src/pubrun/report/utils.py::_is_meta_ref_allowed` | Says the policy is read from the CWD `.pubrun.toml` or user config only; it is read from the full resolved configuration, which walks up ancestor directories. |
+| CFG-01 (README part) | Medium | Low | Operator | `README.md` "Legacy approaches still work" vs `src/pubrun/_config_boot.py::resolve_import_mode` | `[core].auto_start = false` is silently overridden by `[imports].mode` in the same file, which every `pubrun init` or `--create-config` file sets to `"auto"`. |
+| CFG-06 | Low | Low | Operator | `README.md` `## Configuration` item 2 vs `src/pubrun/_config_boot.py::resolve_import_mode`, `src/pubrun/config.py::resolve_config` | Lists `PUBRUN_AUTO_START` as a configuration-layer override; it is read only at import time to choose the import mode. |
+| CFG-10 | Low | Low | HPC operator | `README.md` `meta_ref` policy paragraph vs `src/pubrun/report/utils.py::_is_meta_ref_allowed` and `src/pubrun/config.py::resolve_config` | Says the policy is read from the current working directory (CWD) `.pubrun.toml` or user config only; it is read from the resolved configuration, which walks up ancestor directories (stopping at `$HOME` or `.git`, unless `PUBRUN_NO_CONFIG_WALK` is set). |
 | API-01 (README part) | High | Low | Researcher | `README.md` `**Console capture**` note vs observed manifest `console.capture_mode` | Recommends `pubrun.start(console={"capture_mode": "standard"})`; after a plain `import pubrun` that call leaves capture off, so the user silently gets no logs. |
 | CFG-02 (README part) | Medium | Low | Security reviewer | `README.md` `## Security & Redaction` vs `src/pubrun/capture/redaction.py::redact_argv` | Implies argv values become `{"representation": "redacted"}`; they always become the string `"[REDACTED]"`. |
-| CON-01 | Low | Low | Contributor | `CONTRIBUTING.md` step 4 vs `src/pubrun/__main__.py::_detect_schedulers` | Says Slurm only; `pubrun bench` detects and submits to Slurm, PBS, LSF, and SGE. |
-| GH-01 | Low | Low | Bug reporter | `.github/ISSUE_TEMPLATE/bug.yml` `Environment Info` | Example version `1.1.2` is three minor releases old, and the form does not mention `pubrun report-bug --no-browser`. |
+| CON-01 | Low | Low | Contributor | `CONTRIBUTING.md` step 4 and `README.md` `**Contribute a benchmark result.**` vs `src/pubrun/__main__.py::_detect_schedulers`, `src/pubrun/__main__.py::_run_bench` | Both say Slurm only; `pubrun bench` detects and offers to submit to Slurm, PBS, LSF, and SGE, while automatic wait-and-contribute from the login node applies to Slurm only (PBS, LSF, and SGE submit and exit, finishing later via `--submit-file`). |
+| GH-01 | Low | Low | Bug reporter | `.github/ISSUE_TEMPLATE/bug.yml` `Environment Info` vs `pyproject.toml` and `src/pubrun/__main__.py::_run_bug_report` | Example version `1.1.2` is three minor releases old, and the form does not mention `pubrun report-bug --no-browser`. |
 | CIT-01 | Low | Low | Researcher | `CITATION.cff` `title` vs `.zenodo.json` `"title"` and `pubrun cite` | GitHub's "Cite this repository" shows the title `pubrun`, while Zenodo and `pubrun cite` show the full title. |
 
 ## Proposed changes (ordered, validatable)
 
-1. Fix the `clean` example comment and the run-selector paragraph in `README.md` (E-01; Remediation Risk: Low).
+1. Fix the `clean` example comment, the run-selector paragraph, and the benchmark-contribution HPC scheduler sentence in `README.md` (E-01; Remediation Risk: Low).
 2. Fix the auto-start, configuration-precedence, `meta_ref` policy, argv-redaction, and console-capture statements in `README.md` (E-02; Remediation Risk: Low).
-3. Replace the README sample Methods reference line with the real output (E-03; Remediation Risk: Low).
-4. Fix the scheduler list in `CONTRIBUTING.md` and the issue form's example version and diagnostics hint (E-04; Remediation Risk: Low).
+3. Replace the `README.md` sample Methods reference line with the real output (E-03; Remediation Risk: Low).
+4. Fix the scheduler list and post-submission behavior in `CONTRIBUTING.md`, and update the issue form's example version and diagnostics hint (E-04; Remediation Risk: Low).
 5. Align the `CITATION.cff` title with `.zenodo.json` (E-05; Remediation Risk: Low).
 
 ## Deferred / out of scope (with reason)
@@ -136,10 +140,34 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   git diff -U0 -- README.md CONTRIBUTING.md | grep -E '^[-+]#{1,6} '; echo "exit=$?"
   ```
 
-- Methods line check (run with `PYTHONPATH=src`). The command must print `match`:
+- Link and anchor check (from executed plan `pqcx6o`). The command must print `broken=0`:
 
   ```sh
-  python3 - <<'PY'
+  python3 - README.md CONTRIBUTING.md <<'PY'
+  import re, sys, pathlib
+  def load(p):
+      body = re.sub(r"```.*?```", "", p.read_text(encoding="utf-8"), flags=re.S)
+      return body, {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#{1,6} +(.+?) *$", body, flags=re.M)}
+  bad = 0
+  for f in sys.argv[1:]:
+      p = pathlib.Path(f); body, own = load(p)
+      for t in re.findall(r"\]\(([^)\s]+)\)", body):
+          if t.startswith(("http://", "https://", "mailto:")):
+              continue
+          path, _, anchor = t.partition("#")
+          target = p.parent / path if path else p
+          if path.startswith("file:") or not target.exists():
+              bad += 1; print("BROKEN", f, t); continue
+          if anchor and target.suffix == ".md" and anchor not in (own if not path else load(target)[1]):
+              bad += 1; print("BROKEN", f, t)
+  print("broken=%d" % bad)
+  PY
+  ```
+
+- Methods line check. The command must print `match`:
+
+  ```sh
+  PYTHONPATH=src python3 - <<'PY'
   import pathlib
   from pubrun.report.templates import MARKDOWN_TEMPLATE
   line = next(l for l in MARKDOWN_TEMPLATE.splitlines() if l.startswith("[1] Fariello"))
@@ -147,18 +175,24 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   PY
   ```
 
-- YAML and title check. The command must print `ok`:
+- Issue-form YAML and field-ID check (for E-04). The command must print `bug.yml ok`:
 
   ```sh
-  python3 -c "import yaml,json; yaml.safe_load(open('.github/ISSUE_TEMPLATE/bug.yml')); c=yaml.safe_load(open('CITATION.cff')); z=json.load(open('.zenodo.json')); assert c['title']==z['title'], (c['title'], z['title']); print('ok')"
+  python3 -c "import yaml; d=yaml.safe_load(open('.github/ISSUE_TEMPLATE/bug.yml', encoding='utf-8')); ids=[i.get('id') for i in d['body'] if 'id' in i]; assert ids==['description','reproduction','expected','environment','logs','context'], ids; print('bug.yml ok')"
   ```
 
-- `python3 -m pytest tests/test_cli.py -k "Citation" -q` passes.
+- Citation YAML and title parity check (for E-05). The command must print `citation ok`:
+
+  ```sh
+  python3 -c "import yaml,json; c=yaml.safe_load(open('CITATION.cff', encoding='utf-8')); z=json.load(open('.zenodo.json', encoding='utf-8')); assert c['title']==z['title'], (c['title'], z['title']); print('citation ok')"
+  ```
+
+- `python3 -m pytest tests/test_cli.py -k "Citation" -q` passes (validating `.zenodo.json` validity, `CITATION.cff` author/license/version fields, and DOI agreement across `CITATION.cff`, `README.md`, `docs/research-use.md`, and `pubrun cite`).
 - `python3 scripts/sanitize_paths.py --check --all` exits 0.
 
 ## Spec / documentation sync
 
-- Pure documentation synchronization with shipped code; no runtime behavior changes and no spec governs these files. Sibling plans own the same facts in other files: `0q73e8` (`docs/cli.md`), `mwjvg3` (`docs/configuration.md`), `ykopkz` (`examples/minimal-research-workflow/expected_methods.md`). Use the same wording for the shared facts so the documents agree.
+- Pure documentation synchronization with shipped code; no runtime behavior changes and no spec governs these files. Sibling plans own the same facts in other files: `0q73e8` (`docs/cli.md`), `mwjvg3` (`docs/configuration.md`), `p577gc` (`docs/api.md`), and `ykopkz` (`examples/minimal-research-workflow/expected_methods.md`). Use consistent wording for the shared facts so the documents agree.
 
 ## Open questions
 
@@ -169,12 +203,12 @@ None.
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted `git diff -- README.md` hunks showing (1) the `clean --older-than 7d --yes` comment reading "every non-running run older than 7 days" and (2) the `**Selecting a run.**` paragraph naming the directory-name substring form and the `status`/`combined` restriction. Pasted output of `grep -n "all completed runs older" README.md; echo "exit=$?"` showing `exit=1`.
+  - Required evidence: Pasted `git diff -- README.md` hunks showing (1) the `clean --older-than 7d --yes` comment reading "every non-running run older than 7 days", (2) the `**Selecting a run.**` paragraph naming all four selector forms (including directory-name substring), confirming `status` and `combined` accept all four forms, and linking to `https://github.com/fariello/pubrun/blob/main/docs/cli.md#selecting-a-run`, and (3) the `**Contribute a benchmark result.**` paragraph naming Slurm, PBS, LSF, and SGE and distinguishing the Slurm wait-and-contribute path from PBS/LSF/SGE `--submit-file`. Pasted output of `grep -n "all completed runs older" README.md; echo "exit=$?"` showing `exit=1` and `grep -n "offers to submit the job to Slurm" README.md; echo "exit=$?"` showing `exit=1`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Pasted `git diff -- README.md` hunks for each of the five statements: the auto-start line naming `[imports].mode` and `--create-config`; the precedence item 2 without an unqualified `PUBRUN_AUTO_START`; the `meta_ref` paragraph naming the resolved configuration and the upward walk; the redaction paragraph naming the `"[REDACTED]"` argv string; the console-capture note naming `.pubrun.toml` and `import pubrun.noauto as pubrun`. Pasted output of `grep -n "from the \`.pubrun.toml\` in the current working directory" README.md; echo "exit=$?"` showing `exit=1`.
+  - Required evidence: Pasted `git diff -- README.md` hunks for each of the five statements: the auto-start line naming `[imports].mode`, `pubrun init`, and `--create-config`; the precedence item 2 without an unqualified `PUBRUN_AUTO_START`; the `meta_ref` paragraph naming the resolved configuration, the upward walk, and no environment-variable override for `[report]` keys; the redaction paragraph naming the `"[REDACTED]"` argv string; the console-capture note naming `.pubrun.toml` and `import pubrun.noauto as pubrun` and stating that `console=` after a plain `import pubrun` leaves capture off. Pasted outputs of `grep -n "from the \`.pubrun.toml\` in the current working directory" README.md; echo "exit=$?"` showing `exit=1` and `grep -n 'or via \`pubrun.start(console=' README.md; echo "exit=$?"` showing `exit=1`.
   - Observed evidence:
   - Result: pending
 
@@ -184,12 +218,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted `git diff -- CONTRIBUTING.md .github/ISSUE_TEMPLATE/bug.yml` showing step 4 naming Slurm, PBS, LSF, and SGE, the placeholder `1.4.0`, and the `pubrun report-bug --no-browser` sentence. Pasted `ok` from the YAML and title check.
+  - Required evidence: Pasted `git diff -- CONTRIBUTING.md .github/ISSUE_TEMPLATE/bug.yml` showing step 4 naming Slurm, PBS, LSF, and SGE and distinguishing the Slurm wait-and-contribute path from PBS/LSF/SGE `--submit-file`, the placeholder `1.4.0`, and the `pubrun report-bug --no-browser` sentence. Pasted `bug.yml ok` from the issue-form YAML and field-ID check.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted `git diff -- CITATION.cff` showing only the `title` line changed, the `ok` line from the YAML and title check, and the pasted tail of `python3 -m pytest tests/test_cli.py -k "Citation" -q` showing all selected tests passed. Pasted dash-check `exit=1` for every edited file, heading-check `exit=1`, and the `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` output showing `exit=0`.
+  - Required evidence: Pasted `git diff -- CITATION.cff` showing only the `title` line changed, the `citation ok` line from the citation YAML and title parity check, and the pasted tail of `python3 -m pytest tests/test_cli.py -k "Citation" -q` verifying `.zenodo.json` validity, `CITATION.cff` author/license/version parity, and DOI agreement across surfaces (re-derived at execution time). Pasted dash-check `exit=1` for every edited file, heading-check `exit=1`, link-check `broken=0` on `README.md CONTRIBUTING.md`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
   - Result: pending
 
