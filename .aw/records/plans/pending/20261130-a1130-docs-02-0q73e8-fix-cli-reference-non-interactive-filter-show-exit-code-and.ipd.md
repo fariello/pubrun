@@ -40,44 +40,44 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 Invariant for every E-item in this plan: do not add, remove, or change any Markdown heading line (`#` to `######`) in `docs/cli.md`. Several headings contain an em dash or a colon, and other files link to their anchors (for example `cli.md#inspect-post-hoc-run-diagnosis` and `cli.md#show-config-inspect-resolved-configuration`). Add no em dash (U+2014) or en dash (U+2013) to any added or edited line; `AGENTS.md` forbids them in user-facing prose.
 
-- [ ] E-01 Document non-interactive refusals in `docs/cli.md`:
+- [x] E-01 Document non-interactive refusals in `docs/cli.md`:
   - **`### \`clean\`: Run Cleanup`**, after the `**Interactive mode** (default)` paragraph: state that when stdin is not a terminal and neither `--yes` nor `--dry-run` is given, `clean` prints "Refusing to run interactive cleanup on a non-interactive stream" and exits `1` without deleting anything (`src/pubrun/__main__.py::_run_clean`, which calls `src/pubrun/__main__.py::_is_non_interactive_stdin`).
   - **`### \`combined\`: Log Interleaver`**: state that above 250 MB of combined logs `combined` asks for confirmation unless `-y`/`--yes` is given, and on a non-interactive stream without `-y`/`--yes` it exits `1`; above 500 MB it exits `1` unless `--force` is given, and because the 250 MB confirmation check still runs afterward, non-interactive runs above 500 MB require both `--force` and `-y`/`--yes` (`src/pubrun/__main__.py::_run_combined`).
   - **`### \`--create-config [DEST]\``**: state that with no `DEST` on a non-interactive stream it exits `1` instead of prompting, so scripts must pass `DEST` (`src/pubrun/__main__.py::_main_impl`; observed: `pubrun --create-config </dev/null` exits `1`).
   - Depends on: none
   - Expected outcome: The three sections state the non-interactive exit-1 behavior that `_run_clean`, `_run_combined`, and `--create-config` implement.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Fix the `### Standard run filters` table and `### Selecting a run` table in `docs/cli.md`:
+- [x] E-02 Fix the `### Standard run filters` table and `### Selecting a run` table in `docs/cli.md`:
   - **`-f QUERY` and `-F QUERY` rows**: state that `QUERY` is a case-insensitive regular expression searched in the script name, arguments, run id, and run label; if `QUERY` is not a valid regular expression it falls back to a case-insensitive substring match (`src/pubrun/status.py::filter_runs`: `re.compile(filter_str, re.IGNORECASE)`, `except re.error`). Add one sentence telling users to escape regex metacharacters such as `.` or `+` when they mean them literally.
   - **`-s`, `-S`, `-n`, and `--older-than` rows**: state that an unknown status in `-s`/`--status` or `-S`/`--not-status`, a negative `-n`/`--limit`, or an unparseable/negative `AGE` exits `1` (`src/pubrun/status.py::filter_runs`, `_validate_status_tokens`, `_validate_limit`, `_parse_older_than_days`; observed: `pubrun status -s bogus`, `pubrun status -n -1`, and `pubrun status --older-than xx` each exit `1`).
   - **`**Recency index**` row**: replace "A bare positive integer (<= 999)." with "A bare positive integer up to the number of runs found." `src/pubrun/status.py::find_run` accepts any `n` with `1 <= n <= len(all_runs)` and has no 999 cap.
   - Depends on: E-01
   - Expected outcome: The filter and selector rows match `filter_runs`, `find_run`, and the observed exit codes.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Fix the `show` section-extract bullet in `### \`show\`: Diagnostic Viewer`:
+- [x] E-03 Fix the `show` section-extract bullet in `### \`show\`: Diagnostic Viewer`:
   - At execution time, first run the four-command probe in `## Required tests / validation` against a temporary output directory with one run in it and record each exit code: `pubrun show 1 bogus`, `pubrun show 1 env packages`, `pubrun show 1 env bogus`, `pubrun show env packages`. At assessment time they returned `2`, `0`, `0`, and `2`: after an explicit run selector plus one section, any further token is silently ignored.
   - Rewrite the sentence "Passing an unknown section or two section keywords exits `2`." to match the exit codes you observed. If they still match the assessment, say that a single unknown word after `RUN_DIR`, or two section keywords with no `RUN_DIR`, exits `2`, while extra words after `RUN_DIR SECTION` are ignored. If sibling Set `a1130-bugs` plan `ezehkk` ("Fix CLI broken-pipe exit, choice errors, show arguments, and self-check config") has landed and all four now exit `2`, leave the sentence as it is and record that in the V-item.
   - Depends on: E-02
   - Expected outcome: The section-extract bullet matches the exit codes observed on the code being documented.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Fix the `## Exit Codes` table in `docs/cli.md`:
+- [x] E-04 Fix the `## Exit Codes` table in `docs/cli.md`:
   - **`126` row**: lead with `For \`pubrun exec\`,` stating that `pubrun exec` returns `126` when the target path is a directory or lacks execute permission (`src/pubrun/exec_wrapper/identity.py::resolve_executable`), and add that `pubrun run` returns `126` only when `subprocess.Popen` raises `IsADirectoryError` (`src/pubrun/__main__.py::_main_impl`, `except IsADirectoryError`); when `subprocess.Popen` raises `PermissionError` (`EACCES`, which occurs on Linux and macOS for non-executable files and directories), `pubrun run` exits `127` instead (observed: `pubrun run ./noexec.sh` exits `127`, `pubrun exec ./noexec.sh` exits `126`).
   - **`127` row**: keep it, and clarify that in `pubrun run` `PermissionError` from `subprocess.Popen` exits `127` for both a non-executable file and (on platforms such as Linux where `execve` reports `EACCES`) a directory target (`src/pubrun/__main__.py::_main_impl`, `except (FileNotFoundError, PermissionError)`).
   - **`1` row**: add `pubrun run` with no command after `--`, a non-interactive `clean`/`combined`/`--create-config` refusal or `combined` exceeding 500 MB without `--force` (E-01), and an invalid `-s`/`-S`, negative `-n`, or bad `--older-than` (E-02).
   - **`2` row**: add an unknown subcommand, and state that the error message ends with a "Did you mean: ...?" suggestion when a close match exists (`src/pubrun/__main__.py::_main_impl`, `_SubcommandAwareArgumentParser.error`; observed: `pubrun stauts` prints "Did you mean: status?" and exits `2`).
   - Depends on: E-03
   - Expected outcome: Each exit-code row matches `src/pubrun/__main__.py::_main_impl` and `src/pubrun/exec_wrapper/identity.py::resolve_executable`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Document defaults in `### \`diff\`: Semantic Comparison` and `### \`cite\`: Academic Citation`:
+- [x] E-05 Document defaults in `### \`diff\`: Semantic Comparison` and `### \`cite\`: Academic Citation`:
   - **`--export [txt\|json]` row**: state that it writes two files, `.pubrun_diff_A_<run>_clean.<fmt>` and `.pubrun_diff_B_<run>_clean.<fmt>`, into the current directory, and that the format defaults to `[diff].export_format` (default `txt`) (`src/pubrun/__main__.py::_run_diff`; `pubrun diff --help` says the same).
   - **`cite` synopsis**: add that `--style` defaults to `apa` (`src/pubrun/__main__.py::_main_impl`, `cite_parser` `default="apa"`).
   - Depends on: E-04
   - Expected outcome: The `--export` row names the output files and default format, and `cite` names its default style.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -116,7 +116,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 
 - Making `pubrun show RUN SECTION EXTRA` reject the extra word with exit `2`, and making an invalid option value such as `pubrun cite --style foo` report the bad option instead of "unknown command 'foo'": Remediation Risk Medium-High on Functionality, because both change CLI exit behavior. Carried by sibling Set `a1130-bugs`.
   - Carrier: ezehkk
-  - Carrier-Evidence: .aw/records/plans/pending/20261130-a1130-bugs-06-ezehkk-fix-cli-broken-pipe-exit-choice-errors-show-arguments-and-se.ipd.md
+  - Carrier-Evidence: .aw/records/plans/executed/20261130-a1130-bugs-06-ezehkk-fix-cli-broken-pipe-exit-choice-errors-show-arguments-and-se.ipd.md
 
 ## Scope check
 
@@ -214,30 +214,123 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff -- docs/cli.md` hunks in the `clean`, `combined` (including the `> 500 MB` non-interactive `--force` + `-y`/`--yes` requirement), and `--create-config` sections, each stating the non-interactive exit `1`. Pasted output `clean=1` from the non-interactive `clean` probe in `## Required tests / validation` (code path `src/pubrun/__main__.py::_run_clean`).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -572,2 +574,4 @@ Running processes are never deleted, even if explicitly included in `--status`.
 
-- [ ] V-02 validates E-02
+    +**Non-interactive mode:** when standard input (`stdin`) is not a terminal and neither `--yes` nor `--dry-run` is given, `clean` prints `"Refusing to run interactive cleanup on a non-interactive stream"` and exits `1` without deleting anything. Pass `--yes` to delete without prompting, or `--dry-run` to preview candidates.
+    +
+     **Example:**
+    @@ -605,2 +609,3 @@ pubrun combined [RUN_ID ...] [--dir PATH] [--output FILE] [-y|--yes] [--force] [
+     - If the logs lack timestamps (captured with `"basic"` console mode), it falls back to sequential concatenation and prints a warning.
+    +- **Large log size thresholds and non-interactive streams:** when the combined logs exceed 250 MB, `combined` asks for confirmation unless `-y`/`--yes` is given, and on a non-interactive stream without `-y`/`--yes` it exits `1`. When the combined logs exceed 500 MB, `combined` exits `1` unless `--force` is given; because the 250 MB confirmation check still runs afterward, non-interactive runs above 500 MB require both `--force` and `-y`/`--yes`.
+
+    @@ -1199,2 +1204,3 @@ pubrun --create-config .pubrun.toml       # Direct: writes to specified path
+     - If no destination is given, an interactive prompt offers Local (`./.pubrun.toml`) or Global (`~/.config/pubrun/config.toml`).
+    +- If no `DEST` is given on a non-interactive stream, `--create-config` exits `1` instead of prompting; scripts must pass `DEST` explicitly.
+     - Refuses to overwrite an existing file.
+    ```
+    ```text
+    $ D="$(mktemp -d)"; PUBRUN_OUTPUT_DIR="$D" PYTHONPATH=src python3 -m pubrun clean </dev/null >/dev/null 2>&1; echo "clean=$?"; rm -rf "$D"
+    clean=1
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff -- docs/cli.md` hunks for the `-f`/`-F` rows (naming regex, case-insensitive, run label, and the substring fallback), the invalid-filter exit `1` documentation covering `-s`/`--status`, `-S`/`--not-status`, `-n`/`--limit`, and `--older-than`, and the recency-index row. Pasted output of `grep -n "<= 999" docs/cli.md; echo "exit=$?"` showing `exit=1`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -56,3 +56,3 @@ Every command that takes a run (`show`/`report`, `res`/`cpu`/`mem`, `methods`, `
+     |---|---|---|
+    -| **Recency index** | `pubrun show 1` | `1` = most recent run, `2` = second most recent, and so on (1-based). A bare positive integer (<= 999). |
+    +| **Recency index** | `pubrun show 1` | `1` = most recent run, `2` = second most recent, and so on (1-based). A bare positive integer up to the number of runs found. |
+     | **Run id / prefix** | `pubrun show 8b9dc889` | The full run id or a unique leading prefix. |
+    @@ -81,9 +81,9 @@ Commands that scan or select runs share a common set of run-filter flags:
+     |---|---|
+    -| `-f QUERY`, `--filter QUERY` | Include only runs whose script name, arguments, or run id contain `QUERY`. |
+    -| `-F QUERY`, `--not-filter QUERY` | Exclude runs whose script name, arguments, or run id contain `QUERY`. |
+    -| `-s STATUS`, `--status STATUS` | Include only runs with one of the comma-separated statuses (for example `completed,failed`). |
+    -| `-S STATUS`, `--not-status STATUS` | Exclude runs with one of the comma-separated statuses. |
+    -| `--older-than AGE` | Include only runs older than `AGE` (for example `7d`, `24h`, `30m`, `90s`, or `30` for 30 days). |
+    +| `-f QUERY`, `--filter QUERY` | Include only runs where the case-insensitive regular expression (regex) `QUERY` matches the script name, arguments, run id, or run label. If `QUERY` is not a valid regex, `pubrun` falls back to a case-insensitive substring match. Escape regex metacharacters such as `.` or `+` when you mean them literally. |
+    +| `-F QUERY`, `--not-filter QUERY` | Exclude runs where the case-insensitive regular expression (regex) `QUERY` matches the script name, arguments, run id, or run label. If `QUERY` is not a valid regex, `pubrun` falls back to a case-insensitive substring match. Escape regex metacharacters such as `.` or `+` when you mean them literally. |
+    +| `-s STATUS`, `--status STATUS` | Include only runs with one of the comma-separated statuses (for example `completed,failed`). Passing an unknown status exits `1`. |
+    +| `-S STATUS`, `--not-status STATUS` | Exclude runs with one of the comma-separated statuses. Passing an unknown status exits `1`. |
+    +| `--older-than AGE` | Include only runs older than `AGE` (for example `7d`, `24h`, `30m`, `90s`, or `30` for 30 days). Passing an unparseable or negative `AGE` exits `1`. |
+     | `--exit-code CODE` | Include only runs whose exit code equals the integer `CODE`. |
+    -| `-n N`, `--limit N` | Limit selection to the `N` most recent matching runs. |
+    +| `-n N`, `--limit N` | Limit selection to the `N` most recent matching runs. Passing a negative `N` exits `1`. |
+    ```
+    ```text
+    $ grep -n "<= 999" docs/cli.md; echo "exit=$?"
+    exit=1
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted output of the behavior probe in `## Required tests / validation` (code path `src/pubrun/__main__.py::_main_impl`), and the pasted `git diff -- docs/cli.md` hunk for the section-extract bullet; or, if all four probes print `2`, a statement that the sentence was left unchanged with the probe output as proof.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Sibling Set `a1130-bugs` plan `ezehkk` has landed (in `.aw/records/plans/executed/`), and all four `show` behavior probes now exit `2`. Per E-03, the sentence `"Passing an unknown section or two section keywords exits \`2\`."` in `docs/cli.md` was left unchanged because it matches the observed behavior.
+    ```text
+    show 1 bogus -> 2
+    show 1 env packages -> 2
+    show 1 env bogus -> 2
+    show env packages -> 2
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted `git diff -- docs/cli.md` hunk for `## Exit Codes` showing the `126` row leading with `pubrun exec` and noting `pubrun run` returns `126` only on `IsADirectoryError`, the `127` row clarifying `pubrun run` `PermissionError` (including directories where `execve` reports `EACCES`), and the added `1` and `2` row entries. Pasted output of `grep -n "| \`126\` | For \`pubrun run\`" docs/cli.md; echo "exit=$?"` showing `exit=1`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -1239,7 +1245,7 @@ All seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`
+     | `0` | Success (including valid zero-record `--jsonl` streams that write zero bytes to `stdout`) |
+    -| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, etc.), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
+    -| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+    +| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, `pubrun run` with no command after `--`, non-interactive `clean`/`combined`/`--create-config` refusal, `combined` exceeding 500 MB without `--force`, or an invalid `-s`/`-S` status, negative `-n`/`--limit`, or unparseable/negative `--older-than`), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
+    +| `2` | Invalid command-line arguments, an unknown subcommand (the error message ends with a `"Did you mean: ...?"` suggestion when a close match exists), or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+     | child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
+    -| `126` | For `pubrun run` and `pubrun exec`, the target path is a directory or lacks execute permission (non-executable) |
+    -| `127` | For `pubrun run` and `pubrun exec`, the target command could not be found (or permission denied in `pubrun run`) |
+    +| `126` | For `pubrun exec`, the target path is a directory or lacks execute permission (non-executable). `pubrun run` returns `126` only when `subprocess.Popen` raises `IsADirectoryError`; when `subprocess.Popen` raises `PermissionError` (`EACCES`, which occurs on Linux and macOS for non-executable files and directories), `pubrun run` exits `127` instead |
+    +| `127` | For `pubrun run` and `pubrun exec`, the target command could not be found. In `pubrun run`, `PermissionError` from `subprocess.Popen` also exits `127` for both a non-executable file and (on platforms such as Linux where `execve` reports `EACCES`) a directory target |
+     | `128+N` | For `pubrun run` and `pubrun exec`, the child process was terminated by POSIX signal `N` (for example `143` for `SIGTERM`, signal 15) |
+    ```
+    ```text
+    $ grep -n '| `126` | For `pubrun run`' docs/cli.md; echo "exit=$?"
+    exit=1
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Pasted `git diff -- docs/cli.md` hunks for the `--export` row (both file names and the `txt` default) and the `cite` default. Pasted dash-check `exit=1`, heading-check `exit=1`, `mismatched=0`, `broken=0`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -151,2 +151,4 @@ pubrun cite [--style apa|mla|chicago|bibtex]
+
+    +When `--style` is omitted, it defaults to `apa`.
+    +
+     **Example:**
+    @@ -644,3 +649,3 @@ pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [--json | --jsonl] [OPTIONS]
+     | `--color` / `--no-color` | Force or disable ANSI color output |
+    -| `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code); cannot be combined with `--json`, `--jsonl`, or `--git-diff` (exits `2`) |
+    +| `--export [txt\|json]` | Export flattened key-value output for external diff tools (for example `meld` or VS Code) by writing `.pubrun_diff_A_<run>_clean.<fmt>` and `.pubrun_diff_B_<run>_clean.<fmt>` into the current directory. The format defaults to `[diff].export_format` (default `txt`). Cannot be combined with `--json`, `--jsonl`, or `--git-diff` (exits `2`). |
+     | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run filters. When run directories are omitted, the auto-selected pair is drawn from the runs matching these filters (with no filters, from all runs - the historical behavior) |
+    ```
+    ```text
+    === dash check ===
+    exit=1
+    === heading check ===
+    exit=1
+    === table check ===
+    mismatched=0
+    === link check ===
+    broken=0
+    === sanitize_paths ===
+    exit=0
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 

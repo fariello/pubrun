@@ -54,7 +54,7 @@ Every command that takes a run (`show`/`report`, `res`/`cpu`/`mem`, `methods`, `
 
 | Form | Example | Meaning |
 |---|---|---|
-| **Recency index** | `pubrun show 1` | `1` = most recent run, `2` = second most recent, and so on (1-based). A bare positive integer (<= 999). |
+| **Recency index** | `pubrun show 1` | `1` = most recent run, `2` = second most recent, and so on (1-based). A bare positive integer up to the number of runs found. |
 | **Run id / prefix** | `pubrun show 8b9dc889` | The full run id or a unique leading prefix. |
 | **Directory-name substring** | `pubrun show train-20260509` | A unique substring of the run directory name. |
 | **Directory path** | `pubrun show ./runs/pubrun-20260509` | A run directory or its `manifest.json` path. |
@@ -79,13 +79,13 @@ Commands that scan or select runs share a common set of run-filter flags:
 
 | Flag | Description |
 |---|---|
-| `-f QUERY`, `--filter QUERY` | Include only runs whose script name, arguments, or run id contain `QUERY`. |
-| `-F QUERY`, `--not-filter QUERY` | Exclude runs whose script name, arguments, or run id contain `QUERY`. |
-| `-s STATUS`, `--status STATUS` | Include only runs with one of the comma-separated statuses (for example `completed,failed`). |
-| `-S STATUS`, `--not-status STATUS` | Exclude runs with one of the comma-separated statuses. |
-| `--older-than AGE` | Include only runs older than `AGE` (for example `7d`, `24h`, `30m`, `90s`, or `30` for 30 days). |
+| `-f QUERY`, `--filter QUERY` | Include only runs where the case-insensitive regular expression (regex) `QUERY` matches the script name, arguments, run id, or run label. If `QUERY` is not a valid regex, `pubrun` falls back to a case-insensitive substring match. Escape regex metacharacters such as `.` or `+` when you mean them literally. |
+| `-F QUERY`, `--not-filter QUERY` | Exclude runs where the case-insensitive regular expression (regex) `QUERY` matches the script name, arguments, run id, or run label. If `QUERY` is not a valid regex, `pubrun` falls back to a case-insensitive substring match. Escape regex metacharacters such as `.` or `+` when you mean them literally. |
+| `-s STATUS`, `--status STATUS` | Include only runs with one of the comma-separated statuses (for example `completed,failed`). Passing an unknown status exits `1`. |
+| `-S STATUS`, `--not-status STATUS` | Exclude runs with one of the comma-separated statuses. Passing an unknown status exits `1`. |
+| `--older-than AGE` | Include only runs older than `AGE` (for example `7d`, `24h`, `30m`, `90s`, or `30` for 30 days). Passing an unparseable or negative `AGE` exits `1`. |
 | `--exit-code CODE` | Include only runs whose exit code equals the integer `CODE`. |
-| `-n N`, `--limit N` | Limit selection to the `N` most recent matching runs. |
+| `-n N`, `--limit N` | Limit selection to the `N` most recent matching runs. Passing a negative `N` exits `1`. |
 
 `-n`/`--limit` is accepted only by `bundle` (with `--all`), `clean`, `combined`, `methods` (with `--all`), `show`/`report`, and `status`.
 It is not accepted by `inspect`, `diff`, `rerun`, or `res`/`cpu`/`mem`.
@@ -148,6 +148,8 @@ always resolves to the latest archived release.
 ```bash
 pubrun cite [--style apa|mla|chicago|bibtex]
 ```
+
+When `--style` is omitted, it defaults to `apa`.
 
 **Example:**
 ```bash
@@ -570,6 +572,8 @@ Running processes are never deleted, even if explicitly included in `--status`. 
 
 **Interactive mode** (default): displays a numbered list with exit codes, args, age, and size. The user must explicitly select runs by number, range (e.g. `1-3,5`), or type `all`. The selected runs are then displayed in a confirmation table before a final `y/N` prompt. Nothing is deleted without explicit confirmation.
 
+**Non-interactive mode:** when standard input (`stdin`) is not a terminal and neither `--yes` nor `--dry-run` is given, `clean` prints `"Refusing to run interactive cleanup on a non-interactive stream"` and exits `1` without deleting anything. Pass `--yes` to delete without prompting, or `--dry-run` to preview candidates.
+
 **Example:**
 ```bash
 pubrun clean                              # Interactive: list and confirm
@@ -603,6 +607,7 @@ pubrun combined [RUN_ID ...] [--dir PATH] [--output FILE] [-y|--yes] [--force] [
 - If multiple run IDs are supplied, each output line is prefixed with the run ID and stream origin, e.g. `[runA][stdout]`.
 - If a single run is combined, each output line is prefixed with the stream origin only, e.g. `[stdout]`.
 - If the logs lack timestamps (captured with `"basic"` console mode), it falls back to sequential concatenation and prints a warning.
+- **Large log size thresholds and non-interactive streams:** when the combined logs exceed 250 MB, `combined` asks for confirmation unless `-y`/`--yes` is given, and on a non-interactive stream without `-y`/`--yes` it exits `1`. When the combined logs exceed 500 MB, `combined` exits `1` unless `--force` is given; because the 250 MB confirmation check still runs afterward, non-interactive runs above 500 MB require both `--force` and `-y`/`--yes`.
 
 **Example:**
 ```bash
@@ -642,7 +647,7 @@ pubrun diff [RUN_DIR_A [RUN_DIR_B]] [--dir PATH] [--json | --jsonl] [OPTIONS]
 | `--wrap` / `--no-wrap` | `--wrap` wraps long values instead of truncating them (default: `[diff].wrap`, which is true). `--no-wrap` truncates long values at `--max-length` with an ellipsis. |
 | `--max-length N` | Max characters per value before truncation (default: `[diff].max_string_length`, which is 300). The default view truncates only with `--no-wrap`; `--table` always truncates at this length. |
 | `--color` / `--no-color` | Force or disable ANSI color output |
-| `--export [txt\|json]` | Export flattened key-value output for external diff tools (e.g., `meld`, VS Code); cannot be combined with `--json`, `--jsonl`, or `--git-diff` (exits `2`) |
+| `--export [txt\|json]` | Export flattened key-value output for external diff tools (for example `meld` or VS Code) by writing `.pubrun_diff_A_<run>_clean.<fmt>` and `.pubrun_diff_B_<run>_clean.<fmt>` into the current directory. The format defaults to `[diff].export_format` (default `txt`). Cannot be combined with `--json`, `--jsonl`, or `--git-diff` (exits `2`). |
 | `-f`/`--filter`, `-F`/`--not-filter`, `-s`/`--status`, `-S`/`--not-status`, `--older-than`, `--exit-code` | Standard run filters. When run directories are omitted, the auto-selected pair is drawn from the runs matching these filters (with no filters, from all runs - the historical behavior) |
 
 **Regression delta sections:** alongside the structural manifest diff, `pubrun diff` computes and renders four regression-focused sections (in both inline and `--table` views when changes exist, and under `extensions` in `--json`):
@@ -1197,6 +1202,7 @@ pubrun --create-config .pubrun.toml       # Direct: writes to specified path
 ```
 
 - If no destination is given, an interactive prompt offers Local (`./.pubrun.toml`) or Global (`~/.config/pubrun/config.toml`).
+- If no `DEST` is given on a non-interactive stream, `--create-config` exits `1` instead of prompting; scripts must pass `DEST` explicitly.
 - Refuses to overwrite an existing file.
 
 ### `--show-config` (deprecated)
@@ -1237,11 +1243,11 @@ All seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`
 | Code | Meaning |
 |---|---|
 | `0` | Success (including valid zero-record `--jsonl` streams that write zero bytes to `stdout`) |
-| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, etc.), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
-| `2` | Invalid command-line arguments or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, `pubrun run` with no command after `--`, non-interactive `clean`/`combined`/`--create-config` refusal, `combined` exceeding 500 MB without `--force`, or an invalid `-s`/`-S` status, negative `-n`/`--limit`, or unparseable/negative `--older-than`), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
+| `2` | Invalid command-line arguments, an unknown subcommand (the error message ends with a `"Did you mean: ...?"` suggestion when a close match exists), or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
 | child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
-| `126` | For `pubrun run` and `pubrun exec`, the target path is a directory or lacks execute permission (non-executable) |
-| `127` | For `pubrun run` and `pubrun exec`, the target command could not be found (or permission denied in `pubrun run`) |
+| `126` | For `pubrun exec`, the target path is a directory or lacks execute permission (non-executable). `pubrun run` returns `126` only when `subprocess.Popen` raises `IsADirectoryError`; when `subprocess.Popen` raises `PermissionError` (`EACCES`, which occurs on Linux and macOS for non-executable files and directories), `pubrun run` exits `127` instead |
+| `127` | For `pubrun run` and `pubrun exec`, the target command could not be found. In `pubrun run`, `PermissionError` from `subprocess.Popen` also exits `127` for both a non-executable file and (on platforms such as Linux where `execve` reports `EACCES`) a directory target |
 | `128+N` | For `pubrun run` and `pubrun exec`, the child process was terminated by POSIX signal `N` (for example `143` for `SIGTERM`, signal 15) |
 | `130` | For `pubrun run` and `pubrun exec`, interrupted by `Ctrl+C` (`SIGINT` / `KeyboardInterrupt`) |
 
