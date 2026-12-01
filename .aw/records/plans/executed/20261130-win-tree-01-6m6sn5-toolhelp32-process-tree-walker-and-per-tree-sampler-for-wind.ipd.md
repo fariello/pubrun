@@ -6,7 +6,7 @@
 - Scope: Add module-level helpers to `src/pubrun/capture/resources.py`: two `ctypes` structures, a cached Win32 function loader, a Toolhelp32 snapshot reader, a per-process reader, and `_sample_tree_windows`. Add `tests/test_resources_windows_tree.py`, which drives the helpers through a fake Win32 function set on any operating system. `ResourceWatcher` is not changed; child `q5wb9o` wires the helpers into it.
 - Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 05
 - Author: Claude Opus 5.5
 - Id: 6m6sn5
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 6m6sn5 verified (set win-tree, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 draft (Claude Opus 5.5): created.
