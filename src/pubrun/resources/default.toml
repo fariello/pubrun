@@ -9,12 +9,14 @@
 # Resolution Order (highest to lowest precedence):
 #   1. Explicit API arguments (e.g., pubrun.start(capture={"hardware": {"depth": "deep"}}))
 #   2. Environment variables:
-#      PUBRUN_IMPORT_MODE, PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR,
-#      PUBRUN_META_REF, PUBRUN_GROUP, PUBRUN_NO_CONFIG_WALK,
+#      PUBRUN_IMPORT_CONFLICT, PUBRUN_OUTPUT_DIR, PUBRUN_META_REF,
+#      PUBRUN_GROUP, PUBRUN_LABEL, PUBRUN_PROFILE, PUBRUN_NO_CONFIG_WALK,
 #      PUBRUN_REGISTER_ROOT, PUBRUN_STATE_DIR, PUBRUN_DEBUG, NO_COLOR,
 #      FORCE_COLOR, PUBRUN_COLOR, PUBRUN_ICONS, PUBRUN_ELAPSED_FORMAT,
 #      PUBRUN_GROUP_ARRAYS, PUBRUN_RESULTS_DIR, PUBRUN_PARENT_RUN_ID,
 #      PUBRUN_ALLOW_NESTED
+#      (Import mode is chosen at import time by PUBRUN_RUN_MODE_OVERRIDE,
+#      PUBRUN_IMPORT_MODE, and PUBRUN_AUTO_START.)
 #   3. Local project overrides (nearest ancestor .pubrun.toml over .config/pubrun/config.toml)
 #   4. User home defaults (~/.config/pubrun/config.toml)
 #   5. This default file.
@@ -183,9 +185,11 @@ on_inactive_annotate = "ignore"
 # database connection strings, bearer tokens, and signing keys.
 sensitive_keys_regex = "(?i)(password|secret|token|api_key|key|auth|cred|private|conn_str|connection_string|database_url|dsn|signing|bearer)"
 
-# How detected sensitive values are masked before writing to disk.
+# How detected sensitive environment-variable values are masked before writing
+# to disk. Applies to environment-variable values only; a sensitive
+# command-line value always becomes [REDACTED].
 # Values:
-#   "redacted" - Value replaced with a generic [REDACTED] marker (default).
+#   "redacted" - Value replaced with a destructive redacted marker (default).
 #   "hashed"   - Value replaced with a SHA-256 hash, allowing change detection
 #                across runs without exposing the raw value.
 representation = "redacted"

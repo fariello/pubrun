@@ -13,7 +13,7 @@
 | Priority | Source | Example |
 |---|---|---|
 | 1 (highest) | API overrides | `pubrun.start(output_dir="./my_runs")` |
-| 2 | Environment variables | `PUBRUN_OUTPUT_DIR=/scratch/runs`, `PUBRUN_AUTO_START=false` |
+| 2 | Environment variables | `PUBRUN_OUTPUT_DIR=/scratch/runs` |
 | 3 | Local project config | Nearest ancestor `.pubrun.toml` and/or `.config/pubrun/config.toml` (walking up from CWD up to 64 levels, stopping at `.git`, `Path.home()`, mount boundaries, or POSIX world-writable ancestors; disable walking with `PUBRUN_NO_CONFIG_WALK=1`) |
 | 4 | User home config | `$XDG_CONFIG_HOME/pubrun/config.toml`, else `~/.config/pubrun/config.toml` (`%APPDATA%/pubrun/config.toml` on Windows); an empty `XDG_CONFIG_HOME` or `APPDATA` is treated as unset |
 | 5 (lowest) | Built-in defaults | `default.toml` (shipped with the library) |
@@ -55,7 +55,7 @@ Core behaviors governing run initialization and storage.
 | `output_dir` | string | `""` | Base directory for run output. An empty or whitespace-only value defaults to `./runs/` in the current working directory. Supports `$VAR`, `${VAR}`, `${VAR:-default}` fallback, and `~` home expansion (logging a warning if an unexpanded `$VAR` remains). A relative path declared in a local project config (`.pubrun.toml` or `.config/pubrun/config.toml`) anchors to that project's root directory; relative paths from user config, `PUBRUN_OUTPUT_DIR`, or API `pubrun.start(output_dir=...)` remain CWD-relative. Overridden by `PUBRUN_OUTPUT_DIR` (above `.pubrun.toml`) or by explicit `pubrun.start(output_dir=...)` / CLI `--dir`. |
 | `group` | string | `""` | Optional user-supplied run group identifier (for example a sweep or study name) recorded in `manifest["run"]["group_id"]` and collapsed into a rollup row in `pubrun status`. Overridden by `PUBRUN_GROUP` or `pubrun.start(group="...")`. |
 | `label` | string | *(none)* | Optional user-supplied human-readable run label recorded in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (trimmed and sanitized; blank values are omitted). Overridden by `PUBRUN_LABEL` or `pubrun.start(label="...")`. |
-| `auto_start` | bool | `true` | If `true`, `import pubrun` automatically starts a trace. If `false`, you must call `pubrun.start()` explicitly. Equivalent to `[imports].mode = "noauto"` when set to `false`. |
+| `auto_start` | bool | `true` | If `true`, `import pubrun` automatically starts a trace. If `false`, you must call `pubrun.start()` explicitly. This key is consulted only when the same config file does not also set `[imports].mode`, because `[imports].mode` wins within one file. A file written by `pubrun init` or `pubrun --create-config` copies `default.toml` and sets `[imports].mode = "auto"`, so set `[imports].mode = "noauto"` in those files to disable auto-start. |
 | `artifact_durability` | string | `"fsync"` | Explicit disk-synchronization policy for `manifest.json` and `config.resolved.json`, separate from atomic visibility. Valid values: `"fsync"` (default), `"finalize"`, `"atomic"`, `"strict"`. Invalid values log one warning per distinct value and fall back to `"fsync"`. See [Artifact durability policy](#artifact-durability-policy) below. |
 | `meta_ref` | string | *(none)* | Path to a parent `meta.json` snapshot for HPC hydration. Also set by `PUBRUN_META_REF` or `pubrun.start(meta_ref=...)`. |
 
@@ -83,9 +83,9 @@ Controls import-time behavior. These settings determine what happens when `impor
 |---|---|---|---|
 | `mode` | string | `"auto"` | Import behavior preset: `"auto"` (start tracking on import), `"full"` (start tracking and force console capture on - the opposite of `"noconsole"`), `"noauto"` (load API only, start manually), `"nopatch"` (start tracking but skip global hooks), `"noconsole"` (start tracking, skip console wrapping), `"minimal"` (load API only, no hooks). An in-code `import pubrun.<mode>` overrides this key and any env var; only `pubrun run --mode` overrides the in-code import. |
 | `on_conflict` | string | `"warn"` | What to do if a later import requests a different mode: `"ignore"`, `"warn"`, or `"error"`. |
-| `record_provenance` | bool | `true` | **Reserved (currently without effect).** Intended to toggle import-mode provenance recording. Regardless of this setting, `pubrun` always records the caller's file name exactly as Python reports it (often an absolute path), its line number, and its function name. |
+| `record_provenance` | bool | `true` | **Reserved (currently without effect).** Intended to toggle import-mode provenance recording. Regardless of this setting, `pubrun` always records the caller's file name exactly as Python reports it (often an absolute path), its line number, and its function name. While walking the call stack, `pubrun` skips any frame whose file path contains `pubrun`, `importlib`, or `<frozen`, so a script stored under a directory whose name contains `pubrun` is recorded as the next outer frame, or as no caller. |
 | `provenance_depth` | int | `3` | **Reserved (currently without effect).** Intended to set the number of external caller frames captured for diagnostics. |
-| `provenance_path_mode` | string | `"relative"` | **Reserved (currently without effect).** Intended to control how caller paths appear in provenance (`"absolute"`, `"relative"`, `"basename"`, or `"redacted"`). Regardless of this setting, `pubrun` records the caller's file name exactly as Python reports it (often an absolute path), its line number, and its function name. |
+| `provenance_path_mode` | string | `"relative"` | **Reserved (currently without effect).** Intended to control how caller paths appear in provenance (`"absolute"`, `"relative"`, `"basename"`, or `"redacted"`). Regardless of this setting, `pubrun` records the caller's file name exactly as Python reports it (often an absolute path), its line number, and its function name. While walking the call stack, `pubrun` skips any frame whose file path contains `pubrun`, `importlib`, or `<frozen`, so a script stored under a directory whose name contains `pubrun` is recorded as the next outer frame, or as no caller. |
 | `max_requests` | int | `50` | **Reserved (currently without effect).** Intended to configure the maximum number of import-mode requests retained in metadata. Currently, at most 50 requests are kept (hard-coded). |
 
 > [!NOTE]
@@ -128,7 +128,7 @@ Security policies for preventing secret leakage into manifest files.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `sensitive_keys_regex` | string | *(see below)* | Regex pattern for detecting sensitive variable names. |
-| `representation` | string | `"redacted"` | How detected secrets are masked: `"redacted"` (destructive) or `"hashed"` (SHA-256). |
+| `representation` | string | `"redacted"` | How detected sensitive environment-variable values are masked: `"redacted"` (destructive) or `"hashed"` (SHA-256). Applies to environment-variable values only; a sensitive command-line value is always replaced by the literal string `"[REDACTED]"` regardless of this setting. Any value other than `"hashed"` is treated as `"redacted"`. |
 | `env_enabled` | bool | `true` | Whether to redact matching environment variable values. |
 | `argv_enabled` | bool | `true` | Whether to redact matching CLI argument values in `sys.argv` and subprocess records. |
 
@@ -137,8 +137,10 @@ Security policies for preventing secret leakage into manifest files.
 (?i)(password|secret|token|api_key|key|auth|cred|private|conn_str|connection_string|database_url|dsn|signing|bearer)
 ```
 
+When `[redaction].env_enabled = true` (the default; skipped when `env_enabled = false`), `pubrun` still scans the value of every environment variable whose name does not match `sensitive_keys_regex`. In those values, credentials in `scheme://user:pass@host` and `scheme://token@host` Uniform Resource Identifiers (URIs), `sk-` prefixed Application Programming Interface (API) keys, `Authorization` or `Proxy-Authorization` header credentials, and the word after `bearer`, `token`, or `auth` are replaced with `[REDACTED]`. A value that parses as JavaScript Object Notation (JSON) is redacted key by key.
+
 > [!IMPORTANT]
-> Redaction is **destructive by default**. Raw values are replaced with `{"representation": "redacted"}` and no hashes are generated, to prevent brute-force rainbow table attacks. Switch to `representation = "hashed"` only if you need to verify whether a secret changed across runs.
+> Redaction is **destructive by default**. Sensitive environment-variable values are replaced with `{"representation": "redacted"}` (the environment-variable form; sensitive command-line values always become the literal string `"[REDACTED]"`) and no hashes are generated, to prevent brute-force rainbow table attacks. Switch to `representation = "hashed"` only if you need to verify whether a secret changed across runs.
 
 ---
 
@@ -171,25 +173,29 @@ When `mode` is not `"off"`, `pubrun` captures packages twice: a startup snapshot
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `depth` | string | `"standard"` | Capture depth for process metadata (PID, user, etc.). `"off"` suppresses the section (`capture_state.status = "suppressed"`) without collecting it. |
+| `enabled` | bool | `true` | Set to `false` to suppress the section (`capture_state.status = "suppressed"`), like `depth = "off"`. Not listed in `default.toml`, so it defaults to `true`. |
+| `depth` | string | `"standard"` | Only `"off"` changes behavior, suppressing process metadata (PID, user, etc.) with `capture_state.status = "suppressed"`; every other value captures the same fields. |
 
 ### `[capture.host]`
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `depth` | string | `"standard"` | Capture depth for OS-level machine details. `"off"` suppresses the section (`capture_state.status = "suppressed"`) without collecting it. |
+| `enabled` | bool | `true` | Set to `false` to suppress the section (`capture_state.status = "suppressed"`), like `depth = "off"`. Not listed in `default.toml`, so it defaults to `true`. |
+| `depth` | string | `"standard"` | Only `"off"` changes behavior, suppressing OS-level machine details with `capture_state.status = "suppressed"`; every other value captures the same fields. |
 
 ### `[capture.python]`
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `depth` | string | `"standard"` | Capture depth for Python runtime details. `"off"` suppresses the section (`capture_state.status = "suppressed"`) without collecting it. |
+| `enabled` | bool | `true` | Set to `false` to suppress the section (`capture_state.status = "suppressed"`), like `depth = "off"`. Not listed in `default.toml`, so it defaults to `true`. |
+| `depth` | string | `"standard"` | Only `"off"` changes behavior, suppressing Python runtime details with `capture_state.status = "suppressed"`; every other value captures the same fields. |
 
 ### `[capture.git]`
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `depth` | string | `"standard"` | Capture depth for Git repository state. `"off"` suppresses the section (`capture_state.status = "suppressed"`) without collecting it. |
+| `enabled` | bool | `true` | Set to `false` to suppress the section (`capture_state.status = "suppressed"`), like `depth = "off"`. Not listed in `default.toml`, so it defaults to `true`. |
+| `depth` | string | `"standard"` | Only `"off"` changes behavior, suppressing Git repository state with `capture_state.status = "suppressed"`; every other value captures the same fields. |
 | `check_dirty` | bool | `true` | Whether to run `git status --porcelain` to detect uncommitted changes (pubrun's own output directory is not counted as a change). Set to `false` for faster startup on large or network-mounted repos. |
 | `timeout` | int | `5` | Per-command timeout (seconds) for every git invocation, including repository detection. A timeout is recorded as `capture_state.status = "timeout"` (distinct from "not a git repository"), so a slow/large repo is never mislabeled as "not a repo". |
 | `total_timeout` | number | `5` | Total monotonic wall-clock budget (seconds) across all Git subprocess calls in a single capture (defaults to `timeout` if omitted or invalid; accepts finite non-negative numbers). If the budget expires before `repo_root` is determined, `capture_state.status` is `"timeout"`; if a later query (`HEAD`, branch, `status --porcelain`, or `remote get-url origin`) times out or is skipped after budget exhaustion, `capture_state.status` is `"partial"`. |
@@ -421,15 +427,17 @@ Controls the lock-free user-level run-root registry (`pubrun roots` and `pubrun 
 | `PUBRUN_DEBUG` | Any non-empty value shows `[DEBUG]` CLI diagnostic lines. |
 | `NO_COLOR` | Any non-empty value disables ANSI color output across CLI commands. Passing `--no-color` sets this variable internally. |
 | `FORCE_COLOR` | Any non-empty value (other than `"0"`) forces ANSI color output even when stdout is not a TTY (overridden by `--no-color` or `NO_COLOR`). |
-| `PUBRUN_COLOR` | Override `[display].color` (`"auto"`, `"always"`, or `"never"`). Overridden by CLI `--color`/`--no-color`, `NO_COLOR`, and `FORCE_COLOR`. |
-| `PUBRUN_ICONS` | Override `[display].icons` (`"auto"`, `"always"`, or `"never"`) for status icons in `status` and `clean` tables. |
-| `PUBRUN_ELAPSED_FORMAT` | Override `[display].elapsed_format` (`"hms"`, `"units"`, or `"compact"`) for elapsed durations in `pubrun status`. |
+| `PUBRUN_COLOR` | Override `[display].color` (`"auto"`, `"always"`, or `"never"`). Also accepts `1`/`true`/`yes`/`on`/`force` (as `"always"`) and `0`/`false`/`no`/`off` (as `"never"`), case-insensitive. An unrecognized non-empty value overwrites the config-file layer and falls back to `"auto"`, even when a config file sets a different value. Overridden by CLI `--color`/`--no-color`, `NO_COLOR`, and `FORCE_COLOR`. |
+| `PUBRUN_ICONS` | Override `[display].icons` (`"auto"`, `"always"`, or `"never"`) for status icons in `status` and `clean` tables. Also accepts `1`/`true`/`yes`/`on`/`force` (as `"always"`) and `0`/`false`/`no`/`off` (as `"never"`), case-insensitive. An unrecognized non-empty value overwrites the config-file layer and falls back to `"auto"`, even when a config file sets a different value. |
+| `PUBRUN_ELAPSED_FORMAT` | Override `[display].elapsed_format` (`"hms"`, `"units"`, or `"compact"`) for elapsed durations in `pubrun status`. An unrecognized non-empty value overwrites the config-file layer and falls back to `"hms"`, even when a config file sets a different value. |
 | `PUBRUN_GROUP_ARRAYS` | Override `[display].group_arrays` (`"auto"`, `"always"`, or `"never"`) for scheduler array and `group_id` rollup grouping in `pubrun status`. Invalid values log a warning and fall back cleanly. |
 | `PUBRUN_GROUP` | Set optional user-supplied `run.group_id` (`[core].group`) to group non-Slurm sweeps or parameter grids in `pubrun status`. Overridden by `pubrun.start(group="...")`. |
 | `PUBRUN_LABEL` | Set optional user-supplied `run.run_label` (`[core].label`) for human-readable run labeling. Overridden by `pubrun.start(label="...")`. |
 | `PUBRUN_PARENT_RUN_ID` | Set automatically by `pubrun exec` in the child process environment to the parent run's `run_id`. Prevents double-tracking: a child Python script calling `import pubrun` skips auto-starting a duplicate run, and a nested `pubrun exec` prints a warning and runs in passthrough mode unless `--nested` or `PUBRUN_ALLOW_NESTED=1` is active (in which case the child records `run.parent_run_id`). |
 | `PUBRUN_ALLOW_NESTED` | When set to `"1"`, `"true"`, `"yes"`, or `"on"` (case-insensitive), overrides the `PUBRUN_PARENT_RUN_ID` double-tracking guard so a nested `pubrun exec` or child `import pubrun` run records a linked child run with `run.parent_run_id` set. |
 | `PUBRUN_RESULTS_DIR` | Override the default output directory for `pubrun bench` and packaged HPC benchmark scripts (takes precedence over `benchmarks/results/` inside a checkout and `./pubrun-bench-results/` outside one). |
+
+The benchmark and batch-submission scripts read their own environment variables (`PUBRUN_UNREDACTED`, `PUBRUN_REDACTED_OUT`, `PUBRUN_PY`, `PUBRUN_REPO`, `PUBRUN_BENCH_ARGS`, the `PUBRUN_BENCH_FILE_*` and `PUBRUN_BENCH_IO_TARGET` workload variables, and the scheduler options `PUBRUN_PARTITION`, `PUBRUN_ACCOUNT`, `PUBRUN_EXCLUDE`, `PUBRUN_QUEUE`, `PUBRUN_PROJECT`, `PUBRUN_PE`); see the [Benchmarks README](../benchmarks/README.md) and the [HPC guide](hpc.md) for details.
 
 ---
 
