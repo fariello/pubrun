@@ -46,6 +46,12 @@ output_dir = ""
 # `pubrun status`. Overridden by PUBRUN_GROUP or pubrun.start(group="...").
 group = ""
 
+# Optional user-supplied human-readable run label recorded in
+# manifest["run"]["run_label"] and .pubrun.lock (trimmed with control
+# characters removed, omitted when blank). Overridden by PUBRUN_LABEL,
+# pubrun.start(label="..."), or `pubrun exec --label`.
+label = ""
+
 # Legacy fallback when [imports].mode is unset. When [imports].mode is set
 # (the default is "auto"), [imports].mode takes precedence over core.auto_start;
 # to disable auto-start, set [imports].mode = "noauto" or "minimal".

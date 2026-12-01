@@ -699,7 +699,7 @@ pubrun exec [OPTIONS] -- COMMAND [ARGS...]
 | `-o PATH`, `--output PATH` | Register a deferred output file path inspected after execution (repeatable; must be non-blank). |
 | `--dir PATH` | Override the output directory for recorded runs (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`). |
 | `--group GROUP_ID` | Set `manifest["run"]["group_id"]` to group related runs in `pubrun status`. |
-| `--label LABEL` | Set `manifest["run"]["run_label"]` for human-readable run labeling. |
+| `--label LABEL` | Set `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` for human-readable run labeling. Overrides `PUBRUN_LABEL` and `[core].label`. |
 | `--console {off,basic,standard,deep}` | Override `[console].capture_mode`. When omitted, inherits resolved config (`"off"` by default for transparent Teletypewriter (TTY) passthrough). |
 | `--resource-scope {tree,process}` | Monitor the target process tree (`"tree"`, default) or only the direct child process (`"process"`). |
 | `--sample-interval SECONDS` | Override `[capture.resources].sample_interval_seconds` (must be a finite positive number; otherwise exits `2`). |

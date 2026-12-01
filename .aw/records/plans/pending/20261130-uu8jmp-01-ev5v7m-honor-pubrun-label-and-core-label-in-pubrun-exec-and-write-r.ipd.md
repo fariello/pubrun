@@ -41,7 +41,7 @@ Edit rule for every E-item: read the current file before you edit it. Other pend
 
 ### Task group 1: Write the behavior tests first
 
-- [ ] E-01 Add a test class `TestExecRunLabelParity` to `tests/test_label_and_tui_parity.py`. Run it before any production change and record which tests fail. The class must contain the following tests:
+- [x] E-01 Add a test class `TestExecRunLabelParity` to `tests/test_label_and_tui_parity.py`. Run it before any production change and record which tests fail. The class must contain the following tests:
   - **Lock-capture helper.** Add a module-level helper that writes a small Python child script to `tmp_path`. The child script must not import `pubrun`. It reads `PUBRUN_PARENT_RUN_ID` from its environment (`run_exec` sets it to the new run's `run_id`), polls for up to 10 seconds for `<runs_dir>/*<run_id>/.pubrun.lock`, copies that file's text to a destination path given on its command line, and exits non-zero if the lock does not appear before timeout. The helper returns the command list `[sys.executable, <script>, <runs_dir>, <dest>]`. The test runs this command under `run_exec` and reads the copied lock after `run_exec` returns, because `run_exec` deletes `.pubrun.lock` at finalization.
   - **`PUBRUN_LABEL` only.** Set `PUBRUN_LABEL` to `"  env-label  "` with `monkeypatch.setenv`, call `src/pubrun/exec_wrapper/runner.py::run_exec` with `output_dir` and no `label`, and assert that `manifest["run"]["run_label"] == "env-label"` and that the copied lock has `run_label == "env-label"`.
   - **`--label` beats `PUBRUN_LABEL` and sanitizes.** Keep `PUBRUN_LABEL` set and pass `label="\x1b[31m  cli-label\nline2  \x1b[0m"`. Assert `"cli-label line2"` in both the manifest and the copied lock (proving both precedence and `src/pubrun/tracker.py::_sanitize_run_label` sanitization).
@@ -54,31 +54,31 @@ Edit rule for every E-item: read the current file before you edit it. Other pend
   - Every test must call `monkeypatch.delenv` for `PUBRUN_PARENT_RUN_ID`, `PUBRUN_ALLOW_NESTED`, and `PUBRUN_LABEL` (with `raising=False`) before it sets anything. Otherwise `run_exec` falls into passthrough mode or reads a stale label. The CLI test builds its environment as the existing status subprocess checks in this file do (`env = dict(os.environ)`), and then sets `PUBRUN_LABEL` in that copy.
   - Depends on: none
   - Expected outcome: The new tests exist. Before E-02 through E-04, the `PUBRUN_LABEL` only, `--label` precedence and sanitization, `[core].label`, lock-only status, CLI, and TUI banner tests all fail. The no-label test passes.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Fix `pubrun exec`
 
-- [ ] E-02 In `src/pubrun/exec_wrapper/runner.py`, function `run_exec`: (1) in the block that builds `core_ov`, add `core_ov["label"] = label` when `label is not None`, next to the existing `if group is not None: core_ov["group"] = group`; (2) replace the line `run_label = label.strip() if isinstance(label, str) and label.strip() else None` with `run_label = _sanitize_run_label(core_cfg.get("label"))`; (3) extend the existing `from pubrun.tracker import _read_linux_lock_identity` import to also import `_sanitize_run_label`.
+- [x] E-02 In `src/pubrun/exec_wrapper/runner.py`, function `run_exec`: (1) in the block that builds `core_ov`, add `core_ov["label"] = label` when `label is not None`, next to the existing `if group is not None: core_ov["group"] = group`; (2) replace the line `run_label = label.strip() if isinstance(label, str) and label.strip() else None` with `run_label = _sanitize_run_label(core_cfg.get("label"))`; (3) extend the existing `from pubrun.tracker import _read_linux_lock_identity` import to also import `_sanitize_run_label`.
   - Depends on: E-01
   - Expected outcome: `resolve_config` applies its normal layer order to `label` (explicit override, then the `PUBRUN_LABEL` environment layer, then local and user configuration files, then defaults), and `run_label` uses the same sanitizer as the Python Application Programming Interface (API) path in `src/pubrun/tracker.py::Run.__init__`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 In `src/pubrun/exec_wrapper/runner.py`, function `_write_exec_lock_file`: after the existing `if run_rec.group_id: lock_data["group_id"] = run_rec.group_id` block, add `if run_rec.run_label: lock_data["run_label"] = run_rec.run_label`.
+- [x] E-03 In `src/pubrun/exec_wrapper/runner.py`, function `_write_exec_lock_file`: after the existing `if run_rec.group_id: lock_data["group_id"] = run_rec.group_id` block, add `if run_rec.run_label: lock_data["run_label"] = run_rec.run_label`.
   - Depends on: E-02
   - Expected outcome: Every `exec` run whose resolved label is non-empty writes `run_label` to `.pubrun.lock`. A run with no label writes no `run_label` key.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Configuration metadata and documentation
 
-- [ ] E-04 Add configuration metadata for `[core].label`: (1) in `src/pubrun/tui/widgets/config.py`, add `"core.label": "PUBRUN_LABEL",` to `_ENV_KEY_LABELS` directly after `"core.group": "PUBRUN_GROUP",`; (2) in `src/pubrun/resources/default.toml`, under `[core]` directly after the `group = ""` entry and its comment, add a comment block and `label = ""`. The comment must say: optional user-supplied human-readable run label, recorded in `manifest["run"]["run_label"]` and `.pubrun.lock`, trimmed with control characters removed, omitted when blank, and overridden by `PUBRUN_LABEL`, `pubrun.start(label="...")`, or `pubrun exec --label`. Do not edit the file's `# Resolution Order` header; plan `mwjvg3` owns that header.
+- [x] E-04 Add configuration metadata for `[core].label`: (1) in `src/pubrun/tui/widgets/config.py`, add `"core.label": "PUBRUN_LABEL",` to `_ENV_KEY_LABELS` directly after `"core.group": "PUBRUN_GROUP",`; (2) in `src/pubrun/resources/default.toml`, under `[core]` directly after the `group = ""` entry and its comment, add a comment block and `label = ""`. The comment must say: optional user-supplied human-readable run label, recorded in `manifest["run"]["run_label"]` and `.pubrun.lock`, trimmed with control characters removed, omitted when blank, and overridden by `PUBRUN_LABEL`, `pubrun.start(label="...")`, or `pubrun exec --label`. Do not edit the file's `# Resolution Order` header; plan `mwjvg3` owns that header.
   - Depends on: E-03
   - Expected outcome: The TUI Project Config environment banner names `PUBRUN_LABEL` for `core.label`, and `src/pubrun/config.py::load_default_config()["core"]["label"] == ""`.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Update user documentation and the changelog. Write no em dash or en dash in these edits (`AGENTS.md`, agent execution contract). (1) `docs/cli.md`, `pubrun exec` flag table, `--label LABEL` row: state that the flag sets `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]`, and that it overrides `PUBRUN_LABEL` and `[core].label`. (2) `docs/configuration.md`, `[core]` table `label` row: change the default from `*(none)*` to `""`, and add `pubrun exec --label` to its override list. In the same file, add `pubrun exec --label` to the override sentence of the `PUBRUN_LABEL` environment-variable row. (3) `docs/manifest.md#Lock File (.pubrun.lock)`: inspect the table on disk; if a `run_label` row is absent, add it (`string`; optional user-supplied human-readable label for the run, omitted when unset; written by both in-process Python and `pubrun exec` runs); if a `run_label` row is already present (for example from plan `pymiot` stating "in-process Python runs only"), update it to state that both in-process Python and `pubrun exec` runs write `run_label`. (4) `CHANGELOG.md`, `## [Unreleased]` `### Fixed`: add one entry stating that `pubrun exec` now honors `PUBRUN_LABEL` and `[core].label` (with `--label` taking precedence) and writes `run_label` to `.pubrun.lock`, so `pubrun status` shows the label for live and crashed `exec` runs.
+- [x] E-05 Update user documentation and the changelog. Write no em dash or en dash in these edits (`AGENTS.md`, agent execution contract). (1) `docs/cli.md`, `pubrun exec` flag table, `--label LABEL` row: state that the flag sets `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]`, and that it overrides `PUBRUN_LABEL` and `[core].label`. (2) `docs/configuration.md`, `[core]` table `label` row: change the default from `*(none)*` to `""`, and add `pubrun exec --label` to its override list. In the same file, add `pubrun exec --label` to the override sentence of the `PUBRUN_LABEL` environment-variable row. (3) `docs/manifest.md#Lock File (.pubrun.lock)`: inspect the table on disk; if a `run_label` row is absent, add it (`string`; optional user-supplied human-readable label for the run, omitted when unset; written by both in-process Python and `pubrun exec` runs); if a `run_label` row is already present (for example from plan `pymiot` stating "in-process Python runs only"), update it to state that both in-process Python and `pubrun exec` runs write `run_label`. (4) `CHANGELOG.md`, `## [Unreleased]` `### Fixed`: add one entry stating that `pubrun exec` now honors `PUBRUN_LABEL` and `[core].label` (with `--label` taking precedence) and writes `run_label` to `.pubrun.lock`, so `pubrun status` shows the label for live and crashed `exec` runs.
   - Depends on: E-04
   - Expected outcome: The four documents describe the behavior that E-02 through E-04 implement.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -178,30 +178,205 @@ Cross-platform note: the change is platform-neutral dictionary logic, and it doe
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted output of Required-tests command 1, run after E-01 and before E-02, listing every `TestExecRunLabelParity` test with its PASSED or FAILED result. The failing set must match E-01's expected outcome: the `PUBRUN_LABEL` only, `--label` precedence and sanitization, `[core].label`, lock-only status, CLI, and TUI banner tests fail, and the no-label test passes. If the TUI test is SKIPPED because `textual` is missing, paste the skip reason. Paste `git diff --stat -- tests/test_label_and_tui_parity.py`.
   - Observed evidence:
-  - Result: pending
+    - Required-tests command 1 before E-02 (`python3 -m pytest tests/test_label_and_tui_parity.py -v -k "ExecRunLabelParity" --no-cov`, exit 1):
+      ```text
+      collected 17 items / 10 deselected / 7 selected
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_pubrun_label_only FAILED [ 14%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_label_flag_beats_pubrun_label_and_sanitizes FAILED [ 28%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_core_label_from_toml_and_env_override FAILED [ 42%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_no_label_omits_run_label PASSED [ 57%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_lock_only_status_reads_run_label FAILED [ 71%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_cli_honors_pubrun_label FAILED [ 85%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_tui_config_env_banner_shows_pubrun_label FAILED [100%]
+      ================== 6 failed, 1 passed, 10 deselected in 3.06s ==================
+      ```
+    - `git diff --stat -- tests/test_label_and_tui_parity.py`:
+      ```text
+       tests/test_label_and_tui_parity.py | 255 +++++++++++++++++++++++++++++++++++++
+       1 file changed, 255 insertions(+)
+      ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff -- src/pubrun/exec_wrapper/runner.py` hunks for the `core_ov["label"]` override, the `_sanitize_run_label(core_cfg.get("label"))` line, and the import. Pasted Required-tests command 1 output, run after E-03, in which the `PUBRUN_LABEL` only, `--label` precedence and sanitization, `[core].label`, no-label, and CLI tests all PASS. These tests exercise the code path `run_exec` -> `resolve_config` -> `_ExecRunRecord.to_manifest_dict`.
   - Observed evidence:
-  - Result: pending
+    - `git diff -- src/pubrun/exec_wrapper/runner.py` (E-02 hunks):
+      ```diff
+      @@ -48,7 +48,7 @@ from pubrun.exec_wrapper.identity import (
+       from pubrun.exec_wrapper.signals import ExecSignalForwarder
+       from pubrun.report import output as cli_output
+       from pubrun.roots import register_root
+      -from pubrun.tracker import _read_linux_lock_identity
+      +from pubrun.tracker import _read_linux_lock_identity, _sanitize_run_label
+       from pubrun.writer import ArtifactWriter, _atomic_json_write
+      @@ -807,6 +809,8 @@ def run_exec(
+               core_ov["output_dir"] = output_dir
+           if group is not None:
+               core_ov["group"] = group
+      +    if label is not None:
+      +        core_ov["label"] = label
+           if core_ov:
+               overrides["core"] = core_ov
+      @@ -886,7 +890,7 @@ def run_exec(
+               if isinstance(raw_group, str) and raw_group.strip()
+               else None
+           )
+      -    run_label = label.strip() if isinstance(label, str) and label.strip() else None
+      +    run_label = _sanitize_run_label(core_cfg.get("label"))
+           effective_console_mode = resolve_console_mode(config)
+      ```
+    - Required-tests command 1 run after E-03 (before E-04):
+      ```text
+      collected 17 items / 10 deselected / 7 selected
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_pubrun_label_only PASSED [ 14%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_label_flag_beats_pubrun_label_and_sanitizes PASSED [ 28%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_core_label_from_toml_and_env_override PASSED [ 42%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_no_label_omits_run_label PASSED [ 57%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_lock_only_status_reads_run_label PASSED [ 71%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_cli_honors_pubrun_label PASSED [ 85%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_tui_config_env_banner_shows_pubrun_label FAILED [100%]
+      ================== 1 failed, 6 passed, 10 deselected in 3.00s ==================
+      ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Pasted `git diff -- src/pubrun/exec_wrapper/runner.py` hunk adding `lock_data["run_label"]` in `_write_exec_lock_file`. Pasted Required-tests command 1 output in which every copied-lock assertion and the lock-only status test PASS. The lock is produced by `_write_exec_lock_file`, which `run_exec` calls after spawning the child; the lock-capture child script from E-01 copies it.
   - Observed evidence:
-  - Result: pending
+    - `git diff -- src/pubrun/exec_wrapper/runner.py` (E-03 hunk):
+      ```diff
+      @@ -634,6 +634,8 @@ def _write_exec_lock_file(
+                       lock_data["scheduler"] = sched_subset
+               if run_rec.group_id:
+                   lock_data["group_id"] = run_rec.group_id
+      +        if run_rec.run_label:
+      +            lock_data["run_label"] = run_rec.run_label
+               if run_rec.parent_run_id:
+                   lock_data["parent_run_id"] = run_rec.parent_run_id
+      ```
+    - Required-tests command 1 after E-05 (every copied-lock assertion and `test_exec_lock_only_status_reads_run_label` PASS):
+      ```text
+      collected 17 items / 10 deselected / 7 selected
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_pubrun_label_only PASSED [ 14%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_label_flag_beats_pubrun_label_and_sanitizes PASSED [ 28%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_core_label_from_toml_and_env_override PASSED [ 42%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_no_label_omits_run_label PASSED [ 57%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_lock_only_status_reads_run_label PASSED [ 71%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_exec_cli_honors_pubrun_label PASSED [ 85%]
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_tui_config_env_banner_shows_pubrun_label PASSED [100%]
+      ======================= 7 passed, 10 deselected in 2.88s =======================
+      ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Pasted `git diff -- src/pubrun/tui/widgets/config.py src/pubrun/resources/default.toml`. Pasted output of Required-tests command 5 printing `''`. Pasted Required-tests command 1 output in which the TUI banner test PASSES (code path `ConfigPanel.load_settings`), or its skip reason if `textual` is not installed. If it is skipped, the result is `blocked`, not `pass`.
   - Observed evidence:
-  - Result: pending
+    - `git diff -- src/pubrun/tui/widgets/config.py src/pubrun/resources/default.toml`:
+      ```diff
+      diff --git a/src/pubrun/resources/default.toml b/src/pubrun/resources/default.toml
+      index d14f441..8db6b2b 100644
+      --- a/src/pubrun/resources/default.toml
+      +++ b/src/pubrun/resources/default.toml
+      @@ -46,6 +46,12 @@ output_dir = ""
+       # `pubrun status`. Overridden by PUBRUN_GROUP or pubrun.start(group="...").
+       group = ""
 
-- [ ] V-05 validates E-05
+      +# Optional user-supplied human-readable run label recorded in
+      +# manifest["run"]["run_label"] and .pubrun.lock (trimmed with control
+      +# characters removed, omitted when blank). Overridden by PUBRUN_LABEL,
+      +# pubrun.start(label="..."), or `pubrun exec --label`.
+      +label = ""
+      +
+       # Legacy fallback when [imports].mode is unset. When [imports].mode is set
+       # (the default is "auto"), [imports].mode takes precedence over core.auto_start;
+       # to disable auto-start, set [imports].mode = "noauto" or "minimal".
+      diff --git a/src/pubrun/tui/widgets/config.py b/src/pubrun/tui/widgets/config.py
+      index 91bd9cc..c55c118 100644
+      --- a/src/pubrun/tui/widgets/config.py
+      +++ b/src/pubrun/tui/widgets/config.py
+      @@ -189,6 +189,7 @@ _ENV_KEY_LABELS: Dict[str, str] = {
+           "core.profile": "PUBRUN_PROFILE",
+           "core.meta_ref": "PUBRUN_META_REF",
+           "core.group": "PUBRUN_GROUP",
+      +    "core.label": "PUBRUN_LABEL",
+           "display.color": "PUBRUN_COLOR",
+           "display.icons": "PUBRUN_ICONS",
+           "display.elapsed_format": "PUBRUN_ELAPSED_FORMAT",
+      ```
+    - Required-tests command 5 (`PYTHONPATH=src python3 -c "from pubrun.config import load_default_config; print(repr(load_default_config()['core']['label']))"`):
+      ```text
+      ''
+      ```
+    - Required-tests command 1 after E-05 (`test_tui_config_env_banner_shows_pubrun_label` PASSED):
+      ```text
+      tests/test_label_and_tui_parity.py::TestExecRunLabelParity::test_tui_config_env_banner_shows_pubrun_label PASSED [100%]
+      ======================= 7 passed, 10 deselected in 2.88s =======================
+      ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Pasted `git diff -- docs/cli.md docs/configuration.md docs/manifest.md CHANGELOG.md` showing the `--label LABEL` row, the `[core]` `label` row with default `""`, the `PUBRUN_LABEL` row, the `.pubrun.lock` `run_label` row naming both in-process Python and `pubrun exec` runs, and the new `### Fixed` entry. Pasted dash-check output (Required-tests command 6) ending `exit=1`. Pasted output of Required-tests commands 2, 3, and 4 (summary lines with zero failures, and four mypy `Success` lines covering default, Python 3.10, `win32`, and `darwin`) and of command 7 (no `fail`).
   - Observed evidence:
-  - Result: pending
+    - `git diff -U0 -- docs/cli.md docs/configuration.md docs/manifest.md CHANGELOG.md`:
+      ```diff
+      diff --git a/CHANGELOG.md b/CHANGELOG.md
+      index fd058f4..8042c86 100644
+      --- a/CHANGELOG.md
+      +++ b/CHANGELOG.md
+      @@ -26,0 +27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+      +- **`pubrun exec` run-label precedence and lock-file recording.** `pubrun exec` now honors `PUBRUN_LABEL` and `[core].label` (with `--label` taking precedence), sanitizes the resolved label, and writes `run_label` to `.pubrun.lock`, so `pubrun status` shows the label for live and crashed `exec` runs.
+      diff --git a/docs/cli.md b/docs/cli.md
+      index cfbe050..5dd213d 100644
+      --- a/docs/cli.md
+      +++ b/docs/cli.md
+      @@ -702 +702 @@ pubrun exec [OPTIONS] -- COMMAND [ARGS...]
+      -| `--label LABEL` | Set `manifest["run"]["run_label"]` for human-readable run labeling. |
+      +| `--label LABEL` | Set `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` for human-readable run labeling. Overrides `PUBRUN_LABEL` and `[core].label`. |
+      diff --git a/docs/configuration.md b/docs/configuration.md
+      index a26499e..ea1f862 100644
+      --- a/docs/configuration.md
+      +++ b/docs/configuration.md
+      @@ -57 +57 @@ Core behaviors governing run initialization and storage.
+      -| `label` | string | *(none)* | Optional user-supplied human-readable run label recorded in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (trimmed and sanitized; blank values are omitted). Overridden by `PUBRUN_LABEL` or `pubrun.start(label="...")`. |
+      +| `label` | string | `""` | Optional user-supplied human-readable run label recorded in `manifest["run"]["run_label"]` and `.pubrun.lock["run_label"]` (trimmed and sanitized; blank values are omitted). Overridden by `PUBRUN_LABEL`, `pubrun.start(label="...")`, or `pubrun exec --label`. |
+      @@ -435 +435 @@ Controls the lock-free user-level run-root registry (`pubrun roots` and `pubrun
+      -| `PUBRUN_LABEL` | Set optional user-supplied `run.run_label` (`[core].label`) for human-readable run labeling. Overridden by `pubrun.start(label="...")`. |
+      +| `PUBRUN_LABEL` | Set optional user-supplied `run.run_label` (`[core].label`) for human-readable run labeling. Overridden by `pubrun.start(label="...")` or `pubrun exec --label`. |
+      diff --git a/docs/manifest.md b/docs/manifest.md
+      index 00b31f4..3965e62 100644
+      --- a/docs/manifest.md
+      +++ b/docs/manifest.md
+      @@ -720 +720 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
+      -| `run_label` | string | Optional user-supplied human-readable label for the run, omitted when unset; in-process Python runs only. |
+      +| `run_label` | string | Optional user-supplied human-readable label for the run, omitted when unset; written by both in-process Python and `pubrun exec` runs. |
+      ```
+    - Dash check (Required-tests command 6):
+      ```text
+      exit=1
+      ```
+    - Required-tests command 2 (`python3 -m pytest tests/test_label_and_tui_parity.py tests/test_exec_runner.py tests/test_exec_cli.py tests/test_exec_consumers.py tests/test_tui_widgets.py tests/test_config.py tests/test_cli.py -q --no-cov -p randomly`):
+      ```text
+      410 passed in 177.57s (0:02:57)
+      ```
+    - Full test suite (Required-tests command 3, run through `aw suite --thorough` per driver bounded-worker policy):
+      ```text
+      6 workers [4376 items]
+      ================= 4374 passed, 2 skipped in 168.04s (0:02:48) ==================
+      ```
+    - Required-tests command 4 (`mypy`, `mypy --python-version 3.10`, `mypy --platform win32`, `mypy --platform darwin`):
+      ```text
+      Success: no issues found in 95 source files
+      Success: no issues found in 95 source files
+      Success: no issues found in 95 source files
+      Success: no issues found in 95 source files
+      ```
+    - Required-tests command 7 (`aw sanitize --agent`):
+      ```json
+      {"schema":"aw.agent/v1","kind":"result","cmd":"check-local-leaks","outcome":"clean","exit":0,"verified":true,"complete":true,"checked":1414,"findings":0,"evidence":["leak-scan"],"next":null}
+      ```
+  - Result: pass
 
 ## Approval and execution gate
 

@@ -48,7 +48,7 @@ from pubrun.exec_wrapper.identity import (
 from pubrun.exec_wrapper.signals import ExecSignalForwarder
 from pubrun.report import output as cli_output
 from pubrun.roots import register_root
-from pubrun.tracker import _read_linux_lock_identity
+from pubrun.tracker import _read_linux_lock_identity, _sanitize_run_label
 from pubrun.writer import ArtifactWriter, _atomic_json_write
 
 logger = logging.getLogger("pubrun")
@@ -634,6 +634,8 @@ def _write_exec_lock_file(
                 lock_data["scheduler"] = sched_subset
         if run_rec.group_id:
             lock_data["group_id"] = run_rec.group_id
+        if run_rec.run_label:
+            lock_data["run_label"] = run_rec.run_label
         if run_rec.parent_run_id:
             lock_data["parent_run_id"] = run_rec.parent_run_id
 
@@ -807,6 +809,8 @@ def run_exec(
         core_ov["output_dir"] = output_dir
     if group is not None:
         core_ov["group"] = group
+    if label is not None:
+        core_ov["label"] = label
     if core_ov:
         overrides["core"] = core_ov
 
@@ -886,7 +890,7 @@ def run_exec(
         if isinstance(raw_group, str) and raw_group.strip()
         else None
     )
-    run_label = label.strip() if isinstance(label, str) and label.strip() else None
+    run_label = _sanitize_run_label(core_cfg.get("label"))
     effective_console_mode = resolve_console_mode(config)
 
     run_rec = _ExecRunRecord(

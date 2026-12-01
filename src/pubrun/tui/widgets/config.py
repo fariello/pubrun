@@ -189,6 +189,7 @@ _ENV_KEY_LABELS: Dict[str, str] = {
     "core.profile": "PUBRUN_PROFILE",
     "core.meta_ref": "PUBRUN_META_REF",
     "core.group": "PUBRUN_GROUP",
+    "core.label": "PUBRUN_LABEL",
     "display.color": "PUBRUN_COLOR",
     "display.icons": "PUBRUN_ICONS",
     "display.elapsed_format": "PUBRUN_ELAPSED_FORMAT",

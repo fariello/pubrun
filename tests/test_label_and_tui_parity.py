@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 
 import pubrun
+from pubrun.exec_wrapper.runner import run_exec
 from pubrun.status import (
     RunInfo,
     filter_runs,
@@ -750,5 +751,259 @@ class TestTuiArchiveBundleAndDetailsParity:
                 assert "oom_killed" in rendered
                 assert "Killed by [bold]cgroup[/bold]" in rendered
                 assert "\x1b" not in rendered
+
+        asyncio.run(_drive())
+
+
+# --------------------------------------------------------------------------- #
+# Exec run_label config precedence, .pubrun.lock parity, and TUI banner
+# --------------------------------------------------------------------------- #
+
+
+def _build_lock_capture_command(tmp_path: Path, runs_dir: Path, dest: Path) -> List[str]:
+    """Write a standalone Python child script that copies .pubrun.lock before exit."""
+    script_path = tmp_path / "capture_exec_lock.py"
+    script_path.write_text(
+        "\n".join(
+            [
+                "import os",
+                "import sys",
+                "import time",
+                "from pathlib import Path",
+                "",
+                "runs_dir = Path(sys.argv[1])",
+                "dest_path = Path(sys.argv[2])",
+                "run_id = os.environ.get('PUBRUN_PARENT_RUN_ID', '').strip()",
+                "if not run_id:",
+                "    sys.stderr.write('PUBRUN_PARENT_RUN_ID not set\\n')",
+                "    sys.exit(2)",
+                "",
+                "deadline = time.monotonic() + 10.0",
+                "pattern = f'*{run_id}/.pubrun.lock'",
+                "while time.monotonic() < deadline:",
+                "    matches = list(runs_dir.glob(pattern))",
+                "    if matches:",
+                "        dest_path.write_text(matches[0].read_text(encoding='utf-8'), encoding='utf-8')",
+                "        sys.exit(0)",
+                "    time.sleep(0.02)",
+                "",
+                "sys.stderr.write(f'Timed out waiting for lock matching {pattern}\\n')",
+                "sys.exit(1)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return [sys.executable, str(script_path), str(runs_dir), str(dest)]
+
+
+def _clear_exec_label_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clear ambient exec and label environment variables before each test."""
+    for name in ("PUBRUN_PARENT_RUN_ID", "PUBRUN_ALLOW_NESTED", "PUBRUN_LABEL"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _load_validated_exec_manifest(runs_dir: Path, run_id: str) -> Dict[str, Any]:
+    """Load the finalized manifest.json for ``run_id`` and validate it against the schema."""
+    matches = list(runs_dir.glob(f"*{run_id}/manifest.json"))
+    assert len(matches) == 1, f"Expected 1 manifest for {run_id}, found {matches}"
+    manifest: Dict[str, Any] = json.loads(matches[0].read_text(encoding="utf-8"))
+    _validate_manifest_schema(manifest)
+    return manifest
+
+
+class TestExecRunLabelParity:
+    def test_exec_pubrun_label_only(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PUBRUN_LABEL", "  env-label  ")
+
+        runs = tmp_path / "runs"
+        lock_copy = tmp_path / "captured.lock.json"
+        cmd = _build_lock_capture_command(tmp_path, runs, lock_copy)
+
+        rc = run_exec(cmd, output_dir=str(runs), quiet=True)
+        assert rc == 0
+
+        lock_data = json.loads(lock_copy.read_text(encoding="utf-8"))
+        manifest = _load_validated_exec_manifest(runs, lock_data["run_id"])
+        assert manifest["run"].get("run_label") == "env-label"
+        assert lock_data.get("run_label") == "env-label"
+
+    def test_exec_label_flag_beats_pubrun_label_and_sanitizes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PUBRUN_LABEL", "env-label")
+
+        runs = tmp_path / "runs"
+        lock_copy = tmp_path / "captured.lock.json"
+        cmd = _build_lock_capture_command(tmp_path, runs, lock_copy)
+
+        rc = run_exec(
+            cmd,
+            output_dir=str(runs),
+            label="\x1b[31m  cli-label\nline2  \x1b[0m",
+            quiet=True,
+        )
+        assert rc == 0
+
+        lock_data = json.loads(lock_copy.read_text(encoding="utf-8"))
+        manifest = _load_validated_exec_manifest(runs, lock_data["run_id"])
+        assert manifest["run"].get("run_label") == "cli-label line2"
+        assert lock_data.get("run_label") == "cli-label line2"
+
+    def test_exec_core_label_from_toml_and_env_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".pubrun.toml").write_text(
+            '[core]\nlabel = "toml-label"\n',
+            encoding="utf-8",
+        )
+
+        runs_toml = tmp_path / "runs-toml"
+        lock_toml_path = tmp_path / "lock-toml.json"
+        rc_toml = run_exec(
+            _build_lock_capture_command(tmp_path, runs_toml, lock_toml_path),
+            output_dir=str(runs_toml),
+            quiet=True,
+        )
+        assert rc_toml == 0
+
+        lock_toml = json.loads(lock_toml_path.read_text(encoding="utf-8"))
+        manifest_toml = _load_validated_exec_manifest(runs_toml, lock_toml["run_id"])
+        assert manifest_toml["run"].get("run_label") == "toml-label"
+        assert lock_toml.get("run_label") == "toml-label"
+
+        monkeypatch.setenv("PUBRUN_LABEL", "env-wins")
+        runs_env = tmp_path / "runs-env"
+        lock_env_path = tmp_path / "lock-env.json"
+        rc_env = run_exec(
+            _build_lock_capture_command(tmp_path, runs_env, lock_env_path),
+            output_dir=str(runs_env),
+            quiet=True,
+        )
+        assert rc_env == 0
+
+        lock_env = json.loads(lock_env_path.read_text(encoding="utf-8"))
+        manifest_env = _load_validated_exec_manifest(runs_env, lock_env["run_id"])
+        assert manifest_env["run"].get("run_label") == "env-wins"
+        assert lock_env.get("run_label") == "env-wins"
+
+    def test_exec_no_label_omits_run_label(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.chdir(tmp_path)
+
+        runs = tmp_path / "runs"
+        lock_copy = tmp_path / "captured.lock.json"
+        rc = run_exec(
+            _build_lock_capture_command(tmp_path, runs, lock_copy),
+            output_dir=str(runs),
+            quiet=True,
+        )
+        assert rc == 0
+
+        lock_data = json.loads(lock_copy.read_text(encoding="utf-8"))
+        manifest = _load_validated_exec_manifest(runs, lock_data["run_id"])
+        assert "run_label" not in manifest["run"]
+        assert "run_label" not in lock_data
+
+    def test_exec_lock_only_status_reads_run_label(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("PUBRUN_LABEL", "  env-label  ")
+
+        runs = tmp_path / "runs"
+        lock_copy = tmp_path / "captured.lock.json"
+        rc = run_exec(
+            _build_lock_capture_command(tmp_path, runs, lock_copy),
+            output_dir=str(runs),
+            quiet=True,
+        )
+        assert rc == 0
+
+        lock_data = json.loads(lock_copy.read_text(encoding="utf-8"))
+        lock_data["hostname"] = "other-host-remote"
+        lock_data["pid"] = 999999
+
+        lock_only_dir = (
+            tmp_path
+            / "lock-only-runs"
+            / f"pubrun-exec-20261130T120000Z-999999-{lock_data['run_id']}"
+        )
+        lock_only_dir.mkdir(parents=True)
+        (lock_only_dir / ".pubrun.lock").write_text(
+            json.dumps(lock_data, indent=2),
+            encoding="utf-8",
+        )
+
+        assert RunInfo(lock_only_dir).run_label == "env-label"
+
+    def test_exec_cli_honors_pubrun_label(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.chdir(tmp_path)
+
+        runs = tmp_path / "runs"
+        lock_copy = tmp_path / "captured.lock.json"
+        capture_cmd = _build_lock_capture_command(tmp_path, runs, lock_copy)
+
+        env = dict(os.environ)
+        env["PUBRUN_LABEL"] = "cli-env-label"
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pubrun",
+                "exec",
+                "--dir",
+                str(runs),
+                "-q",
+                "--",
+                *capture_cmd,
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert res.returncode == 0, res.stderr
+
+        lock_data = json.loads(lock_copy.read_text(encoding="utf-8"))
+        manifest = _load_validated_exec_manifest(runs, lock_data["run_id"])
+        assert manifest["run"].get("run_label") == "cli-env-label"
+        assert lock_data.get("run_label") == "cli-env-label"
+
+    def test_tui_config_env_banner_shows_pubrun_label(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytest.importorskip("textual")
+        from textual.widgets import Static, TabbedContent
+        from pubrun.tui.app import PubrunTUIApp
+
+        _clear_exec_label_env(monkeypatch)
+        monkeypatch.setenv("PUBRUN_LABEL", "tui-label")
+        monkeypatch.chdir(tmp_path)
+
+        runs = tmp_path / "runs"
+        runs.mkdir()
+
+        async def _drive() -> None:
+            app = PubrunTUIApp(output_dir=str(runs))
+            async with app.run_test(notifications=True) as pilot:
+                app.query_one("#workspace-tabs", TabbedContent).active = "tab-config"
+                await pilot.pause()
+                await pilot.pause()
+                notice_text = str(app.query_one("#cfg-env-notice", Static).render())
+                assert "PUBRUN_LABEL (core.label=tui-label)" in notice_text
 
         asyncio.run(_drive())
