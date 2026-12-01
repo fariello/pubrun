@@ -6,7 +6,9 @@
 - Scope: Add module-level helpers to `src/pubrun/capture/resources.py`: two `ctypes` structures, a cached Win32 function loader, a Toolhelp32 snapshot reader, a per-process reader, and `_sample_tree_windows`. Add `tests/test_resources_windows_tree.py`, which drives the helpers through a fake Win32 function set on any operating system. `ResourceWatcher` is not changed; child `q5wb9o` wires the helpers into it.
 - Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: low
 - From-Backlog: nifmdx
@@ -16,20 +18,21 @@
 - Author: Claude Opus 5.5
 - Id: 6m6sn5
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 draft (Claude Opus 5.5): created.
 
 ## Goal
 
-Give `pubrun` one function, `_sample_tree_windows(pid=None)`, that returns the process IDs in a Windows process tree, the sum of their working-set sizes (the Windows equivalent of Resident Set Size, RSS), and the sum of their cumulative kernel and user CPU time. The function uses only the standard library (`ctypes` calls into `kernel32.dll`), never raises, and never starts a subprocess.
+Give `pubrun` one function, `_sample_tree_windows(pid=None)`, that returns the process IDs in a Windows process tree, the sum of their working-set sizes (the Windows equivalent of Resident Set Size, RSS), and the sum of their cumulative kernel and user Central Processing Unit (CPU) time. The function uses only the standard library (`ctypes` calls into `kernel32.dll`), never raises, and never starts a subprocess.
 
 Terms used in this plan:
 
-- **Toolhelp32**: the `kernel32` API family that takes a read-only snapshot of all processes (`CreateToolhelp32Snapshot`) and iterates it (`Process32FirstW`, `Process32NextW`). Each entry is a `PROCESSENTRY32W` record that holds the process ID (`th32ProcessID`) and the parent process ID (`th32ParentProcessID`).
-- **Working set**: the `WorkingSetSize` field that `K32GetProcessMemoryInfo` returns. `_get_rss_windows` already reports it as process RSS, so tree RSS uses the same field.
+- **Toolhelp32**: the `kernel32` Application Programming Interface (API) family that takes a read-only snapshot of all processes (`CreateToolhelp32Snapshot`) and iterates it (`Process32FirstW`, `Process32NextW`). Each entry is a `PROCESSENTRY32W` record that holds the process ID (`th32ProcessID`) and the parent process ID (`th32ParentProcessID`).
+- **Working set**: the `WorkingSetSize` field that `K32GetProcessMemoryInfo` returns. `src/pubrun/capture/resources.py::_get_rss_windows` already reports it as process RSS, so tree RSS uses the same field.
 - **100 ns units**: `GetProcessTimes` returns creation, exit, kernel, and user times as `FILETIME` values counted in 100-nanosecond intervals.
 
 ### Tree walk with the parent-ID reuse guard
@@ -73,22 +76,22 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ### Task group 2: Snapshot and per-process readers
 
 - [ ] E-02 Add `def _win32_snapshot_children(api: Any) -> Optional[Dict[int, List[int]]]` to `src/pubrun/capture/resources.py`.
-  - Call `api.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)`. Treat `None`, `0`, and `ctypes.c_void_p(-1).value` (the `INVALID_HANDLE_VALUE` sentinel) as failure and return `None`.
+  - Call `api.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)`. Treat `None`, `0`, `-1`, and `ctypes.c_void_p(-1).value` (the `INVALID_HANDLE_VALUE` sentinel) as failure and return `None` immediately without calling `api.CloseHandle` (no handle was opened).
   - Create one `_PROCESSENTRY32W`, set `dwSize = ctypes.sizeof(entry)`, and call `api.Process32FirstW(snapshot, ctypes.byref(entry))`, then `api.Process32NextW(snapshot, ctypes.byref(entry))` until the call returns a false value. For each entry, append `int(entry.th32ProcessID)` to the list for `int(entry.th32ParentProcessID)`. Skip process ID `0` (the System Idle Process), which Windows lists as its own parent.
-  - Close the snapshot handle with `api.CloseHandle` in a `finally` block, including when an iteration call raises.
-  - Return the map. Return an empty map when `Process32FirstW` fails.
+  - Close a valid snapshot handle with `api.CloseHandle(snapshot)` in a `finally` block, including when an iteration call raises. Catch any `Exception` during snapshot creation or iteration, log it at `debug` level, and return `None` (consistent with `_win32_read_process`).
+  - Return the map. Return an empty map when `Process32FirstW` returns a false value without raising.
   - Depends on: E-01
-  - Expected outcome: For a fake snapshot of `(pid, ppid)` pairs the function returns the matching map, and `CloseHandle` is called exactly once with the snapshot handle on success, on first-call failure, and when `Process32NextW` raises.
+  - Expected outcome: For a fake snapshot of `(pid, ppid)` pairs the function returns the matching map; `CloseHandle` is called zero times when `CreateToolhelp32Snapshot` returns failure (`None`, `0`, `-1`, or `INVALID_HANDLE_VALUE`); `CloseHandle` is called exactly once with the snapshot handle on success, on false `Process32FirstW`, and when `Process32NextW` raises (which returns `None`).
   - Execution state: pending
 
 - [ ] E-03 Add `def _win32_read_process(api: Any, pid: int) -> Optional[Tuple[int, int, int]]` to `src/pubrun/capture/resources.py`. It returns `(creation_100ns, cpu_100ns, rss_bytes)` or `None`.
-  - Return `None` when `_is_valid_pid(pid, max_pid=0xFFFFFFFF)` is false.
-  - Open the process with `api.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_VM_READ, 0, pid)`. When that returns a false value, retry with `_PROCESS_QUERY_LIMITED_INFORMATION` alone, as `_get_rss_windows` does. Return `None` when both fail.
+  - Return `None` when `_is_valid_pid(pid, max_pid=0xFFFFFFFF)` is false (calling neither `OpenProcess` nor `CloseHandle`).
+  - Open the process with `api.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | _PROCESS_VM_READ, 0, pid)`. When that returns a false value, retry with `_PROCESS_QUERY_LIMITED_INFORMATION` alone, as `src/pubrun/capture/resources.py::_get_rss_windows` does. Return `None` without calling `CloseHandle` when both fail.
   - Call `api.GetProcessTimes(handle, byref(creation), byref(exit_t), byref(kernel_t), byref(user_t))` with four `_FILETIME` values. Return `None` when it fails. Otherwise set `creation_100ns = _filetime_to_int(creation)` and `cpu_100ns = _filetime_to_int(kernel_t) + _filetime_to_int(user_t)`.
   - Call `api.GetProcessMemoryInfo(handle, byref(counters), counters.cb)` with a `_PROCESS_MEMORY_COUNTERS` whose `cb` is its size. Set `rss_bytes = int(counters.WorkingSetSize)` on success and `-1` on failure. A process whose memory is unreadable still has readable CPU time, so the function does not return `None` for this case.
-  - Close the handle with `api.CloseHandle` in a `finally` block. Catch every `Exception`, log it at `debug` level, and return `None`.
+  - Close the opened handle with `api.CloseHandle(handle)` in a `finally` block. Catch every `Exception`, log it at `debug` level, and return `None`.
   - Depends on: E-01
-  - Expected outcome: For a fake process the function returns the expected triple; it returns `None` for an invalid ID, for two failed opens, and for a failed `GetProcessTimes`; it returns `rss_bytes == -1` for a failed memory read; and every opened handle is closed exactly once.
+  - Expected outcome: For a fake process the function returns the expected triple; it returns `None` for an invalid ID, for two failed opens, and for a failed `GetProcessTimes`; it returns `rss_bytes == -1` for a failed memory read; every opened handle is closed exactly once; and invalid IDs or two failed opens call `CloseHandle` zero times.
   - Execution state: pending
 
 ### Task group 3: Tree sampler
@@ -107,24 +110,24 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ### Task group 4: Tests
 
 - [ ] E-05 Create `tests/test_resources_windows_tree.py`. Build a fake Win32 function set as a `types.SimpleNamespace` whose callables read a test-owned table of processes `{pid: (ppid, creation_100ns, kernel_100ns, user_100ns, working_set)}` and write results through `ptr._obj`, the pattern `tests/test_platform_capture_seams.py::test_get_rss_windows_ctypes_and_wmic_fallback` uses. Install it with `monkeypatch.setattr(resources, "_get_win32_tree_api", lambda: fake)`. Track every handle opened and closed. Add one test per behavior:
-  - `_PROCESSENTRY32W` field order and names match E-01, and `ctypes.sizeof` equals 568 when `ctypes.sizeof(ctypes.c_void_p) == 8` and `ctypes.c_ulong` is 4 bytes. Skip the size assertion with a stated reason on platforms where `ctypes.c_ulong` is 8 bytes (Linux and macOS), and assert it unskipped on Windows.
+  - `_PROCESSENTRY32W` field order and names match E-01. In a separate size test, skip with a stated reason when `sys.platform != "win32"` (because `ctypes.c_ulong` and `ctypes.c_wchar` widths differ on POSIX platforms), and on Windows assert `ctypes.sizeof(_PROCESSENTRY32W)` equals `568` when `ctypes.sizeof(ctypes.c_void_p) == 8` and `556` otherwise.
   - `_get_win32_tree_api()` raises `AttributeError` when `ctypes.WinDLL` is patched away with `monkeypatch.delattr(ctypes, "WinDLL", raising=False)` and `_WIN_TREE_API` is reset to `None`.
-  - `_win32_snapshot_children`: the map, the `INVALID_HANDLE_VALUE` and `0` failures, a failed `Process32FirstW`, a raising `Process32NextW`, process ID `0` skipped, and the snapshot handle closed exactly once in each case.
-  - `_win32_read_process`: the triple, the fallback open with limited rights, two failed opens, a failed `GetProcessTimes`, a failed memory read (`rss_bytes == -1`), an invalid ID (`0`, `-1`, `True`, `2**32`), and every handle closed.
+  - `_win32_snapshot_children`: the map, the `INVALID_HANDLE_VALUE`, `-1`, and `0` failures (asserting `None` returned and `CloseHandle` called zero times), a false `Process32FirstW` (empty map, handle closed once), a raising `Process32NextW` (`None` returned, handle closed once), and process ID `0` skipped (handle closed once).
+  - `_win32_read_process`: the triple, the fallback open with limited rights, two failed opens (`CloseHandle` called zero times), a failed `GetProcessTimes` (handle closed once), a failed memory read (`rss_bytes == -1`, handle closed once), and invalid IDs (`0`, `-1`, `True`, `2**32`; `CloseHandle` called zero times).
   - `_sample_tree_windows`: the four-process tree sums; `pid=None` uses `os.getpid()`; a reused-parent-ID candidate created before its parent is excluded with its descendants; an unreadable child is excluded; a cycle terminates; an unreadable root, a failed snapshot, and a raising loader each return `None`; and on a non-Windows host with the real loader the function returns `None` without raising.
   - Depends on: E-01, E-02, E-03, E-04
-  - Expected outcome: `python3 -m pytest tests/test_resources_windows_tree.py -v` passes with zero failures, and the only skip is the documented structure-size skip on hosts where `ctypes.c_ulong` is 8 bytes.
+  - Expected outcome: `python3 -m pytest tests/test_resources_windows_tree.py -v` passes with zero failures, and the only skip is the documented non-Windows structure-size skip.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- `src/pubrun/capture/resources.py::_get_win32_rss_api` and `::_get_win32_foreign_rss_api` cache private `WinDLL` handles with explicit `argtypes` and `restype` under `_WIN_RSS_LOCK`, and raise `AttributeError` when `ctypes.WinDLL` is missing. The new loader follows this pattern.
+- `src/pubrun/capture/resources.py::_get_win32_rss_api` and `src/pubrun/capture/resources.py::_get_win32_foreign_rss_api` cache private `WinDLL` handles with explicit `argtypes` and `restype` under `_WIN_RSS_LOCK`, and raise `AttributeError` when `ctypes.WinDLL` is missing. The new loader follows this pattern.
 - `src/pubrun/capture/resources.py::_get_rss_windows` opens a foreign process with `PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ`, retries with `PROCESS_QUERY_LIMITED_INFORMATION`, reads `WorkingSetSize`, and closes the handle in `finally`.
 - `src/pubrun/capture/resources.py::ResourceWatcher._poll_cpu` already reads `GetProcessTimes` for a foreign Windows root and converts `FILETIME` values with `(high << 32) | low`.
-- `src/pubrun/capture/resources.py::_collect_linux_tree_pids` and `::_get_tree_cpu_jiffies_linux` define the Linux semantics: root first, a `visited` set, unreadable members skipped, and cumulative CPU time rather than an instantaneous percentage.
+- `src/pubrun/capture/resources.py::_collect_linux_tree_pids` and `src/pubrun/capture/resources.py::_get_tree_cpu_jiffies_linux` define the Linux semantics: root first, a `visited` set, unreadable members skipped, and cumulative CPU time rather than an instantaneous percentage.
 - `tests/test_platform_capture_seams.py` tests Windows `ctypes` paths on every operating system with fakes that write through `ptr._obj`.
 - `docs/architecture.md#22. Guiding Principles and Design Decisions` principle 2 requires the core library to stay standard-library only, and principle 1 requires capture failures never to affect the user's program.
-- CI type-checks with `mypy`, `mypy --platform win32`, and `mypy --platform darwin` (`.github/workflows/ci.yml`, job `typecheck`).
+- Continuous Integration (CI) type-checks with `mypy`, `mypy --python-version 3.10`, `mypy --platform win32`, and `mypy --platform darwin` (`.github/workflows/ci.yml`, job `typecheck`).
 
 ## Findings
 
@@ -158,11 +161,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 1. `python3 -m pytest tests/test_resources_windows_tree.py -v`
 2. `python3 -m pytest tests/test_resources.py tests/test_platform_capture_seams.py tests/test_exec_foundation.py -v`
-3. `for p in linux win32 darwin; do mypy --platform "$p" || exit 1; done`
+3. `mypy --python-version 3.10` and `for p in linux win32 darwin; do mypy --platform "$p" || exit 1; done`
 
 ## Spec / documentation sync
 
-N/A for Order 1. The helpers are private and change no recorded output. Child `20ickl` updates the documentation after child `q5wb9o` changes the output.
+Not applicable for Order 1. The helpers are private and change no recorded output. Child `20ickl` updates the documentation after child `q5wb9o` changes the output.
 
 ## Open questions
 
@@ -170,32 +173,32 @@ N/A for Order 1. The helpers are private and change no recorded output. Child `2
 
 - Blocking: no
 - Status: resolved
-- Owner: maintainer
-- Resolution or deferral rationale: Yes. `_get_rss_windows` already reports `WorkingSetSize` as process RSS, so tree RSS uses the same field. Summing working sets counts shared pages once per process, which matches the Linux sum of `/proc/<pid>/statm` RSS and the macOS sum of `ps` RSS.
+- Owner: plan author
+- Resolution or deferral rationale: Yes. `src/pubrun/capture/resources.py::_get_rss_windows` already reports `WorkingSetSize` as process RSS, so tree RSS uses the same field. Summing working sets counts shared pages once per process, which matches the Linux sum of `/proc/<pid>/statm` RSS and the macOS sum of `ps` RSS.
 
 ### OQ-02: What happens to a descendant whose parent exits before a sample?
 
 - Blocking: no
 - Status: resolved
-- Owner: maintainer
-- Resolution or deferral rationale: It is not counted. Its recorded parent is no longer a tree member, or a reused ID fails the creation-time guard. The Linux walk in `_collect_linux_tree_pids` has the same limit, because Linux reparents such a process away from the tree. Job Object accounting, which would close this gap, is declined in the Deferred section.
+- Owner: plan author
+- Resolution or deferral rationale: It is not counted. Its recorded parent is no longer a tree member, or a reused ID fails the creation-time guard. The Linux walk in `src/pubrun/capture/resources.py::_collect_linux_tree_pids` has the same limit, because Linux reparents such a process away from the tree. Job Object accounting, which would close this gap, is declined in the Deferred section.
 
 ## Validation and cross-check (verify before reporting done)
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Paste the `PASSED` line of the structure field-order test, the `SKIPPED` line of the structure-size test with its reason (on Linux), and the `PASSED` line of the loader `AttributeError` test from `python3 -m pytest tests/test_resources_windows_tree.py -v`.
+  - Required evidence: Paste the `PASSED` line of the structure field-order test, the `SKIPPED` line of the structure-size test with its non-Windows reason (on Linux/macOS) or `PASSED` line (on Windows), and the `PASSED` line of the loader `AttributeError` test from `python3 -m pytest tests/test_resources_windows_tree.py -v`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Paste the `PASSED` lines of every `_win32_snapshot_children` test (map, `INVALID_HANDLE_VALUE`, `0` handle, failed first call, raising next call, process ID `0` skipped), each of which asserts that the snapshot handle was closed exactly once.
+  - Required evidence: Paste the `PASSED` lines of every `_win32_snapshot_children` test (map, `INVALID_HANDLE_VALUE`, `-1`, and `0` handles closed zero times; false `Process32FirstW`, raising `Process32NextW`, and process ID `0` skipped each closing the opened snapshot handle exactly once).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Paste the `PASSED` lines of every `_win32_read_process` test (triple, limited-rights fallback, two failed opens, failed `GetProcessTimes`, failed memory read, invalid IDs, handles closed).
+  - Required evidence: Paste the `PASSED` lines of every `_win32_read_process` test (triple, limited-rights fallback, failed `GetProcessTimes`, and failed memory read closing the opened handle exactly once; two failed opens and invalid IDs closing zero handles).
   - Observed evidence:
   - Result: pending
 
@@ -205,7 +208,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Paste the final summary lines of required tests 1 and 2 showing zero failed, and the output of required test 3 showing `Success: no issues found` for `linux`, `win32`, and `darwin`.
+  - Required evidence: Paste the final summary lines of required tests 1 and 2 showing zero failed, and the output of required test 3 showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`.
   - Observed evidence:
   - Result: pending
 
@@ -219,4 +222,4 @@ Execution contract (applies once a human approves this plan):
 2. **Scope fence:** Edit only `src/pubrun/capture/resources.py` and `tests/test_resources_windows_tree.py`. Do not change `ResourceWatcher`; child `q5wb9o` does that. If another path must change, justify it with `--scope-reason` at finalization; stop only for a genuinely unsafe condition.
 3. **Honesty rule:** Paste actual command output in every `V-*` `Observed evidence:` field. Never claim that tests or type checks passed without running them. Do not claim real-Windows behavior from fake-based tests.
 4. **Path-scoped commits:** Commit only this plan's files with `aw commit 6m6sn5 -- <paths>`. Never use `git add -A`, and never push.
-5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize 6m6sn5 --actor '<agent/model>' --message '<summary>' --apply`.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize 6m6sn5 --actor '<agent/model>' --message '<summary>' --apply`. Never hand-roll `git mv` to `executed/`.
