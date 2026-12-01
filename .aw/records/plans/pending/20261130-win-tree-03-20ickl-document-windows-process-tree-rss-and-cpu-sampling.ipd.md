@@ -6,7 +6,9 @@
 - Scope: Update every statement about tree-scope platform support in `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, `docs/architecture.md`, and the `scope` comment in `src/pubrun/resources/default.toml`, and add a `CHANGELOG.md` entry. Keep every statement about the Windows limits that this Set does not remove.
 - Scope-Paths: README.md, docs/configuration.md, docs/functional_spec.md, docs/manifest.md, docs/cli.md, docs/architecture.md, src/pubrun/resources/default.toml, CHANGELOG.md
 - Item-Dependencies: executed:q5wb9o
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: low
 - From-Backlog: nifmdx
@@ -16,15 +18,16 @@
 - Author: Claude Opus 5.5
 - Id: 20ickl
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 draft (Claude Opus 5.5): created.
 
 ## Goal
 
-Make the documentation state the platform support that the code on disk has after child `q5wb9o`:
+Make the documentation state the Resident Set Size (RSS) and Central Processing Unit (CPU) platform support that the code on disk has after child `q5wb9o`:
 
 | Platform | Tree RSS | Tree CPU |
 |---|---|---|
@@ -49,12 +52,13 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Execution state: pending
 
 - [ ] E-02 Update `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, and `docs/architecture.md`.
-  - `docs/functional_spec.md` section `16.2 Configuration`, the `scope` bullet: replace "(Windows falls back to process) and sums tree CPU on Linux only" with wording that says tree RSS is summed on Linux, macOS, and Windows and tree CPU on Linux and Windows.
-  - `docs/functional_spec.md` section `16.3 Platform Support`: replace the Windows "RSS Source (tree)" cell "Not yet implemented (falls back to process)" with "`CreateToolhelp32Snapshot` parent walk with a creation-time guard, summing `WorkingSetSize` (`_sample_tree_windows`)". Change "Tree CPU (`_poll_tree_cpu`) is Linux-only" so that it names the Linux source and the Windows source (summed `GetProcessTimes` kernel and user time).
-  - `docs/functional_spec.md` section `16.4 Output`: change "(Linux-only, `% of one core`, `null` where unmeasured)" to "(Linux and Windows, `% of one core`, `null` where unmeasured)".
+  - `docs/functional_spec.md#16.2 Configuration`, the `scope` bullet: replace "(Windows falls back to process) and sums tree CPU on Linux only" with wording that says tree RSS is summed on Linux, macOS, and Windows and tree CPU on Linux and Windows.
+  - `docs/functional_spec.md#16.3 Platform Support`: replace the Windows "RSS Source (tree)" cell "Not yet implemented (falls back to process)" with "`CreateToolhelp32Snapshot` parent walk with a creation-time guard, summing `WorkingSetSize` (`_sample_tree_windows`)". Change "Tree CPU (`_poll_tree_cpu`) is Linux-only" so that it names the Linux source and the Windows source (summed `GetProcessTimes` kernel and user time).
+  - `docs/functional_spec.md#16.4 Output`: change "(Linux-only, `% of one core`, `null` where unmeasured)" to "(Linux and Windows, `% of one core`, `null` where unmeasured)".
   - `docs/manifest.md`, the `peak_tree_cpu_percent` row of the `resources` table: change "Linux-only" to "Linux and Windows".
   - `docs/cli.md`, the `pubrun res` description: change "Tree CPU is Linux-only; where unmeasured it is omitted." to say that tree CPU is measured on Linux and Windows and is omitted where unmeasured.
-  - `docs/architecture.md` section `21. System Components`, the `Resource Tree Walker` bullet: add `_sample_tree_windows` to the list of tree helpers.
+  - `docs/architecture.md#21. System Components`, the `Resource Tree Walker` bullet: add `_sample_tree_windows` to the list of tree helpers.
+  - Write no em or en dashes in new text (`AGENTS.md#Agent execution contract`).
   - Depends on: none
   - Expected outcome: Each listed statement matches the table in the Goal section.
   - Execution state: pending
@@ -62,27 +66,28 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ### Task group 2: Shipped comment and changelog
 
 - [ ] E-03 Update the `scope` comment in `src/pubrun/resources/default.toml` and add a `CHANGELOG.md` entry.
-  - `src/pubrun/resources/default.toml`, the comment above `scope = "process"`: say that tree mode samples process-tree RSS on Linux, macOS, and Windows and process-tree CPU on Linux and Windows, and that macOS keeps process CPU. Remove "Windows falls back to process scope". Do not change any key or value. Do not write the text "Affects memory only", which `tests/test_cli.py::test_default_toml_comments_accuracy_and_gpu_clock_active` forbids.
+  - `src/pubrun/resources/default.toml`, the comment above `scope = "process"`: say that tree mode samples process-tree RSS on Linux, macOS, and Windows and process-tree CPU on Linux and Windows, and that macOS keeps process CPU. Remove "Windows falls back to process scope". Do not change any key or value. Do not write the text "Affects memory only", which `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active` forbids.
   - `CHANGELOG.md`, `## [Unreleased]`, `### Added`: add one bullet that says `[capture.resources].scope = "tree"` now records `peak_tree_rss_bytes`, `end_tree_rss_bytes`, `peak_tree_cpu_percent`, and the per-sample `tree_rss_bytes` and `tree_cpu_percent` on Windows, for `pubrun.start()` and `pubrun exec`, using a standard-library Toolhelp32 snapshot, and that a descendant whose parent exits is not counted. Use no em or en dashes.
   - Depends on: none
-  - Expected outcome: `pubrun show default config` prints the new comment, and `tests/test_cli.py::test_default_toml_comments_accuracy_and_gpu_clock_active` passes.
+  - Expected outcome: `pubrun show default config` prints the new comment, and `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active` passes.
   - Execution state: pending
 
 ### Task group 3: Whole-Set check
 
 - [ ] E-04 Check the documentation against the code and run the whole-Set validation.
-  - Run ``grep -rn -i -E 'windows records no tree|falls back to process|process-tree memory is not measured|tree cpu is linux-only|is linux-only and computes|linux-only\)|linux-only, `%' README.md docs/ src/pubrun/resources/default.toml`` and fix every match in scope. Before this Set, the command matched nine lines: `README.md` (Windows support note), `docs/configuration.md` (`scope` row), `docs/manifest.md` (`peak_tree_cpu_percent` row), `docs/cli.md` (tree CPU sentence), `docs/functional_spec.md` (sections 16.2, 16.3 table, 16.3 tree CPU sentence, and 16.4), and `src/pubrun/resources/default.toml` (`scope` comment). After E-01 to E-03 the command must print nothing.
-  - Run `grep -n "_sample_tree_windows\|win32" src/pubrun/capture/resources.py` and confirm that `ResourceWatcher._poll_tree_rss` and `ResourceWatcher._poll_tree_cpu` both have a `win32` branch that uses `_sample_tree_windows`, so each new documentation claim matches the code.
-  - Run the full suite, three-platform `mypy`, and the leak sanitizer (required tests 2 to 4).
+  - Run ``grep -rn -i -E 'windows records no tree|falls back to process|process-tree memory is not measured|tree cpu is linux-only|is linux-only and computes|on linux only|linux-only\)|linux-only, `%' README.md docs/ src/pubrun/resources/default.toml`` and fix every match in scope. Before this Set, the command matched nine lines: `README.md` (Windows support note), `docs/configuration.md` (`scope` row), `docs/manifest.md` (`peak_tree_cpu_percent` row), `docs/cli.md` (tree CPU sentence), `docs/functional_spec.md` (sections 16.2, 16.3 table, 16.3 tree CPU sentence, and 16.4), and `src/pubrun/resources/default.toml` (`scope` comment). After E-01 to E-03 the command must print nothing.
+  - Confirm that no added line across the eight `- Scope-Paths:` files contains an em or en dash (`python3 -c "import subprocess; diff = subprocess.check_output(['git', 'diff', '-U0', '--', 'README.md', 'docs/configuration.md', 'docs/functional_spec.md', 'docs/manifest.md', 'docs/cli.md', 'docs/architecture.md', 'src/pubrun/resources/default.toml', 'CHANGELOG.md'], text=True); bad = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++') and (chr(0x2013) in l or chr(0x2014) in l)]; assert not bad, bad; print('NO_EM_EN_DASHES')"`).
+  - Run `grep -n "_sample_tree_windows\|win32" src/pubrun/capture/resources.py` and confirm that `src/pubrun/capture/resources.py::ResourceWatcher._poll_tree_rss` and `src/pubrun/capture/resources.py::ResourceWatcher._poll_tree_cpu` both have a `win32` branch that uses `_sample_tree_windows`, so each new documentation claim matches the code.
+  - Run the full suite, Python 3.10 and three-platform `mypy`, and the leak sanitizer (required tests 2 to 4).
   - Depends on: E-01, E-02, E-03
-  - Expected outcome: The stale-statement `grep` prints nothing, the code `grep` shows both `win32` branches, and required tests 2 to 4 pass.
+  - Expected outcome: The stale-statement `grep` prints nothing, the em/en-dash check prints `NO_EM_EN_DASHES`, the code `grep` shows both `win32` branches, and required tests 2 to 4 pass.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
 - `AGENTS.md#Agent execution contract` forbids em and en dashes in user-facing prose such as `README.md`, `CHANGELOG.md`, and `docs/`.
 - `AGENTS.md#Doc-sync discipline` asks for documentation to match the code after a user-visible change.
-- `tests/test_cli.py::test_default_toml_comments_accuracy_and_gpu_clock_active` runs `pubrun show default config` and checks the shipped `default.toml` comments.
+- `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active` runs `pubrun show default config` and checks the shipped `default.toml` comments.
 - `CHANGELOG.md` follows Keep a Changelog, with an `## [Unreleased]` section that has `### Added`.
 - The pending Set `a1130-docs` (orchestrator `236ru9`) also edits `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, and `docs/architecture.md`, but not the tree-scope statements listed here. The runner integrates each lane through its merge-and-revalidate gate.
 
@@ -101,7 +106,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Deferred / out of scope (with reason)
 
-- Removing the other Windows limits from the `README.md` note (Unix-only signals, `/proc` metrics, `uid` and `gid`). Backlog item `nifmdx` excludes the signals, and the other limits are separate features.
+- Removing the other Windows limits from the `README.md` note (Unix-only signals, `/proc` metrics, `uid` and `gid`). Backlog item `nifmdx` (`.aw/records/backlog/graduated/20261129-a1128-usecase-01-nifmdx-windows-process-tree-sampling.backlog.md`) excludes the signals, and the other limits are separate features.
   - Carrier-Declined: outside backlog item `nifmdx`.
 
 ## Scope check
@@ -113,9 +118,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 1. `python3 -m pytest tests/test_cli.py -k "default_toml_comments" -v`
 2. `python3 -m pytest tests/ -q -p no:randomly`
-3. `for p in linux win32 darwin; do mypy --platform "$p" || exit 1; done`
+3. `python3 -m mypy --python-version 3.10` and `for p in linux win32 darwin; do python3 -m mypy --platform "$p" || exit 1; done`
 4. `aw sanitize --agent`
-5. CI matrix: the executor does not push. The maintainer pushes and confirms that the `windows-latest` jobs in `.github/workflows/ci.yml` pass, including the two tree tests that child `q5wb9o` enabled.
+5. Continuous Integration (CI) matrix: the executor does not push. The maintainer pushes and confirms that the `windows-latest` jobs in `.github/workflows/ci.yml` pass, including the two tree tests that child `q5wb9o` enabled.
 
 ## Spec / documentation sync
 
@@ -127,7 +132,7 @@ This plan is the documentation sync for the Set. No `.spec.md` governs resource 
 
 - Blocking: no
 - Status: resolved
-- Owner: maintainer
+- Owner: plan author
 - Resolution or deferral rationale: Yes, with the CI gate recorded. The documentation describes code that child `q5wb9o` adds and tests with fakes on Linux. `V-04` records that the Windows CI confirmation is outstanding until the maintainer pushes. If Windows CI fails, the maintainer fixes it before release, as `AGENTS.md#Matrix-validation discipline` requires.
 
 ## Validation and cross-check (verify before reporting done)
@@ -145,12 +150,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Paste `git diff -- src/pubrun/resources/default.toml CHANGELOG.md` and the `PASSED` line of required test 1.
+  - Required evidence: Paste `git diff -- src/pubrun/resources/default.toml CHANGELOG.md` and the `PASSED` line of required test 1 pinning that `pubrun show default config` succeeds and prints accurate `[capture.resources].scope` comments without `"Affects memory only"` (non-binding pointer: `tests/test_cli.py::TestCliErgonomicsAndCompat2ge0ea.test_default_toml_comments_accuracy_and_gpu_clock_active`, re-derived at execution time).
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Paste the empty output of the stale-statement `grep`, the output of the code `grep` showing both `win32` branches, the final summary line of required test 2 with zero failed, the output of required test 3 showing `Success: no issues found` for `linux`, `win32`, and `darwin`, and the `result` record of required test 4 with status `pass`. State that the Windows CI confirmation (required test 5) is outstanding until the maintainer pushes.
+  - Required evidence: Paste the empty output of the stale-statement `grep`, the `NO_EM_EN_DASHES` output of the em/en-dash check, the output of the code `grep` showing both `win32` branches, the final summary line of required test 2 with zero failed, the output of required test 3 showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`, and the `result` record of required test 4 (`aw sanitize --agent`) showing `"outcome":"clean"`, `"findings":0`, and `"exit":0`. State that the Windows CI confirmation (required test 5) is outstanding until the maintainer pushes.
   - Observed evidence:
   - Result: pending
 
@@ -164,4 +169,4 @@ Execution contract (applies once a human approves this plan):
 2. **Scope fence:** Edit only the eight files in `- Scope-Paths:`. Change only the statements named in E-01 to E-03 and any further stale tree-scope statement that the E-04 `grep` finds in those files. If the code on disk does not match the table in the Goal section, stop and report rather than documenting different behavior. If another path must change, justify it with `--scope-reason` at finalization; stop only for a genuinely unsafe condition.
 3. **Honesty rule:** Paste actual command output in every `V-*` `Observed evidence:` field. Never claim that tests passed without running them, and never report the Windows CI result before it exists.
 4. **Path-scoped commits:** Commit only this plan's files with `aw commit 20ickl -- <paths>`. Never use `git add -A`, and never push.
-5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize 20ickl --actor '<agent/model>' --message '<summary>' --apply`.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize 20ickl --actor '<agent/model>' --message '<summary>' --apply`. Never hand-roll `git mv` to `executed/`.
