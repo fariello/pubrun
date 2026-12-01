@@ -21,6 +21,8 @@
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004..PR-005
+- 2026-12-01 to-review (aw set): demoted reviewed -> to-review: re-review requested via agy review
 - 2026-12-01 /askme (Antigravity): resolved non-blocking OQ-01 with Option 1 (generalize both `- Author:` lines in `docs/design/` to `OpenCode`) and updated `E-05` and `V-05`.
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
@@ -63,7 +65,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   - Execution state: pending
 
 - [ ] E-04 Fix `docs/hpc.md` and `docs/performance.md`:
-  - **`docs/hpc.md#Parent snapshots (meta_ref)`, the sentence `"Add the shared directory to \`[report].meta_ref_allowed_dirs\` in \`.pubrun.toml\`"`**: add that the allowlist is read by the process that reads the child manifest (any hydrating caller: `pubrun show` / `report`, `pubrun inspect`, `pubrun methods`, `pubrun diff`, `pubrun res`, `pubrun rerun --preflight`, `pubrun bundle`, `pubrun ui`, or the Python Application Programming Interface (API) `pubrun.diff()`), from the configuration resolved in that process's working directory (`src/pubrun/report/utils.py::_is_meta_ref_allowed` calls `resolve_config()`), so it must be visible where reports or exports run, not only where the compute jobs ran. (Do not name a non-existent `pubrun export` command.)
+  - **`docs/hpc.md#Parent snapshots (meta_ref)`, the sentence `"Add the shared directory to \`[report].meta_ref_allowed_dirs\` in \`.pubrun.toml\`"`**: add that the allowlist is read by the process that reads the child manifest (any hydrating caller: `pubrun show` / `report`, `pubrun inspect`, `pubrun methods`, `pubrun diff`, `pubrun res`, `pubrun rerun --preflight`, `pubrun bundle`, `pubrun ui`, or the Python Application Programming Interface (API) `pubrun.diff()`), from the configuration resolved in that process's working directory (`src/pubrun/report/utils.py::_is_meta_ref_allowed` calls `resolve_config()`), so it must be visible where reports or exports run, not only where the compute jobs ran. (Do not name a non-existent `pubrun export` command.) Also add `pubrun bundle` to the `"All hydrating callers use this same hydration path:"` sentence later in the same subsection so both caller lists agree with `src/pubrun/bundle/export.py::export_bundle`.
   - **`docs/performance.md#Durability trade-offs and local versus shared storage (NFS / Lustre)`, `"strict"` bullet**: replace `"doubling \`fsync\` calls (\`6\` to \`8\`)"` with `"raising \`fsync\` calls from \`3\` or \`4\` to \`6\`"`, matching the `fsync` total column of the `docs/performance.md#Durability policy comparison (post-change e9e694ca, Pass 1 cold / Pass 3 warm)` table (`fsync` rows 3 and 4, `strict` rows 6 and 6).
   - **`docs/performance.md#Representative results` placeholder note**: add that a committed single-machine aggregate is at `benchmarks/data/summary.md` (`benchmarks/README.md` names it).
   - Depends on: E-03
@@ -120,7 +122,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 ## Scope check
 
 - Over-scope: none. `src/pubrun/_config_boot.py` changes in its module docstring only.
-- Under-scope: none after review. Review replaced the non-existent `pubrun export` reference with real hydrating callers, updated `_pyproject_declares_pubrun` to `_read_pyproject_project_meta` in `E-05`, and structured `OQ-01` with a carrier.
+- Under-scope: none after review. Round 1 replaced the non-existent `pubrun export` reference with real hydrating callers, updated `_pyproject_declares_pubrun` to `_read_pyproject_project_meta` in `E-05`, and structured `OQ-01` with a carrier. Round 2 added `pubrun bundle` to the second hydrating-callers sentence in `docs/hpc.md#Parent snapshots (meta_ref)`, narrowed the stale-string grep from bare `_pyproject_declares_pubrun` to `src/pubrun/__init__\.py::_pyproject_declares_pubrun` so it does not reject `E-05`'s updated prose, and added `its_direct/pt3-` to the stale-string grep for resolved `OQ-01`.
 - No other plan in Set `a1130-docs` declares these paths.
 - Diagram (technical-writing requirement 12): not added. The edits are sentence and list corrections across reference docs with no entity relationships, branches, loops, or lifecycle to depict.
 
@@ -167,7 +169,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 - Stale-string check. The command must print nothing and report `exit=1`:
 
   ```sh
-  grep -nE 'of Slurm job/array|\(`6` to `8`\)|parsed in five functions|IPD `20260706-open-interception|_pyproject_declares_pubrun' docs/architecture.md docs/performance.md docs/design/*.md; echo "exit=$?"
+  grep -nE 'of Slurm job/array|\(`6` to `8`\)|parsed in five functions|IPD `20260706-open-interception|src/pubrun/__init__\.py::_pyproject_declares_pubrun|its_direct/pt3-' docs/architecture.md docs/performance.md docs/design/*.md; echo "exit=$?"
   ```
 
 - Boot-config test suite: `python3 -m pytest tests/test_config_boot.py -q` passes (pinning upward ancestor discovery without loading `pubrun.core`/`pubrun.config`, `.git` and `PUBRUN_NO_CONFIG_WALK` boundaries, and subdirectory tracked run/status behavior; re-derive at execution time).
@@ -207,7 +209,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted `git diff -- docs/hpc.md docs/performance.md` hunks for the allowlist sentence (naming real hydrating callers and no `pubrun export`), the `strict` `fsync` counts (`3` or `4` to `6`), and the `benchmarks/data/summary.md` pointer.
+  - Required evidence: Pasted `git diff -- docs/hpc.md docs/performance.md` hunks for the allowlist sentence (naming real hydrating callers including `pubrun bundle` and no `pubrun export`), the `"All hydrating callers use this same hydration path:"` sentence including `pubrun bundle`, the `strict` `fsync` counts (`3` or `4` to `6`), and the `benchmarks/data/summary.md` pointer.
   - Observed evidence:
   - Result: pending
 
