@@ -818,6 +818,7 @@ def export_bundle(
                 item.reconciliation_doc,
                 identity=combined_identity,
                 config=resolved_config,
+                schema_document=True,
             )
             item.reconciliation_doc = None
             _add_member(f"{prefix}/reconciliation.json", _dump_strict_json_bytes(redacted_rec))

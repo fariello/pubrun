@@ -34,6 +34,7 @@ from pubrun.bundle.share_safety import (
     _scan_string_rules,
 )
 from pubrun.capture.redaction import (
+    _AUTH_HEADER_RE,
     _BEARER_TOKEN_RE,
     _DIAG_URI_TOKEN_RE,
     _DIAG_URI_USERPASS_RE,
@@ -124,6 +125,17 @@ def _scrub_string(
         result = _DIAG_URI_TOKEN_RE.sub(_replace_uri_token, result)
 
     # 2. High-confidence bearer/auth and secret token patterns (marker-safe).
+    if _AUTH_HEADER_RE.search(result) is not None:
+        def _sub_auth_header(seg: str) -> str:
+            updated, n = _AUTH_HEADER_RE.subn(
+                lambda m: f"{m.group(1)}{m.group(2) or ''}{REDACTED}",
+                seg,
+            )
+            _bump(counts, "tokens", n)
+            return updated
+
+        result = _apply_marker_safe_fast(result, _sub_auth_header)
+
     if _BEARER_TOKEN_RE.search(result) is not None:
         def _sub_bearer(seg: str) -> str:
             updated, n = _BEARER_TOKEN_RE.subn(rf"\1 {REDACTED}", seg)
@@ -300,7 +312,9 @@ def _scrub_json_tree(
 ) -> Any:
     """Recursively scrub strings, secret-key values, and unsafe dict keys across JSON data."""
     if isinstance(obj, str):
-        skip_bare = _is_scrub_skip_key(parent_key, None)
+        skip_bare = _is_scrub_skip_key(
+            parent_key, None, in_schema_object=in_schema_object
+        )
         return _scrub_string(
             obj,
             identity=identity,
@@ -373,7 +387,9 @@ def _scrub_json_tree(
             child_ext_top = in_schema_object and (k == "extensions")
 
             if isinstance(v, str):
-                skip_bare = _is_scrub_skip_key(k, parent_key)
+                skip_bare = _is_scrub_skip_key(
+                    k, parent_key, in_schema_object=in_schema_object
+                )
                 out[new_k] = _scrub_string(
                     v,
                     identity=identity,
@@ -968,6 +984,7 @@ def redact_json_document_for_bundle(
     *,
     identity: Optional[IdentityContext] = None,
     config: Optional[Dict[str, Any]] = None,
+    schema_document: bool = False,
 ) -> Any:
     """Return a deep-copied, share-safe generic JSON value (e.g. `reconciliation.json`)."""
     copied = copy.deepcopy(doc)
@@ -979,7 +996,7 @@ def redact_json_document_for_bundle(
         config=config,
         norm_cfg=norm_cfg,
         counts=counts,
-        in_schema_object=False,
+        in_schema_object=schema_document,
     )
 
 

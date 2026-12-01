@@ -405,3 +405,77 @@ class TestRedactionEdgeCases:
         assert len(env_out) == 1
         assert env_out[0]["name"] == "BIG"
         assert env_elapsed < 1.0
+
+    def test_uri_userinfo_splits_at_last_at_sign(self):
+        assert (
+            redact_argv(
+                ["tool", "--url", "postgres://admin:s3cr@tP4ss@db.example.com:5432/prod"]
+            )[2]
+            == "postgres://admin:[REDACTED]@db.example.com:5432/prod"
+        )
+        assert (
+            redact_argv(
+                [
+                    "tool",
+                    "--url",
+                    "postgres://alice@corp.com:s3cr@tP4ss@db.example.com:5432/prod",
+                ]
+            )[2]
+            == "postgres://alice@corp.com:[REDACTED]@db.example.com:5432/prod"
+        )
+        assert (
+            redact_argv(["tool", "redis://:pa@ss@cache:6379/0"])[1]
+            == "redis://:[REDACTED]@cache:6379/0"
+        )
+        assert (
+            redact_argv(["tool", "https://tok@en@host/x"])[1]
+            == "https://[REDACTED]@host/x"
+        )
+        diag = format_safe_error_detail(
+            RuntimeError("connect failed for postgres://u:s3cr@tP4ss@h/db")
+        )
+        assert "tP4ss" not in diag
+        assert "postgres://u:[REDACTED]@h/db" in diag
+
+    def test_authorization_header_and_colon_kv_secrets_redacted(self):
+        cred = "Zm9v" + "OmJhcg=="
+        glpat_tok = "glpat-" + "a" * 24
+
+        assert (
+            redact_argv(["curl", "-H", "Authorization: Basic " + cred, "https://x"])[2]
+            == "Authorization: Basic [REDACTED]"
+        )
+        assert (
+            redact_argv(["curl", "-H", "X-Api-Key: SECRET123abc"])[2]
+            == "X-Api-Key: [REDACTED]"
+        )
+        assert (
+            redact_argv(["curl", "-H", "PRIVATE-TOKEN: " + glpat_tok])[2]
+            == "PRIVATE-TOKEN: [REDACTED]"
+        )
+        assert (
+            redact_argv(["tool", "a b password: hunter2"])[1]
+            == "a b password: [REDACTED]"
+        )
+        assert (
+            redact_argv(["tool", "msg: password: hunter2"])[1]
+            == "msg: password: [REDACTED]"
+        )
+        assert (
+            redact_argv(["tool", 'err: "api_key": "secret123"'])[1]
+            == 'err: "api_key": [REDACTED]'
+        )
+        assert (
+            redact_argv(["tool", "authorization:rawtoken123"])[1]
+            == "authorization:[REDACTED]"
+        )
+        assert (
+            format_safe_error_detail(RuntimeError("Authorization: Basic " + cred))
+            == "RuntimeError: Authorization: Basic [REDACTED]"
+        )
+        assert (
+            format_safe_error_detail(RuntimeError('Authorization: "secret123"'))
+            == "RuntimeError: Authorization: [REDACTED]"
+        )
+        env_vals = _env_by_name({"HDR": "Proxy-Authorization: Basic " + cred})
+        assert env_vals["HDR"]["value"] == "Proxy-Authorization: Basic [REDACTED]"

@@ -38,6 +38,10 @@ def _linux_home(user: str) -> str:
     return "/" + "home" + "/" + user
 
 
+def _win_home(user: str) -> str:
+    return "C:\\" + "Users\\" + user
+
+
 def _make_schema_valid_manifest(
     run_id: str = "20261128_180000_ab12cd34",
     *,
@@ -1844,3 +1848,84 @@ def test_verify_bundle_targz_rejections_and_no_disk_extraction(
     assert result.valid is False
     assert any(expected_substring in err for err in result.errors), result.errors
     assert {p.name for p in tmp_path.iterdir()} == written_archives
+
+
+def test_export_redacts_uri_password_containing_at_sign(tmp_path: Path) -> None:
+    run_id = "20261130_100000_uriat001"
+    run_dir = tmp_path / "run_uri_at"
+    manifest = _make_schema_valid_manifest(run_id)
+    manifest["run"]["run_label"] = (
+        "etl from postgresql://etl_user:Spr1ng@2026!x@db.example.org/warehouse"
+    )
+    _populate_run_dir(run_dir, manifest, include_logs=False, include_disallowed=False)
+
+    out_path = tmp_path / "bundle_uri_at.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            format="zip",
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        archived_manifest_text = zf.read(f"runs/{run_id}/manifest.json").decode("utf-8")
+    assert "2026!x" not in archived_manifest_text
+    assert "Spr1ng" not in archived_manifest_text
+
+
+def test_export_redacts_spaced_windows_home_directory(tmp_path: Path) -> None:
+    run_id = "20261130_100100_winhome1"
+    run_dir = tmp_path / "run_win_home"
+    manifest = _make_schema_valid_manifest(run_id)
+    manifest["run"]["run_label"] = (
+        "results in " + _win_home("John Smith") + "\\Documents\\thesis"
+    )
+    _populate_run_dir(run_dir, manifest, include_logs=False, include_disallowed=False)
+
+    out_path = tmp_path / "bundle_win_home.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            format="zip",
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        for member in zf.namelist():
+            payload_text = zf.read(member).decode("utf-8")
+            assert "Smith" not in payload_text, f"leaked 'Smith' in {member}"
+
+
+def test_export_redacts_bare_identity_under_skip_key_in_extensions(tmp_path: Path) -> None:
+    run_id = "20261130_100200_extskip1"
+    run_dir = tmp_path / "run_ext_skip"
+    manifest = _make_schema_valid_manifest(run_id)
+    manifest["extensions"] = {
+        "mylab": {"source": "alice@compute-07.hpc.example.edu"}
+    }
+    _populate_run_dir(run_dir, manifest, include_logs=False, include_disallowed=False)
+
+    out_path = tmp_path / "bundle_ext_skip.zip"
+    res = export_bundle(
+        [run_dir],
+        BundleExportOptions(
+            output_path=out_path,
+            format="zip",
+            created_at_utc=1732800000.0,
+        ),
+    )
+    assert res.share_safe is True
+
+    with zipfile.ZipFile(out_path, "r") as zf:
+        archived_manifest = json.loads(
+            zf.read(f"runs/{run_id}/manifest.json").decode("utf-8")
+        )
+    ext_serialized = json.dumps(archived_manifest["extensions"])
+    assert "alice" not in ext_serialized
+    assert "compute-07" not in ext_serialized

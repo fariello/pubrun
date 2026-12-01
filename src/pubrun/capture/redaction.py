@@ -187,6 +187,12 @@ def _redact_any(val: Any, config: Optional[Dict[str, Any]] = None) -> Any:
 # Covers hyphenated prefixed keys such as sk-proj-...
 _PREFIXED_KEY_VALUE_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
 _OPENAI_KEY_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{20,}[A-Za-z0-9_-]*")
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_-])((?:proxy-)?authorization\s*:\s*)"
+    r"(?:((?:basic|bearer|digest|token|negotiate|ntlm)\s+))?"
+    r"(?!(?:basic|bearer|digest|token|negotiate|ntlm)(?:\s|$))"
+    r"([^\s\"',;\[<][^\s\"',;\])}>]*)"
+)
 _BEARER_TOKEN_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_-])(bearer|token|auth)\s+(?!-)([a-zA-Z0-9._~+/-]+=*)"
 )
@@ -285,6 +291,9 @@ def _redact_value_string_heuristics(val: str, config: Optional[Dict[str, Any]] =
     # 3. Known API keys / Tokens
     val = _OPENAI_KEY_RE.sub("[REDACTED]", val)
     val = _PREFIXED_KEY_VALUE_RE.sub("[REDACTED]", val)
+    val = _AUTH_HEADER_RE.sub(
+        lambda m: f"{m.group(1)}{m.group(2) or ''}[REDACTED]", val
+    )
     val = _BEARER_TOKEN_RE.sub(r"\1 [REDACTED]", val)
 
     return val
@@ -385,14 +394,9 @@ def redact_argv(argv: list, config: Optional[Dict[str, Any]] = None) -> list:
                 continue
 
         if any(ch.isspace() for ch in arg_str):
-            def _replace_kv(match: re.Match) -> str:
-                key = match.group("key")
-                if pattern.search(key.lstrip("-")):
-                    return f"{match.group('prefix')}{key}{match.group('sep')}[REDACTED]"
-                return match.group(0)
-
             arg_str = _redact_value_string_heuristics(arg_str, config)
-            arg_str = _DIAG_KV_EQ_RE.sub(_replace_kv, arg_str)
+            arg_str = _sub_kv(_DIAG_KV_EQ_RE, arg_str, pattern)
+            arg_str = _sub_kv(_DIAG_KV_COLON_RE, arg_str, pattern, skip_auth_scheme=True)
             arg_str = _redact_flag_space_values(arg_str, pattern)
         else:
             arg_str = _redact_value_string_heuristics(arg_str, config)
@@ -403,10 +407,10 @@ def redact_argv(argv: list, config: Optional[Dict[str, Any]] = None) -> list:
 
 # Pre-compiled patterns for bounded diagnostic error-message redaction.
 _DIAG_URI_USERPASS_RE = re.compile(
-    r"(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+)://([^\s/:@]*):([^\s/@]+)@([^\s/]+)"
+    r"(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+)://([^\s/:?#]*):([^\s/?#]+)@([^\s/?#@]+)(?![^\s/?#]*@)"
 )
 _DIAG_URI_TOKEN_RE = re.compile(
-    r"(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+)://([^\s/:@]+):?@([^\s/]+)"
+    r"(?<![a-zA-Z0-9+.-])([a-zA-Z0-9+.-]+)://([^\s/:?#]+):?@([^\s/?#@]+)(?![^\s/?#]*@)"
 )
 _DIAG_PREFIXED_KEY_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}")
 _DIAG_VAL_SUBPATTERN = (
@@ -466,6 +470,55 @@ def _redact_flag_space_values(text: str, pattern: re.Pattern) -> str:
     return "".join(out)
 
 
+_AUTH_HEADER_KEY_RE = re.compile(r"(?i)^(?:proxy-)?authorization$")
+_AUTH_SCHEME_OR_MARKER_RE = re.compile(
+    r"(?i)^(?:basic|bearer|digest|token|negotiate|ntlm|\[REDACTED\]|<redacted>)$"
+)
+_ALREADY_REDACTED_VAL_RE = re.compile(
+    r"""^(?:\[REDACTED\]|<redacted>|"\[REDACTED\]"|'\[REDACTED\]'|"<redacted>"|'<redacted>')$"""
+)
+
+
+def _sub_kv(
+    kv_re: re.Pattern,
+    text: str,
+    pattern: re.Pattern,
+    *,
+    skip_auth_scheme: bool = False,
+) -> str:
+    """Redact secret key-value pairs without consuming non-secret values."""
+    out: List[str] = []
+    pos = 0
+    while pos < len(text):
+        match = kv_re.search(text, pos)
+        if match is None:
+            out.append(text[pos:])
+            break
+        key = match.group("key")
+        val = match.group("val")
+        if _ALREADY_REDACTED_VAL_RE.match(val) or (
+            skip_auth_scheme
+            and _AUTH_HEADER_KEY_RE.match(key)
+            and _AUTH_SCHEME_OR_MARKER_RE.match(val)
+        ):
+            out.append(text[pos : match.end()])
+            pos = match.end()
+            continue
+        if pattern.search(key.lstrip("-")):
+            q = match.groupdict().get("q") or ""
+            out.append(text[pos : match.start()])
+            out.append(f"{match.group('prefix')}{q}{key}{q}{match.group('sep')}[REDACTED]")
+            pos = match.end()
+        else:
+            # Do not consume the value of a non-secret key, so an embedded
+            # secret mapping such as `failed: {"api_key": "..."}` is still
+            # scanned.
+            advance = match.start("sep")
+            out.append(text[pos:advance])
+            pos = advance
+    return "".join(out)
+
+
 def _redact_diagnostic_message(
     message: str, config: Optional[Dict[str, Any]] = None
 ) -> str:
@@ -475,38 +528,8 @@ def _redact_diagnostic_message(
     redacted = _DIAG_URI_TOKEN_RE.sub(r"\1://[REDACTED]@\3", redacted)
     redacted = _redact_value_string_heuristics(redacted, config)
     redacted = _DIAG_PREFIXED_KEY_RE.sub("[REDACTED]", redacted)
-
-    def _replace_kv(match: re.Match) -> str:
-        key = match.group("key")
-        if pattern.search(key.lstrip("-")):
-            q = match.groupdict().get("q") or ""
-            return f"{match.group('prefix')}{q}{key}{q}{match.group('sep')}[REDACTED]"
-        return match.group(0)
-
-    def _sub_kv(kv_re: re.Pattern, text: str) -> str:
-        out: List[str] = []
-        pos = 0
-        while pos < len(text):
-            match = kv_re.search(text, pos)
-            if match is None:
-                out.append(text[pos:])
-                break
-            key = match.group("key")
-            if pattern.search(key.lstrip("-")):
-                out.append(text[pos : match.start()])
-                out.append(_replace_kv(match))
-                pos = match.end()
-            else:
-                # Do not consume the value of a non-secret key, so an embedded
-                # secret mapping such as `failed: {"api_key": "..."}` is still
-                # scanned.
-                advance = match.start("sep")
-                out.append(text[pos:advance])
-                pos = advance
-        return "".join(out)
-
-    redacted = _sub_kv(_DIAG_KV_EQ_RE, redacted)
-    redacted = _sub_kv(_DIAG_KV_COLON_RE, redacted)
+    redacted = _sub_kv(_DIAG_KV_EQ_RE, redacted, pattern)
+    redacted = _sub_kv(_DIAG_KV_COLON_RE, redacted, pattern, skip_auth_scheme=True)
     redacted = _redact_flag_space_values(redacted, pattern)
     return redacted
 

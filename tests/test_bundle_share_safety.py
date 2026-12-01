@@ -1205,3 +1205,66 @@ class TestIdentityMatcherCharacterization:
         rep_miss = check_text_share_safe("ran on xnode07x ok", identity=ctx)
         assert rep_miss.safe is True
         assert rep_miss.findings == ()
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "postgres://<redacted>@tP4ss@db/x",
+            "postgres://admin:[REDACTED]@tP4ss@db/x",
+            "postgres://<redacted>@foo:bar@db/x",
+            "postgres://[REDACTED]@foo:bar@db/x",
+        ],
+    )
+    def test_half_redacted_uri_leftovers_rejected_by_gate(self, payload: str) -> None:
+        rep = check_text_share_safe(payload)
+        assert rep.safe is False
+        assert "uri_credentials" in [f.rule_id for f in rep.findings]
+
+    def test_identity_extraction_preserves_non_ascii_home_dir(self) -> None:
+        m = _safe_manifest()
+        m["invocation"]["working_directory"]["path"] = _linux_home("josé") + "/proj"
+        ctx = IdentityContext.from_manifest_and_runtime(m, include_runtime=False)
+        assert _linux_home("josé") in ctx.home_dirs
+
+    def test_authorization_basic_header_detected_and_redacted_marker_allowed(self) -> None:
+        cred = "Zm9v" + "OmJhcg=="
+        rep = check_text_share_safe("curl -H 'Authorization: Basic " + cred + "'")
+        assert rep.safe is False
+        assert "bearer_token" in [f.rule_id for f in rep.findings]
+        _assert_no_raw_echo(rep, cred)
+
+        clean = check_text_share_safe("Authorization: Basic [REDACTED]")
+        assert clean.safe is True
+        assert clean.findings == ()
+
+    def test_freeform_skip_key_rejected_and_reconciliation_schema_keys_allowed(self) -> None:
+        ctx = IdentityContext(usernames=("alice",), hostnames=("compute-07",))
+        rep = check_json_document_share_safe(
+            {"payload": {"source": "alice on compute-07"}}, identity=ctx
+        )
+        assert rep.safe is False
+        assert any(
+            f.rule_id in ("identity_username", "identity_hostname")
+            for f in rep.findings
+        )
+        _assert_no_raw_echo(rep, "alice", "compute-07")
+
+        rec_ctx = IdentityContext(usernames=("final", "adapter"))
+        rec_doc = {
+            "schema_version": "1.0",
+            "record_type": "pubrun-reconciliation",
+            "run_id": "20261130_120000_abcd1234",
+            "reconciled_at_utc": 1732800000.0,
+            "adapter": "local",
+            "status": "completed",
+            "reason": "completed",
+            "confidence": "high",
+            "final": True,
+            "detail": "reconciled cleanly",
+            "evidence": {"note": "clean evidence"},
+        }
+        member_rep = check_bundle_members_share_safe(
+            {"runs/r1/reconciliation.json": json.dumps(rec_doc).encode("utf-8")},
+            identity=rec_ctx,
+        )
+        assert member_rep.safe is True, member_rep.findings

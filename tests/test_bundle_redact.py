@@ -1271,3 +1271,142 @@ class TestScrubStringCharacterization:
         assert scrubbed == expected_text
         assert counts == expected_counts
         assert redact_text_for_bundle(text, identity=ctx) == expected_text
+
+
+class TestHomePathExtendedSegments:
+    def test_spaced_windows_home_directory_redacted(self) -> None:
+        raw = "results in " + _win_home("John Smith") + "\\Documents\\thesis\n"
+        out = redact_text_for_bundle(raw)
+        assert "Smith" not in out
+        assert out == "results in <redacted>\\Documents\\thesis\n"
+
+    @pytest.mark.parametrize(
+        "path,forbidden",
+        [
+            (_linux_home("josé") + "/proj/x.csv", "é"),
+            (_linux_home("alice@corp.example.com") + "/x.csv", "corp.example.com"),
+            (_linux_home("alice+lab") + "/x", "+lab"),
+        ],
+    )
+    def test_non_ascii_at_and_plus_home_segments_redacted(
+        self, path: str, forbidden: str
+    ) -> None:
+        out = redact_json_document_for_bundle({"note": path})["note"]
+        assert out.startswith("<redacted>/")
+        assert forbidden not in out
+
+    def test_bare_home_paths_preserve_trailing_prose(self) -> None:
+        assert (
+            redact_text_for_bundle("loaded from " + _linux_home("alice") + " and ran on gpu\n")
+            == "loaded from <redacted> and ran on gpu\n"
+        )
+        assert (
+            redact_text_for_bundle(_linux_home("alice") + " failed with exit code 1\n")
+            == "<redacted> failed with exit code 1\n"
+        )
+        assert (
+            redact_text_for_bundle("cp " + _win_home("alice") + " data/x.csv\n")
+            == "cp <redacted> data/x.csv\n"
+        )
+
+
+class TestAuthorizationHeaderBundleRedaction:
+    def test_redact_text_for_bundle_redacts_basic_auth_and_keeps_closing_quote(self) -> None:
+        cred = "Zm9v" + "OmJhcg=="
+        raw = "curl -H 'Authorization: Basic " + cred + "'\n"
+        out = redact_text_for_bundle(raw)
+        assert cred not in out
+        assert out == "curl -H 'Authorization: Basic [REDACTED]'\n"
+
+    def test_scrub_string_redacts_authorization_header_marker_safely(self) -> None:
+        from pubrun.bundle import redact as redact_mod
+
+        cred = "Zm9v" + "OmJhcg=="
+        counts: Dict[str, int] = {}
+        out = redact_mod._scrub_string(
+            "curl -H 'Authorization: Basic " + cred + "'",
+            identity=None,
+            counts=counts,
+        )
+        assert cred not in out
+        assert out == "curl -H 'Authorization: Basic <redacted>'"
+        assert counts == {"tokens": 1}
+
+
+class TestSchemaScopedSkipKeysAndReconciliation:
+    def test_freeform_events_reconciliation_evidence_and_extensions_scrub_identity_under_skip_keys(
+        self,
+    ) -> None:
+        ctx = IdentityContext(usernames=("alice",), hostnames=("compute-07",))
+
+        redacted_events = redact_events_jsonl_for_bundle(
+            '{"type": "annotation", "name": "note", '
+            '"payload": {"source": "alice on compute-07", "kind": "alice"}}\n',
+            identity=ctx,
+        )
+        assert "alice" not in redacted_events
+        assert "compute-07" not in redacted_events
+
+        redacted_rec = redact_json_document_for_bundle(
+            {
+                "schema_version": "1.0",
+                "reason": "completed",
+                "evidence": {"reason": "held by alice on compute-07"},
+            },
+            identity=ctx,
+            schema_document=True,
+        )
+        assert redacted_rec["reason"] == "completed"
+        assert "alice" not in redacted_rec["evidence"]["reason"]
+        assert "compute-07" not in redacted_rec["evidence"]["reason"]
+
+        manifest = _rich_unredacted_manifest()
+        manifest["extensions"] = {
+            "mylab": {
+                "source": "alice@compute-07",
+                "mode": "compute-07.hpc.example.edu",
+            }
+        }
+        redacted_manifest, _ = redact_manifest_for_bundle(manifest, identity=ctx)
+        ext_json = json.dumps(redacted_manifest["extensions"])
+        assert "alice" not in ext_json
+        assert "compute-07" not in ext_json
+
+    def test_schema_enum_and_reconciliation_structural_key_collision_guards(self) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
+
+        manifest = _rich_unredacted_manifest()
+        manifest["packages"]["mode"] = "imported-only"
+        imported_ctx = IdentityContext(usernames=("imported",))
+        redacted_manifest, _ = redact_manifest_for_bundle(
+            manifest, identity=imported_ctx
+        )
+        assert redacted_manifest["packages"]["mode"] == "imported-only"
+        jsonschema.validate(instance=redacted_manifest, schema=_MANIFEST_SCHEMA)
+        assert check_manifest_share_safe(redacted_manifest, identity=imported_ctx).safe is True
+
+        rec_ctx = IdentityContext(usernames=("final", "adapter"))
+        rec_doc = {
+            "schema_version": "1.0",
+            "record_type": "pubrun-reconciliation",
+            "adapter": "local",
+            "confidence": "high",
+            "final": True,
+            "reconciled_at_utc": 1732800000.0,
+            "reason": "completed",
+            "evidence": {"note": "by final on adapter"},
+        }
+        redacted_rec = redact_json_document_for_bundle(
+            rec_doc, identity=rec_ctx, schema_document=True
+        )
+        for key in (
+            "record_type",
+            "reconciled_at_utc",
+            "adapter",
+            "confidence",
+            "final",
+            "evidence",
+        ):
+            assert key in redacted_rec
+        assert "final" not in redacted_rec["evidence"]["note"]
+        assert "adapter" not in redacted_rec["evidence"]["note"]

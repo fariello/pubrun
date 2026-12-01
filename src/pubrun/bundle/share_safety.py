@@ -34,6 +34,7 @@ from typing import (
 
 from pubrun.capture.redaction import (
     DEFAULT_SECRET_REGEX,
+    _AUTH_HEADER_RE,
     _BEARER_TOKEN_RE,
     _DIAG_URI_TOKEN_RE,
     _DIAG_URI_USERPASS_RE,
@@ -578,10 +579,17 @@ _SCHEMA_STRUCTURAL_KEYS: FrozenSet[str] = frozenset(
         "result",
         "identifier",
         "codeRepository",
+        # reconciliation.json fixed schema keys
+        "record_type",
+        "reconciled_at_utc",
+        "adapter",
+        "confidence",
+        "final",
+        "evidence",
     }
 )
 
-# Manifest keys whose dict children are free-form user/plugin mappings.
+# Manifest and reconciliation keys whose dict children are free-form user/plugin/adapter mappings.
 _FREEFORM_DICT_KEYS: FrozenSet[str] = frozenset(
     {
         "extensions",
@@ -589,6 +597,7 @@ _FREEFORM_DICT_KEYS: FrozenSet[str] = frozenset(
         "change_details",
         "access_observations",
         "hash_stats",
+        "evidence",
     }
 )
 
@@ -596,9 +605,15 @@ _MARKER_SPLIT_RE: Pattern[str] = re.compile(r"(<redacted>|\[REDACTED\])")
 _LEADING_REGEX_FLAGS_RE: Pattern[str] = re.compile(r"^\(\?([aiLmsux]+)\)(.*)$", re.DOTALL)
 
 # Home and user-profile path detector (POSIX and Windows, tolerating JSON-escaped backslashes).
+# Allow single spaces inside the user segment only when the spaced name runs to the matching
+# path separator, so trailing prose after a bare home path is not swallowed.
+_HOME_SEG_WORD = r"(?:[^\s/\\\"'`:;,|<>=()\[\]{}\x00-\x1f]|'(?=[^\W_]))+"
+_HOME_SEG_SLASH = rf"(?:{_HOME_SEG_WORD}(?: {_HOME_SEG_WORD})*(?=/)|{_HOME_SEG_WORD})"
+_HOME_SEG_BSLASH = rf"(?:{_HOME_SEG_WORD}(?: {_HOME_SEG_WORD})*(?=\\)|{_HOME_SEG_WORD})"
 _HOME_PATH_RE: Pattern[str] = re.compile(
-    r"(?:/home|/Users)/[A-Za-z0-9._-]+"
-    r"|[A-Za-z]:(?:\\+|/)[Uu]sers(?:\\+|/)[^/\\\"\s]+"
+    rf"(?:/home|/Users)/{_HOME_SEG_SLASH}"
+    rf"|[A-Za-z]:\\+[Uu]sers\\+{_HOME_SEG_BSLASH}"
+    rf"|[A-Za-z]:/[Uu]sers/{_HOME_SEG_SLASH}"
 )
 
 # High-confidence token and private-key detectors.
@@ -654,9 +669,14 @@ _TEXT_EXTENSIONS: FrozenSet[str] = frozenset({".md", ".tex", ".log", ".txt"})
 _MISSING = object()
 
 
-def _is_scrub_skip_key(key: Optional[str], parent_key: Optional[str] = None) -> bool:
+def _is_scrub_skip_key(
+    key: Optional[str],
+    parent_key: Optional[str] = None,
+    *,
+    in_schema_object: bool,
+) -> bool:
     """Return True when bare username/hostname boundary scans should skip `key`."""
-    if not isinstance(key, str):
+    if not in_schema_object or not isinstance(key, str):
         return False
     if key in _SCRUB_SKIP_KEYS:
         return True
@@ -1156,6 +1176,11 @@ def _get_dotted(mapping: Mapping[str, Any], dotted: str) -> Any:
 
 def _has_unsafe_uri_credentials(text: str) -> bool:
     """Return True if `text` contains unredacted or half-redacted URI userinfo."""
+    # Relies on _DIAG_URI_USERPASS_RE and _DIAG_URI_TOKEN_RE matching through the
+    # final `@` in the authority (including `@` in the username and the trailing
+    # `(?![^\s/?#]*@)` lookahead), so half-redacted leftovers such as
+    # `postgres://<redacted>@tP4ss@db/x` and `postgres://<redacted>@foo:bar@db/x`
+    # fail closed instead of matching only the leading marker.
     for match in _DIAG_URI_USERPASS_RE.finditer(text):
         user, password = match.group(2), match.group(3)
         if user not in _REDACTION_MARKERS or password not in _REDACTION_MARKERS:
@@ -1226,7 +1251,10 @@ def _scan_string_rules(
             issues.append(
                 ("home_path", "string contains an absolute home or user-profile path")
             )
-        if not bearer_found and _BEARER_TOKEN_RE.search(seg) is not None:
+        if not bearer_found and (
+            _AUTH_HEADER_RE.search(seg) is not None
+            or _BEARER_TOKEN_RE.search(seg) is not None
+        ):
             bearer_found = True
             issues.append(
                 ("bearer_token", "string contains an unredacted bearer or auth token")
@@ -1327,7 +1355,9 @@ def _walk_json_value(
     if isinstance(obj, str):
         if skip_git_remote_location is not None and location == skip_git_remote_location:
             return
-        skip_bare = _is_scrub_skip_key(parent_key, None)
+        skip_bare = _is_scrub_skip_key(
+            parent_key, None, in_schema_object=in_schema_object
+        )
         for rule_id, msg in _scan_string_rules(
             obj, identity=identity, skip_bare_identity=skip_bare
         ):
@@ -1414,7 +1444,9 @@ def _walk_json_value(
             if isinstance(v, str):
                 if skip_git_remote_location is not None and child_loc == skip_git_remote_location:
                     continue
-                skip_bare = _is_scrub_skip_key(k, parent_key)
+                skip_bare = _is_scrub_skip_key(
+                    k, parent_key, in_schema_object=in_schema_object
+                )
                 for rule_id, msg in _scan_string_rules(
                     v, identity=identity, skip_bare_identity=skip_bare
                 ):
@@ -2116,7 +2148,11 @@ def check_bundle_members_share_safe(
                         )
                     )
                     continue
-                is_schema_doc = basename in ("bundle_manifest.json", "ro-crate-metadata.json")
+                is_schema_doc = basename in (
+                    "bundle_manifest.json",
+                    "ro-crate-metadata.json",
+                    "reconciliation.json",
+                )
                 rep = check_json_document_share_safe(
                     parsed,
                     member=member,
