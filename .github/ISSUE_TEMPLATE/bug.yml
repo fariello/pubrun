@@ -37,11 +37,11 @@ body:
     id: environment
     attributes:
       label: Environment Info
-      description: Please share your operating system, Python version, and pubrun version.
+      description: Please share your operating system, Python version, and pubrun version. Run `pubrun report-bug --no-browser` to print these diagnostics ready to paste.
       placeholder: |
         - OS: e.g., Ubuntu 22.04 / WSL2
         - Python version: e.g., 3.12.3
-        - pubrun version: e.g., 1.1.2
+        - pubrun version: e.g., 1.4.0
     validations:
       required: true
   - type: textarea

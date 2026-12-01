@@ -35,7 +35,7 @@ That's it. No frameworks, no heavy integrations, no syntax hijacking.
 When the script exits, `pubrun` silently writes a structured, lightweight **manifest** for the run into your local `./runs/` directory.
 
 > [!NOTE]
-> **Console capture**: By default, `pubrun` does NOT wrap stdout/stderr (`capture_mode = "off"`). To enable output logging, set `capture_mode = "standard"` in `.pubrun.toml` or via `pubrun.start(console={"capture_mode": "standard"})`. When enabled, your terminal output is unchanged but a timestamped copy is saved alongside the manifest. See [Configuration](https://github.com/fariello/pubrun/blob/main/docs/configuration.md) for details.
+> **Console capture**: By default, `pubrun` does NOT wrap stdout/stderr (`capture_mode = "off"`). To enable output logging, set `capture_mode = "standard"` in `.pubrun.toml`, or use `import pubrun.noauto as pubrun` followed by `pubrun.start(console={"capture_mode": "standard"})`. Passing `console=` to `pubrun.start()` after a plain `import pubrun` leaves console capture off because the default auto import mode has already started the run. When enabled, your terminal output is unchanged, and a timestamped copy is saved alongside the manifest. See [Configuration](https://github.com/fariello/pubrun/blob/main/docs/configuration.md) for details.
 
 See [CLI Reference](https://github.com/fariello/pubrun/blob/main/docs/cli.md) and [API Reference](https://github.com/fariello/pubrun/blob/main/docs/api.md) for full details.
 
@@ -168,7 +168,7 @@ Or use the CLI wrapper to override the import mode at launch time for scripts th
 pubrun run --mode minimal -- python script.py
 ```
 
-Legacy approaches still work: `PUBRUN_AUTO_START=false` and `[core].auto_start = false`.
+Legacy approaches still work with one caveat: `PUBRUN_AUTO_START=false` disables auto-start at import time, while `[core].auto_start = false` takes effect only in a config file that does not also set `[imports].mode` (because `[imports].mode` wins within one file). Files written by `pubrun init` or `pubrun --create-config` set `[imports].mode = "auto"`, so set `[imports].mode = "noauto"` in those files instead.
 
 See [Configuration](https://github.com/fariello/pubrun/blob/main/docs/configuration.md) for the full `[imports]` section.
 
@@ -199,7 +199,7 @@ pubrun methods --format markdown
 > To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `a1b2c3d4`. Environment and execution provenance were captured with pubrun v1.4.0 [1].
 >
 > **References:**
-> [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://doi.org/10.5281/zenodo.20801582 (https://github.com/fariello/pubrun)
+> [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
 
 > [!NOTE]
 > **Windows support**: `pubrun` works on Windows, but some capture engines have reduced functionality. Process `uid`/`gid` fields are not available, and `os.system` interception uses shell-string parsing rather than structured argument lists. Process-tree memory is not measured (only the main process is sampled). System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they come from `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`.
@@ -210,7 +210,7 @@ pubrun methods --format markdown
 
 The `pubrun` CLI (and its convenient shorthand alias `pbr`) provides a family of subcommands and diagnostic flags, all designed to work equally well on a developer laptop or across a Slurm array of thousands of HPC jobs. The most common are covered below; run `pubrun -h` for the full list and see the [CLI Reference](https://github.com/fariello/pubrun/blob/main/docs/cli.md) for exhaustive detail.
 
-**Selecting a run.** Any command that takes a run accepts a **recency index** (`1` = most recent run, `2` = second most recent, and so on), a run-id prefix, or a directory path, e.g. `pubrun show 1`, `pubrun res 2`, `pubrun diff 1 2`. `pubrun status` prints the index in a leading `#` column.
+**Selecting a run.** Every command that takes a run (including `status` and `combined`) accepts four selector forms: a **recency index** (`1` = most recent run, `2` = second most recent, and so on), a run-id prefix, a unique substring of the run directory name (for example `pubrun show train-20260509`), or a direct run directory or `manifest.json` path. For example, run `pubrun show 1`, `pubrun res 2`, or `pubrun diff 1 2`; `pubrun status` prints the recency index in a leading `#` column. See [Selecting a run](https://github.com/fariello/pubrun/blob/main/docs/cli.md#selecting-a-run) for the complete selector table.
 
 **Output conventions.** Status lines use consistent, `NO_COLOR`-aware prefixes (`[INFO ]`, `[ OK  ]`, `[WARN ]`, `[ERROR]`, `[DEBUG]`) so output is easy to scan and grep (match on the level word, not the brackets). All seven read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, and `res`) also support strict Request for Comments (RFC) 8259 `--json` and `--jsonl` output carrying top-level `schema_version` (`"1.0"`) and `pubrun_version` on `stdout`, with warnings routed to `stderr` and deterministic `0`/`1`/`2` exit codes (`--json` and `--jsonl` cannot be combined; exits `2`).
 
@@ -266,8 +266,12 @@ After a run pubrun runs a share-safety check and, on an interactive terminal, of
 redacted result to GitHub for you (press Enter to accept). Publishing uses the GitHub CLI (`gh`): it
 creates an unlisted Gist of the redacted file and opens an issue linking it, or embeds the JSON inline
 when small. If `gh` is not installed or authenticated, pubrun tells you how to set it up or attach the
-file in a browser instead. On an HPC login node it offers to submit the job to Slurm and, if you accept,
-waits for the job and then contributes from the login node. A validate-only check on the issue posts a
+file in a browser instead. On a High-Performance Computing (HPC) login node, `pubrun` detects the batch
+scheduler (Slurm, PBS, LSF, or SGE; override with `--scheduler`) and offers to submit the job to it.
+For Slurm, accepting also waits for the job and then contributes from the login node; for PBS, LSF, and
+SGE (or if a Slurm wait is interrupted), `pubrun` submits the job and exits so you can contribute the
+written `*.redacted.json` file later with `pubrun bench --submit-file <path>`. A validate-only check on
+the issue posts a
 pass/fail receipt. Use `--no-contribute` to never offer publishing, or `--prepare-submission` to stage
 the safe file in a clean `pubrun-share/` folder for a manual browser attach.
 
@@ -284,7 +288,7 @@ pubrun bundle --verify study.tar.gz --json                         # In-memory i
 Interactively delete old run directories. Lists candidates with age and size, then prompts for confirmation.
 ```bash
 pubrun clean                        # Interactive: list and confirm
-pubrun clean --older-than 7d --yes  # Non-interactive: delete all completed runs older than 7 days
+pubrun clean --older-than 7d --yes  # Non-interactive: delete every non-running run older than 7 days
 pubrun clean --status crashed --yes # Delete all crashed runs
 pubrun clean --dry-run              # Preview what would be deleted
 ```
@@ -487,7 +491,7 @@ Allow report-time hydration to read snapshots from `/shared/proj` in `.pubrun.to
 meta_ref_allowed_dirs = ["/shared/proj"]
 ```
 
-Use an absolute path in `PUBRUN_META_REF` because a relative path resolves against each child's run directory, not the working directory. A path outside the run directory is refused with status `blocked_by_policy` unless `[report].meta_ref_allowed_dirs` lists its directory or `[report].allow_external_meta_ref = true`. This policy is read when `pubrun show` or `pubrun methods` runs, from the `.pubrun.toml` in the current working directory or the user config `~/.config/pubrun/config.toml`, so the setting must be visible where the report command runs.
+Use an absolute path in `PUBRUN_META_REF` because a relative path resolves against each child's run directory, not the working directory. A path outside the run directory is refused with status `blocked_by_policy` unless `[report].meta_ref_allowed_dirs` lists its directory or `[report].allow_external_meta_ref = true`. When `pubrun show` or `pubrun methods` runs, this policy comes from the resolved configuration: the nearest `.pubrun.toml` or `.config/pubrun/config.toml` found by walking up from the current working directory (stopping at `$HOME` or `.git`, unless `PUBRUN_NO_CONFIG_WALK` is set) and the user config (`~/.config/pubrun/config.toml`), with no environment-variable override for `[report]` keys. The setting must therefore be visible where the report command runs.
 
 Setting `PUBRUN_META_REF` records the reference in each child's manifest and enables
 **report-time hydration**: when you run `pubrun show` or `pubrun methods`, the orchestrator
@@ -510,7 +514,7 @@ alone does **not** suppress capture; use the explicit `capture.*` keys.
 `pubrun` supports a hierarchical configuration system (highest to lowest precedence):
 
 1. **API overrides**: `pubrun.start(output_dir="./runs")`
-2. **Environment variables**: `PUBRUN_OUTPUT_DIR=/path/to/runs`, `PUBRUN_AUTO_START=false`
+2. **Environment variables**: `PUBRUN_OUTPUT_DIR=/path/to/runs`
 3. **Local project config**: `.pubrun.toml` or `.config/pubrun/config.toml`
 4. **User home config**: `~/.config/pubrun/config.toml`
 5. **Built-in defaults**: `default.toml` (shipped with the library)
@@ -526,7 +530,7 @@ See [Configuration Reference](https://github.com/fariello/pubrun/blob/main/docs/
 
 ## Security & Redaction
 
-`pubrun` automatically detects and redacts sensitive values (passwords, tokens, API keys, credentials) in both environment variables and CLI arguments before writing them to the manifest. Redaction is **destructive by default**: raw values are replaced with `{"representation": "redacted"}`, and no hashes are generated, to prevent brute-force attacks.
+`pubrun` automatically detects and redacts sensitive values (passwords, tokens, API keys, credentials) in both environment variables and CLI arguments before writing them to the manifest. Redaction is **destructive by default**, with no hashes generated, to prevent brute-force attacks: sensitive environment-variable values are replaced with `{"representation": "redacted"}` (or the hashed form when `[redaction].representation = "hashed"`), whereas a sensitive command-line value is always replaced by the literal string `"[REDACTED]"` regardless of `[redaction].representation`.
 
 Both environment variable and argv redaction are independently configurable:
 
