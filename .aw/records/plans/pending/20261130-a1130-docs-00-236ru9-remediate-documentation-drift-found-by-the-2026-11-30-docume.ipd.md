@@ -179,9 +179,9 @@ This orchestrator runs no tests. Each child owns its own validation: diff inspec
 ### OQ-01: Move the work items in `TODO.md` into the backlog?
 
 - Blocking: no
-- Status: open
+- Status: resolved
 - Owner: maintainer
-- Resolution or deferral rationale: `AGENTS.md` deprecates `TODO.md` as a work surface: nothing there reaches `aw attention` or `/whatnext`. `TODO.md` still holds five `###` work items (for example "Runs directory index for fast `pubrun status`" and "Determinism Tracking (`[capture.determinism]`)"). Filing each with `aw backlog new` is a prioritization decision for the maintainer, not documentation drift, so no child carries it. Default if unanswered: leave `TODO.md` unchanged.
+- Resolution or deferral rationale: `AGENTS.md` deprecates `TODO.md` as a work surface: nothing there reaches `aw attention` or `/whatnext`. `TODO.md` still holds five `###` work items (for example "Runs directory index for fast `pubrun status`" and "Determinism Tracking (`[capture.determinism]`)"). Filing each with `aw backlog new` is a prioritization decision for the maintainer, not documentation drift, so no child carries it. Default if unanswered: leave `TODO.md` unchanged. RESOLVED 2026-12-01 by maintainer via aw agy run pre-flight: Yes. Move them to backlog items and retire the TODO.md items.
 
 ## Validation and cross-check (verify before reporting the Set complete)
 
