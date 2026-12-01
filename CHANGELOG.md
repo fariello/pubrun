@@ -4,12 +4,12 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). In addition to the Keep a Changelog change types (Added, Changed, Deprecated, Removed, Fixed, and Security), some releases include Documentation, Improved, Tests, Design Decisions, and Notes sections.
 
 ## [Unreleased]
 
 ### Added
-- **Wheel-packaged `pubrun bench` runtime (`src/pubrun/_bench/`).** The stdlib-only benchmark harness, scenarios, micro-workloads, structural share-safety validator, and HPC scheduler submit scripts (`Slurm`, `PBS`, `LSF`, `SGE`) now ship inside the wheel so `pubrun bench` works directly from a `pip install pubrun` installation in any working directory with no source checkout or extra dependencies. Default output resolves to `PUBRUN_RESULTS_DIR`, `benchmarks/results/` inside a source checkout, or `./pubrun-bench-results/` outside one.
+- **Wheel-packaged `pubrun bench` runtime (`src/pubrun/_bench/`).** The stdlib-only benchmark harness, scenarios, micro-workloads, structural share-safety validator, and HPC scheduler submit scripts (`Slurm`, `PBS`, `LSF`, `SGE`) now ship inside the wheel so `pubrun bench` works directly from a `pip install pubrun` installation in any working directory with no source checkout or extra dependencies. Default output resolves to `PUBRUN_RESULTS_DIR`, `benchmarks/results/` inside a source checkout, or `./pubrun-bench-results/` outside one. This lifts the 1.4.0 requirement that `pubrun bench` run from a source checkout.
 - **`PUBRUN_OUTPUT_DIR` environment variable and `--dir` parity across CLI commands.** `PUBRUN_OUTPUT_DIR` overrides `[core].output_dir` (expanding `$VAR` and `~`), and `--dir PATH` is now supported consistently across `status`, `show`, `diff`, `methods`, `inspect`, `rerun`, `res`/`cpu`/`mem`, `combined`, `clean`, and `ui`.
 - **Structured `pubrun status --json`, global `--color`/`--no-color`, and vibrant TTY tables.** `pubrun status --json` emits strict RFC 8259 JSON for both run listings and single-run inspection; global `--color` and `--no-color` flags (plus `NO_COLOR`, `FORCE_COLOR`, `PUBRUN_COLOR`, `PUBRUN_ICONS`, `PUBRUN_ELAPSED_FORMAT`, and `[display].color` / `[display].icons` / `[display].elapsed_format` in `.pubrun.toml`) control ANSI color, status icons (`▶` running, `✓` completed, `✗` failed, `✖` crashed, `■` interrupted, `⚠` broken pipe, `○` ghost), and elapsed duration formatting (`hms`, `units`, `compact`) with two-tone styling across CLI output; numeric table columns (`#`, `EXIT`, `ELAPSED`, `AGE`, `SIZE`) are right-aligned; module and package entrypoints resolve to `-m <module>` or `<pkg>/__main__.py` instead of bare `__main__.py`; and inline/stdin/interactive runs display `<python -c>` (with a redacted, bounded inline-code preview in `invocation.inline_code`), `<stdin>`, and `<interactive>` (plus any CLI arguments), with `rerun_command = null` for stdin runs and cleaner `inline`/`stdin`/module run directory names.
 - **Keyword arguments on `pubrun.diff()` and `[capture.file_io].max_tracked_files`.** `pubrun.diff()` now accepts keyword-only `depth` and `show_same`, and `[capture.file_io].max_tracked_files` (default `5000`, `0` disables recording) bounds per-run file provenance memory with O(1) index lookups and a streaming-hash fast path.
@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Downstream `reconciliation.json` support across `inspect`, `show`, `clean`, and `ui`.** `pubrun inspect` (including `--last-failed`), `pubrun show` (text and `--json`, adding `effective_status` and a 7-key `reconciliation` summary), `pubrun clean`, and `pubrun ui` (adding a `RECONCILIATION` block in the General Info pane and aligning bulk prune and delete with `pubrun clean`) now read valid `reconciliation.json` sidecars read-only without mutating `manifest.json` or `.pubrun.lock` or importing `pubrun.reconcile`. Remote-locked runs may be deleted without `--force-remote-locks` only when a valid `high`-confidence sidecar has a `run_id` matching `.pubrun.lock` (or `manifest.json` when the lock omits `run_id`); `medium`-confidence and `low`-confidence sidecars, mismatched or missing `run_id` values, and unreconciled remote locks still require `--force-remote-locks`.
 - **Fail-closed run filters, remote-lock cleanup safety, and `diff` argument validation.** Invalid run filters now fail closed rather than silently matching all runs; `pubrun clean` skips runs locked by remote hostnames unless `--force-remote-locks` is explicitly passed or a valid `high`-confidence `reconciliation.json` sidecar with a matching `run_id` confirms the job ended; `pubrun diff` exits with status `2` when more than two positional run selectors are supplied; `pubrun methods` respects `[methods].format` when `--format` is omitted.
 - **Packaging and test-suite hygiene.** Included `.zenodo.json` in the source distribution, guarded checkout-only tests so `pytest tests/` runs cleanly from an unpacked sdist, removed stale root `release-notes-v1.2.0.md`, aligned `tox.ini` `[testenv:extra]` with CI `extra-suites`, and added concurrency groups to GitHub Actions workflows plus a weekly `dependency-audit` schedule.
+- **Expanded Continuous Integration (CI) gates (`.github/workflows/ci.yml` and `pyproject.toml`).** Raised the `ubuntu-latest` Python 3.12 coverage floor from 78% to 82% (`--cov-fail-under=82`). The `extra-suites` job now installs `.[dev,bench]` and runs `tests/test_compatibility.py`, a headless `benchmarks/plot.py` smoke test, and `python examples/verify_all.py`. The `no-tui` job now runs on a Python 3.10 and 3.12 matrix and verifies the conditional `tomli` dependency on Python 3.10. The `packaging` job now runs on Linux and Windows (`ubuntu-latest` and `windows-latest`), verifies packaged `pubrun/_bench/` contents and wheel-installed `pubrun bench` execution outside a source checkout, and runs `TestWheelNonCheckoutBench`. The `typecheck` job now runs `mypy --python-version 3.10`, includes `hatch_build.py` in `pyproject.toml` `[tool.mypy]` `files`, and checks the six Python Enhancement Proposal 561 (PEP 561) import-mode submodules downstream with `--strict --no-implicit-reexport`.
 
 ### Fixed
 - **Security and privacy hardening.** Lock-file `sys.argv` redaction in `Run._write_lock_file` now fails closed on redaction errors, `[redaction]` helpers safely handle malformed non-dict config sections, TUI `LogViewer` rejects symlinks and paths outside `run_dir`, TUI `RunDetailsView` escapes Rich markup in run IDs/exit codes/git dirty flags, and `gh gist create` passes `--` before the path with `BaseException` gist rollback and `OSError` handling on inline fallback.
@@ -488,6 +489,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Tests require `pytest >= 7.0` for `pythonpath` support in `pyproject.toml`.
 - `tox.ini` targets Python 3.10 and 3.11.
+
+[Unreleased]: https://github.com/fariello/pubrun/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/fariello/pubrun/compare/v1.3.1...v1.4.0
+[1.3.1]: https://github.com/fariello/pubrun/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/fariello/pubrun/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/fariello/pubrun/compare/v1.1.2...v1.2.0
+[1.1.2]: https://github.com/fariello/pubrun/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/fariello/pubrun/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/fariello/pubrun/compare/v1.0.3...v1.1.0
+[1.0.3]: https://github.com/fariello/pubrun/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/fariello/pubrun/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/fariello/pubrun/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/fariello/pubrun/compare/v0.3.0...v1.0.0
+[0.3.0]: https://github.com/fariello/pubrun/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/fariello/pubrun/releases/tag/v0.2.0
 
 ---
 
