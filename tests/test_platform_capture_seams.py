@@ -302,6 +302,22 @@ class TestProcPathSeams:
         monkeypatch.setattr(system_metrics.sys, "platform", "darwin")
         assert system_metrics.read_proc_stat_cpu_times(str(valid)) is None
 
+    def test_read_proc_stat_cpu_times_excludes_guest_and_guest_nice(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(system_metrics.sys, "platform", "linux")
+
+        sample1 = tmp_path / "stat_guest_1"
+        sample1.write_text("cpu  1000 0 0 1000 0 0 0 0 1000 0\n", encoding="utf-8")
+        sample2 = tmp_path / "stat_guest_2"
+        sample2.write_text("cpu  2500 0 0 2000 500 0 0 0 2000 0\n", encoding="utf-8")
+
+        t1 = system_metrics.read_proc_stat_cpu_times(str(sample1))
+        t2 = system_metrics.read_proc_stat_cpu_times(str(sample2))
+        assert t1 == (0, 2000)
+        assert t2 == (500, 5000)
+        assert system_metrics.iowait_pct_between(t1, t2) == 16.67
+
     def test_get_proc_io_seam_and_edge_cases(self, monkeypatch, tmp_path):
         monkeypatch.setattr(system_metrics.sys, "platform", "linux")
 

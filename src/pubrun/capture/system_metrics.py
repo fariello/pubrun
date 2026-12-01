@@ -72,7 +72,9 @@ def read_proc_stat_cpu_times(path: str = "/proc/stat") -> Optional[Tuple[int, in
         if len(fields) < 5:
             return None
         iowait = fields[4]
-        total = sum(fields)
+        # Exclude guest and guest_nice (fields[8:]); the Linux kernel already
+        # accounts for them in user and nice.
+        total = sum(fields[:8])
         return iowait, total
     except Exception as e:
         logger.debug(f"pubrun failed reading /proc/stat: {e}")

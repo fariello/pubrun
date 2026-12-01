@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from pubrun.config import _section
+
 _DEFAULT_MAX_INPUT_MD5_BYTES = 100 * 1024 * 1024  # 100 MiB
 _INLINE_CODE_MAX_CHARS = 200
 _PYTHON_OPTS_WITH_ARG = frozenset({"-W", "-X", "-m", "--check-hash-based-pycs"})
@@ -138,6 +140,51 @@ def _extract_inline_code(config: Optional[Dict[str, Any]] = None) -> Optional[st
     if len(snippet) > _INLINE_CODE_MAX_CHARS:
         return snippet[: _INLINE_CODE_MAX_CHARS - 3] + "..."
     return snippet
+
+
+def _module_name_from_orig_argv() -> Optional[str]:
+    """Recover the module name from ``python -m <mod>`` via original interpreter argv."""
+    orig = _get_orig_argv()
+    if len(orig) < 2:
+        return None
+    i = 1
+    while i < len(orig):
+        tok = orig[i]
+        if tok == "-m":
+            if i + 1 < len(orig) and orig[i + 1]:
+                return orig[i + 1]
+            return None
+        if tok.startswith("-m") and len(tok) > 2:
+            return tok[2:] or None
+        if tok == "-c" or (tok.startswith("-c") and len(tok) > 2):
+            return None
+        if tok == "--":
+            return None
+        if tok in _PYTHON_OPTS_WITH_ARG:
+            i += 2
+            continue
+        if tok.startswith("--"):
+            i += 1
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            c_idx = tok.find("c", 1)
+            if c_idx != -1 and all(
+                ch in _PYTHON_NOARG_SHORT_FLAGS for ch in tok[1:c_idx]
+            ):
+                return None
+            m_idx = tok.find("m", 1)
+            if m_idx != -1 and all(
+                ch in _PYTHON_NOARG_SHORT_FLAGS for ch in tok[1:m_idx]
+            ):
+                if m_idx + 1 < len(tok):
+                    return tok[m_idx + 1:] or None
+                if i + 1 < len(orig) and orig[i + 1]:
+                    return orig[i + 1]
+                return None
+            i += 1
+            continue
+        return None
+    return None
 
 
 def _is_jupyter_kernel() -> bool:
@@ -303,6 +350,9 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
                 if stripped_name:
                     entrypoint_type = "module"
                     module_name = stripped_name
+
+            if main_file == "-m" and module_name is None:
+                module_name = _module_name_from_orig_argv()
         else:
             entrypoint_type = "interactive"
 
@@ -317,8 +367,9 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         # Bridges the gap of knowing if `data.csv` changed between runs
         # when the user ran `python train.py --data data.csv`.
         inputs_data: List[Dict[str, Any]] = []
-        input_cfg = config.get("capture", {}).get("inputs", {})
-        if input_cfg.get("enabled", True):
+        capture_cfg = _section(config, "capture")
+        input_cfg = _section(capture_cfg, "inputs")
+        if capture_cfg.get("inputs") is not False and input_cfg.get("enabled", True):
             compute_md5 = input_cfg.get("compute_md5", False)
             max_md5_bytes = _parse_max_md5_bytes(input_cfg.get("max_md5_bytes"))
             ignore_ext = [x.lower() for x in input_cfg.get("ignore_extensions", [])]
@@ -428,14 +479,17 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             quoted_exe = _sp.list2cmdline([exe])
             if is_jupyter or main_file in ("-c", "-") or not main_file:
                 redacted_rerun: Optional[str] = None
-            elif entrypoint_type == "module" and module_name:
-                extra_args = (
-                    redacted_argv[2:]
-                    if main_file == "-m" and len(redacted_argv) > 1 and redacted_argv[1] == module_name
-                    else redacted_argv[1:]
-                )
-                mod_tokens = ["-m", module_name] + extra_args
-                redacted_rerun = f"cd {quoted_cwd}\n{quoted_exe} {_sp.list2cmdline(mod_tokens)}"
+            elif entrypoint_type == "module":
+                if module_name:
+                    extra_args = (
+                        redacted_argv[2:]
+                        if main_file == "-m" and len(redacted_argv) > 1 and redacted_argv[1] == module_name
+                        else redacted_argv[1:]
+                    )
+                    mod_tokens = ["-m", module_name] + extra_args
+                    redacted_rerun = f"cd {quoted_cwd}\n{quoted_exe} {_sp.list2cmdline(mod_tokens)}"
+                else:
+                    redacted_rerun = None
             else:
                 redacted_rerun = f"cd {quoted_cwd}\n{quoted_exe} {redacted_cmdline}"
         else:
@@ -444,14 +498,17 @@ def get_invocation(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             quoted_exe = shlex.quote(exe)
             if is_jupyter or main_file in ("-c", "-") or not main_file:
                 redacted_rerun = None
-            elif entrypoint_type == "module" and module_name:
-                extra_args = (
-                    redacted_argv[2:]
-                    if main_file == "-m" and len(redacted_argv) > 1 and redacted_argv[1] == module_name
-                    else redacted_argv[1:]
-                )
-                mod_tokens = ["-m", module_name] + extra_args
-                redacted_rerun = f"cd {quoted_cwd} && {quoted_exe} {shlex.join(mod_tokens)}"
+            elif entrypoint_type == "module":
+                if module_name:
+                    extra_args = (
+                        redacted_argv[2:]
+                        if main_file == "-m" and len(redacted_argv) > 1 and redacted_argv[1] == module_name
+                        else redacted_argv[1:]
+                    )
+                    mod_tokens = ["-m", module_name] + extra_args
+                    redacted_rerun = f"cd {quoted_cwd} && {quoted_exe} {shlex.join(mod_tokens)}"
+                else:
+                    redacted_rerun = None
             else:
                 redacted_rerun = f"cd {quoted_cwd} && {quoted_exe} {redacted_cmdline}"
 

@@ -22,6 +22,7 @@ from pubrun._pep503 import (
     _PEP503_RE as _PEP503_RE,
     normalize_package_name as normalize_package_name,
 )
+from pubrun.config import _section
 
 # Keep references to the unmodified stdlib lookup functions so we can detect
 # monkeypatched test providers without triggering redundant site-packages scans.
@@ -38,6 +39,13 @@ _MISSING = object()
 
 _VALID_STAGES = frozenset({"startup", "final", "single"})
 _VALID_OBSERVED_AT = frozenset({"startup", "final", "startup_and_final"})
+_KNOWN_PACKAGE_MODES: Tuple[str, ...] = (
+    "off",
+    "imported-only",
+    "imported-transitive",
+    "top-level-installed",
+    "full-environment",
+)
 _NON_TRANSITIVE_UNRESOLVED_REASONS = frozenset(
     {
         "ambiguous",
@@ -1662,6 +1670,16 @@ def _build_capture_state(
     return state
 
 
+def _normalize_package_mode(raw_mode: Any) -> Tuple[str, Optional[str]]:
+    """Validate ``[capture.packages].mode``, normalizing unknown values to ``full-environment``."""
+    if isinstance(raw_mode, str) and raw_mode in _KNOWN_PACKAGE_MODES:
+        return raw_mode, None
+    return (
+        "full-environment",
+        f"Unrecognized [capture.packages].mode {repr(raw_mode)[:80]}; using 'full-environment'.",
+    )
+
+
 def _coverage_notes_for(mode: str, stage: str) -> List[str]:
     """Return factual coverage-boundary notes for ``(mode, stage)``."""
     if stage == "final" and mode in ("imported-only", "imported-transitive"):
@@ -1683,8 +1701,9 @@ def resolve_packages_snapshot(
     ``capture_state``. When ``mode == "off"``, returns
     ``{"capture_state": {"status": "suppressed"}}`` with ``"mode"`` omitted.
     """
-    cfg = (config.get("capture") or {}).get("packages") or {}
-    mode = cfg.get("mode", "imported-only")
+    cfg = _section(_section(config, "capture"), "packages")
+    raw_mode = cfg.get("mode", "imported-only")
+    mode, mode_warning = _normalize_package_mode(raw_mode)
 
     if mode == "off":
         return {"capture_state": {"status": "suppressed"}}
@@ -1695,7 +1714,7 @@ def resolve_packages_snapshot(
     records: List[Dict[str, Any]] = []
     raw_unresolved: List[Dict[str, Any]] = []
     local_modules: List[str] = []
-    warnings: List[str] = []
+    warnings: List[str] = [mode_warning] if mode_warning else []
     status = "complete"
     detail: Optional[str] = None
 
@@ -1803,15 +1822,16 @@ def merge_package_snapshots(
     recomputes recursive transitive closure once over the merged imported set when
     effective mode is ``imported-transitive``.
     """
-    effective_mode: Optional[str] = None
-    if isinstance(config, dict):
-        cfg_pkg = (config.get("capture") or {}).get("packages")
-        if isinstance(cfg_pkg, dict) and cfg_pkg.get("mode") is not None:
-            effective_mode = cfg_pkg.get("mode")
-    if effective_mode is None and isinstance(final_data, dict):
-        effective_mode = final_data.get("mode")
-    if effective_mode is None:
-        effective_mode = "imported-only"
+    raw_effective_mode: Any = None
+    cfg_pkg = _section(_section(config, "capture"), "packages")
+    if cfg_pkg.get("mode") is not None:
+        raw_effective_mode = cfg_pkg.get("mode")
+    if raw_effective_mode is None and isinstance(final_data, dict):
+        raw_effective_mode = final_data.get("mode")
+    if raw_effective_mode is None:
+        raw_effective_mode = "imported-only"
+
+    effective_mode, mode_warning = _normalize_package_mode(raw_effective_mode)
 
     if effective_mode == "off":
         return {"capture_state": {"status": "suppressed"}}
@@ -2050,6 +2070,8 @@ def merge_package_snapshots(
     )
 
     non_import_warnings = list(startup_warnings) + list(final_warnings)
+    if mode_warning:
+        non_import_warnings.append(mode_warning)
     for entry in non_import_unresolved:
         non_import_warnings.append(_format_unresolved_warning(entry))
 

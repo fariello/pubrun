@@ -19,6 +19,8 @@ from pubrun._config_boot import resolve_import_mode
 from pubrun.capture.environment import get_environment
 from pubrun.capture.git import get_git
 from pubrun.capture.host import get_host
+from pubrun.capture.invocation import get_invocation
+from pubrun.capture.packages import get_packages, merge_package_snapshots
 from pubrun.capture.process import get_process_info
 from pubrun.capture.python_runtime import get_python_runtime
 from pubrun.config import (
@@ -615,3 +617,89 @@ class TestCollectorDepthOff:
             sub = dict(defs[def_name])
             sub["$defs"] = defs
             jsonschema.validate(payload, sub)
+
+
+class TestScalarCaptureSectionConfig:
+    """Regression tests for BUG-10: scalar capture.git and capture.inputs values."""
+
+    def test_git_false_suppresses_without_error(self, isolated_home, monkeypatch):
+        def _boom(*args, **kwargs):
+            raise AssertionError("git must not be invoked when capture.git is False")
+
+        monkeypatch.setattr(subprocess, "run", _boom)
+        cfg = resolve_config()
+        cfg["capture"]["git"] = False
+        result = get_git(cfg)
+        assert result["capture_state"]["status"] == "suppressed"
+
+    def test_git_non_table_scalar_does_not_fail(self, isolated_home):
+        cfg = resolve_config()
+        cfg["capture"]["git"] = "yes"
+        result = get_git(cfg)
+        assert result["capture_state"]["status"] != "failed"
+
+    def test_inputs_false_skips_input_discovery_without_error(
+        self, isolated_home, tmp_path, monkeypatch
+    ):
+        data_file = tmp_path / "dataset.csv"
+        data_file.write_text("a,b\n1,2\n", encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["train.py", str(data_file)])
+
+        cfg = resolve_config()
+        cfg["capture"]["inputs"] = False
+        result = get_invocation(cfg)
+        assert result["capture_state"]["status"] != "failed"
+        assert isinstance(result["argv"], list) and len(result["argv"]) > 0
+        assert result["inputs"] == []
+
+
+class TestPackagesUnknownModeNormalization:
+    """Regression tests for BUG-11: unknown [capture.packages].mode normalization."""
+
+    def test_unknown_package_mode_normalizes_warns_and_validates_schema(
+        self, isolated_home, tmp_path
+    ):
+        import json
+        import pubrun
+
+        jsonschema = pytest.importorskip("jsonschema")
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "manifest.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        defs = schema["$defs"]
+        pkg_schema = dict(defs["packages_section"])
+        pkg_schema["$defs"] = defs
+
+        res = get_packages({"capture": {"packages": {"mode": "bogus"}}})
+        assert res["mode"] == "full-environment"
+        pkg_warnings = res["capture_state"].get("warnings", [])
+        assert any("bogus" in w for w in pkg_warnings)
+        assert not any("''bogus''" in w or "\"'bogus'\"" in w for w in pkg_warnings)
+        jsonschema.validate(res, pkg_schema)
+
+        # Direct merge_package_snapshots call also normalizes unknown mode and warns.
+        merged_direct = merge_package_snapshots(
+            None,
+            {"mode": "bogus", "records": [], "capture_state": {"status": "complete"}},
+            config={"capture": {"packages": {"mode": "bogus"}}},
+        )
+        assert merged_direct["mode"] == "full-environment"
+        direct_warnings = merged_direct["capture_state"].get("warnings", [])
+        assert any("bogus" in w for w in direct_warnings)
+        assert not any("''bogus''" in w or "\"'bogus'\"" in w for w in direct_warnings)
+        jsonschema.validate(merged_direct, pkg_schema)
+
+        # End-to-end start/stop run writes normalized mode and warning to manifest.json.
+        run = pubrun.start(
+            output_dir=str(tmp_path / "runs"),
+            capture={"packages": {"mode": "bogus"}},
+        )
+        assert run is not None
+        run_dir = Path(run.run_dir)
+        pubrun.stop()
+
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["packages"]["mode"] == "full-environment"
+        manifest_warnings = manifest["packages"]["capture_state"].get("warnings", [])
+        assert any("bogus" in w for w in manifest_warnings)
+        assert not any("''bogus''" in w or "\"'bogus'\"" in w for w in manifest_warnings)
+        jsonschema.validate(manifest["packages"], pkg_schema)

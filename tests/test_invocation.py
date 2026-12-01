@@ -849,3 +849,91 @@ class TestOrigArgvFallbacksAndInlineEdgeCases:
         monkeypatch.setattr(sys, "orig_argv", ["python3", "-c", "print(3)"], raising=False)
         monkeypatch.setattr(redaction_mod, "is_secret_key", _boom)
         assert _extract_inline_code() == "[REDACTED]"
+
+
+class TestModuleNameFromOrigArgv:
+    """Behavioral tests for BUG-09: recovering -m module name from orig_argv."""
+
+    def test_subprocess_python_m_from_package_init(self, tmp_path):
+        import json
+
+        pkg_dir = tmp_path / "mypkg"
+        pkg_dir.mkdir()
+        (pkg_dir / "__init__.py").write_text(
+            "import json\n"
+            "from pubrun.capture.invocation import get_invocation\n"
+            "r = get_invocation()\n"
+            'print(json.dumps({"m": r.get("module_name"), "rerun": r["rerun_command"]}))\n',
+            encoding="utf-8",
+        )
+        (pkg_dir / "__main__.py").write_text("", encoding="utf-8")
+
+        repo_src = str(Path(__file__).resolve().parents[1] / "src")
+        env = dict(os.environ)
+        env["PUBRUN_AUTO_START"] = "false"
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{repo_src}{os.pathsep}{existing_pp}" if existing_pp else repo_src
+
+        cases = [
+            (
+                [sys.executable, "-m", "mypkg", "a.csv", "--epochs", "3"],
+                "-m mypkg a.csv --epochs 3",
+            ),
+            (
+                [sys.executable, "-um", "mypkg", "a.csv"],
+                "-m mypkg a.csv",
+            ),
+        ]
+        for cmd, expected_suffix in cases:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(tmp_path),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert proc.returncode == 0, f"stderr={proc.stderr!r}\nstdout={proc.stdout!r}"
+            payload = json.loads(proc.stdout.strip().splitlines()[-1])
+            assert payload["m"] == "mypkg"
+            assert payload["rerun"] is not None
+            assert payload["rerun"].endswith(expected_suffix)
+
+    def test_unknown_module_name_sets_rerun_command_to_none(self, argv, monkeypatch):
+        from types import SimpleNamespace
+
+        argv(["-m", "x"])
+        monkeypatch.setitem(sys.modules, "__main__", SimpleNamespace(__spec__=None))
+        monkeypatch.setattr(sys, "orig_argv", ["python3", "-c", "pass"], raising=False)
+
+        for plat in ("linux", "win32"):
+            monkeypatch.setattr(sys, "platform", plat)
+            res = get_invocation()
+            assert res["entrypoint_type"] == "module"
+            assert "module_name" not in res
+            assert res["rerun_command"] is None
+
+    @pytest.mark.parametrize(
+        ("orig_argv", "expected"),
+        [
+            (["python3", "-m", "mypkg", "arg"], "mypkg"),
+            (["python3", "-mmypkg", "arg"], "mypkg"),
+            (["python3", "-um", "mypkg", "arg"], "mypkg"),
+            (["python3", "-ummypkg", "arg"], "mypkg"),
+            (["python3", "-W", "ignore", "-X", "utf8", "--check-hash-based-pycs", "default", "-m", "pkg.sub"], "pkg.sub"),
+            (["python3", "-Ximporttime", "--long-opt", "-m", "pkg.sub"], "pkg.sub"),
+            (["python3", "-c", "-m", "fake"], None),
+            (["python3", "-cprint(1)", "-m", "fake"], None),
+            (["python3", "-uc", "pass"], None),
+            (["python3", "--", "-m", "fake"], None),
+            (["python3", "script.py", "-m", "fake"], None),
+            (["python3", "-m"], None),
+            (["python3", "-um"], None),
+        ],
+    )
+    def test_module_name_from_orig_argv_parsing(self, monkeypatch, orig_argv, expected):
+        from pubrun.capture.invocation import _module_name_from_orig_argv
+
+        monkeypatch.setattr(sys, "orig_argv", orig_argv, raising=False)
+        assert _module_name_from_orig_argv() == expected

@@ -210,8 +210,9 @@ def test_marker_pep440_version_comparisons_wildcards_and_compatible_release():
     assert evaluate_marker('python_version == "3.10.0"', env=env_310).matched is True
     assert evaluate_marker('"3.8" <= python_version', env=env_310).matched is True
 
-    # Pre-release ordering including PEP 508 'c' alias for 'rc'.
-    assert evaluate_marker('implementation_version < "3.14.0"', env=env_314_rc).matched is True
+    # Pre-release ordering including PEP 508 'c' alias for 'rc' and PEP 440
+    # exclusive `<` exclusion of pre-releases sharing the same base release.
+    assert evaluate_marker('implementation_version < "3.14.0"', env=env_314_rc).matched is False
     assert evaluate_marker('implementation_version == "3.14.0rc1"', env=env_314_rc).matched is True
     assert evaluate_marker('implementation_version > "3.14.0b9"', env=env_314_rc).matched is True
 
@@ -246,6 +247,44 @@ def test_marker_pep440_version_comparisons_wildcards_and_compatible_release():
     assert bad_ver.matched is None and bad_ver.error
     bad_local = evaluate_marker('python_version >= "3.11+custom"', env=env_311)
     assert bad_local.matched is None and bad_local.error
+
+
+@pytest.mark.parametrize(
+    ("var_name", "version_val", "op", "spec_val", "expected"),
+    [
+        ("python_full_version", "3.15.0a2", "<", "3.15", False),
+        ("python_full_version", "3.13.0rc1", "<", "3.13.0", False),
+        ("python_full_version", "3.10.dev0", "<", "3.10", False),
+        ("python_full_version", "3.15.0a2", "<", "3.15.0a3", True),
+        ("python_full_version", "3.14.9", "<", "3.15", True),
+        ("python_full_version", "3.10.post1", ">", "3.10", False),
+        ("python_full_version", "3.10.0a1.post1", ">", "3.10.0a1", False),
+        ("python_full_version", "3.10.0.post1", ">", "3.10.0a1", True),
+        ("python_full_version", "3.10.0a2.post1", ">", "3.10.0a1", True),
+        ("python_full_version", "3.10.post1", ">", "3.10.post0", True),
+        ("python_full_version", "3.10.1", ">", "3.10", True),
+        ("implementation_version", "3.14.0c1", "<=", "3.14.0", True),
+    ],
+    ids=[
+        '3.15.0a2 < "3.15"',
+        '3.13.0rc1 < "3.13.0"',
+        '3.10.dev0 < "3.10"',
+        '3.15.0a2 < "3.15.0a3"',
+        '3.14.9 < "3.15"',
+        '3.10.post1 > "3.10"',
+        '3.10.0a1.post1 > "3.10.0a1"',
+        '3.10.0.post1 > "3.10.0a1"',
+        '3.10.0a2.post1 > "3.10.0a1"',
+        '3.10.post1 > "3.10.post0"',
+        '3.10.1 > "3.10"',
+        '3.14.0c1 <= "3.14.0"',
+    ],
+)
+def test_marker_pep440_exclusive_ordering(var_name, version_val, op, spec_val, expected):
+    """Verify BUG-13: PEP 440 exclusive ordering rules for `<` and `>`."""
+    expr = f'{var_name} {op} "{spec_val}"'
+    res = evaluate_marker(expr, env={var_name: version_val})
+    assert res.matched is expected, f"{expr} with {var_name}={version_val!r}: got {res}"
 
 
 def test_marker_boolean_precedence_and_extra_normalization():

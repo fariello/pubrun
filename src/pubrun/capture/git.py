@@ -6,6 +6,8 @@ import sys
 import time
 from typing import Any, Dict, Optional, Tuple
 
+from pubrun.config import _section
+
 _SYS_MODULES = sys.modules
 
 
@@ -58,7 +60,10 @@ def get_git(config: Dict[str, Any]) -> Dict[str, Any]:
     Args:
         config: Resolved pubrun configuration.
     """
-    cfg = config.get("capture", {}).get("git", {})
+    capture_cfg = _section(config, "capture")
+    if capture_cfg.get("git") is False:
+        return {"capture_state": {"status": "suppressed"}}
+    cfg = _section(capture_cfg, "git")
 
     if not cfg.get("enabled", True) or cfg.get("depth") == "off":
         return {"capture_state": {"status": "suppressed"}}

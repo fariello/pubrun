@@ -180,6 +180,10 @@ class _Pep440Version:
     epoch: int
     release: Tuple[int, ...]
     cmp_key: Tuple[Any, ...]
+    base_key: Tuple[int, Tuple[int, ...]]
+    pre: Optional[Tuple[int, int]]
+    is_prerelease: bool
+    is_postrelease: bool
 
 
 def _normalize_name(name: str) -> str:
@@ -408,6 +412,10 @@ def _parse_pep440_version(raw: str) -> Optional[_Pep440Version]:
         epoch=epoch,
         release=release,
         cmp_key=(epoch, norm_release, pre_key, post_key, dev_key),
+        base_key=(epoch, norm_release),
+        pre=pre,
+        is_prerelease=(pre is not None or dev is not None),
+        is_postrelease=(post is not None),
     )
 
 
@@ -474,11 +482,31 @@ def _compare_versions(lhs: str, op: str, rhs: str) -> MarkerEvalResult:
     if op == "!=":
         return MarkerEvalResult(matched=(v_lhs.cmp_key != v_rhs.cmp_key))
     if op == "<":
-        return MarkerEvalResult(matched=(v_lhs.cmp_key < v_rhs.cmp_key))
+        if not (v_lhs.cmp_key < v_rhs.cmp_key):
+            return MarkerEvalResult(matched=False)
+        # PEP 440 exclusive ordered comparison: pre-/dev-releases of V are
+        # excluded from `< V` when V itself is not a pre-/dev-release.
+        if (
+            not v_rhs.is_prerelease
+            and v_lhs.is_prerelease
+            and v_lhs.base_key == v_rhs.base_key
+        ):
+            return MarkerEvalResult(matched=False)
+        return MarkerEvalResult(matched=True)
     if op == "<=":
         return MarkerEvalResult(matched=(v_lhs.cmp_key <= v_rhs.cmp_key))
     if op == ">":
-        return MarkerEvalResult(matched=(v_lhs.cmp_key > v_rhs.cmp_key))
+        if not (v_lhs.cmp_key > v_rhs.cmp_key):
+            return MarkerEvalResult(matched=False)
+        # PEP 440 exclusive ordered comparison: post-releases of V are
+        # excluded from `> V` when V itself is not a post-release.
+        if (
+            not v_rhs.is_postrelease
+            and v_lhs.is_postrelease
+            and (v_lhs.base_key, v_lhs.pre) == (v_rhs.base_key, v_rhs.pre)
+        ):
+            return MarkerEvalResult(matched=False)
+        return MarkerEvalResult(matched=True)
     if op == ">=":
         return MarkerEvalResult(matched=(v_lhs.cmp_key >= v_rhs.cmp_key))
     if op == "~=":
