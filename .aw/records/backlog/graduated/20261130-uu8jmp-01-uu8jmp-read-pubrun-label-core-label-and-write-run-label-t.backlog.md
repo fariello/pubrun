@@ -1,5 +1,6 @@
 - Id: uu8jmp
-- Status: open
+- Status: graduated
+- Graduated-To: uu8jmp
 - Set: uu8jmp
 - Work-Kind: followup
 - Priority: low
@@ -9,6 +10,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-01 graduated (aw backlog): graduated by run run-20261201T034340Z-3137431: ev5v7m
 - 2026-11-30 created (aw backlog): Read PUBRUN_LABEL/[core].label and write run_label to .pubrun.lock in pubrun exec (exec_wrapper/runner.py)
 
 ## Context
