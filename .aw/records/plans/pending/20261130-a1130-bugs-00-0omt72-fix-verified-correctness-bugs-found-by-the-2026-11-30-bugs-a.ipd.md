@@ -135,6 +135,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Carrier-Declined: deferred from Set `a1130-bugs` because of Medium-High Complexity Remediation Risk; `92iawz` changes the same finalization step, so this is best designed after it lands.
 - `BUG-22` (Low): the `pubrun exec` lock omits `run_label`. Pending plan `ev5v7m` (`.aw/records/plans/pending/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md`, Set `uu8jmp`, E-03) adds the same `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file` line and its tests, so no child here repeats it.
   - Carrier: ev5v7m
+  - Carrier-Evidence: .aw/records/plans/executed/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md
 - `CHANGELOG.md` is not edited by any child.
   - Carrier-Declined: the release-notes workflow drafts changelog entries from the executed changes at release time.
 
