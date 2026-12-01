@@ -39,25 +39,26 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Confirm the guards and the type checks
 
-- [ ] E-01 Record the starting commit hash with `git rev-parse HEAD` (used as `<start-sha>` in `V-04`), then inspect both `os.killpg` call sites in `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child`. Run `grep -n -B2 -F "os.killpg" src/pubrun/exec_wrapper/runner.py`. Confirm that each call sits directly inside an `if` statement whose condition begins with `sys.platform != "win32"`, one for `sigterm` and one for `sigkill`.
+- [x] E-01 Record the starting commit hash with `git rev-parse HEAD` (used as `<start-sha>` in `V-04`), then inspect both `os.killpg` call sites in `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child`. Run `grep -n -B2 -F "os.killpg" src/pubrun/exec_wrapper/runner.py`. Confirm that each call sits directly inside an `if` statement whose condition begins with `sys.platform != "win32"`, one for `sigterm` and one for `sigkill`.
   - Depends on: none
   - Expected outcome: The starting `HEAD` hash is recorded, and the `grep` output shows exactly two `os.killpg` calls. The `if` line above `os.killpg(pgid, sigterm)` reads `if sys.platform != "win32" and use_pg and pgid is not None and sigterm is not None:`. The `if` line above `os.killpg(pgid, sigkill)` reads `if sys.platform != "win32" and use_pg and pgid is not None and sigkill is not None:`.
-  - Execution state: pending
-- [ ] E-02 Run `mypy`, `mypy --platform win32`, and `mypy --platform darwin` from the repository root. Each command uses the `[tool.mypy]` configuration in `pyproject.toml`, which checks `src/pubrun` and `hatch_build.py`. Record each exit code.
+  - Execution state: performed
+- [x] E-02 Run `mypy`, `mypy --platform win32`, and `mypy --platform darwin` from the repository root. Each command uses the `[tool.mypy]` configuration in `pyproject.toml`, which checks `src/pubrun` and `hatch_build.py`. Record each exit code.
   - Depends on: E-01
   - Expected outcome: All three commands exit 0 and print `Success: no issues found in <N> source files` (with `<N>` re-derived at execution time). The `win32` run prints no `Module has no attribute "killpg"` error.
-  - Execution state: pending
-- [ ] E-03 Run `python -m pytest tests/test_exec_runner.py -v`.
+  - Execution state: performed
+- [x] E-03 Run `python -m pytest tests/test_exec_runner.py -v`.
   - Depends on: E-02
   - Expected outcome: The run exits 0 with zero failures and zero errors. On a Portable Operating System Interface (POSIX) host, the test in `tests/test_exec_runner.py` that spawns an unawaited child ignoring `SIGTERM`, invokes `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child`, and verifies escalation to `SIGKILL` and reaping (currently named `test_terminate_and_reap_escalates_to_sigkill_when_child_ignores_sigterm`) passes, confirming that POSIX runtime behavior is unchanged. On Windows, that test is skipped by `@pytest.mark.skipif(sys.platform == "win32", ...)`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Conditional repair
 
-- [ ] E-04 Repair the guards only if E-01, E-02, or E-03 failed. If all three met their expected outcomes, write "no change required" in the execution notes, leave `src/pubrun/exec_wrapper/runner.py` unmodified (acknowledging the unmodified declared path via `--scope-ack` if finalizing directly), and mark this item performed. If a check failed, restore or add an inline `sys.platform != "win32"` condition at each failing `os.killpg` call site in `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child` without altering runtime behavior on POSIX or Windows. Then re-run E-01, E-02, and E-03, and commit through `aw commit n8km0z -- src/pubrun/exec_wrapper/runner.py`.
+- [x] E-04 Repair the guards only if E-01, E-02, or E-03 failed. If all three met their expected outcomes, write "no change required" in the execution notes, leave `src/pubrun/exec_wrapper/runner.py` unmodified (acknowledging the unmodified declared path via `--scope-ack` if finalizing directly), and mark this item performed. If a check failed, restore or add an inline `sys.platform != "win32"` condition at each failing `os.killpg` call site in `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child` without altering runtime behavior on POSIX or Windows. Then re-run E-01, E-02, and E-03, and commit through `aw commit n8km0z -- src/pubrun/exec_wrapper/runner.py`.
   - Depends on: E-03
   - Expected outcome: Either the note "no change required" and an unmodified `src/pubrun/exec_wrapper/runner.py` against `<start-sha>`, or a diff limited to the inline `sys.platform != "win32"` guard conditions on the `os.killpg` call sites, followed by passing re-runs of E-01, E-02, and E-03.
-  - Execution state: pending
+  - Execution state: performed
+  - Execution notes: no change required. E-01, E-02, and E-03 all met their expected outcomes, so `src/pubrun/exec_wrapper/runner.py` remains unmodified.
 
 The following diagram shows the order of the steps and the repair branch.
 
@@ -130,22 +131,40 @@ N/A. The change affects only static type checking of an internal helper (`src/pu
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the starting `<start-sha>` from `git rev-parse HEAD` and the full output of `grep -n -B2 -F "os.killpg" src/pubrun/exec_wrapper/runner.py`. It must show exactly two `os.killpg` calls, and each must sit under an `if` line that begins with `if sys.platform != "win32" and`.
   - Observed evidence:
-  - Result: pending
-- [ ] V-02 validates E-02
+    - Starting `<start-sha>` (`git rev-parse HEAD`): `705d6675b3a672fc6059a9049cb8681ff7362cb7`
+    - `grep -n -B2 -F "os.killpg" src/pubrun/exec_wrapper/runner.py` (exit 0):
+      ```text
+      685-    if sys.platform != "win32" and use_pg and pgid is not None and sigterm is not None:
+      686-        try:
+      687:            os.killpg(pgid, sigterm)
+      --
+      716-    if sys.platform != "win32" and use_pg and pgid is not None and sigkill is not None:
+      717-        try:
+      718:            os.killpg(pgid, sigkill)
+      ```
+  - Result: pass
+- [x] V-02 validates E-02
   - Required evidence: Paste the output and exit code of each of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`. Each must exit 0 and print `Success: no issues found in <N> source files` (with `<N>` re-derived at execution time). The `win32` output must contain no `killpg` error.
   - Observed evidence:
-  - Result: pending
-- [ ] V-03 validates E-03
+    - `mypy --version`: `mypy 2.3.1 (compiled: yes)`
+    - `mypy` (exit 0): `Success: no issues found in 94 source files`
+    - `mypy --platform win32` (exit 0): `Success: no issues found in 94 source files` (no `killpg` error)
+    - `mypy --platform darwin` (exit 0): `Success: no issues found in 94 source files`
+  - Result: pass
+- [x] V-03 validates E-03
   - Required evidence: Paste the exit code (`0`) and summary line of `python -m pytest tests/test_exec_runner.py -v`, showing zero failures and zero errors. Re-derive at execution time and paste the result line for the test in `tests/test_exec_runner.py` that exercises `SIGTERM`-ignoring child escalation to `SIGKILL` and reaping via `src/pubrun/exec_wrapper/runner.py::_terminate_and_reap_unawaited_child` (currently `test_terminate_and_reap_escalates_to_sigkill_when_child_ignores_sigterm`): on a POSIX host it must show `PASSED`; on Windows it is skipped by `@pytest.mark.skipif(sys.platform == "win32", ...)`.
   - Observed evidence:
-  - Result: pending
-- [ ] V-04 validates E-04
+    - `python -m pytest tests/test_exec_runner.py -v` (exit 0, Linux POSIX host, Python 3.14.6, pytest 8.2.2):
+      - Test line: `tests/test_exec_runner.py::TestExecLifecycleCleanupAndSignalSafety::test_terminate_and_reap_escalates_to_sigkill_when_child_ignores_sigterm PASSED [ 61%]`
+      - Summary line: `============================== 52 passed in 6.19s ==============================`
+  - Result: pass
+- [x] V-04 validates E-04
   - Required evidence: Paste the output of `git diff <start-sha> -- src/pubrun/exec_wrapper/runner.py` (using `<start-sha>` recorded in E-01). When E-04 records "no change required", the diff must be empty. Otherwise, the diff must change only the inline `sys.platform != "win32"` guard conditions on the `os.killpg` calls, the re-run V-01, V-02, and V-03 outputs must be pasted, and the notes must state that full CI matrix confirmation is outstanding until a maintainer pushes.
-  - Observed evidence:
-  - Result: pending
+  - Observed evidence: Execution notes record "no change required". `git diff 705d6675b3a672fc6059a9049cb8681ff7362cb7 -- src/pubrun/exec_wrapper/runner.py` exited 0 and produced zero bytes of diff output, confirming `src/pubrun/exec_wrapper/runner.py` is unmodified against `705d6675b3a672fc6059a9049cb8681ff7362cb7`.
+  - Result: pass
 
 ## Approval and execution gate
 
