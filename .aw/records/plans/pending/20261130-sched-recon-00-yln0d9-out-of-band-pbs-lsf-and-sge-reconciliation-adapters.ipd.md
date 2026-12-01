@@ -6,9 +6,11 @@
 - Scope: Six child plans in Set `sched-recon`: shared helpers, one adapter per scheduler, registration with command-line tests, and documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 - Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, src/pubrun/reconcile/pbs.py, src/pubrun/reconcile/lsf.py, src/pubrun/reconcile/sge.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/__init__.py, src/pubrun/__main__.py, tests/test_reconcile_scheduler_cli.py, tests/test_reconcile_pbs.py, tests/test_reconcile_lsf.py, tests/test_reconcile_sge.py, tests/test_reconcile_cli.py, docs/hpc.md, docs/cli.md, docs/functional_spec.md, docs/architecture.md, docs/manifest.md, README.md, CHANGELOG.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: orchestrator
 - Coverage: pass
-- Coverage-Fingerprint: 59cef1c02100ba8e5f4446430b148f20caf68691980c07c9684eb127a866cd07
+- Coverage-Fingerprint: 33a72c91a9286f89f96338f9c7230ea6029003ea9e7c1828b695f60ac10b76ca
 - Coverage-Checked: 2026-12-01 by uri/its_direct/pt3-claude-opus-5.5-1m-us
 - Work-Kind: feature
 - Priority: low
@@ -19,10 +21,12 @@
 - Author: Claude Opus 5.5
 - Id: yln0d9
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
+- 2026-12-01 coverage pass (aw oc run): fingerprint 33a72c91a928, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-12-01 to-review (aw set): status set to to-review
 - 2026-12-01 coverage pass (aw oc run): fingerprint 59cef1c02100, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-12-01 draft (Claude Opus 5.5): created.
@@ -52,7 +56,7 @@ flowchart LR
     C2["hgfk8u (Order 2): PBS qstat adapter"]
     C3["vz6eqy (Order 3): LSF bjobs adapter"]
     C4["z4ubi0 (Order 4): SGE qacct adapter"]
-    C5["6010qd (Order 5): registration and CLI tests"]
+    C5["6010qd (Order 5): registration and command-line tests"]
     C6["qdem95 (Order 6): documentation"]
     O["yln0d9 (Order 0): retired when all six are executed"]
     C1 -->|"executed:nayeq7"| C2
@@ -109,7 +113,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 | 02 | `hgfk8u` | `20261130-sched-recon-02-hgfk8u-batched-pbs-qstat-reconciliation-adapter.ipd.md` | Adds `PbsReconciliationAdapter` (`pbs`, priority 11) in `src/pubrun/reconcile/pbs.py`, using batched `qstat -x -f -F json` calls and mapping `job_state` and `Exit_status`, plus `tests/test_reconcile_pbs.py`. | `executed:nayeq7` |
 | 03 | `vz6eqy` | `20261130-sched-recon-03-vz6eqy-batched-lsf-bjobs-reconciliation-adapter.ipd.md` | Adds `LsfReconciliationAdapter` (`lsf`, priority 12) in `src/pubrun/reconcile/lsf.py`, using batched `bjobs -a -json -o` calls and mapping `STAT`, `EXIT_CODE`, and `EXIT_REASON` keywords, plus `tests/test_reconcile_lsf.py`. | `executed:nayeq7` |
 | 04 | `z4ubi0` | `20261130-sched-recon-04-z4ubi0-sge-qacct-reconciliation-adapter.ipd.md` | Adds `SgeReconciliationAdapter` (`sge`, priority 13) in `src/pubrun/reconcile/sge.py`, using one `qacct -j` call per job number with a call cap and mapping `failed` and `exit_status`, plus `tests/test_reconcile_sge.py`. | `executed:nayeq7` |
-| 05 | `6010qd` | `20261130-sched-recon-05-6010qd-register-pbs-lsf-and-sge-adapters-and-add-cli-end-to-end-tes.ipd.md` | Registers the three adapters in `src/pubrun/reconcile/base.py::_ensure_builtin_adapters_registered`, re-exports them from `src/pubrun/reconcile/__init__.py`, updates the `--reconcile` help in `src/pubrun/__main__.py`, updates the default-order assertions, and adds command-line end-to-end tests with fake `qstat`, `bjobs`, and `qacct` executables in `tests/test_reconcile_cli.py`. Runs the full suite and three-platform `mypy`. | `executed:hgfk8u`, `executed:vz6eqy`, `executed:z4ubi0` |
+| 05 | `6010qd` | `20261130-sched-recon-05-6010qd-register-pbs-lsf-and-sge-adapters-and-add-cli-end-to-end-tes.ipd.md` | Registers the three adapters in `src/pubrun/reconcile/base.py::_ensure_builtin_adapters_registered`, re-exports them from `src/pubrun/reconcile/__init__.py`, updates the `--reconcile` help in `src/pubrun/__main__.py`, updates the default-order assertions, and adds command-line end-to-end tests with fake `qstat`, `bjobs`, and `qacct` executables in `tests/test_reconcile_cli.py`. Runs the full suite and Python 3.10 plus three-platform `mypy`. | `executed:hgfk8u`, `executed:vz6eqy`, `executed:z4ubi0` |
 | 06 | `qdem95` | `20261130-sched-recon-06-qdem95-document-pbs-lsf-and-sge-out-of-band-reconciliation.ipd.md` | Updates `docs/hpc.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/architecture.md`, `docs/manifest.md`, `README.md`, and `CHANGELOG.md` to describe the five built-in adapters, the cluster requirements, and the `medium` confidence cap. | `executed:6010qd` |
 
 ## Completion criteria (the whole Set is done only when)
@@ -124,20 +128,20 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Cross-IPD validation
 
-- Every adapter imports the helpers from `src/pubrun/reconcile/_scheduler_cli.py` instead of copying them, and each adapter plan's scope fence says to stop and report when a helper is missing rather than editing the module. Owners: `hgfk8u`, `vz6eqy`, and `z4ubi0`, each in its own scope fence and `V-02` (three-platform `mypy` against the real helper module).
-- All three adapters, the existing Slurm and local adapters, and the engine work together in one registry: `6010qd` runs every reconciliation test file, `tests/test_reconciliation_downstream_use_cases.py`, `tests/test_report_subpackage_integrity.py`, the full suite, and three-platform `mypy` (its required tests 2 to 4 and `V-04`). Owner: `6010qd`.
-- The documented adapter order, commands, and confidence match the code: `qdem95` compares each new documentation claim with the code on disk and pastes the registry order (its `V-01` and `V-02`). Owner: `qdem95`.
-- The CI matrix (3 operating systems by Python 3.8 to 3.14) is required by `AGENTS.md` for import and command-line entry-path changes. `6010qd` records in its `V-04` that the confirmation is outstanding until the maintainer pushes. Owner: `6010qd`.
+- Every adapter imports the helpers from `src/pubrun/reconcile/_scheduler_cli.py` instead of copying them, and each adapter plan's scope fence says to stop and report when a helper is missing rather than editing the module. Owners: `hgfk8u`, `vz6eqy`, and `z4ubi0`, each in its own scope fence and `V-02` (Python 3.10 plus three-platform `mypy` against the real helper module).
+- All three adapters, the existing Slurm and local adapters, and the engine work together in one registry: `6010qd` runs every reconciliation test file, `tests/test_reconciliation_downstream_use_cases.py`, `tests/test_report_subpackage_integrity.py`, the full suite, and Python 3.10 plus three-platform `mypy` (its required tests 2 to 4 and `V-04`). Owner: `6010qd`.
+- The documented adapter order, commands, help text, and confidence match the code: `qdem95` compares each new documentation claim with the code on disk, pastes the registry order and `pubrun status --help` parity, and checks the changed user-facing files for em and en dashes (its `V-01`, `V-02`, and `V-03`). Owner: `qdem95`.
+- The CI matrix (3 operating systems by Python 3.8 to 3.14) is required by `AGENTS.md#Matrix-validation discipline` for import and command-line entry-path changes. `6010qd` records in its `V-04` that the confirmation is outstanding until the maintainer pushes. Owner: `6010qd`.
 
 ## Deferred / out of scope (with reason)
 
-- Checking the adapters on live PBS, LSF, and SGE clusters, adding real captured output to the test fixtures, and deciding whether any branch may report `high` confidence. No such cluster exists in CI, and backlog item `fw6yj1` itself says the work needs a maintainer with access to a real cluster.
+- Checking the adapters on live PBS, LSF, and SGE clusters, adding real captured output to the test fixtures, and deciding whether any branch may report `high` confidence. No such cluster exists in CI, and backlog item `fw6yj1` (`.aw/records/backlog/graduated/20261129-a1128-usecase-01-fw6yj1-pbs-lsf-sge-reconcile-adapters.backlog.md`) itself says the work needs a maintainer with access to a real cluster. Tracked by backlog item `yxptdx` (`.aw/records/backlog/blocked/20261130-sched-recon-01-yxptdx-validate-pbs-lsf-and-sge-reconciliation-adapters-o.backlog.md`).
   - Carrier: yxptdx
 - An LSF `bhist` or `bacct` fallback for jobs older than the cluster's `CLEAN_PERIOD`. Their text output wraps lines and needs a live cluster to parse safely.
   - Carrier: yxptdx
 - TORQUE support. TORQUE has no `qstat -F json`, and parsing its text or Extensible Markup Language (XML) output is a separate feature that no user has asked for.
   - Carrier-Declined: no user request, and the PBS adapter fails safe (one warning, runs unresolved) on TORQUE.
-- Runs written before scheduler capture existed (manifests without a `scheduler` block). `src/pubrun/reconcile/engine.py::_extract_legacy_slurm_env` recovers only Slurm variables from such manifests, and PBS, LSF, and SGE capture was added recently (`1vjfcg`), so few such runs exist.
+- Runs written before scheduler capture existed (manifests without a `scheduler` block). `src/pubrun/reconcile/engine.py::_extract_legacy_slurm_env` recovers only Slurm variables from such manifests, and PBS, LSF, and SGE capture was added recently by executed plan `1vjfcg` (`.aw/records/plans/executed/20261128-a1128-usecase-02-1vjfcg-add-exec-preflight-sample-hash-and-pbs-lsf-sge-scheduler-cap.ipd.md`), so few such runs exist.
   - Carrier-Declined: very few PBS, LSF, or SGE runs predate scheduler capture, and those runs stay unresolved, which is safe.
 - Moving `src/pubrun/reconcile/slurm.py` onto the shared helpers. The Slurm adapter is executed, tested, and in use.
   - Carrier-Declined: a refactor would risk a regression in a stable adapter for no user-visible gain.
@@ -149,7 +153,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Required tests / validation
 
-This orchestrator runs no tests. Each child runs its own: `nayeq7`, `hgfk8u`, `vz6eqy`, and `z4ubi0` run their own test file and three-platform `mypy`; `6010qd` runs `tests/test_reconcile_cli.py`, every reconciliation test file, the full suite, and three-platform `mypy`, and records the outstanding CI matrix confirmation; `qdem95` runs `tests/test_reconcile_cli.py` and the documentation `grep` checks.
+This orchestrator runs no tests. Each child runs its own: `nayeq7` runs `tests/test_reconcile_scheduler_cli.py`, `tests/test_report_subpackage_integrity.py`, and Python 3.10 plus three-platform `mypy`; `hgfk8u`, `vz6eqy`, and `z4ubi0` run their own test file and Python 3.10 plus three-platform `mypy`; `6010qd` runs `tests/test_reconcile_cli.py`, every reconciliation test file (plus `tests/test_reconciliation_downstream_use_cases.py` and `tests/test_report_subpackage_integrity.py`), the full suite, and Python 3.10 plus three-platform `mypy`, and records the outstanding CI matrix confirmation; `qdem95` runs `tests/test_reconcile_cli.py`, the documentation `grep` checks, the registry-order and `pubrun status --help` parity checks, and the em/en-dash check (`NO_EM_EN_DASHES`).
 
 ## Open questions
 
@@ -158,7 +162,7 @@ This orchestrator runs no tests. Each child runs its own: `nayeq7`, `hgfk8u`, `v
 - Blocking: no
 - Status: deferred
 - Owner: maintainer
-- Resolution or deferral rationale: No. The children verify behavior only against synthesized fixture output built from research `f13s5j`, which was itself compiled from search summaries, not from a live scheduler. The Set ships with every verdict capped at `medium` confidence so that a format mistake cannot let `pubrun clean` delete a live run. Each child's own deferred open question (PBS `-29` against `256 + 15`, the LSF array record shape, and SGE `failed 37`) is carried to the same item. No child may report live-cluster behavior as verified.
+- Resolution or deferral rationale: No. The children verify behavior only against synthesized fixture output built from research `f13s5j`, which was itself compiled from search summaries, not from a live scheduler. The Set ships with every verdict capped at `medium` confidence so that a format mistake cannot let `pubrun clean` delete a live run. Each child's own deferred open question (PBS `-29` against `256 + 15`, the LSF array record shape and `EXIT_CODE` `128 + signal`, and SGE `failed 37`) is carried to the same item. No child may report live-cluster behavior as verified.
 - Carrier: yxptdx
 
 ## Validation and cross-check (verify before reporting the Set complete)
@@ -205,4 +209,4 @@ Execution contract (applies once a human approves this plan and each child):
 2. **Scope fence:** This orchestrator edits no files. Each child declares its own `- Scope-Paths:`; the list above is their union, for reference.
 3. **Honesty rule:** Each child MUST paste its actual runner output in its `V-*` items. The `V-*` items above MUST paste the actual directory listing and status lines. No one may report live-cluster behavior as verified.
 4. **Path-scoped commits:** Each child commits only its own files with `aw commit <child-id6> -- <paths>`, and nobody pushes or tags without an explicit human request.
-5. **Lifecycle transition:** This orchestrator is not agent-executed. Once all six children are `executed` on disk, the runner retires `yln0d9` to `executed`; outside a runner, a maintainer runs `aw ipd finalize yln0d9`.
+5. **Lifecycle transition:** This orchestrator is not agent-executed. Once all six children are `executed` on disk, the runner retires `yln0d9` to `executed`; outside a runner, a maintainer runs `aw ipd finalize yln0d9 --actor '<actor>' --message '<summary>' --apply`. Never hand-roll `git mv` to `executed/`.
