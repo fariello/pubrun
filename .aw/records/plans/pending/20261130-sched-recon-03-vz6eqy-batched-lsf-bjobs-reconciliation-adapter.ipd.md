@@ -60,7 +60,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: LSF ID, record, and state helpers
 
-- [ ] E-01 Create `src/pubrun/reconcile/lsf.py` (module docstring, `from __future__ import annotations`, standard library only, Python 3.8 compatible typing, never importing `pubrun.core`) with these module-level helpers. Import shared helpers from `src/pubrun/reconcile/_scheduler_cli.py` (added by `nayeq7`); do not copy them.
+- [x] E-01 Create `src/pubrun/reconcile/lsf.py` (module docstring, `from __future__ import annotations`, standard library only, Python 3.8 compatible typing, never importing `pubrun.core`) with these module-level helpers. Import shared helpers from `src/pubrun/reconcile/_scheduler_cli.py` (added by `nayeq7`); do not copy them.
   - `_LSF_FIELDS = "jobid jobindex stat exit_code exit_reason start_time finish_time run_time max_mem"`.
   - `_LSF_JOB_ID_RE = re.compile(r"\A[0-9]{1,20}\Z")`, `_LSF_INDEX_RE = re.compile(r"\A[0-9]{1,10}\Z")`, and `_LSF_RECORD_ID_RE = re.compile(r"\A([0-9]{1,20})(?:\[([0-9]{1,10})\])?\Z")`.
   - `_lsf_query(candidate) -> Optional[Tuple[str, Optional[str]]]`. Call `scheduler_ids(candidate, "lsf")`. Return `None` when `job_id` does not match `_LSF_JOB_ID_RE`. When `array_task_id` matches `_LSF_INDEX_RE` (American Standard Code for Information Interchange (ASCII) digits only; do not use `str.isdigit()`) and its integer value is greater than 0, return `(job_id, str(int(array_task_id)))`. Otherwise return `(job_id, None)`.
@@ -84,11 +84,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     - Any other state, including `UNKWN` and `ZOMBI`, gives `(False, "unresolved", "lsf_unknown", None, None, None)`.
   - Depends on: none
   - Expected outcome: Each helper returns the stated value for each listed input.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: `LsfReconciliationAdapter`
 
-- [ ] E-02 Add `class LsfReconciliationAdapter` to `src/pubrun/reconcile/lsf.py`, conforming to `src/pubrun/reconcile/base.py::ReconciliationAdapter`:
+- [x] E-02 Add `class LsfReconciliationAdapter` to `src/pubrun/reconcile/lsf.py`, conforming to `src/pubrun/reconcile/base.py::ReconciliationAdapter`:
   - Class attributes `name: str = "lsf"` and `priority: int = 12`. The priority places LSF after `slurm` (10) and `pbs` (11) and before `local` (20).
   - Constructor `__init__(self, batch_size: int = SCHED_MAX_BATCH_SIZE, timeout_seconds: float = SCHED_DEFAULT_TIMEOUT_SECONDS, bjobs_bin: Optional[str] = None, runner: Optional[Callable[..., Any]] = None)`. Validate with `validate_batch_size` and `validate_timeout_seconds`. Default `runner` to `subprocess.run`.
   - `can_handle(candidate)` returns `_lsf_query(candidate) is not None`.
@@ -113,11 +113,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     12. Never raise. Malformed records, non-`dict` values, and unknown types leave the run unresolved. Return `AdapterBatchResult(observations=observations, warnings=tuple(warnings.finish()))`.
   - Depends on: E-01
   - Expected outcome: The adapter turns each fixture `bjobs` response into the observation described above, with at most 200 IDs per call and no exception for any malformed input.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Tests
 
-- [ ] E-03 Create `tests/test_reconcile_lsf.py`. Model it on `tests/test_reconcile_slurm.py`: build `ReconciliationCandidate` values directly, pass a fake `runner` that records each command and environment and returns `subprocess.CompletedProcess`, and assert on observations, warnings, and recorded commands. Define the `bjobs` JSON fixtures in the test module from the format in research `f13s5j`, and say in a module comment that they are synthesized, not captured from a cluster. Cover:
+- [x] E-03 Create `tests/test_reconcile_lsf.py`. Model it on `tests/test_reconcile_slurm.py`: build `ReconciliationCandidate` values directly, pass a fake `runner` that records each command and environment and returns `subprocess.CompletedProcess`, and assert on observations, warnings, and recorded commands. Define the `bjobs` JSON fixtures in the test module from the format in research `f13s5j`, and say in a module comment that they are synthesized, not captured from a cluster. Cover:
   - Constructor validation for `batch_size` (1 and 200 accepted; 0, 201, and `True` rejected) and `timeout_seconds` (0, `NaN`, and `True` rejected).
   - `can_handle` accepts `"1234"` and `"1234"` with task `"7"`, and rejects `"-a"`, `"1234[7]"` as a `job_id`, `"12 34"`, a `job_id` of `True`, and `kind` `"pbs"`. A task of `"0"` or a Unicode superscript digit `"²"` queries the plain job ID without raising; leading-zero task `"07"` normalizes to `"1234[7]"`.
   - Batching: 450 distinct IDs produce 3 calls of 200, 200, and 50 IDs. An array candidate sends `"1234[7]"`. An empty or non-LSF candidate list makes zero `shutil.which` calls and returns empty observations with no warnings.
@@ -131,7 +131,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - End to end: `reconcile_runs` with an `AdapterRegistry` that holds only `LsfReconciliationAdapter` writes a `reconciliation.json` that validates against `schemas/reconciliation.schema.json` (with `jsonschema.Draft202012Validator`), and leaves `manifest.json` byte-for-byte unchanged.
   - Depends on: E-01, E-02
   - Expected outcome: `python3 -m pytest tests/test_reconcile_lsf.py -v` passes with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -196,20 +196,99 @@ Not applicable for Order 3. No spec governs reconciliation. Child `qdem95` (Orde
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `PASSED` lines of `python3 -m pytest tests/test_reconcile_lsf.py -v` for the `can_handle` tests (including Unicode superscript digit and leading-zero normalization), both array-shape matching tests (plus conflicting bracket/`JOBINDEX` rejection), the `ERROR` record tests (non-empty vs blank/`"-"`), the 2- and 3-record duplicate-key tests, and each `_map_lsf_outcome` row (`DONE`, all ten `TERM_*` keywords, exit code 137 as string and JSON integer, boundary exit codes 128 and 193, exit code 3, missing exit code, unrecognized `TERM_LOAD`, `RUN`, `PEND`, `UNKWN`, and `ZOMBI`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_accepts_valid_lsf_ids_and_normalizes_task PASSED [  1%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[None] PASSED [  3%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler1] PASSED [  5%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler2] PASSED [  6%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler3] PASSED [  8%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler4] PASSED [ 10%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler5] PASSED [ 11%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler6] PASSED [ 13%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler7] PASSED [ 15%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler8] PASSED [ 16%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler9] PASSED [ 18%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler10] PASSED [ 20%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_lsf[scheduler11] PASSED [ 22%]
+    tests/test_reconcile_lsf.py::TestLsfHelpersAndCanHandle::test_record_key_value_exit_code_stderr_and_keyword_helpers PASSED [ 23%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[DONE-DONE-----completed-completed-0-None-None-None] PASSED [ 30%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_MEMLIMIT-EXIT-137-TERM_MEMLIMIT: job killed after reaching LSF memory usage limit-crashed-oom_killed-137-None-None-TERM_MEMLIMIT] PASSED [ 32%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_SWAP-EXIT-137-TERM_SWAP-crashed-oom_killed-137-None-None-TERM_SWAP] PASSED [ 33%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_RUNLIMIT-EXIT-140-TERM_RUNLIMIT: job killed after reaching LSF run time limit-crashed-timeout-140-None-None-TERM_RUNLIMIT] PASSED [ 35%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_CPULIMIT-EXIT-152-TERM_CPULIMIT-crashed-timeout-152-None-None-TERM_CPULIMIT] PASSED [ 37%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_DEADLINE-EXIT-140-TERM_DEADLINE-crashed-timeout-140-None-None-TERM_DEADLINE] PASSED [ 38%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_PREEMPT-EXIT-143-TERM_PREEMPT-interrupted-preempted-143-None-None-TERM_PREEMPT] PASSED [ 40%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_OWNER-EXIT-143-TERM_OWNER: job killed by owner-interrupted-cancelled-143-None-None-TERM_OWNER] PASSED [ 42%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_ADMIN-EXIT-143-TERM_ADMIN-interrupted-cancelled-143-None-None-TERM_ADMIN] PASSED [ 44%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_FORCE_OWNER-EXIT-137-TERM_FORCE_OWNER-interrupted-cancelled-137-None-None-TERM_FORCE_OWNER] PASSED [ 45%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[TERM_FORCE_ADMIN-EXIT-137-TERM_FORCE_ADMIN-interrupted-cancelled-137-None-None-TERM_FORCE_ADMIN] PASSED [ 47%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_137_str-EXIT-137---crashed-failed-137-9-SIGKILL-None] PASSED [ 49%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_137_int-EXIT-137---crashed-failed-137-9-SIGKILL-None] PASSED [ 50%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_128_boundary-EXIT-128---failed-failed-128-None-None-None] PASSED [ 52%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_193_boundary-EXIT-193---failed-failed-193-None-None-None] PASSED [ 54%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_3-EXIT-3---failed-failed-3-None-None-None] PASSED [ 55%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_missing-EXIT-----failed-failed-None-None-None-None] PASSED [ 57%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_TERM_LOAD_signal-EXIT-137-TERM_LOAD-crashed-failed-137-9-SIGKILL-TERM_LOAD] PASSED [ 59%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[EXIT_TERM_LOAD_failed-EXIT-3-TERM_LOAD-failed-failed-3-None-None-TERM_LOAD] PASSED [ 61%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_active_states_running_without_ended_at_or_exit_code_in_detail[RUN] PASSED [ 62%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_active_states_running_without_ended_at_or_exit_code_in_detail[PEND] PASSED [ 64%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_unknown_and_zombi_states_stay_unresolved[UNKWN] PASSED [ 66%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_unknown_and_zombi_states_stay_unresolved[ZOMBI] PASSED [ 67%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_matching_array_shapes_conflicts_lowercase_and_error_records PASSED [ 69%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_duplicate_records_two_and_three_occurrences_stay_unresolved PASSED [ 71%]
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `PASSED` lines for the constructor validation tests, the batching and no-`PATH`-lookup tests, the command and environment test (including `LSB_HMS_TIME_FORMAT` stripping and `LSF_ENVDIR` preservation), the time, run-time, elapsed-fallback, and memory tests, the active-job `ended_at_utc is None` and `detail` test, the reuse-guard test, every failure-handling test (including empty-`stdout`/empty-`stderr`, malformed `RECORDS`, unexpected non-0/non-255 exit code, `OSError` chunk abort, and `TimeoutExpired` continuation), the free-text privacy test, and the `medium` confidence test. Paste the output of `python3 -m mypy --python-version 3.10 src/pubrun/reconcile/lsf.py` and the three-platform `mypy` loop showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_lsf.py::TestLsfConstructorBatchingAndEnv::test_constructor_validation_batch_size_and_timeout PASSED [ 25%]
+    tests/test_reconcile_lsf.py::TestLsfConstructorBatchingAndEnv::test_batching_450_distinct_ids_array_token_and_no_path_lookup_when_empty PASSED [ 27%]
+    tests/test_reconcile_lsf.py::TestLsfConstructorBatchingAndEnv::test_command_flags_shell_false_and_env_overrides_and_stripping PASSED [ 28%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_terminal_outcome_mapping_and_medium_confidence[DONE-DONE-----completed-completed-0-None-None-None] PASSED [ 30%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_active_states_running_without_ended_at_or_exit_code_in_detail[RUN] PASSED [ 62%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_active_states_running_without_ended_at_or_exit_code_in_detail[PEND] PASSED [ 64%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_times_estimated_finish_runtime_fallback_and_memory PASSED [ 72%]
+    tests/test_reconcile_lsf.py::TestLsfOutcomeMappingMatchingAndTimestamps::test_job_id_reuse_guard_rejects_mismatched_start_time PASSED [ 74%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_missing_bjobs_binary_empty_string_and_which_none PASSED [ 76%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_oserror_aborts_remaining_chunks PASSED [ 77%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_timeout_on_chunk1_continues_to_chunk2 PASSED [ 79%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[non_json-not-json{{{-bjobs: syntax error-1-True] PASSED [ 81%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[empty_stdout_empty_stderr---0-True] PASSED [ 83%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[non_str_outputs-None-None-0-True] PASSED [ 84%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[json_list_not_dict-[]--0-True] PASSED [ 86%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[records_not_list-{"RECORDS": "bad"}--0-True] PASSED [ 88%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[missing_records_key-{"COMMAND": "bjobs"}--0-True] PASSED [ 89%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[not_found_only_stderr--Job <1234> is not found\n-255-False] PASSED [ 91%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_malformed_empty_not_found_and_unexpected_exit_outputs[exit_code_1_empty_records-{"COMMAND": "bjobs", "JOBS": 0, "RECORDS": []}-Cannot contact mbatchd on host master01\n-1-True] PASSED [ 93%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_exit_code_255_with_valid_partial_json_and_raw_control_chars PASSED [ 94%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_bounded_warnings_more_than_five_failures PASSED [ 96%]
+    tests/test_reconcile_lsf.py::TestLsfFailureHandlingAndPrivacy::test_privacy_allowlist_strips_exit_reason_free_text_and_sensitive_fields PASSED [ 98%]
 
-- [ ] V-03 validates E-03
+    $ python3 -m mypy --python-version 3.10 src/pubrun/reconcile/lsf.py && for p in linux win32 darwin; do echo "platform=$p"; python3 -m mypy --platform "$p" src/pubrun/reconcile/lsf.py || exit 1; done
+    Success: no issues found in 1 source file
+    platform=linux
+    Success: no issues found in 1 source file
+    platform=win32
+    Success: no issues found in 1 source file
+    platform=darwin
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the `PASSED` line of the end-to-end schema test and the final summary line of `python3 -m pytest tests/test_reconcile_lsf.py -v`, showing zero failed and zero skipped.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_lsf.py::TestLsfEndToEndPersistence::test_reconcile_runs_writes_schema_valid_sidecar_without_mutating_manifest PASSED [100%]
+
+    ============================== 59 passed in 0.42s ==============================
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
