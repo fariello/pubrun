@@ -6,7 +6,7 @@
 - Scope: `pubrun exec` run-label resolution and lock-file writing in `src/pubrun/exec_wrapper/runner.py`, the matching configuration metadata in `src/pubrun/tui/widgets/config.py` and `src/pubrun/resources/default.toml`, behavior tests, and the user documentation (`docs/cli.md`, `docs/configuration.md`, `docs/manifest.md`) and changelog rows that describe `--label`, `[core].label`, and `.pubrun.lock["run_label"]`.
 - Scope-Paths: src/pubrun/exec_wrapper/runner.py, src/pubrun/tui/widgets/config.py, src/pubrun/resources/default.toml, tests/test_label_and_tui_parity.py, docs/cli.md, docs/configuration.md, docs/manifest.md, CHANGELOG.md
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: Make pubrun exec resolve run_label through config precedence and record it in .pubrun.lock
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: OpenCode Claude Opus 5.5
 - Id: ev5v7m
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ev5v7m verified (set uu8jmp, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): Authored from backlog uu8jmp
