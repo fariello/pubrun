@@ -2,11 +2,13 @@
 
 - Date: 2026-11-30
 - Kind: child
-- Concern: `CHANGELOG.md` writes every release heading as a Keep a Changelog link (`## [1.4.0] - 2026-11-26`) but defines no link targets, so 16 headings render as literal bracketed text. The `[Unreleased]` section does not say that its wheel-packaged `pubrun bench` entry lifts the 1.4.0 "Requires a source checkout" limitation, omits four CI changes made since `v1.4.0`, and the file uses section names Keep a Changelog does not define without saying so.
+- Concern: `CHANGELOG.md` writes every release heading as a Keep a Changelog link (`## [1.4.0] - 2026-11-26`) but defines no link targets, so 16 headings render as literal bracketed text. The `[Unreleased]` section does not say that its wheel-packaged `pubrun bench` entry lifts the 1.4.0 "Requires a source checkout" limitation, omits CI changes made since `v1.4.0`, and the file uses section names Keep a Changelog does not define without saying so.
 - Scope: `CHANGELOG.md`.
 - Scope-Paths: CHANGELOG.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: simple
 - Work-Kind: chore
 - Priority: low
 - Set: a1130-docs
@@ -15,10 +17,11 @@
 - Author: OpenCode Claude Opus 5.5
 - Id: n853vh
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
 - 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 4 documentation fixes for 4 verified findings in `CHANGELOG.md`.
 - 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
@@ -36,33 +39,34 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 Invariant for every E-item in this plan: do not add, remove, or change any Markdown heading line (`#` to `######`) in `CHANGELOG.md`, and do not edit any released section (`## [1.4.0]` and older): a released entry records what that release said. Add no em dash (U+2014) or en dash (U+2013) to any added or edited line; `AGENTS.md` forbids them in user-facing prose.
 
 - [ ] E-01 Add link reference definitions to `CHANGELOG.md`:
-  - Insert one definition per linkable heading directly above the closing `---` line that precedes the navigation footer. Use the repository URL the file's footer already uses (`https://github.com/fariello/pubrun`):
+  - Insert one definition per linkable heading directly above the closing `---` line that precedes the navigation footer. Use the repository Uniform Resource Locator (URL) the file's footer already uses (`https://github.com/fariello/pubrun`):
     - `[Unreleased]: https://github.com/fariello/pubrun/compare/v1.4.0...HEAD`
     - for each tagged release from `1.4.0` down to `0.3.0`: `[<ver>]: https://github.com/fariello/pubrun/compare/v<previous>...v<ver>`, where `<previous>` is the next older tagged release in `git tag --sort=-v:refname`;
     - `[0.2.0]: https://github.com/fariello/pubrun/releases/tag/v0.2.0`.
   - Add no definition for `[0.1.1]` or `[0.1.0]`: neither has a git tag (`git tag` lists `v0.2.0` through `v1.4.0` only).
   - Depends on: none
-  - Expected outcome: 14 definitions, one per tagged heading plus `[Unreleased]`, each naming an existing tag.
+  - Expected outcome: 14 link reference definitions (one per tagged heading plus `[Unreleased]`), each naming an existing git tag.
   - Execution state: pending
 
-- [ ] E-02 Note the lifted 1.4.0 limitation in `## [Unreleased]` `### Added`:
-  - At the end of the **Wheel-packaged `pubrun bench` runtime (`src/pubrun/_bench/`).** bullet, add: "This lifts the 1.4.0 requirement that `pubrun bench` run from a source checkout." The 1.4.0 entry (`**\`pubrun bench\` command and one-command GitHub contribution**`) says "Requires a source checkout (benchmark tooling is not shipped in the wheel)", and `src/pubrun/_bench/` is absent from tag `v1.4.0` (`git ls-tree --name-only v1.4.0 src/pubrun/` lists no `_bench`).
+- [ ] E-02 Note the lifted 1.4.0 limitation in `CHANGELOG.md#[Unreleased]` (`### Added`):
+  - At the end of the **Wheel-packaged `pubrun bench` runtime (`src/pubrun/_bench/`).** bullet, add: `"This lifts the 1.4.0 requirement that \`pubrun bench\` run from a source checkout."` The 1.4.0 entry (`**\`pubrun bench\` command and one-command GitHub contribution**`) says `"Requires a source checkout (benchmark tooling is not shipped in the wheel)"`, and `src/pubrun/_bench/` is absent from tag `v1.4.0` (`git ls-tree --name-only v1.4.0 src/pubrun/` lists no `_bench`).
   - Depends on: E-01
   - Expected outcome: A reader of both sections knows the newer entry supersedes the older limitation.
   - Execution state: pending
 
-- [ ] E-03 Add the missing CI changes to `## [Unreleased]` `### Changed`:
-  - Append to the **Packaging and test-suite hygiene.** bullet, or add one bullet after it, covering the four `.github/workflows/ci.yml` changes made after tag `v1.4.0` that the section does not mention. Confirm each against `git diff v1.4.0 -- .github/workflows/ci.yml` before writing it:
+- [ ] E-03 Add the missing Continuous Integration (CI) changes to `CHANGELOG.md#[Unreleased]` (`### Changed`):
+  - Append to the **Packaging and test-suite hygiene.** bullet, or add one bullet after it, covering the `.github/workflows/ci.yml` and `pyproject.toml` CI gate changes made after tag `v1.4.0` that the section does not mention. Confirm each against `git diff v1.4.0 -- .github/workflows/ci.yml pyproject.toml` before writing it:
     - the coverage floor rose from 78% to 82% (`--cov-fail-under=82`; commit `d35a364`);
-    - the `extra-suites` job runs `python examples/verify_all.py`, `tests/test_compatibility.py`, and a headless `benchmarks/plot.py` smoke test;
-    - the `no-tui` job runs on Python 3.10 and 3.12 and checks the conditional `tomli` dependency on 3.10;
-    - the `typecheck` job adds `mypy --python-version 3.10`, type-checks `hatch_build.py` (`pyproject.toml` `[tool.mypy]` `files`), and checks the import-mode submodules downstream with `--strict --no-implicit-reexport`.
+    - the `extra-suites` job installs `.[dev,bench]` and runs `python examples/verify_all.py`, `tests/test_compatibility.py`, and a headless `benchmarks/plot.py` smoke test;
+    - the `no-tui` job runs on a Python 3.10 and 3.12 matrix and verifies the conditional `tomli` dependency on Python 3.10;
+    - the `packaging` job expands to `[ubuntu-latest, windows-latest]` and verifies wheel-packaged `pubrun bench` outside a source checkout (`TestWheelNonCheckoutBench` and packaged `pubrun/_bench/` contents);
+    - the `typecheck` job adds `mypy --python-version 3.10`, type-checks `hatch_build.py` (`pyproject.toml` `[tool.mypy]` `files`), and checks the six Python Enhancement Proposal 561 (PEP 561) import-mode submodules downstream with `--strict --no-implicit-reexport`.
   - Depends on: E-02
-  - Expected outcome: Every CI gate added since `v1.4.0` appears in `[Unreleased]`.
+  - Expected outcome: Every CI gate added since `v1.4.0` appears in `CHANGELOG.md#[Unreleased]`.
   - Execution state: pending
 
 - [ ] E-04 State the extra section names in the `CHANGELOG.md` preamble:
-  - After "The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).", add one sentence: besides the Keep a Changelog types (Added, Changed, Deprecated, Removed, Fixed, Security), some releases use Documentation, Improved, Tests, Design Decisions, and Notes sections. Do not rename any existing section heading.
+  - After `"The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)."`, add one sentence: besides the Keep a Changelog types (Added, Changed, Deprecated, Removed, Fixed, Security), some releases use Documentation, Improved, Tests, Design Decisions, and Notes sections. Do not rename any existing section heading.
   - Depends on: E-03
   - Expected outcome: The preamble accounts for every `###` section name the file uses.
   - Execution state: pending
@@ -72,24 +76,24 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 - `AGENTS.md` forbids em and en dashes (U+2014, U+2013) in user-facing prose, which includes `CHANGELOG.md`.
 - `AGENTS.md` reserves tagging and releasing to release-review Section 9; this plan creates no tag and only references existing ones.
 - The `release-notes` workflow owns version bumps; this plan adds no version heading.
-- No test or script under `tests/`, `scripts/`, or `.github/scripts/` reads `CHANGELOG.md`.
-- Cite code by SYMBOL (`module.function`) or by a quoted content string, with a line number only appended to one of those and never alone: an offset expires before this plan executes (advisory `IPD-C801`).
+- No test or script under `tests/`, `scripts/`, or `.github/scripts/` reads `CHANGELOG.md` (verified statically with `grep`).
+- Cite code and documentation using canonical forms: `path::Symbol`, `path#Heading text`, or `` `path` "quoted text" `` (spec Section 11.1; a line number may follow as a hint, never alone).
 
 ## Findings
 
 | ID | Severity | Remediation Risk | Persona | Evidence | Finding |
 |---|---|---|---|---|---|
-| CHG-01 | Low | Low | User | `[Unreleased]` wheel-packaged bench bullet vs 1.4.0 "Requires a source checkout" | The newer entry does not say it lifts the older limitation. |
-| CHG-02 | Low | Low | User | 16 `## [x]` headings vs zero `[x]: url` definitions | Headings render as literal brackets; tags `v0.2.0` to `v1.4.0` exist to link. |
-| CHG-03 | Low | Low | Maintainer | `###` names vs Keep a Changelog 1.1.0 | Five non-standard section names are used without a note. |
-| CHG-04 | Low | Low | Maintainer | `git diff v1.4.0 -- .github/workflows/ci.yml` vs `[Unreleased]` | The 82% coverage floor, new `extra-suites` checks, `no-tui` matrix, and `typecheck` additions are missing. |
+| CHG-01 | Low | Low | User | `CHANGELOG.md` `"Wheel-packaged \`pubrun bench\`"` vs `CHANGELOG.md` `"Requires a source checkout"` | The newer `[Unreleased]` entry does not say it lifts the older 1.4.0 limitation. |
+| CHG-02 | Low | Low | User | `CHANGELOG.md` (16 `## [...]` headings vs zero `[x]: url` definitions) | Headings render as literal brackets; tags `v0.2.0` to `v1.4.0` exist to link. |
+| CHG-03 | Low | Low | Maintainer | `CHANGELOG.md` `###` headings vs Keep a Changelog 1.1.0 | Five non-standard section names (`Documentation`, `Improved`, `Tests`, `Design Decisions`, `Notes`) are used without a preamble note. |
+| CHG-04 | Low | Low | Maintainer | `git diff v1.4.0 -- .github/workflows/ci.yml pyproject.toml` vs `CHANGELOG.md#[Unreleased]` | The 82% coverage floor, new `extra-suites` checks, `no-tui` matrix, `packaging` Windows/wheel-bench checks, and `typecheck` additions are missing. |
 
 ## Proposed changes (ordered, validatable)
 
 1. Add 14 link reference definitions (E-01; Remediation Risk: Low).
 2. Note the lifted source-checkout limitation (E-02; Remediation Risk: Low).
-3. Add the missing CI changes (E-03; Remediation Risk: Low).
-4. Note the extra section names (E-04; Remediation Risk: Low).
+3. Add the missing CI gate changes (E-03; Remediation Risk: Low).
+4. Note the five extra section names in the preamble (E-04; Remediation Risk: Low).
 
 ## Deferred / out of scope (with reason)
 
@@ -99,9 +103,9 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 ## Scope check
 
 - Over-scope: none. Only `CHANGELOG.md` changes, and only its preamble, `[Unreleased]`, and the area above the closing `---`.
-- Under-scope: none.
+- Under-scope: none after review. Review added the `packaging` job Windows/wheel-bench CI gate to `E-03` and expanded `V-03` verification to cover all five CI additions.
 - No other plan in Set `a1130-docs` declares `CHANGELOG.md`.
-- Diagram (technical-writing requirement 12): not added. The edits are lines of text with no flow to depict.
+- Diagram (technical-writing requirement 12): not added. The edits are lines of text in one changelog file with no entity relationships, branches, loops, or lifecycle to depict.
 
 ## Required tests / validation
 
@@ -111,19 +115,19 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   ```sh
   python3 - <<'PY'
   import re, subprocess
-  t = open("CHANGELOG.md").read()
+  t = open("CHANGELOG.md", encoding="utf-8").read()
   heads = re.findall(r'^## \[([^\]]+)\]', t, re.M)
   defs = dict(re.findall(r'^\[([^\]]+)\]: (\S+)$', t, re.M))
-  tags = set(subprocess.run(["git", "tag"], capture_output=True, text=True).stdout.split())
+  tags = set(subprocess.run(["git", "tag"], capture_output=True, text=True, check=True).stdout.split())
   missing = [h for h in heads if h not in defs and (h == "Unreleased" or "v" + h in tags)]
   bad = [h for h, u in defs.items() if not all(x in tags for x in re.findall(r'(v\d+\.\d+\.\d+)', u))]
   print(f"missing={missing} bad={bad}")
   PY
   ```
 
-- Released-section check. The command compares everything from `## [1.4.0]` to the end of the file against `HEAD`, ignoring the added `[x]: url` definitions and blank lines. It must print nothing and report `exit=0`:
+- Released-section check (run in `bash`). The command compares everything from `## [1.4.0]` to the end of the file against `HEAD`, ignoring the added `[x]: url` definitions and blank lines. It must print nothing and report `exit=0`:
 
-  ```sh
+  ```bash
   diff -B <(git show HEAD:CHANGELOG.md | sed -n '/^## \[1.4.0\]/,$p') <(sed -n '/^## \[1.4.0\]/,$p' CHANGELOG.md | grep -vE '^\[[^]]+\]: https://'); echo "exit=$?"
   ```
 
@@ -139,7 +143,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   git diff -U0 -- CHANGELOG.md | grep -E '^[-+]#{1,6} '; echo "exit=$?"
   ```
 
-- `python3 scripts/sanitize_paths.py --check --all` exits 0.
+- Path-leak check: `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` reports `exit=0` (and `python3 scripts/sanitize_paths.py --check CHANGELOG.md; echo "exit=$?"` reports `exit=0`).
 
 ## Spec / documentation sync
 
@@ -151,10 +155,10 @@ None.
 
 ## Validation and cross-check (verify before reporting done)
 
-Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
+Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Pasted `git diff -- CHANGELOG.md` hunk showing the 14 definitions, and pasted link-definition check output `missing=[] bad=[]`.
+  - Required evidence: Pasted `git diff -- CHANGELOG.md` hunk showing the 14 link reference definitions (`[Unreleased]` and `[1.4.0]` down to `[0.2.0]`, none for `0.1.1`/`0.1.0`), and pasted link-definition check output `missing=[] bad=[]`.
   - Observed evidence:
   - Result: pending
 
@@ -164,12 +168,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-03 validates E-03
-  - Required evidence: Pasted `git diff -- CHANGELOG.md` hunk naming `82%`, `examples/verify_all.py`, the `no-tui` Python 3.10 run, and the `typecheck` additions, and pasted `git diff v1.4.0 -- .github/workflows/ci.yml | grep -E '^\+.*(cov-fail-under|verify_all|python-version 3.10|tomli|no-implicit-reexport)'` output supporting each.
+  - Required evidence: Pasted `git diff -- CHANGELOG.md` hunk naming `82%`, `examples/verify_all.py`, `test_compatibility.py`, headless `benchmarks/plot.py`, the `no-tui` Python 3.10/3.12 matrix with `tomli`, the `packaging` Windows and wheel `pubrun bench` checks, and the `typecheck` additions (`--python-version 3.10`, `hatch_build.py`, `--strict --no-implicit-reexport`). Pasted output of `git diff v1.4.0 -- .github/workflows/ci.yml | grep -E '^\+.*(cov-fail-under|verify_all|test_compatibility|plot\.py|python-version 3\.10|tomli|windows-latest|TestWheelNonCheckoutBench|no-implicit-reexport)'` and `git diff v1.4.0 -- pyproject.toml | grep hatch_build` supporting each.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Pasted `git diff -- CHANGELOG.md` hunk for the preamble sentence. Pasted released-section check `exit=0`, dash check `exit=1`, heading check `exit=1`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
+  - Required evidence: Pasted `git diff -- CHANGELOG.md` hunk for the preamble sentence naming `Documentation`, `Improved`, `Tests`, `Design Decisions`, and `Notes`. Pasted released-section check `exit=0`, dash check `exit=1`, heading check `exit=1`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
   - Result: pending
 
