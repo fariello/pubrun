@@ -314,7 +314,7 @@ Git repository state.
 | `repo_root` | string \| null | Absolute path to the git repository root directory, or `null` when unavailable. |
 | `commit` | string \| null | Full 40-character SHA-1 commit hash, or `null` when unavailable. |
 | `branch` | string \| null | Active branch name (for example `"main"`), or `null` when unavailable or detached. |
-| `dirty` | bool \| null | Whether there are uncommitted changes, or `null` when unavailable or skipped. |
+| `dirty` | bool \| null | Whether there are uncommitted changes (excluding pubrun's own output directory), or `null` when unavailable or skipped. |
 | `remote_url` | object | A `redacted_value` object containing the remote URL. |
 | `capture_state` | object | See [Capture State](#capture-state). Records `"timeout"` when `[capture.git].timeout` or `[capture.git].total_timeout` expires before `repo_root` is determined, or `"partial"` when a subsequent query (`HEAD`, branch, `status --porcelain`, or `remote get-url origin`) times out or is skipped after budget exhaustion. |
 

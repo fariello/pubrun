@@ -1325,3 +1325,48 @@ class TestRegressionRenderingAndJsonSafety:
         print_diff(rep_unavail, no_color=True, table=False)
         out2 = capsys.readouterr().out
         assert "Unavailable: Commits not found in local git repository" in out2
+
+
+class TestPathSplitDuplicateSegmentsBug30:
+    """Regression tests for BUG-30: multiset PATH diff avoids false [ORDER CHANGED]."""
+
+    def test_duplicate_path_segment_removed_and_added_without_order_changed(self, capsys):
+        sep = os.pathsep
+        m_dup = {
+            "environment": {
+                "variables": [
+                    {
+                        "name": "PATH",
+                        "value": {"representation": "plain", "value": f"a{sep}b{sep}a"},
+                    }
+                ]
+            }
+        }
+        m_plain = {
+            "environment": {
+                "variables": [
+                    {
+                        "name": "PATH",
+                        "value": {"representation": "plain", "value": f"a{sep}b"},
+                    }
+                ]
+            }
+        }
+
+        report_removed = compare_manifests(m_dup, m_plain)
+        entry_removed = report_removed["modified"]["environment.PATH"]
+        assert entry_removed["type"] == "path_split"
+        assert entry_removed["removed"] == ["a"]
+        assert entry_removed["added"] == []
+        assert entry_removed["order_changed"] is False
+
+        print_diff(report_removed, no_color=True)
+        out = capsys.readouterr().out
+        assert "[ORDER CHANGED]" not in out
+
+        report_added = compare_manifests(m_plain, m_dup)
+        entry_added = report_added["modified"]["environment.PATH"]
+        assert entry_added["type"] == "path_split"
+        assert entry_added["added"] == ["a"]
+        assert entry_added["removed"] == []
+        assert entry_added["order_changed"] is False

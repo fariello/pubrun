@@ -17,7 +17,7 @@ from pubrun import _bootstrap
 from pubrun._bootstrap import PubrunImportModeConflictError, PubrunImportModeConflictWarning
 from pubrun._config_boot import resolve_import_mode
 from pubrun.capture.environment import get_environment
-from pubrun.capture.git import get_git
+from pubrun.capture.git import dirty_status_args, get_git
 from pubrun.capture.host import get_host
 from pubrun.capture.invocation import get_invocation
 from pubrun.capture.packages import get_packages, merge_package_snapshots
@@ -703,3 +703,97 @@ class TestPackagesUnknownModeNormalization:
         assert any("bogus" in w for w in manifest_warnings)
         assert not any("''bogus''" in w or "\"'bogus'\"" in w for w in manifest_warnings)
         jsonschema.validate(manifest["packages"], pkg_schema)
+
+
+class TestGitDirtyExcludesOutputDirBug28:
+    """Regression tests for BUG-28: pubrun's output directory does not mark git dirty."""
+
+    def test_get_git_excludes_configured_and_default_output_dir(
+        self, isolated_home, tmp_path, monkeypatch
+    ):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+        }
+        clean_env.update(
+            {
+                "GIT_AUTHOR_NAME": "Test User",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test User",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "LC_ALL": "C",
+            }
+        )
+
+        def _git(*args: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(repo), *args],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=clean_env,
+            )
+
+        _git("init")
+        (repo / "train.py").write_text("print('ok')\n", encoding="utf-8")
+        _git("add", "train.py")
+        _git("commit", "-m", "initial")
+
+        # Create untracked pubrun output directory with a run manifest.
+        _write(repo / "runs" / "r1" / "manifest.json", "{}\n")
+
+        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
+            monkeypatch.delenv(k, raising=False)
+        monkeypatch.chdir(repo)
+        monkeypatch.setattr("pathlib.Path.cwd", lambda: repo)
+
+        explicit_res = get_git({"core": {"output_dir": str(repo / "runs")}})
+        assert explicit_res["capture_state"]["status"] == "complete"
+        assert explicit_res["dirty"] is False
+
+        default_res = get_git({})
+        assert default_res["capture_state"]["status"] == "complete"
+        assert default_res["dirty"] is False
+
+        # Adding an unrelated untracked file marks the repo dirty in both modes.
+        (repo / "notes.txt").write_text("todo\n", encoding="utf-8")
+        assert get_git({"core": {"output_dir": str(repo / "runs")}})["dirty"] is True
+        assert get_git({})["dirty"] is True
+
+    def test_dirty_status_args_dedupes_and_handles_dotdot_names(self, tmp_path):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        runs = repo / "runs"
+        dotdot_runs = repo / "..runs"
+        outside = tmp_path / "outside"
+
+        args = dirty_status_args(
+            repo,
+            [
+                runs,
+                str(runs),
+                repo,
+                repo.parent,
+                outside,
+                dotdot_runs,
+                str(dotdot_runs),
+            ],
+        )
+        assert args == [
+            "status",
+            "--porcelain",
+            "--",
+            ":(top)",
+            ":(top,exclude,literal)runs",
+            ":(top,exclude,literal)..runs",
+        ]
+
+        # When every candidate is outside or equals the repo root, return bare args.
+        assert dirty_status_args(repo, [repo, repo.parent, outside]) == [
+            "status",
+            "--porcelain",
+        ]

@@ -3981,6 +3981,7 @@ def _preflight_exec_container_image(
 def _preflight_source(
     manifest_dict: Dict[str, Any],
     *,
+    manifest_path: Optional[Union[str, os.PathLike]] = None,
     cwd: Optional[Union[str, os.PathLike]],
     check_hashes: bool,
     max_hash_bytes: int,
@@ -4188,9 +4189,60 @@ def _preflight_source(
                     )
                 )
             else:
-                st_status, st_out = _run_readonly_git(
-                    probed_dir, ["status", "--porcelain"]
-                )
+                redacted_markers = frozenset(("<redacted>", "[REDACTED]"))
+                exclude_candidates: List[Path] = []
+
+                def _add_exclude_candidate(raw_val: Any) -> None:
+                    if not isinstance(raw_val, str):
+                        return
+                    stripped = raw_val.strip()
+                    if not stripped or stripped in redacted_markers:
+                        return
+                    expanded = os.path.expanduser(os.path.expandvars(stripped))
+                    cand = Path(expanded)
+                    if not cand.is_absolute():
+                        cand = probed_dir / cand
+                    exclude_candidates.append(cand)
+
+                fs_sec = _dict_field(manifest_dict, "filesystem")
+                fs_out_dir = _dict_field(fs_sec, "output_dir")
+                _add_exclude_candidate(fs_out_dir.get("path"))
+
+                cap_sec = _dict_field(manifest_dict, "capture")
+                _add_exclude_candidate(cap_sec.get("output_base_dir"))
+
+                if isinstance(manifest_path, str):
+                    stripped_mp = manifest_path.strip()
+                    if stripped_mp and stripped_mp not in redacted_markers:
+                        mp = Path(os.path.expanduser(os.path.expandvars(stripped_mp)))
+                        if mp.is_absolute():
+                            exclude_candidates.append(mp.parent.parent)
+                        else:
+                            parent2 = mp.parent.parent
+                            if parent2 != Path("."):
+                                exclude_candidates.append(probed_dir / parent2)
+                elif isinstance(manifest_path, os.PathLike):
+                    mp = Path(manifest_path)
+                    if mp.is_absolute():
+                        exclude_candidates.append(mp.parent.parent)
+                    else:
+                        parent2 = mp.parent.parent
+                        if parent2 != Path("."):
+                            exclude_candidates.append(probed_dir / parent2)
+
+                status_args = ["status", "--porcelain"]
+                if exclude_candidates:
+                    root_status, root_out = _run_readonly_git(
+                        probed_dir, ["rev-parse", "--show-toplevel"]
+                    )
+                    if root_status == "ok" and root_out and root_out.strip():
+                        from pubrun.capture.git import dirty_status_args
+
+                        status_args = dirty_status_args(
+                            root_out.strip(), exclude_candidates
+                        )
+
+                st_status, st_out = _run_readonly_git(probed_dir, status_args)
                 if st_status == "timeout":
                     msg = f"Read-only `git status` timed out after {timeout_val:g}s while checking repository '{probed_dir}'."
                     details = {
@@ -4856,8 +4908,9 @@ def _preflight_inputs(
 
     base_dir = Path(cwd) if cwd is not None else Path.cwd()
 
-    # Collect and deduplicate by normalized path, preferring richer observed
-    # data_files records with digests over argv-inferred invocation.inputs records.
+    # Collect and deduplicate by normalized path, preferring a record with a
+    # content digest over one without, then a data_files record over an
+    # argv-inferred invocation.inputs record.
     deduped: Dict[str, Tuple[Tuple[int, int], Dict[str, Any], Path, str, str]] = {}
     order_keys: List[str] = []
 
@@ -4885,7 +4938,7 @@ def _preflight_inputs(
             digest_rank = (
                 2 if (digest_val and not is_asserted) else (1 if digest_val else 0)
             )
-            rank = (src_rank, digest_rank)
+            rank = (digest_rank, src_rank)
 
             try:
                 norm_key = (
@@ -5506,7 +5559,6 @@ def compare_with_current_environment(
     installs packages, fetches remote data, or mutates disk state, environment
     variables, or random seeds.
     """
-    _ = manifest_path
     manifest_dict = manifest if isinstance(manifest, dict) else {}
     try:
         effective_max_hash = int(max_hash_bytes)
@@ -5525,6 +5577,7 @@ def compare_with_current_environment(
             "source",
             lambda: _preflight_source(
                 manifest_dict,
+                manifest_path=manifest_path,
                 cwd=cwd,
                 check_hashes=bool(check_hashes),
                 max_hash_bytes=effective_max_hash,

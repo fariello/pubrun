@@ -505,15 +505,31 @@ def compare_manifests(raw_a: Dict[str, Any], raw_b: Dict[str, Any], ignores: Opt
             ):
                 seq_a = val_a.split(sep_a) if val_a else []
                 seq_b = val_b.split(sep_b) if val_b else []
-                parts_a = set(seq_a)
-                parts_b = set(seq_b)
-                common_seq_a = [p for p in seq_a if p in parts_b]
-                common_seq_b = [p for p in seq_b if p in parts_a]
+                rem_a = collections.Counter(seq_a)
+                rem_b = collections.Counter(seq_b)
+
+                added_parts: List[str] = []
+                common_seq_b: List[str] = []
+                for p in seq_b:
+                    if rem_a[p] > 0:
+                        rem_a[p] -= 1
+                        common_seq_b.append(p)
+                    else:
+                        added_parts.append(p)
+
+                removed_parts: List[str] = []
+                common_seq_a: List[str] = []
+                for p in seq_a:
+                    if rem_b[p] > 0:
+                        rem_b[p] -= 1
+                        common_seq_a.append(p)
+                    else:
+                        removed_parts.append(p)
 
                 diff_report["modified"][k] = {
                     "type": "path_split",
-                    "added": sorted(list(parts_b - parts_a)),
-                    "removed": sorted(list(parts_a - parts_b)),
+                    "added": sorted(added_parts),
+                    "removed": sorted(removed_parts),
                     "order_changed": common_seq_a != common_seq_b,
                     "old": val_a,
                     "new": val_b,

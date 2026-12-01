@@ -190,7 +190,7 @@ When `mode` is not `"off"`, `pubrun` captures packages twice: a startup snapshot
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `depth` | string | `"standard"` | Capture depth for Git repository state. `"off"` suppresses the section (`capture_state.status = "suppressed"`) without collecting it. |
-| `check_dirty` | bool | `true` | Whether to run `git status --porcelain` to detect uncommitted changes. Set to `false` for faster startup on large or network-mounted repos. |
+| `check_dirty` | bool | `true` | Whether to run `git status --porcelain` to detect uncommitted changes (pubrun's own output directory is not counted as a change). Set to `false` for faster startup on large or network-mounted repos. |
 | `timeout` | int | `5` | Per-command timeout (seconds) for every git invocation, including repository detection. A timeout is recorded as `capture_state.status = "timeout"` (distinct from "not a git repository"), so a slow/large repo is never mislabeled as "not a repo". |
 | `total_timeout` | number | `5` | Total monotonic wall-clock budget (seconds) across all Git subprocess calls in a single capture (defaults to `timeout` if omitted or invalid; accepts finite non-negative numbers). If the budget expires before `repo_root` is determined, `capture_state.status` is `"timeout"`; if a later query (`HEAD`, branch, `status --porcelain`, or `remote get-url origin`) times out or is skipped after budget exhaustion, `capture_state.status` is `"partial"`. |
 

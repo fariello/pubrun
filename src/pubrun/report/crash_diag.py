@@ -1191,7 +1191,7 @@ def _eval_timeout(
     )
 
     sig_names = [name for _num, name in signal_events]
-    if exit_code in _EXIT_CODE_TO_SIGNAL:
+    if exit_code is not None and exit_code > 0 and exit_code in _EXIT_CODE_TO_SIGNAL:
         ec_sig = _EXIT_CODE_TO_SIGNAL[exit_code]
         if ec_sig not in sig_names:
             sig_names.append(ec_sig)
@@ -1301,7 +1301,7 @@ def _eval_signal_abort(
     signal_events: Sequence[Tuple[Optional[int], str]],
 ) -> Optional[Tuple[int, Dict[str, Any]]]:
     sig_names = [name for _num, name in signal_events]
-    if exit_code in _EXIT_CODE_TO_SIGNAL:
+    if exit_code is not None and exit_code > 0 and exit_code in _EXIT_CODE_TO_SIGNAL:
         ec_sig = _EXIT_CODE_TO_SIGNAL[exit_code]
         if ec_sig not in sig_names:
             sig_names.append(ec_sig)
@@ -1983,7 +1983,7 @@ def diagnose_run(
         outcome == "crashed"
         or norm_run_status == "crashed"
         or is_dead_pid_running
-        or exit_code in (137, -9)
+        or exit_code == 137
         or "SIGKILL" in sig_names_set
         or (safe_manifest is None and safe_lock is not None)
     )

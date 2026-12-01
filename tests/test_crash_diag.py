@@ -1104,3 +1104,76 @@ class TestPrintReportCrashBanner:
             is_crash_diagnostic_applicable(running_exec_manifest, lock_data=lock_data)
             is False
         )
+
+
+class TestNegativeTopLevelExitCodeBug27:
+    """Regression tests for BUG-27: negative top-level exit codes are not signals."""
+
+    @pytest.mark.parametrize("code", [-1, -11, -15, -24])
+    def test_negative_top_level_exit_codes_not_diagnosed_as_signals(
+        self, tmp_path: Path, code: int
+    ) -> None:
+        manifest = _base_manifest(outcome="failed", exit_code=code)
+        diag = diagnose_run(
+            _write_run(tmp_path, manifest, name=f"pubrun-neg-{abs(code)}"),
+            manifest,
+        )
+        _assert_rfc8259_json_safe(diag)
+        assert diag["top_cause"]["rule_id"] not in {"signal_abort", "timeout"}
+        for cand in diag["candidates"]:
+            for ev in cand["evidence"]:
+                assert ev["signal"].lower() not in {
+                    "sighup",
+                    "sigsegv",
+                    "sigterm",
+                    "sigxcpu",
+                }
+
+    def test_negative_9_with_high_rss_does_not_trigger_host_oom_or_sigkill(
+        self, tmp_path: Path
+    ) -> None:
+        extra = {
+            "hardware": {"memory_total_bytes": 16 * 1024**3},
+            "resources": {"peak_rss_bytes": int(14.5 * 1024**3)},
+        }
+        # Control: positive 137 with the same high RSS telemetry triggers host_oom.
+        m_137 = _base_manifest(outcome="failed", exit_code=137, extra=extra)
+        diag_137 = diagnose_run(
+            _write_run(tmp_path, m_137, name="pubrun-pos-137"), m_137
+        )
+        _assert_rfc8259_json_safe(diag_137)
+        assert diag_137["top_cause"]["rule_id"] == "host_oom"
+
+        # Negative -9 must not set is_abrupt_death or map to SIGKILL.
+        m_neg9 = _base_manifest(outcome="failed", exit_code=-9, extra=extra)
+        diag_neg9 = diagnose_run(
+            _write_run(tmp_path, m_neg9, name="pubrun-neg-9"), m_neg9
+        )
+        _assert_rfc8259_json_safe(diag_neg9)
+        assert diag_neg9["top_cause"]["rule_id"] not in {
+            "signal_abort",
+            "timeout",
+            "host_oom",
+        }
+        for cand in diag_neg9["candidates"]:
+            for ev in cand["evidence"]:
+                assert ev["signal"].lower() != "sigkill"
+
+    def test_positive_128_plus_n_signal_codes_still_diagnosed(
+        self, tmp_path: Path
+    ) -> None:
+        m_term = _base_manifest(outcome="failed", exit_code=143)
+        diag_term = diagnose_run(
+            _write_run(tmp_path, m_term, name="pubrun-pos-143"), m_term
+        )
+        _assert_rfc8259_json_safe(diag_term)
+        assert diag_term["top_cause"]["rule_id"] == "signal_abort"
+        assert "SIGTERM" in diag_term["top_cause"]["summary"]
+
+        m_segv = _base_manifest(outcome="failed", exit_code=139)
+        diag_segv = diagnose_run(
+            _write_run(tmp_path, m_segv, name="pubrun-pos-139"), m_segv
+        )
+        _assert_rfc8259_json_safe(diag_segv)
+        assert diag_segv["top_cause"]["rule_id"] == "signal_abort"
+        assert "SIGSEGV" in diag_segv["top_cause"]["summary"]

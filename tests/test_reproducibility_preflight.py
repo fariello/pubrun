@@ -1166,3 +1166,130 @@ class TestPreflightSafetyInvariants:
         assert dict(os.environ) == env_before
         assert len(observed_cmds) == 2
         assert DEFAULT_MAX_HASH_BYTES == 104_857_600
+
+
+class TestPreflightOutputDirAndInputDedupeBugs:
+    """Regression tests for BUG-28 (output-dir git dirty) and BUG-29 (input dedupe)."""
+
+    def test_preflight_excludes_output_dir_from_git_dirty_check_bug28(
+        self, tmp_path: Path, monkeypatch
+    ):
+        repo = tmp_path / "repo"
+        script_text = "print('hello')\n"
+        commit = _init_git_repo(repo, {"train.py": script_text})
+
+        manifest_file = repo / "runs" / "r1" / "manifest.json"
+        manifest_file.parent.mkdir(parents=True, exist_ok=True)
+        manifest_file.write_text("{}\n", encoding="utf-8")
+
+        manifest = _matching_manifest(
+            repo,
+            commit=commit,
+            script_bytes=script_text.encode("utf-8"),
+        )
+        manifest["data_files"]["inputs"] = []
+        manifest["filesystem"] = {"output_dir": {"path": str(repo / "runs")}}
+
+        assessment = checks.assess_run(
+            manifest,
+            manifest_path=str(manifest_file),
+            preflight=True,
+            cwd=repo,
+        )
+        git_check = _check_by_name(assessment["preflight"], "git_source")
+        assert git_check["comparison"] == "match"
+        assert checks.should_fail_strict(assessment, fail_on="mismatch") is False
+
+        # Control: modifying a tracked file produces a git_source mismatch.
+        (repo / "train.py").write_text("print('changed')\n", encoding="utf-8")
+        dirty_assessment = checks.assess_run(
+            manifest,
+            manifest_path=str(manifest_file),
+            preflight=True,
+            cwd=repo,
+        )
+        dirty_git_check = _check_by_name(dirty_assessment["preflight"], "git_source")
+        assert dirty_git_check["comparison"] == "mismatch"
+
+        # Restore train.py and verify relative capture.output_base_dir resolves
+        # against probed_dir even when process cwd is a different directory.
+        (repo / "train.py").write_text(script_text, encoding="utf-8")
+        rel_manifest = copy.deepcopy(manifest)
+        rel_manifest.pop("filesystem", None)
+        rel_manifest["capture"]["output_base_dir"] = "runs"
+
+        other_cwd = tmp_path / "elsewhere"
+        other_cwd.mkdir()
+        monkeypatch.chdir(other_cwd)
+        monkeypatch.setattr("pathlib.Path.cwd", lambda: other_cwd)
+
+        rel_assessment = checks.assess_run(
+            rel_manifest,
+            manifest_path=None,
+            preflight=True,
+            cwd=repo,
+        )
+        rel_git_check = _check_by_name(rel_assessment["preflight"], "git_source")
+        assert rel_git_check["comparison"] == "match"
+
+    def test_preflight_input_dedupe_prefers_recorded_digest_over_stat_only_bug29(
+        self, tmp_path: Path
+    ):
+        data_file = tmp_path / "data.csv"
+        real_bytes = b"a,b\n1,2\n"
+        diff_same_size_bytes = b"a,b\n9,9\n"
+        assert len(real_bytes) == len(diff_same_size_bytes)
+        data_file.write_bytes(real_bytes)
+
+        def _manifest_with_md5(md5_hex: str) -> Dict[str, Any]:
+            return {
+                "data_files": {
+                    "inputs": [
+                        {
+                            "path": "data.csv",
+                            "realpath": str(data_file),
+                            "size_bytes": len(real_bytes),
+                            "hash_status": "disabled",
+                            "digest": None,
+                            "sha256": None,
+                            "evidence_source": "observed",
+                        }
+                    ],
+                    "outputs": [],
+                    "mixed": [],
+                },
+                "invocation": {
+                    "inputs": [
+                        {
+                            "path": "data.csv",
+                            "real_path": str(data_file),
+                            "size_bytes": len(real_bytes),
+                            "md5": md5_hex,
+                        }
+                    ]
+                },
+            }
+
+        mismatch_pf = compare_with_current_environment(
+            _manifest_with_md5(_md5_bytes(diff_same_size_bytes)),
+            cwd=tmp_path,
+        )
+        input_checks = [
+            c for c in mismatch_pf["checks"] if c["name"].startswith("input:")
+        ]
+        assert len(input_checks) == 1
+        assert input_checks[0]["name"] == "input:data.csv"
+        assert input_checks[0]["comparison"] == "mismatch"
+        assert input_checks[0]["details"]["evidence_basis"] == "inferred"
+
+        match_pf = compare_with_current_environment(
+            _manifest_with_md5(_md5_bytes(real_bytes)),
+            cwd=tmp_path,
+        )
+        match_checks = [
+            c for c in match_pf["checks"] if c["name"].startswith("input:")
+        ]
+        assert len(match_checks) == 1
+        assert match_checks[0]["name"] == "input:data.csv"
+        assert match_checks[0]["comparison"] == "match"
+        assert match_checks[0]["details"]["evidence_basis"] == "inferred"

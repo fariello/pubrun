@@ -4,11 +4,71 @@ import os
 import subprocess
 import sys
 import time
-from typing import Any, Dict, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from pubrun.config import _section
 
 _SYS_MODULES = sys.modules
+
+
+def dirty_status_args(
+    repo_root: Union[str, os.PathLike],
+    exclude_dirs: Iterable[Union[str, os.PathLike]],
+) -> List[str]:
+    """Return ``git status --porcelain`` args excluding directories inside ``repo_root``.
+
+    Normalizes each candidate relative to the real repository root, deduplicates in
+    input order, and skips directories outside the repository or equal to the root.
+    """
+    base = ["status", "--porcelain"]
+    if not repo_root:
+        return base
+    try:
+        real_root = os.path.realpath(os.fspath(repo_root))
+    except (OSError, TypeError, ValueError):
+        return base
+
+    exclusions: List[str] = []
+    seen: Set[str] = set()
+    for d in exclude_dirs:
+        if d is None:
+            continue
+        if isinstance(d, str) and not d.strip():
+            continue
+        try:
+            real_dir = os.path.realpath(os.fspath(d))
+            rel = os.path.relpath(real_dir, real_root)
+        except (OSError, TypeError, ValueError):
+            continue
+        rel = rel.replace(os.sep, "/").replace("\\", "/")
+        if not rel or rel == "." or rel == ".." or rel.startswith("../"):
+            continue
+        if rel not in seen:
+            seen.add(rel)
+            exclusions.append(f":(top,exclude,literal){rel}")
+
+    if not exclusions:
+        return base
+    return base + ["--", ":(top)"] + exclusions
+
+
+def _resolve_output_base_dir(config: Dict[str, Any]) -> Optional[Path]:
+    """Resolve pubrun's configured or default output base directory."""
+    raw_out = _section(config, "core").get("output_dir")
+    if isinstance(raw_out, str) and raw_out.strip():
+        expanded = os.path.expanduser(os.path.expandvars(raw_out.strip()))
+        out_path = Path(expanded)
+        if out_path.is_absolute():
+            return out_path
+        try:
+            return Path.cwd() / out_path
+        except OSError:
+            return None
+    try:
+        return Path.cwd() / "runs"
+    except OSError:
+        return None
 
 
 def _disable_spy_if_loaded() -> Any:
@@ -186,7 +246,9 @@ def get_git(config: Dict[str, Any]) -> Dict[str, Any]:
     # 2. Check for uncommitted changes ("dirty" status), skippable via config.
     check_dirty = cfg.get("check_dirty", True)
     if check_dirty:
-        dirty_str = _run_git(["status", "--porcelain"])
+        out_dir = _resolve_output_base_dir(config)
+        exclude_dirs: List[Path] = [out_dir] if out_dir is not None else []
+        dirty_str = _run_git(dirty_status_args(repo_root, exclude_dirs))
         dirty = bool(dirty_str) if dirty_str is not None else None
     else:
         dirty = None
