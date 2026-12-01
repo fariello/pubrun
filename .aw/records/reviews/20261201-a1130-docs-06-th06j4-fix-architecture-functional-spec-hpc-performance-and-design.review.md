@@ -76,3 +76,72 @@ AW-TIER: standard
 - Checked: Round 1 made no additions or removals of `E-*`/`V-*` items and no changes to `- Scope-Paths:` or `- Item-Dependencies:`. Re-read the complete revised plan and confirmed zero stale wording (no `pubrun export`, no unfixed `_pyproject_declares_pubrun` reference, no unstructured `Q1`, no `pqcx6o` indirection, no legacy `.agents/workflows/` boilerplate) and zero blocking open questions. Ready to finalize (`Step S7`).
 
 AW-REVIEW: DONE
+
+
+## Round 2
+
+### Step P
+
+- Checked: Complete text of `.aw/records/plans/pending/20261130-a1130-docs-06-th06j4-fix-architecture-functional-spec-hpc-performance-and-design.ipd.md` (including the `/askme` `OQ-01` resolution edits to `E-05`, `OQ-01`, `V-05`, and `Approval and execution gate`) against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`.
+- Verified: All technical writing requirements hold (acronyms expanded on first prose use, canonical `path::Symbol` and `path#Heading text` citations, zero em/en dashes, requirement 12 diagram properly omitted for sentence/list reference edits, no unresolved ambiguity).
+
+### Proofreading
+
+#### Changes
+| Location | Old text summary | New text summary | Reason |
+|---|---|---|---|
+| `E-04`, `V-04`, `## Scope check` | `E-04` added `pubrun bundle` to the allowlist sentence in `docs/hpc.md#Parent snapshots (meta_ref)` (line 107) while leaving the `"All hydrating callers use this same hydration path:"` sentence nine lines below (line 116) without `pubrun bundle`. | Added instruction in `E-04` (and matching diff evidence in `V-04`) to add `pubrun bundle` to the line 116 hydrating-callers sentence as well, matching `src/pubrun/bundle/export.py::export_bundle`. | Eliminate an internal contradiction within `docs/hpc.md#Parent snapshots (meta_ref)` (`PR-005`). |
+| `## Required tests / validation` (stale-string check), `## Scope check` | Stale-string grep matched bare `_pyproject_declares_pubrun` (which conflicts with `E-05`'s instruction to write `(called by _pyproject_declares_pubrun and _resolve_version, ...)`) and did not check `its_direct/pt3-` after `OQ-01` resolution. | Narrowed the pattern to `src/pubrun/__init__\.py::_pyproject_declares_pubrun` and added `its_direct/pt3-`. | Fix unsatisfiable `V-05` stale-string check and verify `OQ-01` removal (`PR-004`). |
+
+#### Issues
+| ID | Location | Ambiguity | Information needed | Recommended answer | Recommendation strength |
+|---|---|---|---|---|---|
+| (none) | - | No unresolved ambiguities remain after `OQ-01` resolution and Round 2 fixes. | None | None | very strong |
+
+### Step T
+
+- Checked: `.aw/records/plans/pending/20261130-a1130-docs-06-th06j4-fix-architecture-functional-spec-hpc-performance-and-design.ipd.md` front matter, `E-01`..`E-05`, `- Scope-Paths:` (7 paths: 6 docs plus `src/pubrun/_config_boot.py`), and Set `a1130-docs` orchestrator `236ru9`.
+1. No. Updates 6 documentation files and the module docstring of `src/pubrun/_config_boot.py` only; `docs/functional_spec.md` is a user-facing description document (not a `.spec.md` contract under `.aw/records/specs/`), no runtime behavior or schema changes, and all Markdown heading anchors are preserved.
+2. No. Touches no runtime code guarding private data, commits, worktree isolation, merges to main, or the sandbox (`src/pubrun/_config_boot.py` edits remain strictly inside lines 1-21 before `import os`, guarded by docstring-only diff check and `pytest tests/test_config_boot.py`).
+3. No. Contains 5 E-items across 3 task groups touching 7 `Scope-Paths` (`Size assessment: standard`).
+4. Yes. `- Scope-Paths:` lists all 7 modified files.
+5. Yes (bounded). An accidental non-docstring edit in `src/pubrun/_config_boot.py` could break boot-time import-mode discovery for every `import pubrun`, and contradictory or stale documentation in `docs/hpc.md` or `docs/design/` breaks operator guidance and validation.
+
+AW-TIER: standard
+
+### Step R1
+
+- Checked: Re-verified all citations against the current tree: `docs/architecture.md` (lines 31-32, 66-99, 212-228, 325-355), `src/pubrun/_config_boot.py` (lines 1-22, 93-205), `src/pubrun/capture/scheduler.py` (`get_scheduler_info` lines 46-100), `src/pubrun/tracker.py` (`Run.__init__` line 864, `Run.to_manifest_dict` lines 2933-2935), `src/pubrun/exec_wrapper/runner.py` (`_ExecRunRecord.to_manifest_dict` lines 538-539, `run_exec` line 851), `docs/manifest.md` (`## \`scheduler\` (optional)` line 732), `docs/configuration.md` (`## Configuration Discovery` line 9), `docs/functional_spec.md` (`### 4.2 Optional Artifacts` lines 188-196), `docs/hpc.md` (`### Parent snapshots (\`meta_ref\`)` lines 94-132), `src/pubrun/report/utils.py` (`_is_meta_ref_allowed` lines 169-211), `src/pubrun/bundle/export.py` (`export_bundle` line 488, `hydrate_manifest_with_report` call line 601), `src/pubrun/__main__.py` (all 5 `hydrate_manifest*` call sites: `_run_methods`, `_run_methods_aggregate`, `_run_rerun`, `_run_diff`, `_run_inspect`), `docs/performance.md` (lines 78-87, 144-165), `benchmarks/data/summary.md` (lines 1-32), `benchmarks/README.md` (lines 59-61), `docs/design/file-io-provenance-evaluation.md` (lines 1-19), `src/pubrun/capture/file_io.py` (`FILE_IO_LEVELS` lines 25-32), `src/pubrun/resources/default.toml` (`[capture.file_io]` 13 keys lines 402-461), `.aw/records/plans/executed/20260706-2135-04-open-interception-evaluation.md`, `docs/design/tomli-dependency-decision.md` (lines 1-26), `src/pubrun/__init__.py` (`_read_pyproject_project_meta` lines 92-159, `_pyproject_declares_pubrun` line 162, `_resolve_version` lines 194-213), `src/pubrun/config.py` (`load_default_config` line 56, `_safe_load_toml` line 99, `find_local_config_dir` line 191), `src/pubrun/report/checks.py` (`_config_file_findings` line 121), `src/pubrun/tui/widgets/config.py` (`ConfigPanel.save_settings` lines 498-571), and `tests/test_config_boot.py` (lines 1-165).
+- Found: `docs/hpc.md:116` (`"All hydrating callers use this same hydration path: ..."`) omits `pubrun bundle` even though `E-04` adds `pubrun bundle` nine lines above at `docs/hpc.md:107` and `src/pubrun/bundle/export.py:601` calls `hydrate_manifest_with_report` (`PR-005`).
+
+### Step R2
+
+- Checked: `aw ipd lint --phase author --agent` (clean, exit 0, 0 findings), 1:1 E/V bijection (`E-01`..`E-05` <-> `V-01`..`V-05`, `Highest E allocated: 05`), `- Scope-Paths:` (7 paths), `- Item-Dependencies: none`, baseline validation commands (updated stale-string grep matching all 7 pre-edit stale lines including both `its_direct/pt3-` `- Author:` lines; `grep -nP` dash check supported; baseline link check `broken=0`; `pytest tests/test_config_boot.py --collect-only -q` collecting 3 tests; `python3 scripts/sanitize_paths.py --check --all` exiting 0), and S7 5-point execution contract.
+- Found: `## Required tests / validation` stale-string grep matched bare `_pyproject_declares_pubrun`, which directly contradicts `E-05`'s instruction to write `(called by _pyproject_declares_pubrun and _resolve_version, ...)` into `docs/design/tomli-dependency-decision.md`, making `V-05` (`stale-string check exit=1`) unsatisfiable; it also omitted `its_direct/pt3-` after `OQ-01` was resolved (`PR-004`).
+
+### Step R3
+
+- Checked: Full security and privacy rubric across `E-01`..`E-05`.
+- Verified: Edits touch only 6 docs and lines 1-21 of `src/pubrun/_config_boot.py` (module docstring only, guarded by diff check and pytest); `E-04` keeps `[report].meta_ref_allowed_dirs` guidance accurate across every hydrating caller including `pubrun bundle`; `E-05` removes internal model-gateway prefixes (`its_direct/pt3-...`) from both `docs/design/` records per resolved `OQ-01`, now verified by the updated stale-string grep; and `V-05` runs `python3 scripts/sanitize_paths.py --check --all`.
+
+### Step R4
+
+- Checked: Engineering Rubric (A correctness/data integrity, C architecture/operability, D anti-regression/domain invariants, E testing/verification, F KISS/UX, right-sizing/conceptual density, and spec/documentation sync) plus Set `a1130-docs` orchestrator `236ru9` (disjoint Scope-Paths across all 8 children, zero test references under `tests/` or `.github/` to the 6 docs).
+- Verified: Both findings (`PR-004`, `PR-005`) had Low remediation risk and were fixed in place. All 5 E-items remain right-sized and executable in focused passes with zero code changes outside the `_config_boot.py` module docstring.
+
+### Step S5
+
+- Checked: `## Open questions` (`OQ-01` is `- Status: resolved` via 2026-12-01 `/askme` with Option 1, and its edits are reflected in `E-05`, `V-05`, the stale-string grep, and `Approval and execution gate`), `## Deferred / out of scope (with reason)` (carries valid `- Carrier-Declined:` matching orchestrator `236ru9`), and Round 2 findings `PR-004`..`PR-005` (both Low Remediation Risk and `FIXED` in place). Zero open questions remain; wrote empty `questions: []` to the lane JSON outcome.
+
+### Findings
+
+| ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
+|---|---|---|---|---|---|---|---|---|
+| PR-004 | HIGH | IN-SCOPE | `r2-executability.md` / `r4-engineering.md` E Testing | `.aw/records/plans/pending/20261130-a1130-docs-06-th06j4-fix-architecture-functional-spec-hpc-performance-and-design.ipd.md:78,170,215` (`E-05`, `## Required tests / validation`, `V-05`), `docs/design/tomli-dependency-decision.md:5,24`, `docs/design/file-io-provenance-evaluation.md:18` | `## Required tests / validation` stale-string grep matched bare `_pyproject_declares_pubrun`, which collides with `E-05`'s instruction to write `(called by _pyproject_declares_pubrun and _resolve_version, ...)` into `docs/design/tomli-dependency-decision.md` and makes `V-05` (`stale-string check exit=1`) unsatisfiable. In addition, after `OQ-01` was resolved to remove `its_direct/pt3-...` from both `docs/design/` `- Author:` lines, the stale-string grep did not check `its_direct/pt3-`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Narrowed the stale-string grep pattern from bare `_pyproject_declares_pubrun` to `src/pubrun/__init__\.py::_pyproject_declares_pubrun` and added an `its_direct/pt3-` branch, verified on the baseline tree to match all 7 pre-edit stale lines and cleanly exit 1 after `E-01`/`E-04`/`E-05` (recommendation strength: `very strong`). |
+| PR-005 | MEDIUM | IN-SCOPE | `r1-references.md` / `r4-engineering.md` A Correctness | `.aw/records/plans/pending/20261130-a1130-docs-06-th06j4-fix-architecture-functional-spec-hpc-performance-and-design.ipd.md:66,210` (`E-04`, `V-04`), `docs/hpc.md:107,116`, `src/pubrun/bundle/export.py:488,601` | `E-04` adds `pubrun bundle` as a hydrating caller at `docs/hpc.md:107`, but nine lines below in the same subsection (`docs/hpc.md:116`), the sentence `"All hydrating callers use this same hydration path: ..."` omits `pubrun bundle`, creating an internal contradiction within `docs/hpc.md#Parent snapshots (meta_ref)`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated `E-04` and `V-04` to also add `pubrun bundle` to the `"All hydrating callers use this same hydration path:"` sentence in `docs/hpc.md#Parent snapshots (meta_ref)`, matching `src/pubrun/bundle/export.py::export_bundle` (recommendation strength: `very strong`). |
+
+### Step S6
+
+- Checked: Round 2 made no additions or removals of `E-*`/`V-*` items and no changes to `- Scope-Paths:` or `- Item-Dependencies:`. Re-read the complete revised plan and confirmed zero contradictory validation commands, zero internal contradictions in `docs/hpc.md` edits, and zero open questions. Ready to finalize (`Step S7`).
+
+AW-REVIEW: DONE
