@@ -2,11 +2,13 @@
 
 - Date: 2026-11-30
 - Kind: child
-- Concern: Child `6m6sn5` adds `_sample_tree_windows`, but `ResourceWatcher` in `src/pubrun/capture/resources.py` does not call it. On Windows, `ResourceWatcher._poll_tree_rss` returns `0` and `ResourceWatcher._poll_tree_cpu` returns `0.0`, so a `scope = "tree"` run writes `null` for `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent`, and its `resource_sample` events carry no `tree_rss_bytes` or `tree_cpu_percent`. Backlog item `nifmdx` asks for these values on Windows.
-- Scope: Change `ResourceWatcher._poll_tree_rss`, `ResourceWatcher._poll_tree_cpu`, `ResourceWatcher._update_metrics`, and `ResourceWatcher.__init__` so that, on Windows with `scope = "tree"`, each sample takes one `_sample_tree_windows` snapshot and records tree RSS and tree CPU from it. Add watcher tests to `tests/test_resources_windows_tree.py`, and enable the existing real-process tree tests in `tests/test_exec_foundation.py` on Windows.
+- Concern: Child `6m6sn5` adds `src/pubrun/capture/resources.py::_sample_tree_windows`, but `src/pubrun/capture/resources.py::ResourceWatcher` does not call it. On Windows, `ResourceWatcher._poll_tree_rss` returns `0` and `ResourceWatcher._poll_tree_cpu` returns `0.0`, so a `scope = "tree"` run writes `null` for `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent`, and its `resource_sample` events carry no `tree_rss_bytes` or `tree_cpu_percent`. Backlog item `nifmdx` (`.aw/records/backlog/graduated/20261129-a1128-usecase-01-nifmdx-windows-process-tree-sampling.backlog.md`) asks for these Resident Set Size (RSS) and Central Processing Unit (CPU) values on Windows.
+- Scope: Change `ResourceWatcher._poll_tree_rss`, `ResourceWatcher._poll_tree_cpu`, `ResourceWatcher._update_metrics`, and `ResourceWatcher.__init__` in `src/pubrun/capture/resources.py` so that, on Windows with `scope = "tree"`, each sample takes one `_sample_tree_windows` snapshot and records tree RSS and tree CPU from it. Add watcher tests to `tests/test_resources_windows_tree.py`, and enable the existing real-process tree tests in `tests/test_exec_foundation.py` on Windows.
 - Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py, tests/test_exec_foundation.py
 - Item-Dependencies: executed:6m6sn5
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Work-Kind: feature
 - Priority: low
 - From-Backlog: nifmdx
@@ -16,10 +18,11 @@
 - Author: Claude Opus 5.5
 - Id: q5wb9o
 
-> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+> Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 draft (Claude Opus 5.5): created.
 
 ## Goal
@@ -53,46 +56,46 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - [ ] E-01 In `src/pubrun/capture/resources.py`, change the two tree pollers and the watcher state.
   - In `ResourceWatcher.__init__`, add `self._last_win_tree_cpu_100ns: Optional[int] = None` next to `self._last_tree_jiffies`. Reuse `self._last_tree_clock` for the Windows wall-clock baseline; only one platform branch runs in a process.
-  - Give `_poll_tree_rss` a new keyword-only parameter `win_sample: Optional[Any] = _MISSING`. Replace the final comment "Windows tree not yet implemented; return 0 (graceful fallback)." and `return 0` with a branch for `self._sys_plat == "win32"`: when `win_sample is _MISSING`, set it to `_sample_tree_windows(self._root_pid)`; return `0` when it is `None`; otherwise return `max(0, int(win_sample.rss_bytes))`. Other platforms still return `0`.
-  - Give `_poll_tree_cpu` the same `win_sample` parameter. Before the existing Linux guard, add a branch for `self._sys_plat == "win32"`: take a sample when `win_sample is _MISSING`; read `clock = time.perf_counter()`; when the sample is `None`, return `0.0` without changing the baseline; otherwise compute `pct = (delta_100ns / 10_000_000.0) / wall_delta * 100.0` when a baseline exists, `wall_delta > 0`, and `delta_100ns > 0`, then store `self._last_win_tree_cpu_100ns` and `self._last_tree_clock`, and return `float(round(max(0.0, pct), 1))`. Wrap the branch in `try`/`except Exception` that logs at `debug` and returns `0.0`.
+  - Give `_poll_tree_rss` a new keyword-only parameter `win_sample: Any = _MISSING`. Replace the final comment "Windows tree not yet implemented; return 0 (graceful fallback)." and `return 0` with a branch for `self._sys_plat == "win32"` wrapped in `try`/`except Exception` (log at `debug` and return `0`, so a failing snapshot during `stop()` never drops `end_rss_bytes`/`peak_rss_bytes`): when `win_sample is _MISSING`, set it to `_sample_tree_windows(self._root_pid)`; return `0` when it is `None`; otherwise return `max(0, int(win_sample.rss_bytes))`. Other platforms still return `0`.
+  - Give `_poll_tree_cpu` the same `win_sample: Any = _MISSING` parameter. Before the existing Linux guard, add a branch for `self._sys_plat == "win32"` wrapped in `try`/`except Exception` (log at `debug` and return `0.0`): take a sample with `_sample_tree_windows(self._root_pid)` when `win_sample is _MISSING`; return `0.0` immediately without changing the baseline or calling `time.perf_counter()` when the sample is `None`; read `cpu_100ns = int(win_sample.cpu_100ns)` and return `0.0` without changing the baseline when `cpu_100ns < 0`; read `clock = time.perf_counter()`; compute `pct = (delta_100ns / 10_000_000.0) / wall_delta * 100.0` when both `self._last_win_tree_cpu_100ns` and `self._last_tree_clock` exist, `wall_delta > 0`, and `delta_100ns > 0`; store `self._last_win_tree_cpu_100ns = cpu_100ns` and `self._last_tree_clock = clock`; and return `float(round(max(0.0, pct), 1))`.
   - Update the `_poll_tree_cpu` docstring to say that tree CPU is measured on Linux and Windows and stays unmeasured on macOS. Update the comment in `to_manifest_dict` that says tree CPU is "Linux-only" to say "Linux and Windows".
   - Depends on: none
-  - Expected outcome: With `_sys_plat = "win32"` and `_sample_tree_windows` replaced by a fake, `_poll_tree_rss()` returns the fake `rss_bytes`, and successive `_poll_tree_cpu()` calls return `0.0`, then the expected percentage; a `None` sample gives `0` and `0.0` and keeps the CPU baseline. Linux and macOS behavior is unchanged.
+  - Expected outcome: With `_sys_plat = "win32"` and `_sample_tree_windows` replaced by a fake, `_poll_tree_rss()` returns the fake `rss_bytes` (or `0` on `None` or exception), and successive `_poll_tree_cpu()` calls return `0.0`, then the expected percentage; a `None` sample or exception gives `0` and `0.0` and keeps the CPU baseline. Linux and macOS behavior is unchanged.
   - Execution state: pending
 
 ### Task group 2: One snapshot per sample
 
-- [ ] E-02 In `ResourceWatcher._update_metrics` in `src/pubrun/capture/resources.py`, take one Windows snapshot per sample.
-  - After the existing Linux `tree_pids` block, add: when `self._scope == "tree"` and `self._sys_plat == "win32"`, set `rss_is_default` and `cpu_is_default` with the same `__func__` checks the Linux block uses (`_ORIG_POLL_TREE_RSS`, `_ORIG_POLL_TREE_CPU`). When both are true, call `_sample_tree_windows(self._root_pid)` once inside `try`/`except Exception` (log at `debug`, use `None` on error) and keep it in a local `win_sample`.
-  - Pass `win_sample=win_sample` to `self._poll_tree_rss` and `self._poll_tree_cpu` only when that sample was taken. Otherwise call the pollers as today, so a test that replaces a poller with a function of no arguments keeps working.
+- [ ] E-02 In `src/pubrun/capture/resources.py::ResourceWatcher._update_metrics`, take one Windows snapshot per sample.
+  - After the existing Linux `tree_pids` block, initialize `win_sample: Any = _MISSING`. When `self._scope == "tree"` and `self._sys_plat == "win32"`, set `rss_is_default` and `cpu_is_default` with the same `__func__` checks the Linux block uses (`_ORIG_POLL_TREE_RSS`, `_ORIG_POLL_TREE_CPU`). When both are true, call `_sample_tree_windows(self._root_pid)` once inside `try`/`except Exception` (log at `debug`, set `win_sample = None` on error).
+  - Pass `win_sample=win_sample` to `self._poll_tree_rss` and `self._poll_tree_cpu` whenever `win_sample is not _MISSING` (including when `win_sample` is `None` because the snapshot failed, so neither poller redundantly calls `_sample_tree_windows` again). Otherwise call the pollers with no arguments as today, so a test that replaces a poller with a zero-argument function keeps working.
   - Do not change `stop()`. Its call `self._poll_tree_rss()` takes its own snapshot, which gives `end_tree_rss_bytes`.
   - Depends on: E-01
-  - Expected outcome: One `_update_metrics()` call on a Windows tree-scope watcher calls `_sample_tree_windows` exactly once when both pollers are the originals, and the emitted `resource_sample` payload contains `tree_rss_bytes` and, from the second sample on, `tree_cpu_percent`.
+  - Expected outcome: One `_update_metrics()` call on a Windows tree-scope watcher calls `_sample_tree_windows` exactly once when both pollers are the originals (whether the snapshot succeeds, returns `None`, or raises), and the emitted `resource_sample` payload contains `tree_rss_bytes` and, from the second sample on, `tree_cpu_percent`.
   - Execution state: pending
 
 ### Task group 3: Tests
 
-- [ ] E-03 Add a test class `TestWindowsTreeWatcher` to `tests/test_resources_windows_tree.py`. Replace `resources._sample_tree_windows` with a fake that returns a sequence of `_WinTreeSample` values and counts its calls, replace `resources.time.perf_counter` with a fixed clock sequence, and set `watcher._sys_plat = "win32"` after construction. Use an event stream fake that records `emit` calls. Cover:
-  - `_poll_tree_rss` returns the sample's `rss_bytes`, `0` for a `None` sample, and `0` when `_sys_plat` is `"darwin"`, `"freebsd"`, or another non-Linux, non-Windows value.
+- [ ] E-03 Add a test class `TestWindowsTreeWatcher` to `tests/test_resources_windows_tree.py`. Replace `resources._sample_tree_windows` with a fake that returns `_WinTreeSample` values and counts its calls, replace `resources._get_rss_windows` with a fake returning a positive RSS (for example `1024`) so `_poll_rss()` succeeds on Linux without attempting `wmic` fallback or triggering `_aborted_due_to_failures`, replace `resources.time.perf_counter` with a controlled clock, and set `watcher._sys_plat = "win32"` after construction. Use an event stream fake that records `emit` calls. Cover:
+  - `_poll_tree_rss` returns the sample's `rss_bytes`, `0` for a `None` sample, `0` when `_sample_tree_windows` raises, and `0` when `_sys_plat` is `"darwin"`, `"freebsd"`, or another non-Linux, non-Windows value.
   - `_poll_tree_cpu`: first sample `0.0`; `+20_000_000` (2.0 s of CPU time) over 1.0 s gives `200.0` (not clamped); a falling total (a child exited) gives `0.0` and becomes the new baseline; a `None` sample gives `0.0` and keeps the baseline; a fake that raises gives `0.0`.
-  - `_update_metrics` calls the fake exactly once per sample on `win32` with `scope="tree"`, and zero times with `scope="process"`.
+  - `_update_metrics` calls the fake `_sample_tree_windows` exactly once per sample on `win32` with `scope="tree"` (on success, on `None`, and when raising), and zero times with `scope="process"`.
   - Two `_update_metrics` calls emit `resource_sample` payloads with `tree_rss_bytes`, the second with `tree_cpu_percent`, and the watcher's `peak_tree_rss_bytes` and `peak_tree_cpu_percent` equal the expected maxima.
-  - `to_manifest_dict()` after `start()` and `stop()` with the fake installed has non-`None` `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent`, and validates against the `resources` subschema of `schemas/manifest.schema.json` with `jsonschema` (reuse the approach of `tests/test_exec_foundation.py::_resources_subschema`).
-  - A poller replaced with a zero-argument lambda through `monkeypatch.setattr(watcher, "_poll_tree_rss", lambda: 123)` is still called and its value is recorded.
+  - `to_manifest_dict()` after `start()` and `stop()` with a monotonic unbounded fake `perf_counter` and non-exhausting fake `_sample_tree_windows` (returning increasing `cpu_100ns` values on each call, waiting until at least two samples or `peak_tree_cpu_percent > 0` before stopping) has non-`None` `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent`, and validates against the `resources` subschema of `schemas/manifest.schema.json` with `jsonschema` (reuse the approach of `tests/test_exec_foundation.py::_resources_subschema`).
+  - A poller replaced with a zero-argument lambda through `monkeypatch.setattr(watcher, "_poll_tree_rss", lambda: 123)` or `monkeypatch.setattr(watcher, "_poll_tree_cpu", lambda: 42.5)` is still called and its value is recorded.
   - Depends on: E-01, E-02
   - Expected outcome: `python3 -m pytest tests/test_resources_windows_tree.py -v` passes on Linux with zero failures, and the only skip is the structure-size skip from child `6m6sn5`.
   - Execution state: pending
 
 - [ ] E-04 In `tests/test_exec_foundation.py::TestResourceWatcherTargetPid`, enable the real-process tree tests on Windows.
   - In `test_target_pid_tree_monitors_real_subprocess_and_validates_schema`, remove the `if sys.platform != "win32":` guard so that `peak_tree_rss_bytes` is asserted non-`None` and at least `peak_rss_bytes` on every platform.
-  - In `test_target_pid_tree_includes_descendant_worker_memory`, remove the `skipif(sys.platform == "win32", ...)` marker, and change the final `if sys.platform.startswith("linux"):` strict-greater assertion to apply on Linux and Windows. macOS keeps the weaker `>=` assertion.
+  - In `test_target_pid_tree_includes_descendant_worker_memory`, remove the `skipif(sys.platform == "win32", ...)` marker, and change the final `if sys.platform.startswith("linux"):` strict-greater assertion to apply on Linux and Windows (`if sys.platform.startswith("linux") or sys.platform == "win32":`). macOS keeps the weaker `>=` assertion.
   - Depends on: E-01, E-02
-  - Expected outcome: On Linux both tests still pass. On the `windows-latest` CI jobs both tests run instead of skipping, which exercises the real Toolhelp32 path.
+  - Expected outcome: On Linux both tests still pass. On the `windows-latest` Continuous Integration (CI) jobs both tests run instead of skipping, which exercises the real Toolhelp32 path.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
 
-- `src/pubrun/capture/resources.py::ResourceWatcher._update_metrics` takes one Linux tree walk per sample (`_collect_linux_tree_pids`) and passes it to both pollers only when they are the original methods, detected with `getattr(self._poll_tree_rss, "__func__", None) is _ORIG_POLL_TREE_RSS`. The Windows branch follows the same pattern so that existing tests that replace a poller keep working.
+- `src/pubrun/capture/resources.py::ResourceWatcher._update_metrics` takes one Linux Process ID (PID) tree walk per sample (`_collect_linux_tree_pids`) and passes it to both pollers only when they are the original methods, detected with `getattr(self._poll_tree_rss, "__func__", None) is _ORIG_POLL_TREE_RSS`. The Windows branch follows the same pattern so that existing tests that replace a poller keep working.
 - `src/pubrun/capture/resources.py::ResourceWatcher._poll_tree_cpu` turns a cumulative CPU-time delta into a percentage of one core, floors negative deltas at `0`, does not clamp, and keeps the previous baseline when a sample is unreadable.
 - `ResourceWatcher._update_metrics` adds `tree_rss_bytes` to the event payload when it is above `0`, and adds `tree_cpu_percent` when `scope == "tree"` and the value is above `0`. `to_manifest_dict` writes `None` for a tree value of `0`. No schema change is needed.
 - `src/pubrun/exec_wrapper/runner.py` constructs `ResourceWatcher(..., scope=eff_scope, root_pid=...)` with `scope` `"tree"` by default, so `pubrun exec` on Windows gains tree values with no change to the runner.
@@ -133,12 +136,12 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 1. `python3 -m pytest tests/test_resources_windows_tree.py -v`
 2. `python3 -m pytest tests/test_exec_foundation.py tests/test_resources.py tests/test_env_capture.py tests/test_capture.py tests/test_platform_capture_seams.py tests/test_manifest_schema.py -v`
 3. `python3 -m pytest tests/ -q -p no:randomly`
-4. `for p in linux win32 darwin; do mypy --platform "$p" || exit 1; done`
+4. `mypy --python-version 3.10` and `for p in linux win32 darwin; do mypy --platform "$p" || exit 1; done`
 5. CI matrix: the executor does not push. The maintainer pushes and confirms that the `windows-latest` jobs in `.github/workflows/ci.yml` run the two `TestResourceWatcherTargetPid` tree tests and pass.
 
 ## Spec / documentation sync
 
-N/A for Order 2. No `.spec.md` governs resource sampling. Child `20ickl` (Order 3) updates `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, `docs/architecture.md`, `src/pubrun/resources/default.toml`, and `CHANGELOG.md`.
+Not applicable for Order 2. No `.spec.md` governs resource sampling. Child `20ickl` (Order 3) updates `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, `docs/architecture.md`, `src/pubrun/resources/default.toml`, and `CHANGELOG.md`.
 
 ## Open questions
 
@@ -146,7 +149,7 @@ N/A for Order 2. No `.spec.md` governs resource sampling. Child `20ickl` (Order 
 
 - Blocking: no
 - Status: resolved
-- Owner: maintainer
+- Owner: plan author
 - Resolution or deferral rationale: No. The executor works on Linux, where only fake-based tests run. The real Toolhelp32 path runs in the `windows-latest` CI jobs after the maintainer pushes, through the two tests that `E-04` enables. `V-04` records the CI confirmation as outstanding, and the executor must not report real-Windows behavior as verified. Child `20ickl` repeats this statement in its final validation item.
 
 ## Validation and cross-check (verify before reporting done)
@@ -154,12 +157,12 @@ N/A for Order 2. No `.spec.md` governs resource sampling. Child `20ickl` (Order 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
 - [ ] V-01 validates E-01
-  - Required evidence: Paste the `PASSED` lines of the `_poll_tree_rss` and `_poll_tree_cpu` tests in `TestWindowsTreeWatcher` (sample value, `None` sample, non-Windows platforms, `0.0` first sample, `200.0`, falling total, kept baseline, raising fake) from `python3 -m pytest tests/test_resources_windows_tree.py -v`.
+  - Required evidence: Paste the `PASSED` lines of the `_poll_tree_rss` and `_poll_tree_cpu` tests in `TestWindowsTreeWatcher` (sample value, `None` sample, raising `_sample_tree_windows` in both `_poll_tree_rss` and `_poll_tree_cpu`, non-Windows platforms, `0.0` first sample, `200.0`, falling total, and kept baseline) from `python3 -m pytest tests/test_resources_windows_tree.py -v`.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-02 validates E-02
-  - Required evidence: Paste the `PASSED` lines of the call-count test (one call per sample with `scope="tree"`, zero with `scope="process"`), the event payload and peaks test, and the replaced-poller test.
+  - Required evidence: Paste the `PASSED` lines of the call-count tests (one call per sample with `scope="tree"` on success, `None`, and raising; zero with `scope="process"`), the event payload and peaks test, and the replaced-poller tests (`_poll_tree_rss` and `_poll_tree_cpu`).
   - Observed evidence:
   - Result: pending
 
@@ -169,7 +172,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Paste the `PASSED` lines of `test_target_pid_tree_monitors_real_subprocess_and_validates_schema` and `test_target_pid_tree_includes_descendant_worker_memory` on Linux, the final summary lines of required tests 2 and 3 with zero failed, and the output of required test 4 showing `Success: no issues found` for `linux`, `win32`, and `darwin`. State that the Windows CI confirmation (required test 5) is outstanding until the maintainer pushes.
+  - Required evidence: Paste the `PASSED` lines of `test_target_pid_tree_monitors_real_subprocess_and_validates_schema` and `test_target_pid_tree_includes_descendant_worker_memory` on Linux, the final summary lines of required tests 2 and 3 with zero failed, and the output of required test 4 showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`. State that the Windows CI confirmation (required test 5) is outstanding until the maintainer pushes.
   - Observed evidence:
   - Result: pending
 
@@ -183,4 +186,4 @@ Execution contract (applies once a human approves this plan):
 2. **Scope fence:** Edit only `src/pubrun/capture/resources.py`, `tests/test_resources_windows_tree.py`, and `tests/test_exec_foundation.py`. If `_sample_tree_windows` or `_WinTreeSample` from child `6m6sn5` is missing or has a different shape, stop and report rather than re-implementing it. If another path must change, justify it with `--scope-reason` at finalization; stop only for a genuinely unsafe condition.
 3. **Honesty rule:** Paste actual command output in every `V-*` `Observed evidence:` field. Never claim that tests or type checks passed without running them, and never report the Windows CI result before it exists.
 4. **Path-scoped commits:** Commit only this plan's files with `aw commit q5wb9o -- <paths>`. Never use `git add -A`, and never push.
-5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize q5wb9o --actor '<agent/model>' --message '<summary>' --apply`.
+5. **Lifecycle transition:** After every `E-*` item is `performed`, every `V-*` item is `pass`, and `aw ipd lint --phase pre-transition` conforms, report the result in a managed lane so the runner finalizes. Outside a managed lane, run `aw ipd finalize q5wb9o --actor '<agent/model>' --message '<summary>' --apply`. Never hand-roll `git mv` to `executed/`.
