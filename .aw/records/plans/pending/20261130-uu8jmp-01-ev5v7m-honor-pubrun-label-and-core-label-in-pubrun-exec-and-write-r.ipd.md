@@ -129,6 +129,7 @@ flowchart TD
 
 - The `# Resolution Order` header of `src/pubrun/resources/default.toml` omits `PUBRUN_LABEL`. Pending plan `mwjvg3` (Set `a1130-docs`, finding CFG-11) owns that header edit.
   - Carrier: mwjvg3
+  - Carrier-Evidence: .aw/records/plans/executed/20261130-a1130-docs-03-mwjvg3-fix-configuration-reference-import-mode-redaction-env-var-an.ipd.md
 - `--group` has the same explicit-blank behavior described in OQ-02. Changing either flag's blank handling is out of scope.
   - Carrier-Declined: OQ-02 resolves that an explicit blank flag clearing the label is the intended behavior, matching `--group` and `pubrun.start(label="   ")`, so no work remains.
 
