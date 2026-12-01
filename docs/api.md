@@ -18,7 +18,7 @@ print("Training model...")
 ```
 
 > [!NOTE]
-> By default, `pubrun` does NOT capture stdout/stderr (the default `capture_mode` is `"off"`). To enable output logging, set `capture_mode = "standard"` in `.pubrun.toml` or pass `pubrun.start(console={"capture_mode": "standard"})`. See [Configuration Reference](configuration.md) for all console options including Jupyter auto-detection and non-TTY overrides.
+> By default, `pubrun` does NOT capture stdout/stderr (the default `capture_mode` is `"off"`). To enable output logging, set `capture_mode = "standard"` in `.pubrun.toml`, or use `import pubrun.noauto as pubrun` followed by `pubrun.start(console={"capture_mode": "standard"})`. Passing `console=` to a run that is already active (for example after a plain `import pubrun`) does not turn console capture on. See [Configuration Reference](configuration.md) for all console options including Jupyter auto-detection and non-TTY overrides.
 
 ### Import Modes
 
@@ -57,20 +57,20 @@ Or use the CLI wrapper:
 pubrun run --mode minimal -- python script.py
 ```
 
-Legacy approaches still work: `PUBRUN_AUTO_START=false` and `[core].auto_start = false`.
+Legacy approaches still work with one caveat: `PUBRUN_AUTO_START=false` disables auto-start at import time, while `[core].auto_start = false` takes effect only in a config file that does not also set `[imports].mode` (because `[imports].mode` wins within one file). Files written by `pubrun init` or `pubrun --create-config` set `[imports].mode = "auto"`, so set `[imports].mode = "noauto"` in those files instead.
 
 ---
 
 ## 2. Explicit Tracking Control
 
-When auto-start is disabled, manually control the run lifecycle.
+When auto-start is disabled (for example with `import pubrun.noauto as pubrun`), you control the run lifecycle manually. Under the default `auto` mode, `import pubrun` already starts a run and holds one reference to it. Calling `start()` then joins that active run and merges overrides into it, and the matching `stop()` only decrements the reference count back to `1`, so the run is finalized at interpreter exit rather than at `stop()`.
 
 ### `pubrun.start(**overrides) → Run`
 
 Begins tracking. Returns the active `Run` instance. API overrides always take the highest precedence over any config file.
 
 ```python
-import pubrun
+import pubrun.noauto as pubrun
 
 tracker = pubrun.start(output_dir="./custom_storage", console={"capture_mode": "standard"})
 
@@ -126,7 +126,8 @@ pubrun.stop()
 **Timing:** when the reference count reaches zero, `stop()` first marks the end of the tracked workload (`timing.ended_at_utc`) and only then waits (up to 2 s) for background hardware capture, tears down capture engines, refreshes package data, and writes `config.resolved.json`. That finalization work is reported separately as `timing.finalization_overhead_seconds` (with the hardware wait also shown on its own as `timing.hardware_wait_seconds`), so it never inflates `timing.workload_seconds`. The final atomic `manifest.json` write happens after the timing section is frozen, so it is not included in any persisted duration. `timing.elapsed_seconds` equals `timing.workload_seconds` (`timing.elapsed_basis = "workload"`). A nested `stop()` that only decrements the reference count does not end the workload.
 
 ```python
-import json, pubrun
+import json
+import pubrun.noauto as pubrun
 
 run = pubrun.start()
 do_work()
@@ -248,7 +249,7 @@ A context manager that wraps `start()` and `stop()` for you. When the block exit
 The context object exposes pass-through properties (`run_dir`, `run_id`, `config`, `is_active`, and `started_at_utc`) that delegate to `ctx.run_tracker`. Before entering the `with` block, `is_active` returns `False` and the remaining properties return `None`. `ctx.run_tracker` remains available for full `Run` access.
 
 ```python
-from pubrun import tracked_run
+from pubrun.noauto import tracked_run
 
 with tracked_run(label="baseline-lr1e-3", events={"enabled": True}) as ctx:
     print(ctx.run_id, ctx.run_dir)  # pass-through properties on the active Run
@@ -260,7 +261,7 @@ with tracked_run(label="baseline-lr1e-3", events={"enabled": True}) as ctx:
 A decorator that wraps an entire function in a tracked run. The function's return value is preserved.
 
 ```python
-from pubrun import audit_run
+from pubrun.noauto import audit_run
 
 @audit_run(console={"capture_mode": "standard"})
 def entrypoint():
@@ -288,10 +289,16 @@ def entrypoint(): ...
 
 Compare two runs programmatically. Returns a dictionary with `added`, `removed`, `modified`, and `same` keys.
 
-*   `run_dir_a`, `run_dir_b`: Paths (`str` or `os.PathLike`, such as `pathlib.Path`) pointing either to a run directory or directly to its `manifest.json` file.
+*   `run_dir_a`, `run_dir_b`: Paths (`str` or `os.PathLike`, such as `pathlib.Path`) pointing either to a run directory or directly to its `manifest.json` file. Raises `FileNotFoundError` when either path has no `manifest.json`.
 *   `ignores`: List of manifest key prefixes or glob patterns to exclude. When `None`, `diff()` reads `[diff].ignore_{depth}` from the resolved configuration (falling back to legacy `[diff].ignore` when `depth="standard"`).
 *   `depth`: Comparison depth level: `"basic"`, `"standard"` (default), or `"deep"`. Any other value raises `ValueError`.
 *   `show_same`: When `True`, populates the `same` key with identical fields (default `False`).
+
+**Return shape:**
+
+*   `added` and `removed`: Dictionaries mapping each flattened dotted key to its value in the second or first manifest, respectively.
+*   `modified`: Dictionary mapping each changed dotted key to a dictionary with `type` (`"standard"`, `"list_diff"`, or `"path_split"`), `old`, and `new`. Entries with `type` `"list_diff"` or `"path_split"` also include `added`, `removed`, and `order_changed`. An entry may also carry an optional `note` key (for example on `timing.elapsed_seconds`; see **Timing comparisons** below).
+*   `same`: Dictionary mapping identical flattened dotted keys to their values; populated only when `show_same=True` (otherwise `{}`).
 
 ```python
 import pubrun
@@ -593,10 +600,11 @@ if should_fail_strict(assessment, fail_on="mismatch"):
 Fills sections the child did not capture from the parent snapshot named in `meta_ref`, as
 described in [Manifest: Meta Snapshot](manifest.md#meta-snapshot). It returns a new dict and
 does not modify `manifest` or any file. `warnings` is a list of human-readable strings.
-`report` is a `HydrationReport` with `status` (`none`, `hydrated`, `missing`,
-`blocked_by_policy`, `invalid_extension`, `invalid_json`, `invalid_type`, or `failed`),
-`inherited_sections`, `direct_sections`, `age_seconds`, `script_modified_after_parent`,
-`identity_mismatches`, and a `to_dict()` method.
+`report` is a `HydrationReport` whose attributes and `to_dict()` keys are `meta_ref`,
+`resolved_path`, `status` (`none`, `hydrated`, `missing`, `blocked_by_policy`,
+`invalid_extension`, `invalid_json`, `invalid_type`, or `failed`), `inherited_sections`,
+`direct_sections`, `parent_started_at_utc`, `child_started_at_utc`, `age_seconds`,
+`script_modified_after_parent`, `identity_mismatches`, and `warnings`.
 
 ### `pubrun.report.checks.assess_run(manifest, *, manifest_path=None, hydration_report=None, current_hostname=None, preflight=False, cwd=None, check_hashes=True, ...) → dict`
 
@@ -605,7 +613,11 @@ Returns the ten-key assessment documented for
 findings with evidence statuses, prioritized next actions, the parent snapshot report, and the
 non-guarantee `disclaimer`. Pass the `hydration_report` from `hydrate_manifest_with_report` so
 inherited sections are classified as `inherited`. Pass `current_hostname` to enable the
-different-host finding.
+different-host finding. Additional keyword arguments are `stale_parent_seconds=86400.0` (age
+threshold in seconds before a hydrated parent snapshot emits a staleness finding, or `None` to
+disable the check), `max_hash_bytes=104857600` (100 mebibytes (MiB), per-file byte limit for
+full-file preflight digest checks), and `git_timeout=5.0` (timeout in seconds for local `git`
+preflight queries).
 
 With `preflight=True`, it also compares recorded evidence with the current machine. That
 comparison is read-only and offline: it reads files (for full-file digests, inputs up to

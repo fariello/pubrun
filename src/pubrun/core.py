@@ -493,7 +493,7 @@ def start(**kwargs: Any) -> "Run":
         **kwargs: Configuration overrides matching top-level ``.pubrun.toml``
             sections (such as ``core``, ``capture``, ``console``, ``events``)
             or flat ``[core]`` shortcuts (``output_dir``, ``auto_start``,
-            ``meta_ref``, ``group``, ``profile``).
+            ``meta_ref``, ``group``, ``label``, ``profile``).
 
     Returns:
         The active ``Run`` instance. Useful attributes:

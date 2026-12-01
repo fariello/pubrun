@@ -6,7 +6,7 @@
 - Scope: `docs/api.md` and the `start` docstring in `src/pubrun/core.py`.
 - Scope-Paths: docs/api.md, src/pubrun/core.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: chore
@@ -16,12 +16,12 @@
 - Highest E allocated: 05
 - Author: OpenCode Claude Opus 5.5
 - Id: p577gc
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: p577gc verified (set a1130-docs, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
@@ -42,42 +42,42 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 
 Background for E-01 and E-02, verified at assessment time: with the default import mode `auto`, `import pubrun` starts a run and holds one reference to it. A later `pubrun.start(console={"capture_mode": "standard"})` joins that run (it increments `ref_count`) and the manifest still records `console.capture_mode = "off"`; `@audit_run(console=...)` behaves the same. A later single `pubrun.stop()` only decrements `ref_count` back to 1, so the run stays active and is finalized at interpreter exit. With `import pubrun.noauto as pubrun`, the same `start(console=...)` and `stop()` record `"standard"` and finalize the run at `stop()`.
 
-- [ ] E-01 Fix the console-capture advice, legacy auto-start caveat, and lifecycle-wrapper examples in `docs/api.md`:
+- [x] E-01 Fix the console-capture advice, legacy auto-start caveat, and lifecycle-wrapper examples in `docs/api.md`:
   - **`## 1. Zero-Friction Invocation` `> [!NOTE]`**: replace "or pass `pubrun.start(console={\"capture_mode\": \"standard\"})`" with: set `capture_mode = "standard"` in `.pubrun.toml`, or use `import pubrun.noauto as pubrun` and then `pubrun.start(console={"capture_mode": "standard"})`. Add one sentence stating that `console=` passed to a run that is already active (for example after a plain `import pubrun`) does not turn console capture on.
   - **`### Import Modes` "Legacy approaches still work" line**: qualify `[core].auto_start = false` so it matches sibling `wjwssz` E-02 and `mwjvg3` E-01: `[core].auto_start = false` takes effect only in a config file that does not also set `[imports].mode` (`src/pubrun/_config_boot.py::resolve_import_mode`), and files written by `pubrun init` or `pubrun --create-config` set `[imports].mode = "auto"`, so set `[imports].mode = "noauto"` in those files.
   - **`## 5. Lifecycle Wrappers` (`### \`pubrun.tracked_run(**overrides) → ContextManager\`` and `### \`pubrun.audit_run(**overrides) → Decorator\`` examples)**: change `from pubrun import tracked_run` to `from pubrun.noauto import tracked_run` and `from pubrun import audit_run` to `from pubrun.noauto import audit_run` (both are exported in `src/pubrun/noauto.py::__all__`), so both examples start and finalize their own run and `@audit_run(console={"capture_mode": "standard"})` activates console capture.
   - Depends on: none
   - Expected outcome: No example or note in `docs/api.md` recommends `console=` in a context where it has no effect, both lifecycle-wrapper examples import from `pubrun.noauto`, and the legacy auto-start line states the within-file `[imports].mode` precedence.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Fix the explicit-control examples in `## 2. Explicit Tracking Control`:
+- [x] E-02 Fix the explicit-control examples in `## 2. Explicit Tracking Control`:
   - **The `pubrun.start(**overrides) → Run` example and the timing example under `### \`pubrun.stop()\``**: change `import pubrun` (and `import json, pubrun`) to `import pubrun.noauto as pubrun` (and `import json` plus `import pubrun.noauto as pubrun`). Both examples call `start()` then `stop()` and, in the timing example, read `manifest.json` immediately; under auto mode that manifest is not yet final.
   - **Section lead "When auto-start is disabled, manually control the run lifecycle."**: add that under the default auto mode `import pubrun` already holds one reference, so `start()` joins that run and its overrides are merged into it, and the run is finalized at interpreter exit rather than at the matching `stop()`.
   - Depends on: E-01
   - Expected outcome: Both examples finalize the run at `stop()` when pasted into a fresh script, and the lead states the auto-mode reference count.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Fix `### \`pubrun.diff(...)\`` in `docs/api.md`:
+- [x] E-03 Fix `### \`pubrun.diff(...)\`` in `docs/api.md`:
   - Add that `diff()` raises `FileNotFoundError` when a path has no `manifest.json` (`src/pubrun/core.py::diff`, inner `_load`).
   - Document the entry shapes: `added` and `removed` map each flattened dotted key to its value; `modified` maps each key to a dict with `type` (`"standard"`, `"list_diff"`, or `"path_split"`), `old`, and `new`, and for `list_diff` and `path_split` also `added`, `removed`, and `order_changed`; `same` is populated only when `show_same=True` (`src/pubrun/analysis/diff.py::compare_manifests`). Mention the optional `note` key already described under **Timing comparisons**.
   - Depends on: E-02
   - Expected outcome: The `diff()` section names its exception and every key a caller can read.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-04 Fix the `## 9. Post-hoc Reproducibility Diagnostics` signatures in `docs/api.md`:
+- [x] E-04 Fix the `## 9. Post-hoc Reproducibility Diagnostics` signatures in `docs/api.md`:
   - **`### \`pubrun.report.checks.assess_run(...)\`` heading**: leave the heading line unchanged. In the body, add the three keyword arguments its `...` hides, with defaults: `stale_parent_seconds=86400.0`, `max_hash_bytes=104857600` (100 mebibytes (MiB)), and `git_timeout=5.0` (`src/pubrun/report/reproducibility.py::assess_run`, re-exported by `src/pubrun/report/checks.py`, and its `DEFAULT_STALE_PARENT_SECONDS`, `DEFAULT_MAX_HASH_BYTES`, `DEFAULT_GIT_TIMEOUT`).
   - **`hydrate_manifest_with_report` paragraph**: add the `HydrationReport.to_dict()` keys the paragraph omits: `meta_ref`, `resolved_path`, `parent_started_at_utc`, `child_started_at_utc`, and `warnings` (`src/pubrun/report/utils.py::HydrationReport.to_dict`).
   - Depends on: E-03
   - Expected outcome: The `assess_run` keywords and `to_dict()` keys in the doc match the code.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: `src/pubrun/core.py` docstring
 
-- [ ] E-05 Fix the `start` docstring in `src/pubrun/core.py`:
+- [x] E-05 Fix the `start` docstring in `src/pubrun/core.py`:
   - In the `**kwargs` description, change the shortcut list "(``output_dir``, ``auto_start``, ``meta_ref``, ``group``, ``profile``)" to include ``label``, matching `src/pubrun/config.py::_CORE_SHORTCUTS`. Change only docstring text: no code line may change.
   - Depends on: E-04
   - Expected outcome: The docstring lists all six shortcuts, and `help(pubrun.start)` shows `label`.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -182,30 +182,181 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition)—as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction—name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Pasted `git diff -- docs/api.md` hunks for the `## 1.` note, the `### Import Modes` legacy auto-start line, and both `## 5. Lifecycle Wrappers` examples (`from pubrun.noauto import tracked_run` and `from pubrun.noauto import audit_run`). Pasted output of `grep -n 'or pass \`pubrun.start(console=' docs/api.md; echo "exit=$?"` showing `exit=1`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -18,7 +18,7 @@ print("Training model...")
+     ```
 
-- [ ] V-02 validates E-02
+     > [!NOTE]
+    -> By default, `pubrun` does NOT capture stdout/stderr (the default `capture_mode` is `"off"`). To enable output logging, set `capture_mode = "standard"` in `.pubrun.toml` or pass `pubrun.start(console={"capture_mode": "standard"})`. See [Configuration Reference](configuration.md) for all console options including Jupyter auto-detection and non-TTY overrides.
+    +> By default, `pubrun` does NOT capture stdout/stderr (the default `capture_mode` is `"off"`). To enable output logging, set `capture_mode = "standard"` in `.pubrun.toml`, or use `import pubrun.noauto as pubrun` followed by `pubrun.start(console={"capture_mode": "standard"})`. Passing `console=` to a run that is already active (for example after a plain `import pubrun`) does not turn console capture on. See [Configuration Reference](configuration.md) for all console options including Jupyter auto-detection and non-TTY overrides.
+
+     ### Import Modes
+    @@ -57,4 +57,4 @@ Or use the CLI wrapper:
+     pubrun run --mode minimal -- python script.py
+     ```
+
+    -Legacy approaches still work: `PUBRUN_AUTO_START=false` and `[core].auto_start = false`.
+    +Legacy approaches still work with one caveat: `PUBRUN_AUTO_START=false` disables auto-start at import time, while `[core].auto_start = false` takes effect only in a config file that does not also set `[imports].mode` (because `[imports].mode` wins within one file). Files written by `pubrun init` or `pubrun --create-config` set `[imports].mode = "auto"`, so set `[imports].mode = "noauto"` in those files instead.
+    @@ -248,7 +249,7 @@ A context manager that wraps `start()` and `stop()` for you. When the block exit
+     The context object exposes pass-through properties (`run_dir`, `run_id`, `config`, `is_active`, and `started_at_utc`) that delegate to `ctx.run_tracker`. Before entering the `with` block, `is_active` returns `False` and the remaining properties return `None`. `ctx.run_tracker` remains available for full `Run` access.
+
+     ```python
+    -from pubrun import tracked_run
+    +from pubrun.noauto import tracked_run
+
+     with tracked_run(label="baseline-lr1e-3", events={"enabled": True}) as ctx:
+         print(ctx.run_id, ctx.run_dir)  # pass-through properties on the active Run
+    @@ -260,7 +261,7 @@ with tracked_run(label="baseline-lr1e-3", events={"enabled": True}) as ctx:
+     A decorator that wraps an entire function in a tracked run. The function's return value is preserved.
+
+     ```python
+    -from pubrun import audit_run
+    +from pubrun.noauto import audit_run
+
+     @audit_run(console={"capture_mode": "standard"})
+     def entrypoint():
+    ```
+    ```text
+    === V-01 grep ===
+    exit=1
+    === Extra probe: audit_run & tracked_run from pubrun.noauto ===
+    audit_run: standard completed
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Pasted `git diff -- docs/api.md` hunks for the two `## 2.` examples and the section lead. Pasted output `standard completed` from the example probe (code path `src/pubrun/noauto.py`, `src/pubrun/core.py::start`, `src/pubrun/core.py::stop`).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -63,14 +63,14 @@ Legacy approaches still work: `PUBRUN_AUTO_START=false` and `[core].auto_start =
+     ## 2. Explicit Tracking Control
 
-- [ ] V-03 validates E-03
+    -When auto-start is disabled, manually control the run lifecycle.
+    +When auto-start is disabled (for example with `import pubrun.noauto as pubrun`), you control the run lifecycle manually. Under the default `auto` mode, `import pubrun` already starts a run and holds one reference to it. Calling `start()` then joins that active run and merges overrides into it, and the matching `stop()` only decrements the reference count back to `1`, so the run is finalized at interpreter exit rather than at `stop()`.
+
+     ### `pubrun.start(**overrides) → Run`
+
+     Begins tracking. Returns the active `Run` instance. API overrides always take the highest precedence over any config file.
+
+     ```python
+    -import pubrun
+    +import pubrun.noauto as pubrun
+
+     tracker = pubrun.start(output_dir="./custom_storage", console={"capture_mode": "standard"})
+
+    @@ -126,7 +126,8 @@ pubrun.stop()
+     **Timing:** when the reference count reaches zero, `stop()` first marks the end of the tracked workload (`timing.ended_at_utc`) and only then waits (up to 2 s) for background hardware capture, tears down capture engines, refreshes package data, and writes `config.resolved.json`. That finalization work is reported separately as `timing.finalization_overhead_seconds` (with the hardware wait also shown on its own as `timing.hardware_wait_seconds`), so it never inflates `timing.workload_seconds`. The final atomic `manifest.json` write happens after the timing section is frozen, so it is not included in any persisted duration. `timing.elapsed_seconds` equals `timing.workload_seconds` (`timing.elapsed_basis = "workload"`). A nested `stop()` that only decrements the reference count does not end the workload.
+
+     ```python
+    -import json, pubrun
+    +import json
+    +import pubrun.noauto as pubrun
+
+     run = pubrun.start()
+     do_work()
+    ```
+    ```text
+    === V-02 example probe ===
+    standard completed
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Pasted `git diff -- docs/api.md` hunk for the `diff()` section naming `FileNotFoundError`, the `type` values `standard`, `list_diff`, `path_split`, and the `old`, `new`, `order_changed` keys.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -288,11 +289,17 @@ def entrypoint(): ...
 
-- [ ] V-04 validates E-04
+     Compare two runs programmatically. Returns a dictionary with `added`, `removed`, `modified`, and `same` keys.
+
+    -*   `run_dir_a`, `run_dir_b`: Paths (`str` or `os.PathLike`, such as `pathlib.Path`) pointing either to a run directory or directly to its `manifest.json` file.
+    +*   `run_dir_a`, `run_dir_b`: Paths (`str` or `os.PathLike`, such as `pathlib.Path`) pointing either to a run directory or directly to its `manifest.json` file. Raises `FileNotFoundError` when either path has no `manifest.json`.
+     *   `ignores`: List of manifest key prefixes or glob patterns to exclude. When `None`, `diff()` reads `[diff].ignore_{depth}` from the resolved configuration (falling back to legacy `[diff].ignore` when `depth="standard"`).
+     *   `depth`: Comparison depth level: `"basic"`, `"standard"` (default), or `"deep"`. Any other value raises `ValueError`.
+     *   `show_same`: When `True`, populates the `same` key with identical fields (default `False`).
+
+    +**Return shape:**
+    +
+    +*   `added` and `removed`: Dictionaries mapping each flattened dotted key to its value in the second or first manifest, respectively.
+    +*   `modified`: Dictionary mapping each changed dotted key to a dictionary with `type` (`"standard"`, `"list_diff"`, or `"path_split"`), `old`, and `new`. Entries with `type` `"list_diff"` or `"path_split"` also include `added`, `removed`, and `order_changed`. An entry may also carry an optional `note` key (for example on `timing.elapsed_seconds`; see **Timing comparisons** below).
+    +*   `same`: Dictionary mapping identical flattened dotted keys to their values; populated only when `show_same=True` (otherwise `{}`).
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Pasted `git diff -- docs/api.md` hunks naming `stale_parent_seconds`, `max_hash_bytes`, `git_timeout` with their defaults, and the five `to_dict()` keys. Pasted heading check `exit=1` and link check `broken=0`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -593,10 +600,11 @@ if should_fail_strict(assessment, fail_on="mismatch"):
+     Fills sections the child did not capture from the parent snapshot named in `meta_ref`, as
+     described in [Manifest: Meta Snapshot](manifest.md#meta-snapshot). It returns a new dict and
+     does not modify `manifest` or any file. `warnings` is a list of human-readable strings.
+    -`report` is a `HydrationReport` with `status` (`none`, `hydrated`, `missing`,
+    -`blocked_by_policy`, `invalid_extension`, `invalid_json`, `invalid_type`, or `failed`),
+    -`inherited_sections`, `direct_sections`, `age_seconds`, `script_modified_after_parent`,
+    -`identity_mismatches`, and a `to_dict()` method.
+    +`report` is a `HydrationReport` whose attributes and `to_dict()` keys are `meta_ref`,
+    +`resolved_path`, `status` (`none`, `hydrated`, `missing`, `blocked_by_policy`,
+    +`invalid_extension`, `invalid_json`, `invalid_type`, or `failed`), `inherited_sections`,
+    +`direct_sections`, `parent_started_at_utc`, `child_started_at_utc`, `age_seconds`,
+    +`script_modified_after_parent`, `identity_mismatches`, and `warnings`.
 
-- [ ] V-05 validates E-05
+     ### `pubrun.report.checks.assess_run(manifest, *, manifest_path=None, hydration_report=None, current_hostname=None, preflight=False, cwd=None, check_hashes=True, ...) → dict`
+
+    @@ -605,7 +613,11 @@ Returns the ten-key assessment documented for
+     findings with evidence statuses, prioritized next actions, the parent snapshot report, and the
+     non-guarantee `disclaimer`. Pass the `hydration_report` from `hydrate_manifest_with_report` so
+     inherited sections are classified as `inherited`. Pass `current_hostname` to enable the
+    -different-host finding.
+    +different-host finding. Additional keyword arguments are `stale_parent_seconds=86400.0` (age
+    +threshold in seconds before a hydrated parent snapshot emits a staleness finding, or `None` to
+    +disable the check), `max_hash_bytes=104857600` (100 mebibytes (MiB), per-file byte limit for
+    +full-file preflight digest checks), and `git_timeout=5.0` (timeout in seconds for local `git`
+    +preflight queries).
+    ```
+    ```text
+    === Heading check: docs/api.md ===
+    exit=1
+    === Link and anchor check ===
+    broken=0
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Pasted `git diff -- src/pubrun/core.py` showing only the docstring line changed, and pasted output of `PYTHONPATH=src python3 -c "import pubrun.noauto as p; print('label' in p.start.__doc__)"` showing `True`. Pasted tail of `python3 -m pytest tests/ -q -x -k "api or core or start"` confirming core startup and API behaviors remain green (re-derived at execution time), dash-check `exit=1` for both files, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    diff --git a/src/pubrun/core.py b/src/pubrun/core.py
+    index ea31652..31d8b1e 100644
+    --- a/src/pubrun/core.py
+    +++ b/src/pubrun/core.py
+    @@ -496 +496 @@ def start(**kwargs: Any) -> "Run":
+    -            ``meta_ref``, ``group``, ``profile``).
+    +            ``meta_ref``, ``group``, ``label``, ``profile``).
+    ```
+    ```text
+    === Docstring check: src/pubrun/core.py ===
+    True
+    === Pytest focused suite ===
+    ........................................................................ [ 14%]
+    ........................................................................ [ 28%]
+    ........................................................................ [ 43%]
+    ........................................................................ [ 57%]
+    ........................................................................ [ 72%]
+    ..................................................s..................... [ 86%]
+    ....................................................................     [100%]
+    499 passed, 1 skipped, 3718 deselected in 116.13s (0:01:56)
+    === Dash check: docs/api.md ===
+    exit=1
+    === Dash check: src/pubrun/core.py ===
+    exit=1
+    === Sanitize paths check ===
+    exit=0
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
