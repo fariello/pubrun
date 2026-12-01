@@ -21,6 +21,7 @@
 
 ## Workflow history
 
+- 2026-12-01 /askme (Antigravity): resolved non-blocking OQ-01 with Option 1 (generalize both `- Author:` lines in `docs/design/` to `OpenCode`) and updated `E-05` and `V-05`.
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 to-review (aw set): Authored from /assess documentation
 - 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 11 verified findings in the design and reference docs.
@@ -75,8 +76,9 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
   - **`docs/design/file-io-provenance-evaluation.md` outcome banner**: change the level progression `` `none < name < stat < realpath < hash` `` to `` `none < name < stat < realpath < sample_hash < hash` `` (`src/pubrun/capture/file_io.py::FILE_IO_LEVELS`), and add `on_over_budget`, `directory_fingerprint`, `dir_max_entries`, `dir_max_depth`, `dir_max_content_files`, `dir_max_hash_bytes`, and `dir_max_seconds` to the shipped-keys list (`src/pubrun/resources/default.toml` `[capture.file_io]`, 13 keys total).
   - **Same file, `- Status:` line**: replace ``IPD `20260706-open-interception-evaluation.md` `` with the tracked Implementation Plan Document (IPD) path `.aw/records/plans/executed/20260706-2135-04-open-interception-evaluation.md`.
   - **`docs/design/tomli-dependency-decision.md#Current mechanism`**: change `"TOML is parsed in five functions:"` (Tom's Obvious, Minimal Language (TOML)) to `"TOML is parsed in six functions:"`; update the fourth bullet from `src/pubrun/__init__.py::_pyproject_declares_pubrun` to `src/pubrun/__init__.py::_read_pyproject_project_meta` (called by `_pyproject_declares_pubrun` and `_resolve_version`, with a fallback parser when neither `tomllib` nor `tomli` imports); and add the sixth bullet `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings`: parses an existing `.pubrun.toml` via `tomllib.load` (failing closed when unreadable or malformed) and validates serialized TOML via `tomllib.loads` before saving Terminal User Interface (TUI) settings.
+  - **Both files, `- Author:` lines (per resolved OQ-01, Option 1)**: generalize `- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us)` in `docs/design/file-io-provenance-evaluation.md` to `- Author: OpenCode`, and generalize `- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us), on maintainer request.` in `docs/design/tomli-dependency-decision.md` to `- Author: OpenCode, on maintainer request.` so internal gateway prefixes do not appear in public docs.
   - Depends on: E-04
-  - Expected outcome: Both design records match `FILE_IO_LEVELS`, `default.toml`, the tracked IPD path, and all six `tomllib`/`tomli` call sites.
+  - Expected outcome: Both design records match `FILE_IO_LEVELS`, `default.toml`, the tracked IPD path, and all six `tomllib`/`tomli` call sites, and neither file contains the internal `its_direct/pt3-...` gateway prefix.
   - Execution state: pending
 
 ## Project conventions discovered (Step 0)
@@ -180,10 +182,10 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 ### OQ-01: Keep or generalize the `- Author:` model-endpoint strings in `docs/design/`?
 
 - Blocking: no
-- Status: open
+- Status: resolved
 - Owner: maintainer
 - Carrier-Declined: Non-blocking editorial preference on dated historical design records; default keeps the existing `- Author:` lines unchanged unless the maintainer asks to generalize them.
-- Resolution or deferral rationale: `docs/design/file-io-provenance-evaluation.md` (line 18) and `docs/design/tomli-dependency-decision.md` (line 5) carry `- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us)`. Neither `scripts/sanitize_paths.py` nor `.aw/config/local-leaks-allowlist.toml` flags this string, and whether to keep the original internal model-gateway identifier as factual provenance or generalize it (for example to `OpenCode` or `pubrun contributors`) is a maintainer preference. Default if unanswered: keep both lines unchanged; this plan does not edit them. Recommended answer: keep unchanged as historical record, or generalize to `OpenCode` if internal gateway prefixes (`its_direct/pt3-...`) should not appear in public docs (recommendation strength: `weak`).
+- Resolution or deferral rationale: `docs/design/file-io-provenance-evaluation.md` (line 18) and `docs/design/tomli-dependency-decision.md` (line 5) carry `- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us)`. Neither `scripts/sanitize_paths.py` nor `.aw/config/local-leaks-allowlist.toml` flags this string, and whether to keep the original internal model-gateway identifier as factual provenance or generalize it (for example to `OpenCode` or `pubrun contributors`) is a maintainer preference. Default if unanswered: keep both lines unchanged; this plan does not edit them. Recommended answer: keep unchanged as historical record, or generalize to `OpenCode` if internal gateway prefixes (`its_direct/pt3-...`) should not appear in public docs (recommendation strength: `weak`). RESOLVED 2026-12-01 by the user via /askme: Option 1 (generalize both `- Author:` lines in `docs/design/` to `OpenCode`, keeping `, on maintainer request.` on `tomli-dependency-decision.md`, and add that edit to `E-05`). No reason was given.
 
 ## Validation and cross-check (verify before reporting done)
 
@@ -210,7 +212,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Pasted `git diff -- docs/design/` hunks for the level progression (`sample_hash`), the seven added `[capture.file_io]` keys, the tracked IPD path, `_read_pyproject_project_meta`, and the sixth `ConfigPanel.save_settings` bullet. Pasted stale-string check `exit=1`, dash check `exit=1`, heading check `exit=1`, link check `broken=0`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
+  - Required evidence: Pasted `git diff -- docs/design/` hunks for the level progression (`sample_hash`), the seven added `[capture.file_io]` keys, the tracked IPD path, `_read_pyproject_project_meta`, the sixth `ConfigPanel.save_settings` bullet, and the two generalized `- Author: OpenCode` lines (removing `its_direct/pt3-...`). Pasted stale-string check `exit=1`, dash check `exit=1`, heading check `exit=1`, link check `broken=0`, and `python3 scripts/sanitize_paths.py --check --all; echo "exit=$?"` showing `exit=0`.
   - Observed evidence:
   - Result: pending
 
@@ -222,7 +224,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 Execution begins only after a human approves this plan (`- Status: approved`). This assessment workflow does not execute the plan.
 
 Execution contract:
-1. Precondition: wait for human approval (`- Status: approved`). `OQ-01` is non-blocking and has a default.
+1. Precondition: wait for human approval (`- Status: approved`). `OQ-01` is resolved (Option 1: generalize both `- Author:` lines in `docs/design/` to `OpenCode` in `E-05`).
 2. Scope declaration: `- Scope-Paths:` declares the seven paths this plan changes. If an out-of-scope edit proves necessary, make it and justify it at finalize (`--scope-reason <path>=<why>`); acknowledge any declared path left unmodified (`--scope-ack`).
 3. Validation honesty: run every command in `## Required tests / validation` after the final edit and paste the actual output into each `V-*` item. Never claim a check passed without pasting its output.
 4. Commit discipline: commit through `aw commit th06j4 -- docs/architecture.md src/pubrun/_config_boot.py docs/functional_spec.md docs/hpc.md docs/performance.md docs/design/file-io-provenance-evaluation.md docs/design/tomli-dependency-decision.md`. Never use `git add -A` or raw `git commit`, and never push without explicit human instruction.
