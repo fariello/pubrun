@@ -1,5 +1,5 @@
 - Id: t9vqol
-- Status: graduated
+- Status: done
 - Graduated-To: t9vqol
 - Set: t9vqol
 - Work-Kind: chore
@@ -10,6 +10,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-02 done (aw backlog): closed by aw agy run: IPD 3u16an executed (every IPD carrier is executed and this run executed .aw/records/plans/executed/20261201-t9vqol-01-3u16an-migrate-actionable-todo-md-items-to-backlog.ipd.md); evidence .aw/records/plans/executed/20261201-t9vqol-01-3u16an-migrate-actionable-todo-md-items-to-backlog.ipd.md
 - 2026-12-02 graduated (aw set): Graduated via salvaged IPD 3u16an (Set t9vqol)
 - 2026-12-01 created (aw backlog): Created per maintainer Option 1 resolution of OQ-01/OQ-02 in orchestrator plan 236ru9
 
