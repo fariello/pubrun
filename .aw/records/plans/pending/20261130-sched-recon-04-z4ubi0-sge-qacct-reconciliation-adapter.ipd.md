@@ -66,7 +66,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: SGE ID, record parsing, and state helpers
 
-- [ ] E-01 Create `src/pubrun/reconcile/sge.py` (module docstring, `from __future__ import annotations`, standard library only, Python 3.8 compatible typing, never importing `pubrun.core`) with these module-level helpers. Import shared helpers from `src/pubrun/reconcile/_scheduler_cli.py` (added by `nayeq7`); do not copy them.
+- [x] E-01 Create `src/pubrun/reconcile/sge.py` (module docstring, `from __future__ import annotations`, standard library only, Python 3.8 compatible typing, never importing `pubrun.core`) with these module-level helpers. Import shared helpers from `src/pubrun/reconcile/_scheduler_cli.py` (added by `nayeq7`); do not copy them.
   - `_SGE_JOB_ID_RE = re.compile(r"\A[0-9]{1,20}\Z")`, `_SGE_TASK_ID_RE = re.compile(r"\A[0-9]{1,10}\Z")`, and `_SGE_LEADING_INT_RE = re.compile(r"\A([0-9]{1,10})(?:\Z|[\s:])")`.
   - `_sge_query(candidate) -> Optional[Tuple[str, Optional[str]]]`. Call `scheduler_ids(candidate, "sge")`. Return `None` when `job_id` does not match `_SGE_JOB_ID_RE`. Return `(job_id, str(int(array_task_id)))` when `array_task_id` matches `_SGE_TASK_ID_RE` (American Standard Code for Information Interchange (ASCII) digits only), otherwise `(job_id, None)`.
   - `_parse_qacct_records(stdout: str) -> List[Dict[str, str]]`. Return `[]` if `stdout` is not a `str`. Split the text into lines. Treat a line that, after stripping, is 3 or more characters long and consists only of `=` as a record separator (flushing the current record if non-empty). For each other non-empty stripped line, split at most once on whitespace (`stripped.split(None, 1)`) into a lower-case key and a stripped value (treating a single-token blank-value line as `""`, never raising `ValueError`). Keep the first value when a key repeats inside one record. Flush the final record at end of input, and return the records that contain a non-empty `jobnumber` key, in output order.
@@ -90,11 +90,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
       - Otherwise return `(True, "failed", "failed", exit_status, None, None)`.
   - Depends on: none
   - Expected outcome: Each helper returns the stated value for each listed input.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: `SgeReconciliationAdapter`
 
-- [ ] E-02 Add `class SgeReconciliationAdapter` to `src/pubrun/reconcile/sge.py`, conforming to `src/pubrun/reconcile/base.py::ReconciliationAdapter`:
+- [x] E-02 Add `class SgeReconciliationAdapter` to `src/pubrun/reconcile/sge.py`, conforming to `src/pubrun/reconcile/base.py::ReconciliationAdapter`:
   - Class attributes `name: str = "sge"` and `priority: int = 13`. The priority places SGE after `slurm` (10), `pbs` (11), and `lsf` (12) and before `local` (20).
   - Constructor `__init__(self, max_queries: int = SCHED_MAX_BATCH_SIZE, timeout_seconds: float = SCHED_DEFAULT_TIMEOUT_SECONDS, qacct_bin: Optional[str] = None, runner: Optional[Callable[..., Any]] = None)`. Validate `max_queries` with `validate_batch_size` and `timeout_seconds` with `validate_timeout_seconds`, storing `self.max_queries` and `self.timeout_seconds`. Default `runner` to `subprocess.run`.
   - `can_handle(candidate)` returns `_sge_query(candidate) is not None`.
@@ -119,11 +119,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
     12. Never raise. Malformed records and unexpected types leave the run unresolved. Return `AdapterBatchResult(observations=observations, warnings=tuple(warnings.finish()))`.
   - Depends on: E-01
   - Expected outcome: The adapter turns each fixture `qacct` response into the observation described above, with one call per distinct job number, at most `max_queries` calls, and no exception for any malformed input.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Tests
 
-- [ ] E-03 Create `tests/test_reconcile_sge.py`. Model it on `tests/test_reconcile_slurm.py`: build `ReconciliationCandidate` values directly, pass a fake `runner` that records each command and environment and returns `subprocess.CompletedProcess`, and assert on observations, warnings, and recorded commands. Define the `qacct` fixtures in the test module from the format in research `f13s5j`, in both the `ctime` and the `MM/DD/YYYY HH:MM:SS.fff` time forms, and say in a module comment that they are synthesized, not captured from a cluster. Cover:
+- [x] E-03 Create `tests/test_reconcile_sge.py`. Model it on `tests/test_reconcile_slurm.py`: build `ReconciliationCandidate` values directly, pass a fake `runner` that records each command and environment and returns `subprocess.CompletedProcess`, and assert on observations, warnings, and recorded commands. Define the `qacct` fixtures in the test module from the format in research `f13s5j`, in both the `ctime` and the `MM/DD/YYYY HH:MM:SS.fff` time forms, and say in a module comment that they are synthesized, not captured from a cluster. Cover:
   - Constructor validation for `max_queries` (1 and 200 accepted; 0, 201, and `True` rejected) and `timeout_seconds` (0, `NaN`, and `True` rejected).
   - `can_handle` accepts `"4321"` and `"4321"` with task `"3"`, normalizes leading-zero task `"03"` to `"3"`, treats `"undefined"` task as non-array, and rejects `"-j"`, `"4321.3"`, `"43 21"`, a `job_id` of `True`, and `kind` `"lsf"`.
   - Call pattern: three array tasks of one job make exactly one `qacct -j <n>` call; 205 distinct job numbers with `max_queries=200` make 200 calls and produce the `Skipped 5` warning; an empty or non-SGE candidate list makes zero `shutil.which` calls and returns empty observations with no warnings. Each recorded call uses `shell=False`, `TZ=UTC`, and `LC_ALL=C`, and preserves `SGE_ROOT` and `SGE_CELL`.
@@ -137,7 +137,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - End to end: `reconcile_runs` with an `AdapterRegistry` that holds only `SgeReconciliationAdapter` writes a `reconciliation.json` that validates against `schemas/reconciliation.schema.json` (with `jsonschema.Draft202012Validator`), and leaves `manifest.json` byte-for-byte unchanged.
   - Depends on: E-01, E-02
   - Expected outcome: `python3 -m pytest tests/test_reconcile_sge.py -v` passes with zero failures and zero skips.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -203,20 +203,99 @@ Not applicable for Order 4. No spec governs reconciliation. Child `qdem95` (Orde
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `PASSED` lines of `python3 -m pytest tests/test_reconcile_sge.py -v` for the `can_handle` tests (including leading-zero and `"undefined"` task handling), the parsing tests (including single-token blank-value lines and repeated-key first-value-wins), the record-selection tests (including tied and missing `end_time`, rerun ordering, and reuse guard), and each `_map_sge_outcome` row (`failed 0` with `0`, `3`, `128`, `137`, `193`, and missing `exit_status`; `failed 37` with `0` and `137`; `failed 100`; `failed 1` with `0` and missing `exit_status`; `failed 24`; `failed 25`; and the missing `failed` line).
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_accepts_valid_sge_ids_and_normalizes_task PASSED [  1%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[None] PASSED [  3%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler1] PASSED [  4%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler2] PASSED [  6%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler3] PASSED [  8%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler4] PASSED [  9%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler5] PASSED [ 11%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler6] PASSED [ 12%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler7] PASSED [ 14%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler8] PASSED [ 16%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler9] PASSED [ 17%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler10] PASSED [ 19%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler11] PASSED [ 20%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_can_handle_rejects_invalid_and_non_sge[scheduler12] PASSED [ 22%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_parse_qacct_records_multi_record_blank_values_and_repeated_keys PASSED [ 24%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_parse_sge_int_record_task_and_not_found_stderr PASSED [ 25%]
+    tests/test_reconcile_sge.py::TestSgeHelpersAndCanHandle::test_map_sge_outcome_rejects_booleans PASSED [ 27%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_0_exit_0-0-0-True-completed-completed-0-None-None] PASSED [ 56%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_0_exit_3-0-3-True-failed-failed-3-None-None] PASSED [ 58%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_0_exit_137-0-137-True-crashed-failed-137-9-SIGKILL] PASSED [ 59%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_0_exit_128-0-128-True-failed-failed-128-None-None] PASSED [ 61%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_0_exit_193-0-193-True-failed-failed-193-None-None] PASSED [ 62%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_0_missing_exit-0-None-False-None-None-None-None-None] PASSED [ 64%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_37_exit_0-37 : qmaster enforced h_rt limit-0-True-crashed-failed-0-None-None] PASSED [ 66%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_37_exit_137-37 : qmaster enforced h_vmem limit-137-True-crashed-failed-137-9-SIGKILL] PASSED [ 67%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_100_exit_1-100 : assumedly after job-1-True-crashed-failed-1-None-None] PASSED [ 69%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_1_exit_0-1 : assumedly before job-0-True-failed-failed-0-None-None] PASSED [ 70%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_1_missing_exit-1 : assumedly before job-None-True-failed-failed-None-None-None] PASSED [ 72%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_24_migrating-24 : migrating-0-False-None-None-None-None-None] PASSED [ 74%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[failed_25_rescheduling-25 : rescheduling-0-False-None-None-None-None-None] PASSED [ 75%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_outcome_mapping_row_via_reconcile_batch[missing_failed_line-None-0-False-None-None-None-None-None] PASSED [ 77%]
+    tests/test_reconcile_sge.py::TestSgeRecordSelection::test_rerun_pair_earlier_failed_25_later_failed_0_completes PASSED [ 80%]
+    tests/test_reconcile_sge.py::TestSgeRecordSelection::test_rerun_pair_reversed_earlier_failed_0_later_failed_25_stays_unresolved PASSED [ 82%]
+    tests/test_reconcile_sge.py::TestSgeRecordSelection::test_tied_end_time_and_missing_end_time_stay_unresolved PASSED [ 83%]
+    tests/test_reconcile_sge.py::TestSgeRecordSelection::test_reused_job_id_older_record_warns_through_bounded_warnings PASSED [ 85%]
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `PASSED` lines for the constructor validation tests, the call-pattern tests (one call for three tasks, `Skipped 5` cap, no-`PATH`-lookup on ineligible candidates, and `SGE_ROOT`/`SGE_CELL` preservation), the time, wall-clock, elapsed-fallback, and memory tests, every failure-handling test (including `OSError` stop, stop-on-first-timeout, `not found` suppression, and non-zero exit with empty `stderr`), the privacy test, and the `medium` confidence test. Paste the output of `python3 -m mypy --python-version 3.10 src/pubrun/reconcile/sge.py` and the three-platform `mypy` loop showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_accepts_valid_max_queries[1] PASSED [ 29%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_accepts_valid_max_queries[200] PASSED [ 30%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_max_queries[0] PASSED [ 32%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_max_queries[-1] PASSED [ 33%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_max_queries[201] PASSED [ 35%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_max_queries[True] PASSED [ 37%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_max_queries[False] PASSED [ 38%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_max_queries[10] PASSED [ 40%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_timeout_seconds[0] PASSED [ 41%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_timeout_seconds[-5.0] PASSED [ 43%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_timeout_seconds[nan] PASSED [ 45%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_timeout_seconds[inf] PASSED [ 46%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_timeout_seconds[-inf] PASSED [ 48%]
+    tests/test_reconcile_sge.py::TestSgeConstructorValidation::test_constructor_rejects_invalid_timeout_seconds[True] PASSED [ 50%]
+    tests/test_reconcile_sge.py::TestSgeCallPatternAndEnvironment::test_three_array_tasks_make_one_qacct_call_and_preserve_sge_env PASSED [ 51%]
+    tests/test_reconcile_sge.py::TestSgeCallPatternAndEnvironment::test_max_queries_cap_limits_calls_and_warns_skipped_five PASSED [ 53%]
+    tests/test_reconcile_sge.py::TestSgeCallPatternAndEnvironment::test_empty_or_non_sge_candidates_skip_path_lookup PASSED [ 54%]
+    tests/test_reconcile_sge.py::TestSgeOutcomeMapping::test_every_terminal_observation_has_medium_confidence_and_never_running PASSED [ 79%]
+    tests/test_reconcile_sge.py::TestSgeTimesAndResources::test_ctime_and_uge_timestamps_unset_wallclock_fallback_and_maxvmem PASSED [ 87%]
+    tests/test_reconcile_sge.py::TestSgeFailureHandling::test_empty_qacct_bin_skips_path_and_warns_once PASSED [ 88%]
+    tests/test_reconcile_sge.py::TestSgeFailureHandling::test_missing_qacct_on_path_warns_once PASSED [ 90%]
+    tests/test_reconcile_sge.py::TestSgeFailureHandling::test_oserror_on_first_job_stops_remaining_queries PASSED [ 91%]
+    tests/test_reconcile_sge.py::TestSgeFailureHandling::test_timeout_on_first_job_stops_remaining_queries PASSED [ 93%]
+    tests/test_reconcile_sge.py::TestSgeFailureHandling::test_not_found_stderr_suppressed_and_other_errors_warn PASSED [ 95%]
+    tests/test_reconcile_sge.py::TestSgeFailureHandling::test_more_than_five_failing_jobs_bounded_with_suppressed_line PASSED [ 96%]
+    tests/test_reconcile_sge.py::TestSgePrivacyAllowlist::test_evidence_and_detail_exclude_non_allowlisted_fields PASSED [ 98%]
 
-- [ ] V-03 validates E-03
+    $ python3 -m mypy --python-version 3.10 src/pubrun/reconcile/sge.py && for p in linux win32 darwin; do echo "=== platform=$p ==="; python3 -m mypy --platform "$p" src/pubrun/reconcile/sge.py || exit 1; done
+    Success: no issues found in 1 source file
+    === platform=linux ===
+    Success: no issues found in 1 source file
+    === platform=win32 ===
+    Success: no issues found in 1 source file
+    === platform=darwin ===
+    Success: no issues found in 1 source file
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the `PASSED` line of the end-to-end schema test and the final summary line of `python3 -m pytest tests/test_reconcile_sge.py -v`, showing zero failed and zero skipped.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_sge.py::TestSgeEndToEndSchema::test_reconcile_runs_writes_schema_valid_sidecar_and_preserves_manifest PASSED [100%]
+
+    ============================== 62 passed in 0.25s ==============================
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
