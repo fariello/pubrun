@@ -53,7 +53,7 @@ Test rule for every E-item: TUI tests mount `src/pubrun/tui/app.py::PubrunTUIApp
 
 ### Task group 1: TUI config save (`BUG-31`)
 
-- [ ] E-01 Stop `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings` from copying `.config/pubrun/config.toml` values into a new `.pubrun.toml` (`BUG-31`), with tests in `tests/test_tui_bugs.py`.
+- [x] E-01 Stop `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings` from copying `.config/pubrun/config.toml` values into a new `.pubrun.toml` (`BUG-31`), with tests in `tests/test_tui_bugs.py`.
   - Depends on: none
   - Change 1: in the `else:` branch of `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings` (no existing target file), replace `raw_local = load_local_config()` and the `local_conf = dict(raw_local) ...` line with `local_conf: Dict[str, Any] = {}`. The branch for an existing `.pubrun.toml`, which already starts from that file's own parsed content, is unchanged.
   - Change 2: import `Set` from `typing` and `_flatten_leaves` from `pubrun.config` in `src/pubrun/tui/widgets/config.py`. Initialize `self._dotconfig_keys: Set[str] = set()` in `ConfigPanel.__init__` beside `_env_overridden_keys`. In `ConfigPanel.load_settings`, resolve `target_path = self._target_path()` once, and **after `self._initial_field_values` is assigned at the end of `load_settings`** (not immediately after `resolve_config_with_provenance()`, when `_initial_field_values` is still empty on initial mount), compute `self._dotconfig_keys`: the panel's dotted keys (the keys of `self._initial_field_values`) whose entry in `provenance` (when `isinstance(provenance, dict)` and `isinstance(meta, dict)`) has `layer == "local"` and which are absent from the flattened content (`_flatten_leaves(parsed)`) of `target_path`. Read `target_path` with `tomllib.load` only when `not target_path.is_symlink() and target_path.is_file()` inside `try / except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError)` and check `isinstance(parsed, dict)`; on any non-file, symlink, non-dict root, or read/parse error, treat the target file's flattened keys as empty.
@@ -63,11 +63,11 @@ Test rule for every E-item: TUI tests mount `src/pubrun/tui/app.py::PubrunTUIApp
     - Same project, but set `#cfg-output-dir` to `mine` before saving: the written `.pubrun.toml` has `core.output_dir == "mine"` and still has no `capture` table, so a key the user changed is written without copying unrelated `.config/pubrun/config.toml` keys.
     - Existing `.pubrun.toml` alongside `.config/pubrun/config.toml`: create `.git/`, `.config/pubrun/config.toml` with `[core]\noutput_dir = "dot_runs"\n`, and `.pubrun.toml` with `[core]\nauto_start = false\n`. Mount `PubrunTUIApp`, call `save_settings()` with no edits, and parse `.pubrun.toml`: `core.auto_start is False` is preserved and `core.output_dir` is still absent from `.pubrun.toml`.
   - Expected outcome: the three new Save tests pass, and existing TUI config-save regression coverage remains green (including `Select.NULL` omission, selected-value writes, unknown env profile warnings, malformed/non-UTF-8/directory/symlink refusal, and non-Basic Multilingual Plane (non-BMP) list preservation; pointers: `tests/test_tui_bugs.py::TestConfigPanel` and `tests/test_tui_widgets.py::TestDictToToml`).
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Path sanitizer (`BUG-32`, `BUG-33`)
 
-- [ ] E-02 Keep line endings byte-for-byte in `scripts/sanitize_paths.py` `--fix` (`BUG-32`), with tests in `tests/test_sanitize_paths.py`.
+- [x] E-02 Keep line endings byte-for-byte in `scripts/sanitize_paths.py` `--fix` (`BUG-32`), with tests in `tests/test_sanitize_paths.py`.
   - Depends on: E-01
   - Change: make `scripts/sanitize_paths.py::_read_worktree` and `scripts/sanitize_paths.py::_read_staged` return the decoded text unchanged (drop the `.replace("\r\n", "\n").replace("\r", "\n")` calls), and in `scripts/sanitize_paths.py::main` replace `fp.write_text(new_text, encoding="utf-8")` with `with open(fp, "w", encoding="utf-8", newline="") as fh: fh.write(new_text)` (using `open(..., newline="")` rather than `Path.write_text(..., newline="")`, which requires Python 3.10+). `scripts/sanitize_paths.py::scan_text` already splits with `splitlines(keepends=True)` and rejoins, so each line keeps its own ending. Replace the comment in `_read_staged` about universal newlines with one explaining that `newline=""` on write is what prevents CR CR LF on Windows.
   - Tests to add (`tests/test_sanitize_paths.py`):
@@ -75,9 +75,9 @@ Test rule for every E-item: TUI tests mount `src/pubrun/tui/app.py::PubrunTUIApp
     - A file with mixed endings, `b"a\r\nsee /home/alice/x\nb\r\n"`, keeps each line's own ending after `--fix`.
     - Staged mode: `_init_git_repo(repo)` plus `git config core.autocrlf false`, write the CRLF content, `git add crlf.txt`, then `sp.main(["--fix", "--scrub", "home-any", "--repo-root", str(repo)]) == 0`. The working-tree bytes and `git show :crlf.txt` both equal the CRLF expected bytes. HEAD: both are LF.
   - Expected outcome: the three new line-ending tests pass, and existing `--fix`, `--dry-run`, non-UTF-8 preservation, symlink refusal, and non-ASCII filename regression tests in `tests/test_sanitize_paths.py` still pass.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 Anchor the `home-any`, `home-user`, and `hostname` rules in `scripts/sanitize_paths.py` so they cannot match inside a longer word, path, or URL (`BUG-33`), with tests in `tests/test_sanitize_paths.py`.
+- [x] E-03 Anchor the `home-any`, `home-user`, and `hostname` rules in `scripts/sanitize_paths.py` so they cannot match inside a longer word, path, or URL (`BUG-33`), with tests in `tests/test_sanitize_paths.py`.
   - Depends on: E-02
   - Change 1: prefix `scripts/sanitize_paths.py::_HOME_ANY_RE` with the lookbehind `(?<![A-Za-z0-9_.~-])`, and prefix the `home-user` base regex built in `scripts/sanitize_paths.py::build_rules` (`re.escape(base) + r"((?:/[A-Za-z0-9_.+-]+)*)(?![A-Za-z0-9_.-])"`) with the same lookbehind. The lookbehind deliberately allows a preceding `/`, `(`, `` ` ``, `:`, whitespace, or start of line, so `file:///home/bob/...`, `(/home/bob/x)`, and `` `/home/bob` `` still match. Verified at authoring with `re`: the anchored pattern matches `see /home/alice/project/foo.py now`, `[x](file:///home/bob/VC/repo/a.py)`, `/Users/carol/dev/x.py`, and `(/home/bob/x)`, and does not match `https://example.org/Users/carol/install`, `/srv/home/bob/x`, or `https://example.com/home/x/index.html`.
   - Change 2: in `scripts/sanitize_paths.py::build_rules`, compile each hostname needle as `re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(needle) + r"(?![A-Za-z0-9_-])")`, the boundary `src/pubrun/_bench/harness.py::_scrub_pii_substrings` uses plus `-`, which is legal inside a host label. Update the comment above `_HOME_ANY_RE` to state the left boundary.
@@ -87,17 +87,17 @@ Test rule for every E-item: TUI tests mount `src/pubrun/tui/app.py::PubrunTUIApp
     - `home-user` boundary: with `monkeypatch.setenv("HOME", "/home/tester")` and `enabled=("home-user",)`, `scan_text` returns no findings and unchanged text for `Docs: https://example.org/home/tester/install and /srv/home/tester/x`, and still rewrites `(/home/tester/x)` and `file:///home/tester/x`.
     - `hostname` boundary: with `monkeypatch.setattr(sp, "_hostname_needles", lambda: ["build"])`, `scan_text("Run the build step, then rebuild: buildkite, pre-build, build-server", ...)` returns exactly 1 finding and `Run the <host> step, then rebuild: buildkite, pre-build, build-server`. HEAD (measured): matches inside `rebuild`, `buildkite`, `pre-build`, and `build-server`. With needles `["node1.example.org", "node1"]`, `ssh user@node1.example.org.` becomes `ssh user@<host>.` and `node10` is unchanged.
   - Expected outcome: the new `home-any`, `home-user`, and `hostname` boundary tests pass, and existing generic home-path, `file://` URI, macOS `/Users`, current-home, author-identity, and bare-username tests in `tests/test_sanitize_paths.py` still pass.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Validation
 
-- [ ] E-04 Run this child's affected test files.
+- [x] E-04 Run this child's affected test files.
   - Depends on: E-01, E-02, E-03
   - Command: `python -m pytest tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_sanitize_paths.py -v --no-cov -p randomly`.
   - Expected outcome: exit `0`, with zero failures and zero errors across all collected tests (re-derived at execution time).
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Run the whole-Set verification on the merged result of all eight `a1130-bugs` children.
+- [x] E-05 Run the whole-Set verification on the merged result of all eight `a1130-bugs` children.
   - Depends on: E-04
   - Commands, run in order from the repository root after all seven siblings are `executed`:
     1. `python -m pytest tests/ -v -p randomly --cov=src --cov-report=term-missing --cov-fail-under=82` (the CI test command in `.github/workflows/ci.yml#test`).
@@ -110,7 +110,7 @@ Test rule for every E-item: TUI tests mount `src/pubrun/tui/app.py::PubrunTUIApp
     3. `python3 scripts/sanitize_paths.py --check --all` (the `.github/workflows/secret-scan.yml` command), confirming that the anchored rules execute cleanly across all tracked files with zero un-whitelisted findings (positive detection is verified by E-03's unit tests).
   - Matrix: the Set changes exit-code capture that differs across Python 3.8 to 3.14 (`92iawz`) and platform-specific Command-Line Interface (CLI) and liveness paths (`ezehkk`, `pug9c6`), which `AGENTS.md#Matrix-validation discipline` requires on the full CI matrix. The executor does not push, so record in V-05 that the 3-Operating System (OS) by Python 3.8 to 3.14 CI confirmation is outstanding until the maintainer pushes.
   - Expected outcome: every command exits `0`, coverage is at least 82%, and all collected tests pass with zero failures (re-derived at execution time; at authoring baseline `2d7c8c3` the count was `4098 passed, 2 skipped`, which rises with the eight children and any other merged Sets). Name every skipped test and its reason.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -169,30 +169,274 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the `git diff` hunks for `src/pubrun/tui/widgets/config.py::ConfigPanel.__init__`, `::load_settings`, `::_should_write_key`, and `::save_settings` (confirming `_dotconfig_keys` is computed after `_initial_field_values` using `_flatten_leaves` with symlink/error guards, and `Set` is imported). Paste `pytest -v --no-cov -p randomly` output with exit code `0` for `tests/test_tui_bugs.py` and `tests/test_tui_widgets.py` (counts re-derived at execution time), proving the three new `.config/pubrun/config.toml` Save behaviors pass alongside existing config-save regression coverage (`Select.NULL` omission, selected-value writes, unknown env profile warning, malformed/non-UTF-8/directory/symlink refusal, and non-BMP list preservation; non-binding pointers: `tests/test_tui_bugs.py::TestConfigPanel`, `tests/test_tui_widgets.py::TestDictToToml`).
   - Observed evidence:
-  - Result: pending
+    `git diff src/pubrun/tui/widgets/config.py`:
+    ```diff
+    diff --git a/src/pubrun/tui/widgets/config.py b/src/pubrun/tui/widgets/config.py
+    index c55c118..c57c0af 100644
+    --- a/src/pubrun/tui/widgets/config.py
+    +++ b/src/pubrun/tui/widgets/config.py
+    @@ -10,7 +10,7 @@ import sys
+     import time
+     import uuid
+     from pathlib import Path
+    -from typing import Any, Dict, List, Optional
+    +from typing import Any, Dict, List, Optional, Set
 
-- [ ] V-02 validates E-02
+     if sys.version_info >= (3, 11):
+         import tomllib
+    @@ -22,7 +22,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
+     from textual.widgets import Button, Checkbox, Input, Label, Select, Static
+     from rich.text import Text
+
+    -from pubrun.config import load_local_config, resolve_config_with_provenance
+    +from pubrun.config import _flatten_leaves, load_local_config, resolve_config_with_provenance
+     from pubrun.tui.widgets.actions import _refresh_sidebar_message
+
+
+    @@ -207,6 +207,7 @@ class ConfigPanel(Vertical):
+             super().__init__(**kwargs)
+             self.config_data: Dict[str, Any] = {}
+             self._env_overridden_keys: Dict[str, str] = {}
+    +        self._dotconfig_keys: Set[str] = set()
+             self._initial_field_values: Dict[str, Any] = {}
+
+         def _target_path(self) -> Path:
+    @@ -311,15 +312,16 @@ class ConfigPanel(Vertical):
+                 )
+
+         def _should_write_key(self, dotted_key: str, current_value: Any) -> bool:
+    -        """Omit overwriting an env-overridden key unless the user modified it from its loaded value."""
+    -        if dotted_key in self._env_overridden_keys:
+    +        """Omit overwriting an env-overridden or .config/pubrun/config.toml key unless the user modified it from its loaded value."""
+    +        if dotted_key in self._env_overridden_keys or dotted_key in self._dotconfig_keys:
+                 return bool(current_value != self._initial_field_values.get(dotted_key))
+             return True
+
+         def load_settings(self) -> None:
+             """Load configuration with provenance, populate form elements, and show active env overrides."""
+    +        target_path = self._target_path()
+             self.query_one("#cfg-target-path", Static).update(
+    -            Text(f"Target file: {self._target_path()}")
+    +            Text(f"Target file: {target_path}")
+             )
+             self.config_data, provenance = resolve_config_with_provenance()
+
+    @@ -429,6 +431,28 @@ class ConfigPanel(Vertical):
+                 "redaction.argv_enabled": self.query_one("#cfg-redact-argv", Checkbox).value,
+             }
+
+    +        target_keys: Set[str] = set()
+    +        try:
+    +            if not target_path.is_symlink() and target_path.is_file():
+    +                with open(target_path, "rb") as f:
+    +                    parsed = tomllib.load(f)
+    +                if isinstance(parsed, dict):
+    +                    target_keys = set(_flatten_leaves(parsed).keys())
+    +        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+    +            target_keys = set()
+    +
+    +        dotconfig_keys: Set[str] = set()
+    +        if isinstance(provenance, dict):
+    +            for dotted_key in self._initial_field_values:
+    +                meta = provenance.get(dotted_key)
+    +                if (
+    +                    isinstance(meta, dict)
+    +                    and meta.get("layer") == "local"
+    +                    and dotted_key not in target_keys
+    +                ):
+    +                    dotconfig_keys.add(dotted_key)
+    +        self._dotconfig_keys = dotconfig_keys
+    +
+         def on_button_pressed(self, event: Button.Pressed) -> None:
+             if event.button.id == "btn-save-config":
+                 self.save_settings()
+    @@ -515,8 +539,7 @@ class ConfigPanel(Vertical):
+                     return
+                 local_conf: Dict[str, Any] = dict(parsed_existing)
+             else:
+    -            raw_local = load_local_config()
+    -            local_conf = dict(raw_local) if isinstance(raw_local, dict) else {}
+    +            local_conf = {}
+
+             for sec in ("core", "imports", "console", "events", "redaction"):
+                 if not isinstance(local_conf.get(sec), dict):
+    ```
+    `python -m pytest tests/test_tui_bugs.py tests/test_tui_widgets.py -v --no-cov -p randomly` (exit code `0`, `--randomly-seed=1082770675`, collected 197 items):
+    ```text
+    tests/test_tui_widgets.py::TestConfigPanelHardening::test_target_path_imports_mode_regex_rejection_nondict_guard_and_sidebar_refresh PASSED [  9%]
+    tests/test_tui_widgets.py::TestConfigPanelHardening::test_env_var_output_dir_expansion_preserves_portable_string_and_respects_env_and_explicit_pinning PASSED [  9%]
+    tests/test_tui_widgets.py::TestConfigPanelHardening::test_atomic_write_cleans_up_temp_file_on_replace_failure PASSED [ 10%]
+    tests/test_tui_widgets.py::TestConfigPanelStates::test_write_error_is_reported PASSED [ 21%]
+    tests/test_tui_widgets.py::TestConfigPanelStates::test_reset_reloads_resolved_values PASSED [ 22%]
+    tests/test_tui_widgets.py::TestTomlEscaping::test_save_keeps_unrelated_non_bmp_list_value_loadable PASSED [ 34%]
+    tests/test_tui_widgets.py::TestDictToToml::test_inline_table_list_round_trips_and_omits_none PASSED [ 45%]
+    tests/test_tui_widgets.py::TestDictToToml::test_scalar_types_and_sections_round_trip PASSED [ 46%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_save_writes_selected_values PASSED [ 63%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_is_select_empty_sentinels PASSED [ 64%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_save_writes_user_edited_dotconfig_key_without_copying_others PASSED [ 64%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_save_never_writes_select_null PASSED [ 65%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_save_does_not_copy_dotconfig_values_into_new_pubrun_toml PASSED [ 65%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_unknown_env_profile_mounts_with_warning PASSED [ 66%]
+    tests/test_tui_bugs.py::TestConfigPanel::test_save_with_existing_pubrun_toml_does_not_copy_dotconfig_key PASSED [ 67%]
+    tests/test_tui_bugs.py::TestConfigPanelPreservationAndSafety::test_save_settings_preserves_malformed_toml_and_notifies_safely PASSED [ 96%]
+    tests/test_tui_bugs.py::TestConfigPanelPreservationAndSafety::test_save_settings_preserves_non_utf8_toml_and_notifies_safely PASSED [ 96%]
+    tests/test_tui_bugs.py::TestConfigPanelPreservationAndSafety::test_non_string_sensitive_keys_regex_loads_with_warning_and_no_crash PASSED [ 97%]
+    tests/test_tui_bugs.py::TestConfigPanelPreservationAndSafety::test_save_settings_refuses_directory_and_bracketed_regex_toast PASSED [ 97%]
+    tests/test_tui_bugs.py::TestConfigPanelPreservationAndSafety::test_save_settings_refuses_symlink_target PASSED [ 98%]
+    ======================= 197 passed in 194.26s (0:03:14) ========================
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Paste the `git diff` hunks for `scripts/sanitize_paths.py::_read_worktree`, `::_read_staged`, and the `open(..., newline="")` write in `::main`. Paste `pytest -v --no-cov -p randomly` output with exit code `0` for `tests/test_sanitize_paths.py` (counts re-derived at execution time), proving CRLF, mixed-ending, and staged-mode byte-for-byte line-ending preservation pass alongside existing `--fix`, `--dry-run`, non-UTF-8 preservation, symlink refusal, and non-ASCII filename coverage.
   - Observed evidence:
-  - Result: pending
+    `git diff scripts/sanitize_paths.py` (E-02 hunks):
+    ```diff
+    @@ -372,10 +380,9 @@ def _read_worktree(path: Path):
+         if b"\x00" in raw:
+             return None
+         try:
+    -        text = raw.decode("utf-8")
+    +        return raw.decode("utf-8")
+         except UnicodeDecodeError:
+             return None
+    -    return text.replace("\r\n", "\n").replace("\r", "\n")
 
-- [ ] V-03 validates E-03
+
+     def _read_staged(path: str, repo_root=None):
+    @@ -387,12 +394,11 @@ def _read_staged(path: str, repo_root=None):
+         if out.returncode != 0 or b"\x00" in out.stdout:
+             return None
+         try:
+    -        text = out.stdout.decode("utf-8")
+    +        # Keep line endings unchanged; main() writes with newline="" so CRLF blobs
+    +        # are preserved byte-for-byte without becoming CR CR LF on Windows.
+    +        return out.stdout.decode("utf-8")
+         except UnicodeDecodeError:
+             return None
+    -    # Universal newlines, as `text=True` gave before, so a --fix write_text() does not
+    -    # turn a CRLF blob into CR CR LF on Windows.
+    -    return text.replace("\r\n", "\n").replace("\r", "\n")
+    @@ -481,7 +487,8 @@ def main(argv=None) -> int:
+                     continue
+                 fp = Path(path) if args.files else (repo_root / path)
+                 if new_text != content and not fp.is_symlink() and fp.is_file():
+    -                fp.write_text(new_text, encoding="utf-8")
+    +                with open(fp, "w", encoding="utf-8", newline="") as fh:
+    +                    fh.write(new_text)
+                     fixed_paths.append(path)
+                 else:
+                     unfixed_paths.append(path)
+    ```
+    `python -m pytest tests/test_sanitize_paths.py -v --no-cov -p randomly` (exit code `0`, `--randomly-seed=120923860`, collected 37 items):
+    ```text
+    tests/test_sanitize_paths.py::test_fix_rewrites_and_exits_zero PASSED    [ 40%]
+    tests/test_sanitize_paths.py::test_fix_preserves_mixed_line_endings PASSED [ 43%]
+    tests/test_sanitize_paths.py::test_non_ascii_filename_scanned_under_quotepath_and_c_locale PASSED [ 51%]
+    tests/test_sanitize_paths.py::test_fix_skips_working_tree_symlink_and_refuses_staged_symlink PASSED [ 56%]
+    tests/test_sanitize_paths.py::test_fix_staged_mode_preserves_crlf_line_endings PASSED [ 70%]
+    tests/test_sanitize_paths.py::test_fix_preserves_crlf_line_endings PASSED [ 81%]
+    tests/test_sanitize_paths.py::test_fix_preserves_latin1_file_untouched PASSED [ 91%]
+    tests/test_sanitize_paths.py::test_dry_run_mutates_nothing PASSED        [ 97%]
+    ============================== 37 passed in 0.22s ==============================
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the `git diff` hunks for `scripts/sanitize_paths.py::_HOME_ANY_RE` and `::build_rules`. Paste `pytest -v --no-cov -p randomly` output with exit code `0` for `tests/test_sanitize_paths.py` (counts re-derived at execution time), proving `home-any` negative/positive, `home-user` negative/positive, and `hostname` word/hyphen/FQDN boundary tests pass alongside existing home-path, `file://` URI, macOS `/Users`, current-home, author-identity, and bare-username coverage.
   - Observed evidence:
-  - Result: pending
+    `git diff scripts/sanitize_paths.py` (E-03 hunks):
+    ```diff
+    @@ -45,13 +45,16 @@ DEFAULT_RULESETS = ("home-user", "home-any", "hostname")
+     ALL_RULESETS = ("home-user", "home-any", "hostname", "ip")
 
-- [ ] V-04 validates E-04
+     # /home/<user>/... and /Users/<user>/... (macOS), anchored on the home-dir shape.
+    +# The left lookbehind `(?<![A-Za-z0-9_.~-])` rejects matches inside URLs or deeper paths
+    +# (such as https://example.org/Users/carol or /srv/home/bob) while still matching after
+    +# `/`, `(`, `` ` ``, `:`, whitespace, or start of line (such as file:///home/bob/...).
+     # Matches the FULL path (including subdirs) so both the replacement and any whitelist
+     # rule operate on the complete path, not just the /home/<user> head. The <user> label
+     # is required (so a bare "/home" or "/home/" alone does not match), which is what keeps
+     # it anchored on a real home directory. Group 1 captures the tail after the user so the
+     # replacement can keep it (`~` + tail).
+     _HOME_ANY_RE = re.compile(
+    -    r"(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9_.-]*((?:/[A-Za-z0-9_.+-]+)*)"
+    +    r"(?<![A-Za-z0-9_.~-])(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9_.-]*((?:/[A-Za-z0-9_.+-]+)*)"
+     )
+    @@ -251,14 +254,19 @@ def build_rules(cfg: Config) -> list:
+                 if base and base not in ("~", "/") and base not in bases:
+                     bases.append(base)
+             for base in sorted(bases, key=len, reverse=True):
+    -            rx = re.compile(re.escape(base) + r"((?:/[A-Za-z0-9_.+-]+)*)(?![A-Za-z0-9_.-])")
+    +            rx = re.compile(
+    +                r"(?<![A-Za-z0-9_.~-])"
+    +                + re.escape(base)
+    +                + r"((?:/[A-Za-z0-9_.+-]+)*)(?![A-Za-z0-9_.-])"
+    +            )
+                 rules.append(Rule("home-user", rx, r"~\1", expand=True))
+         if "home-any" in enabled:
+             # \1 keeps the sub-path tail: /home/alice/docs -> ~/docs
+             rules.append(Rule("home-any", _HOME_ANY_RE, r"~\1", expand=True))
+         if "hostname" in enabled:
+             for needle in _hostname_needles():
+    -            rules.append(Rule("hostname", re.compile(re.escape(needle)), "<host>", expand=False))
+    +            rx = re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(needle) + r"(?![A-Za-z0-9_-])")
+    +            rules.append(Rule("hostname", rx, "<host>", expand=False))
+    ```
+    `python -m pytest tests/test_sanitize_paths.py -v --no-cov -p randomly` (exit code `0`, `--randomly-seed=120923860`, collected 37 items):
+    ```text
+    tests/test_sanitize_paths.py::test_author_name_and_email_are_never_matched PASSED [  8%]
+    tests/test_sanitize_paths.py::test_home_any_does_not_match_inside_urls_or_deeper_paths PASSED [ 10%]
+    tests/test_sanitize_paths.py::test_home_any_catches_file_uri_form PASSED [ 16%]
+    tests/test_sanitize_paths.py::test_bare_username_without_home_prefix_is_untouched PASSED [ 18%]
+    tests/test_sanitize_paths.py::test_home_any_matches_parenthesized_and_backticked_paths PASSED [ 24%]
+    tests/test_sanitize_paths.py::test_home_user_rewrites_current_home PASSED [ 27%]
+    tests/test_sanitize_paths.py::test_home_any_rewrites_generic_home_path PASSED [ 35%]
+    tests/test_sanitize_paths.py::test_home_user_boundary_rejects_urls_and_deeper_paths_but_keeps_valid_forms PASSED [ 54%]
+    tests/test_sanitize_paths.py::test_hostname_boundary_avoids_partial_words_hyphens_and_prefixes PASSED [ 83%]
+    tests/test_sanitize_paths.py::test_macos_users_path PASSED               [ 94%]
+    ============================== 37 passed in 0.22s ==============================
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Paste the E-04 `pytest` output summary line (re-derived collected/passed count, zero failures) and its exit code `0`.
   - Observed evidence:
-  - Result: pending
+    `python -m pytest tests/test_tui_bugs.py tests/test_tui_widgets.py tests/test_sanitize_paths.py -v --no-cov -p randomly` (exit code `0`, `--randomly-seed=62960446`, collected 234 items):
+    ```text
+    ======================= 234 passed in 192.33s (0:03:12) ========================
+    ```
+  - Result: pass
 
-- [ ] V-05 validates E-05
+- [x] V-05 validates E-05
   - Required evidence: Paste the full-suite `pytest` summary line (re-derived passed/skipped counts and any skip reasons), the coverage total line (>= 82%), and exit code `0`; the output (`Success: no issues found in <N> source files`, `<N>` re-derived at execution time) and exit code `0` of each of the five CI `mypy` runs (default, `--python-version 3.10`, `--platform win32`, `--platform darwin`, and PEP 561 mode submodules); and the `python3 scripts/sanitize_paths.py --check --all` exit code `0`. State that the 3-OS by Python 3.8 to 3.14 CI matrix confirmation is outstanding until the maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    1. `python -m pytest tests/ -v -rs -p randomly --cov=src --cov-report=term-missing --cov-fail-under=82` (exit code `0`, `--randomly-seed=352223836`, collected 4634 items):
+    ```text
+    TOTAL                                       38143   5435    86%
+    Required test coverage of 82% reached. Total coverage: 85.75%
+    =========================== short test summary info ============================
+    SKIPPED [1] tests/test_exec_identity.py:142: Native Windows PATHEXT resolution test
+    SKIPPED [1] tests/test_resources_windows_tree.py:202: ctypes.c_ulong and ctypes.c_wchar widths differ on POSIX platforms
+    SKIPPED [1] tests/test_reconcile_core.py:1800: Native Windows normcase verification
+    ================= 4631 passed, 3 skipped in 800.25s (0:13:20) ==================
+    ```
+    Skipped tests (all 3 are Windows-only checks skipped on Linux):
+    - `tests/test_exec_identity.py::TestResolveExecutable::test_native_windows_relative_pathext_resolution` ("Native Windows PATHEXT resolution test")
+    - `tests/test_resources_windows_tree.py::TestWin32StructuresAndLoader::test_processentry32w_sizeof_windows` ("ctypes.c_ulong and ctypes.c_wchar widths differ on POSIX platforms")
+    - `tests/test_reconcile_core.py::TestWindowsCaseInsensitiveRunDirKeys::test_norm_nonresolving_native_windows_case_and_separators` ("Native Windows normcase verification")
+    2. CI `typecheck` commands (all 5 exited `0`):
+    - `mypy` -> `Success: no issues found in 98 source files` (exit `0`)
+    - `mypy --python-version 3.10` -> `Success: no issues found in 98 source files` (exit `0`)
+    - `mypy --platform win32` -> `Success: no issues found in 98 source files` (exit `0`)
+    - `mypy --platform darwin` -> `Success: no issues found in 98 source files` (exit `0`)
+    - `MYPYPATH=src python -m mypy --config-file /dev/null --strict --no-implicit-reexport --follow-imports=silent -c "..."` -> `/dev/null: No [mypy] section in config file` / `Success: no issues found in 1 source file` (exit `0`)
+    3. `python3 scripts/sanitize_paths.py --check --all` -> exit `0` (zero findings).
+    4. Matrix confirmation: the 3-OS (Linux, Windows, macOS) by Python 3.8 to 3.14 CI matrix confirmation is outstanding until the maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 

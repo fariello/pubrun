@@ -10,7 +10,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -22,7 +22,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Checkbox, Input, Label, Select, Static
 from rich.text import Text
 
-from pubrun.config import load_local_config, resolve_config_with_provenance
+from pubrun.config import _flatten_leaves, load_local_config, resolve_config_with_provenance
 from pubrun.tui.widgets.actions import _refresh_sidebar_message
 
 
@@ -207,6 +207,7 @@ class ConfigPanel(Vertical):
         super().__init__(**kwargs)
         self.config_data: Dict[str, Any] = {}
         self._env_overridden_keys: Dict[str, str] = {}
+        self._dotconfig_keys: Set[str] = set()
         self._initial_field_values: Dict[str, Any] = {}
 
     def _target_path(self) -> Path:
@@ -311,15 +312,16 @@ class ConfigPanel(Vertical):
             )
 
     def _should_write_key(self, dotted_key: str, current_value: Any) -> bool:
-        """Omit overwriting an env-overridden key unless the user modified it from its loaded value."""
-        if dotted_key in self._env_overridden_keys:
+        """Omit overwriting an env-overridden or .config/pubrun/config.toml key unless the user modified it from its loaded value."""
+        if dotted_key in self._env_overridden_keys or dotted_key in self._dotconfig_keys:
             return bool(current_value != self._initial_field_values.get(dotted_key))
         return True
 
     def load_settings(self) -> None:
         """Load configuration with provenance, populate form elements, and show active env overrides."""
+        target_path = self._target_path()
         self.query_one("#cfg-target-path", Static).update(
-            Text(f"Target file: {self._target_path()}")
+            Text(f"Target file: {target_path}")
         )
         self.config_data, provenance = resolve_config_with_provenance()
 
@@ -429,6 +431,28 @@ class ConfigPanel(Vertical):
             "redaction.argv_enabled": self.query_one("#cfg-redact-argv", Checkbox).value,
         }
 
+        target_keys: Set[str] = set()
+        try:
+            if not target_path.is_symlink() and target_path.is_file():
+                with open(target_path, "rb") as f:
+                    parsed = tomllib.load(f)
+                if isinstance(parsed, dict):
+                    target_keys = set(_flatten_leaves(parsed).keys())
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            target_keys = set()
+
+        dotconfig_keys: Set[str] = set()
+        if isinstance(provenance, dict):
+            for dotted_key in self._initial_field_values:
+                meta = provenance.get(dotted_key)
+                if (
+                    isinstance(meta, dict)
+                    and meta.get("layer") == "local"
+                    and dotted_key not in target_keys
+                ):
+                    dotconfig_keys.add(dotted_key)
+        self._dotconfig_keys = dotconfig_keys
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-save-config":
             self.save_settings()
@@ -515,8 +539,7 @@ class ConfigPanel(Vertical):
                 return
             local_conf: Dict[str, Any] = dict(parsed_existing)
         else:
-            raw_local = load_local_config()
-            local_conf = dict(raw_local) if isinstance(raw_local, dict) else {}
+            local_conf = {}
 
         for sec in ("core", "imports", "console", "events", "redaction"):
             if not isinstance(local_conf.get(sec), dict):

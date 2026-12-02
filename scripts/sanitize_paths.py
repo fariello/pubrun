@@ -45,13 +45,16 @@ DEFAULT_RULESETS = ("home-user", "home-any", "hostname")
 ALL_RULESETS = ("home-user", "home-any", "hostname", "ip")
 
 # /home/<user>/... and /Users/<user>/... (macOS), anchored on the home-dir shape.
+# The left lookbehind `(?<![A-Za-z0-9_.~-])` rejects matches inside URLs or deeper paths
+# (such as https://example.org/Users/carol or /srv/home/bob) while still matching after
+# `/`, `(`, `` ` ``, `:`, whitespace, or start of line (such as file:///home/bob/...).
 # Matches the FULL path (including subdirs) so both the replacement and any whitelist
 # rule operate on the complete path, not just the /home/<user> head. The <user> label
 # is required (so a bare "/home" or "/home/" alone does not match), which is what keeps
 # it anchored on a real home directory. Group 1 captures the tail after the user so the
 # replacement can keep it (`~` + tail).
 _HOME_ANY_RE = re.compile(
-    r"(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9_.-]*((?:/[A-Za-z0-9_.+-]+)*)"
+    r"(?<![A-Za-z0-9_.~-])(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9_.-]*((?:/[A-Za-z0-9_.+-]+)*)"
 )
 # IPv4 (each octet 0-255) and IPv6 (RFC 4291 full and "::"-compressed text forms).
 _IPV4_RE = re.compile(
@@ -251,14 +254,19 @@ def build_rules(cfg: Config) -> list:
             if base and base not in ("~", "/") and base not in bases:
                 bases.append(base)
         for base in sorted(bases, key=len, reverse=True):
-            rx = re.compile(re.escape(base) + r"((?:/[A-Za-z0-9_.+-]+)*)(?![A-Za-z0-9_.-])")
+            rx = re.compile(
+                r"(?<![A-Za-z0-9_.~-])"
+                + re.escape(base)
+                + r"((?:/[A-Za-z0-9_.+-]+)*)(?![A-Za-z0-9_.-])"
+            )
             rules.append(Rule("home-user", rx, r"~\1", expand=True))
     if "home-any" in enabled:
         # \1 keeps the sub-path tail: /home/alice/docs -> ~/docs
         rules.append(Rule("home-any", _HOME_ANY_RE, r"~\1", expand=True))
     if "hostname" in enabled:
         for needle in _hostname_needles():
-            rules.append(Rule("hostname", re.compile(re.escape(needle)), "<host>", expand=False))
+            rx = re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(needle) + r"(?![A-Za-z0-9_-])")
+            rules.append(Rule("hostname", rx, "<host>", expand=False))
     if "ip" in enabled and cfg.ip_enabled:
         rules.append(Rule("ip", _IPV4_RE, "<ip>", expand=False))
         rules.append(Rule("ip", _IPV6_RE, "<ip>", expand=False))
@@ -372,10 +380,9 @@ def _read_worktree(path: Path):
     if b"\x00" in raw:
         return None
     try:
-        text = raw.decode("utf-8")
+        return raw.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _read_staged(path: str, repo_root=None):
@@ -387,12 +394,11 @@ def _read_staged(path: str, repo_root=None):
     if out.returncode != 0 or b"\x00" in out.stdout:
         return None
     try:
-        text = out.stdout.decode("utf-8")
+        # Keep line endings unchanged; main() writes with newline="" so CRLF blobs
+        # are preserved byte-for-byte without becoming CR CR LF on Windows.
+        return out.stdout.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    # Universal newlines, as `text=True` gave before, so a --fix write_text() does not
-    # turn a CRLF blob into CR CR LF on Windows.
-    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _looks_binary(data: str) -> bool:
@@ -481,7 +487,8 @@ def main(argv=None) -> int:
                 continue
             fp = Path(path) if args.files else (repo_root / path)
             if new_text != content and not fp.is_symlink() and fp.is_file():
-                fp.write_text(new_text, encoding="utf-8")
+                with open(fp, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(new_text)
                 fixed_paths.append(path)
             else:
                 unfixed_paths.append(path)

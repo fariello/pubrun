@@ -15,6 +15,11 @@ import pytest
 
 pytest.importorskip("textual")
 
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib  # type: ignore[no-redef]
+
 from textual.widgets import Select, RichLog, Input  # noqa: E402
 
 from pubrun.status import RunInfo  # noqa: E402
@@ -356,6 +361,100 @@ class TestConfigPanel:
         assert str(_SELECT_EMPTY_VALUE) not in text
         # The unknown file value is preserved rather than corrupted.
         assert 'representation = "legacy-mask"' in text
+
+    def test_save_does_not_copy_dotconfig_values_into_new_pubrun_toml(self, tmp_path, monkeypatch):
+        from pubrun.config import resolve_config
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        monkeypatch.delenv("PUBRUN_OUTPUT_DIR", raising=False)
+        (tmp_path / ".git").mkdir()
+        dotconfig = tmp_path / ".config" / "pubrun" / "config.toml"
+        dotconfig.parent.mkdir(parents=True)
+        dotconfig.write_text(
+            '[core]\noutput_dir = "dot_runs"\n[capture.packages]\nmode = "none"\n',
+            encoding="utf-8",
+        )
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                panel = app.query_one("#config-view", ConfigPanel)
+                panel.save_settings()
+                await pilot.pause()
+
+        asyncio.run(_drive())
+
+        with open(tmp_path / ".pubrun.toml", "rb") as f:
+            written = tomllib.load(f)
+        assert "capture" not in written
+        assert "output_dir" not in written.get("core", {})
+        assert "auto_start" in written.get("core", {})
+
+        dotconfig.write_text(
+            '[core]\noutput_dir = "edited_runs"\n[capture.packages]\nmode = "full"\n',
+            encoding="utf-8",
+        )
+        resolved = resolve_config()
+        assert resolved["capture"]["packages"]["mode"] == "full"
+        assert resolved["core"]["output_dir"].endswith("edited_runs")
+
+    def test_save_writes_user_edited_dotconfig_key_without_copying_others(self, tmp_path, monkeypatch):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        monkeypatch.delenv("PUBRUN_OUTPUT_DIR", raising=False)
+        (tmp_path / ".git").mkdir()
+        dotconfig = tmp_path / ".config" / "pubrun" / "config.toml"
+        dotconfig.parent.mkdir(parents=True)
+        dotconfig.write_text(
+            '[core]\noutput_dir = "dot_runs"\n[capture.packages]\nmode = "none"\n',
+            encoding="utf-8",
+        )
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                panel = app.query_one("#config-view", ConfigPanel)
+                panel.query_one("#cfg-output-dir", Input).value = "mine"
+                await pilot.pause()
+                panel.save_settings()
+                await pilot.pause()
+
+        asyncio.run(_drive())
+
+        with open(tmp_path / ".pubrun.toml", "rb") as f:
+            written = tomllib.load(f)
+        assert written["core"]["output_dir"] == "mine"
+        assert "capture" not in written
+
+    def test_save_with_existing_pubrun_toml_does_not_copy_dotconfig_key(self, tmp_path, monkeypatch):
+        from pubrun.tui.app import PubrunTUIApp
+        from pubrun.tui.widgets.config import ConfigPanel
+
+        monkeypatch.delenv("PUBRUN_OUTPUT_DIR", raising=False)
+        (tmp_path / ".git").mkdir()
+        dotconfig = tmp_path / ".config" / "pubrun" / "config.toml"
+        dotconfig.parent.mkdir(parents=True)
+        dotconfig.write_text('[core]\noutput_dir = "dot_runs"\n', encoding="utf-8")
+        (tmp_path / ".pubrun.toml").write_text("[core]\nauto_start = false\n", encoding="utf-8")
+
+        async def _drive():
+            app = PubrunTUIApp(output_dir=str(tmp_path / "runs"))
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                panel = app.query_one("#config-view", ConfigPanel)
+                panel.save_settings()
+                await pilot.pause()
+
+        asyncio.run(_drive())
+
+        with open(tmp_path / ".pubrun.toml", "rb") as f:
+            written = tomllib.load(f)
+        assert written["core"]["auto_start"] is False
+        assert "output_dir" not in written.get("core", {})
 
 
 # --------------------------------------------------------------------------- #

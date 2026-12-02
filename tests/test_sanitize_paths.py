@@ -398,3 +398,98 @@ def test_load_config_and_main_fail_closed_on_invalid_config(tmp_path, capsys, to
     rc = sp.main(["--check", "--repo-root", str(tmp_path), str(sample)])
     assert rc == 1
     assert "config error" in capsys.readouterr().err
+
+
+# ---- BUG-32: byte-for-byte line-ending preservation (E-02) ----------------
+
+def test_fix_preserves_crlf_line_endings(tmp_path):
+    f = tmp_path / "crlf.txt"
+    f.write_bytes(b"line one\r\nsee /home/alice/data\r\nline three\r\n")
+    rc = sp.main(["--fix", "--scrub", "home-any", "--repo-root", str(tmp_path), str(f)])
+    assert rc == 0
+    assert f.read_bytes() == b"line one\r\nsee ~/data\r\nline three\r\n"
+
+
+def test_fix_preserves_mixed_line_endings(tmp_path):
+    f = tmp_path / "mixed.txt"
+    f.write_bytes(b"a\r\nsee /home/alice/x\nb\r\n")
+    rc = sp.main(["--fix", "--scrub", "home-any", "--repo-root", str(tmp_path), str(f)])
+    assert rc == 0
+    assert f.read_bytes() == b"a\r\nsee ~/x\nb\r\n"
+
+
+def test_fix_staged_mode_preserves_crlf_line_endings(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_git_repo(repo)
+    subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=repo, check=True)
+    f = repo / "crlf.txt"
+    f.write_bytes(b"line one\r\nsee /home/alice/data\r\nline three\r\n")
+    subprocess.run(["git", "add", "--", "crlf.txt"], cwd=repo, check=True)
+
+    rc = sp.main(["--fix", "--scrub", "home-any", "--repo-root", str(repo)])
+    assert rc == 0
+    expected = b"line one\r\nsee ~/data\r\nline three\r\n"
+    assert f.read_bytes() == expected
+    staged = subprocess.run(
+        ["git", "show", ":crlf.txt"], cwd=repo, check=True, capture_output=True
+    ).stdout
+    assert staged == expected
+
+
+# ---- BUG-33: boundary anchoring for home-any, home-user, hostname (E-03) --
+
+def test_home_any_does_not_match_inside_urls_or_deeper_paths():
+    text = "Docs: https://example.org/Users/carol/install and /srv/home/bob/x"
+    findings, new = _scan(text, enabled=("home-any",))
+    assert findings == []
+    assert new == text
+
+
+def test_home_any_matches_parenthesized_and_backticked_paths():
+    findings_paren, new_paren = _scan("(/home/bob/x)", enabled=("home-any",))
+    assert len(findings_paren) == 1
+    assert new_paren == "(~/x)"
+
+    findings_tick, new_tick = _scan("`/home/bob`", enabled=("home-any",))
+    assert len(findings_tick) == 1
+    assert new_tick == "`~`"
+
+
+def test_home_user_boundary_rejects_urls_and_deeper_paths_but_keeps_valid_forms(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/tester")
+    cfg, rules = _rules(("home-user",))
+
+    neg = "Docs: https://example.org/home/tester/install and /srv/home/tester/x"
+    findings_neg, new_neg = sp.scan_text(neg, "x.md", rules, cfg)
+    assert findings_neg == []
+    assert new_neg == neg
+
+    findings_paren, new_paren = sp.scan_text("(/home/tester/x)", "x.md", rules, cfg)
+    assert len(findings_paren) == 1
+    assert new_paren == "(~/x)"
+
+    findings_uri, new_uri = sp.scan_text("file:///home/tester/x", "x.md", rules, cfg)
+    assert len(findings_uri) == 1
+    assert new_uri == "file://~/x"
+
+
+def test_hostname_boundary_avoids_partial_words_hyphens_and_prefixes(monkeypatch):
+    monkeypatch.setattr(sp, "_hostname_needles", lambda: ["build"])
+    cfg, rules = _rules(("hostname",))
+    text = "Run the build step, then rebuild: buildkite, pre-build, build-server"
+    findings, new = sp.scan_text(text, "x.md", rules, cfg)
+    assert len(findings) == 1
+    assert new == "Run the <host> step, then rebuild: buildkite, pre-build, build-server"
+
+    monkeypatch.setattr(sp, "_hostname_needles", lambda: ["node1.example.org", "node1"])
+    cfg2, rules2 = _rules(("hostname",))
+    findings_fqdn, new_fqdn = sp.scan_text("ssh user@node1.example.org.", "x.md", rules2, cfg2)
+    assert len(findings_fqdn) == 1
+    assert new_fqdn == "ssh user@<host>."
+
+    findings_num, new_num = sp.scan_text("node10", "x.md", rules2, cfg2)
+    assert findings_num == []
+    assert new_num == "node10"
