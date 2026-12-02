@@ -853,9 +853,11 @@ class ResourceWatcher(threading.Thread):
         self._last_proc_jiffies: Optional[int] = None
         self._last_win_cpu_100ns: Optional[int] = None
         self._last_proc_clock: Optional[float] = None
-        # Tree CPU is computed from the delta of summed CPU-TIME (jiffies) over the wall
-        # interval — NOT a sum of per-process instantaneous cpu_percent.
+        # Tree CPU is computed from the delta of summed CPU time (jiffies on Linux,
+        # 100 ns intervals on Windows) over the wall interval, not a sum of
+        # per-process instantaneous cpu_percent.
         self._last_tree_jiffies: Optional[int] = None
+        self._last_win_tree_cpu_100ns: Optional[int] = None
         self._last_tree_clock: Optional[float] = None
         self._clk_tck = 0
         try:
@@ -1052,7 +1054,12 @@ class ResourceWatcher(threading.Thread):
             logger.debug(f"pubrun failed CPU poll: {e}")
             return 0.0
 
-    def _poll_tree_rss(self, *, tree_pids: Optional[Sequence[int]] = None) -> int:
+    def _poll_tree_rss(
+        self,
+        *,
+        tree_pids: Optional[Sequence[int]] = None,
+        win_sample: Any = _MISSING,
+    ) -> int:
         """Poll the total RSS across the process tree."""
         if self._sys_plat.startswith("linux"):
             if tree_pids is not None and _get_tree_rss_linux is _ORIG_GET_TREE_RSS_LINUX:
@@ -1072,19 +1079,63 @@ class ResourceWatcher(threading.Thread):
                 if self._root_pid is None
                 else _get_tree_rss_darwin(pid=self._root_pid)
             )
-        # Windows tree not yet implemented; return 0 (graceful fallback).
+        elif self._sys_plat == "win32":
+            try:
+                sample = (
+                    _sample_tree_windows(self._root_pid)
+                    if win_sample is _MISSING
+                    else win_sample
+                )
+                if sample is None:
+                    return 0
+                return max(0, int(sample.rss_bytes))
+            except Exception as e:
+                logger.debug(f"pubrun failed Windows tree RSS poll: {e}")
+                return 0
         return 0
 
-    def _poll_tree_cpu(self, *, tree_pids: Optional[Sequence[int]] = None) -> float:
-        """Tree CPU% over the last interval, from the delta of summed CPU-TIME across the
-        tree (correct method; see _get_tree_cpu_jiffies_linux). May exceed 100% on
-        multi-core (it is "% of one core"); we do NOT clamp it. Returns 0.0 when unavailable
-        (non-Linux, first sample, or unreadable) — negative deltas (a child exited between
-        samples, dropping cumulative time) are floored to 0.
+    def _poll_tree_cpu(
+        self,
+        *,
+        tree_pids: Optional[Sequence[int]] = None,
+        win_sample: Any = _MISSING,
+    ) -> float:
+        """Tree CPU% over the last interval, from the delta of summed CPU time across the tree.
 
-        Linux only for now: /proc CPU-time accounting is not available cross-platform without
-        a per-process time-delta walk. On other platforms tree CPU stays unmeasured.
+        Measured on Linux (from /proc jiffies via _get_tree_cpu_jiffies_linux) and Windows
+        (from 100 ns GetProcessTimes intervals via _sample_tree_windows). Stays unmeasured
+        (0.0) on macOS and other platforms, on the first sample, or when unreadable. May
+        exceed 100% on multi-core systems ("% of one core") and is not clamped. Negative
+        deltas (when a child exits between samples) are floored at 0.0.
         """
+        if self._sys_plat == "win32":
+            try:
+                sample = (
+                    _sample_tree_windows(self._root_pid)
+                    if win_sample is _MISSING
+                    else win_sample
+                )
+                if sample is None:
+                    return 0.0
+                cpu_100ns = int(sample.cpu_100ns)
+                if cpu_100ns < 0:
+                    return 0.0
+                clock = time.perf_counter()
+                pct = 0.0
+                if (
+                    self._last_win_tree_cpu_100ns is not None
+                    and self._last_tree_clock is not None
+                ):
+                    delta_100ns = cpu_100ns - self._last_win_tree_cpu_100ns
+                    wall_delta = clock - self._last_tree_clock
+                    if wall_delta > 0 and delta_100ns > 0:
+                        pct = (delta_100ns / 10_000_000.0) / wall_delta * 100.0
+                self._last_win_tree_cpu_100ns = cpu_100ns
+                self._last_tree_clock = clock
+                return float(round(max(0.0, pct), 1))
+            except Exception as e:
+                logger.debug(f"pubrun failed Windows tree CPU poll: {e}")
+                return 0.0
         if not self._sys_plat.startswith("linux") or not self._clk_tck:
             return 0.0
         try:
@@ -1224,13 +1275,28 @@ class ResourceWatcher(threading.Thread):
                 except Exception as e:
                     logger.debug(f"pubrun failed Linux tree PID walk: {e}")
                     tree_pids = None
+        win_sample: Any = _MISSING
+        if self._scope == "tree" and self._sys_plat == "win32":
+            rss_is_default = (
+                getattr(self._poll_tree_rss, "__func__", None) is _ORIG_POLL_TREE_RSS
+            )
+            cpu_is_default = (
+                getattr(self._poll_tree_cpu, "__func__", None) is _ORIG_POLL_TREE_CPU
+            )
+            if rss_is_default and cpu_is_default:
+                try:
+                    win_sample = _sample_tree_windows(self._root_pid)
+                except Exception as e:
+                    logger.debug(f"pubrun failed Windows tree snapshot: {e}")
+                    win_sample = None
         try:
             if self._scope == "tree":
-                tree_rss = (
-                    self._poll_tree_rss(tree_pids=tree_pids)
-                    if rss_is_default and tree_pids is not None
-                    else self._poll_tree_rss()
-                )
+                if win_sample is not _MISSING:
+                    tree_rss = self._poll_tree_rss(win_sample=win_sample)
+                elif rss_is_default and tree_pids is not None:
+                    tree_rss = self._poll_tree_rss(tree_pids=tree_pids)
+                else:
+                    tree_rss = self._poll_tree_rss()
             else:
                 tree_rss = 0
         except Exception as e:
@@ -1238,11 +1304,12 @@ class ResourceWatcher(threading.Thread):
             tree_rss = 0
         try:
             if self._scope == "tree":
-                tree_cpu = (
-                    self._poll_tree_cpu(tree_pids=tree_pids)
-                    if cpu_is_default and tree_pids is not None
-                    else self._poll_tree_cpu()
-                )
+                if win_sample is not _MISSING:
+                    tree_cpu = self._poll_tree_cpu(win_sample=win_sample)
+                elif cpu_is_default and tree_pids is not None:
+                    tree_cpu = self._poll_tree_cpu(tree_pids=tree_pids)
+                else:
+                    tree_cpu = self._poll_tree_cpu()
             else:
                 tree_cpu = 0.0
         except Exception as e:
@@ -1405,8 +1472,8 @@ class ResourceWatcher(threading.Thread):
         if self._scope == "tree":
             result["peak_tree_rss_bytes"] = peak_tree if peak_tree > 0 else None
             result["end_tree_rss_bytes"] = end_tree if end_tree > 0 else None
-            # Tree CPU% ("of one core"; may exceed 100% on multi-core). Linux-only; None
-            # where unmeasured. Computed from summed CPU-time deltas, not instantaneous %.
+            # Tree CPU% ("of one core"; may exceed 100% on multi-core). Linux and Windows;
+            # None where unmeasured. Computed from summed CPU-time deltas, not instantaneous %.
             result["peak_tree_cpu_percent"] = peak_tree_cpu if peak_tree_cpu > 0 else None
 
         if self._system_metrics:

@@ -1,13 +1,47 @@
 """Unit tests for Windows Toolhelp32 process-tree helpers in pubrun.capture.resources."""
 import ctypes
+import json
 import os
 import sys
+import threading
+import time
 import types
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import pytest
 
 from pubrun.capture import resources
+
+_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "manifest.schema.json"
+
+
+def _resources_subschema() -> Dict[str, Any]:
+    """Return the resources_section subschema with top-level $defs attached."""
+    schema = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+    defs = schema["$defs"]
+    sub = dict(defs["resources_section"])
+    sub["$defs"] = defs
+    return sub
+
+
+class _RecordingEventStream:
+    """Minimal event stream stand-in that records emitted events."""
+
+    def __init__(self) -> None:
+        self.events: List[Tuple[str, Dict[str, Any]]] = []
+        self._lock = threading.Lock()
+
+    def emit(self, event_type: str, payload: Optional[Dict[str, Any]] = None) -> None:
+        with self._lock:
+            self.events.append((event_type, dict(payload or {})))
+
+
+class _FakeTracker:
+    """Minimal Run stand-in carrying a recording event stream."""
+
+    def __init__(self) -> None:
+        self.event_stream = _RecordingEventStream()
 
 
 def _write_filetime(ft_ptr: Any, value_100ns: int) -> None:
@@ -575,3 +609,395 @@ class TestSampleTreeWindows:
     ) -> None:
         monkeypatch.setattr(resources, "_WIN_TREE_API", None)
         assert resources._sample_tree_windows() is None
+
+
+class TestWindowsTreeWatcher:
+    """Tests for Windows tree RSS and CPU wiring in ResourceWatcher."""
+
+    @staticmethod
+    def _make_watcher(
+        *,
+        scope: str = "tree",
+        interval_seconds: float = 0.05,
+        root_pid: Optional[int] = None,
+        plat: str = "win32",
+    ) -> Tuple[resources.ResourceWatcher, _FakeTracker]:
+        tracker = _FakeTracker()
+        watcher = resources.ResourceWatcher(
+            tracker,
+            interval_seconds=interval_seconds,
+            scope=scope,
+            system_metrics=False,
+            root_pid=root_pid,
+        )
+        watcher._sys_plat = plat
+        return watcher, tracker
+
+    def test_poll_tree_rss_returns_sample_value(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: List[Optional[int]] = []
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            calls.append(pid)
+            return resources._WinTreeSample(pids=(10, 20), rss_bytes=65_536, cpu_100ns=100)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        watcher, _ = self._make_watcher(root_pid=10)
+        assert watcher._poll_tree_rss() == 65_536
+        assert calls == [10]
+
+    def test_poll_tree_rss_returns_zero_on_none_sample(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: List[Optional[int]] = []
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            calls.append(pid)
+            return None
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        watcher, _ = self._make_watcher()
+        assert watcher._poll_tree_rss() == 0
+        assert calls == [None]
+        assert watcher._poll_tree_rss(win_sample=None) == 0
+        assert len(calls) == 1
+
+    def test_poll_tree_rss_returns_zero_when_sampler_raises(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            raise RuntimeError("snapshot failed")
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", boom)
+        watcher, _ = self._make_watcher()
+        assert watcher._poll_tree_rss() == 0
+
+    @pytest.mark.parametrize("plat", ["freebsd", "aix"])
+    def test_poll_tree_rss_returns_zero_on_other_non_windows_platforms(
+        self, monkeypatch: pytest.MonkeyPatch, plat: str
+    ) -> None:
+        called = False
+
+        def should_not_call(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            nonlocal called
+            called = True
+            return resources._WinTreeSample(pids=(1,), rss_bytes=1234, cpu_100ns=10)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", should_not_call)
+        watcher, _ = self._make_watcher(plat=plat)
+        assert watcher._poll_tree_rss() == 0
+        assert called is False
+
+    def test_poll_tree_rss_darwin_preserves_darwin_helper_without_windows_sampler(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        win_called = False
+        darwin_calls: List[Optional[int]] = []
+
+        def should_not_call(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            nonlocal win_called
+            win_called = True
+            return resources._WinTreeSample(pids=(1,), rss_bytes=9999, cpu_100ns=10)
+
+        def fake_darwin(pid: Optional[int] = None) -> int:
+            darwin_calls.append(pid)
+            return 8192
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", should_not_call)
+        monkeypatch.setattr(resources, "_get_tree_rss_darwin", fake_darwin)
+        watcher, _ = self._make_watcher(plat="darwin")
+        assert watcher._poll_tree_rss() == 8192
+        assert win_called is False
+        assert darwin_calls == [None]
+
+    @pytest.mark.parametrize("plat", ["darwin", "freebsd"])
+    def test_poll_tree_cpu_returns_zero_on_non_windows_non_linux_platforms(
+        self, monkeypatch: pytest.MonkeyPatch, plat: str
+    ) -> None:
+        called = False
+
+        def should_not_call(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            nonlocal called
+            called = True
+            return resources._WinTreeSample(pids=(1,), rss_bytes=1234, cpu_100ns=10_000_000)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", should_not_call)
+        watcher, _ = self._make_watcher(plat=plat)
+        assert watcher._poll_tree_cpu() == 0.0
+        assert called is False
+
+    def test_poll_tree_cpu_first_sample_zero_and_second_sample_200_percent_unclamped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        samples = iter(
+            [
+                resources._WinTreeSample(pids=(10, 20), rss_bytes=4096, cpu_100ns=10_000_000),
+                resources._WinTreeSample(pids=(10, 20), rss_bytes=4096, cpu_100ns=30_000_000),
+            ]
+        )
+        clocks = iter([100.0, 101.0])
+        monkeypatch.setattr(resources, "_sample_tree_windows", lambda pid=None: next(samples))
+        monkeypatch.setattr(resources.time, "perf_counter", lambda: next(clocks))
+
+        watcher, _ = self._make_watcher()
+        assert watcher._poll_tree_cpu() == 0.0
+        assert watcher._poll_tree_cpu() == 200.0
+
+    def test_poll_tree_cpu_falling_total_gives_zero_and_becomes_new_baseline(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        samples = iter(
+            [
+                resources._WinTreeSample(pids=(10, 20), rss_bytes=4096, cpu_100ns=50_000_000),
+                resources._WinTreeSample(pids=(10,), rss_bytes=2048, cpu_100ns=20_000_000),
+                resources._WinTreeSample(pids=(10,), rss_bytes=2048, cpu_100ns=30_000_000),
+            ]
+        )
+        clocks = iter([10.0, 11.0, 12.0])
+        monkeypatch.setattr(resources, "_sample_tree_windows", lambda pid=None: next(samples))
+        monkeypatch.setattr(resources.time, "perf_counter", lambda: next(clocks))
+
+        watcher, _ = self._make_watcher()
+        assert watcher._poll_tree_cpu() == 0.0
+        assert watcher._poll_tree_cpu() == 0.0
+        assert watcher._last_win_tree_cpu_100ns == 20_000_000
+        assert watcher._last_tree_clock == 11.0
+        # +10_000_000 (1.0 s CPU) over 1.0 s wall from the new lower baseline -> 100.0%
+        assert watcher._poll_tree_cpu() == 100.0
+
+    def test_poll_tree_cpu_none_sample_keeps_baseline_without_advancing_clock(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        samples: Sequence[Optional[resources._WinTreeSample]] = [
+            resources._WinTreeSample(pids=(10,), rss_bytes=4096, cpu_100ns=10_000_000),
+            None,
+            resources._WinTreeSample(pids=(10,), rss_bytes=4096, cpu_100ns=-1),
+            resources._WinTreeSample(pids=(10,), rss_bytes=4096, cpu_100ns=30_000_000),
+        ]
+        sample_iter = iter(samples)
+        clock_calls = 0
+        clocks = iter([10.0, 12.0])
+
+        def fake_clock() -> float:
+            nonlocal clock_calls
+            clock_calls += 1
+            return next(clocks)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", lambda pid=None: next(sample_iter))
+        monkeypatch.setattr(resources.time, "perf_counter", fake_clock)
+
+        watcher, _ = self._make_watcher()
+        assert watcher._poll_tree_cpu() == 0.0
+        assert clock_calls == 1
+        assert watcher._poll_tree_cpu() == 0.0
+        assert clock_calls == 1
+        assert watcher._last_win_tree_cpu_100ns == 10_000_000
+        assert watcher._last_tree_clock == 10.0
+        assert watcher._poll_tree_cpu() == 0.0
+        assert clock_calls == 1
+        assert watcher._last_win_tree_cpu_100ns == 10_000_000
+        # +20_000_000 (2.0 s CPU) over 2.0 s wall against preserved baseline -> 100.0%
+        assert watcher._poll_tree_cpu() == 100.0
+        assert clock_calls == 2
+
+    def test_poll_tree_cpu_returns_zero_when_sampler_raises_and_keeps_baseline(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        step = {"idx": 0}
+        clocks = iter([10.0, 11.0])
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            idx = step["idx"]
+            step["idx"] += 1
+            if idx == 0:
+                return resources._WinTreeSample(pids=(10,), rss_bytes=4096, cpu_100ns=10_000_000)
+            if idx == 1:
+                raise RuntimeError("cpu snapshot boom")
+            return resources._WinTreeSample(pids=(10,), rss_bytes=4096, cpu_100ns=20_000_000)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        monkeypatch.setattr(resources.time, "perf_counter", lambda: next(clocks))
+
+        watcher, _ = self._make_watcher()
+        assert watcher._poll_tree_cpu() == 0.0
+        assert watcher._poll_tree_cpu() == 0.0
+        assert watcher._last_win_tree_cpu_100ns == 10_000_000
+        assert watcher._poll_tree_cpu() == 100.0
+
+    @pytest.mark.parametrize("mode", ["success", "none", "raising"])
+    def test_update_metrics_calls_windows_sampler_once_per_tree_sample(
+        self, monkeypatch: pytest.MonkeyPatch, mode: str
+    ) -> None:
+        calls = 0
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            nonlocal calls
+            calls += 1
+            if mode == "none":
+                return None
+            if mode == "raising":
+                raise RuntimeError("snapshot error")
+            return resources._WinTreeSample(
+                pids=(10, 20),
+                rss_bytes=50_000,
+                cpu_100ns=calls * 10_000_000,
+            )
+
+        now = {"t": 10.0}
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        monkeypatch.setattr(resources, "_get_rss_windows", lambda pid=None: 1024)
+        monkeypatch.setattr(resources.time, "perf_counter", lambda: now["t"])
+
+        watcher, _ = self._make_watcher(scope="tree")
+        watcher._update_metrics()
+        assert calls == 1
+        now["t"] = 11.0
+        watcher._update_metrics()
+        assert calls == 2
+        assert watcher._successful_samples == 2
+        assert watcher._aborted_due_to_failures is False
+
+    def test_update_metrics_calls_windows_sampler_zero_times_for_process_scope(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = 0
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            nonlocal calls
+            calls += 1
+            return resources._WinTreeSample(pids=(10,), rss_bytes=50_000, cpu_100ns=10_000_000)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        monkeypatch.setattr(resources, "_get_rss_windows", lambda pid=None: 1024)
+
+        watcher, _ = self._make_watcher(scope="process")
+        watcher._update_metrics()
+        watcher._update_metrics()
+        assert calls == 0
+        assert watcher.peak_tree_rss_bytes == 0
+        assert watcher.peak_tree_cpu_percent == 0.0
+
+    def test_update_metrics_emits_tree_payload_and_tracks_peaks(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        samples = iter(
+            [
+                resources._WinTreeSample(pids=(10, 20), rss_bytes=90_000, cpu_100ns=10_000_000),
+                resources._WinTreeSample(pids=(10, 20), rss_bytes=60_000, cpu_100ns=30_000_000),
+            ]
+        )
+        calls = 0
+        now = {"t": 100.0}
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            nonlocal calls
+            calls += 1
+            return next(samples)
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        monkeypatch.setattr(resources, "_get_rss_windows", lambda pid=None: 1024)
+        monkeypatch.setattr(resources.time, "perf_counter", lambda: now["t"])
+
+        watcher, tracker = self._make_watcher(scope="tree")
+        watcher._update_metrics()
+        now["t"] = 101.0
+        watcher._update_metrics()
+
+        assert calls == 2
+        assert len(tracker.event_stream.events) == 2
+        ev1_type, ev1_payload = tracker.event_stream.events[0]
+        ev2_type, ev2_payload = tracker.event_stream.events[1]
+        assert ev1_type == "resource_sample"
+        assert ev2_type == "resource_sample"
+        assert ev1_payload["tree_rss_bytes"] == 90_000
+        assert "tree_cpu_percent" not in ev1_payload
+        assert ev2_payload["tree_rss_bytes"] == 60_000
+        assert ev2_payload["tree_cpu_percent"] == 200.0
+        assert watcher.peak_tree_rss_bytes == 90_000
+        assert watcher.peak_tree_cpu_percent == 200.0
+
+    def test_start_stop_to_manifest_dict_validates_against_schema(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
+        clock_lock = threading.Lock()
+        clock_state = {"t": 100.0}
+        sample_lock = threading.Lock()
+        sample_state = {"n": 0}
+
+        def fake_perf_counter() -> float:
+            with clock_lock:
+                clock_state["t"] += 0.5
+                return clock_state["t"]
+
+        def fake_sample(pid: Optional[int] = None) -> Optional[resources._WinTreeSample]:
+            with sample_lock:
+                sample_state["n"] += 1
+                n = sample_state["n"]
+            return resources._WinTreeSample(
+                pids=(100, 101),
+                rss_bytes=50_000 + n * 10_000,
+                cpu_100ns=n * 10_000_000,
+            )
+
+        monkeypatch.setattr(resources, "_sample_tree_windows", fake_sample)
+        monkeypatch.setattr(resources, "_get_rss_windows", lambda pid=None: 40_000)
+        monkeypatch.setattr(resources.time, "perf_counter", fake_perf_counter)
+
+        watcher, _ = self._make_watcher(scope="tree", interval_seconds=0.05)
+        try:
+            watcher.start()
+            deadline = time.monotonic() + 5.0
+            while (
+                (watcher._successful_samples < 2 or watcher.peak_tree_cpu_percent <= 0.0)
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            watcher.stop()
+        finally:
+            watcher.stop()
+
+        manifest_res = watcher.to_manifest_dict()
+        assert manifest_res["scope"] == "tree"
+        assert manifest_res["peak_tree_rss_bytes"] is not None
+        assert manifest_res["peak_tree_rss_bytes"] > 0
+        assert manifest_res["end_tree_rss_bytes"] is not None
+        assert manifest_res["end_tree_rss_bytes"] > 0
+        assert manifest_res["peak_tree_cpu_percent"] is not None
+        assert manifest_res["peak_tree_cpu_percent"] > 0
+        assert manifest_res["capture_state"]["status"] == "complete"
+        jsonschema.validate(manifest_res, _resources_subschema())
+
+    def test_replaced_poll_tree_rss_lambda_is_called_and_recorded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(resources, "_get_rss_windows", lambda pid=None: 1024)
+        monkeypatch.setattr(
+            resources,
+            "_sample_tree_windows",
+            lambda pid=None: resources._WinTreeSample(pids=(10,), rss_bytes=999, cpu_100ns=10_000_000),
+        )
+        watcher, tracker = self._make_watcher(scope="tree")
+        monkeypatch.setattr(watcher, "_poll_tree_rss", lambda: 123)
+
+        watcher._update_metrics()
+        assert watcher.peak_tree_rss_bytes == 123
+        assert tracker.event_stream.events[-1][1]["tree_rss_bytes"] == 123
+
+    def test_replaced_poll_tree_cpu_lambda_is_called_and_recorded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(resources, "_get_rss_windows", lambda pid=None: 1024)
+        monkeypatch.setattr(
+            resources,
+            "_sample_tree_windows",
+            lambda pid=None: resources._WinTreeSample(pids=(10,), rss_bytes=5555, cpu_100ns=10_000_000),
+        )
+        watcher, tracker = self._make_watcher(scope="tree")
+        monkeypatch.setattr(watcher, "_poll_tree_cpu", lambda: 42.5)
+
+        watcher._update_metrics()
+        assert watcher.peak_tree_cpu_percent == 42.5
+        assert watcher.peak_tree_rss_bytes == 5555
+        assert tracker.event_stream.events[-1][1]["tree_cpu_percent"] == 42.5

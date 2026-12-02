@@ -107,13 +107,11 @@ class TestResourceWatcherTargetPid:
         assert manifest_res["scope"] == "tree"
         assert manifest_res["peak_rss_bytes"] is not None
         assert manifest_res["peak_rss_bytes"] > 0
-        if sys.platform != "win32":
-            assert manifest_res["peak_tree_rss_bytes"] is not None
-            assert manifest_res["peak_tree_rss_bytes"] >= manifest_res["peak_rss_bytes"]
+        assert manifest_res["peak_tree_rss_bytes"] is not None
+        assert manifest_res["peak_tree_rss_bytes"] >= manifest_res["peak_rss_bytes"]
         assert manifest_res["capture_state"]["status"] in ("complete", "partial")
         jsonschema.validate(manifest_res, _resources_subschema())
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="Tree RSS walk is POSIX-only")
     def test_target_pid_tree_includes_descendant_worker_memory(self, tmp_path):
         stop_file = tmp_path / "stop_tree.flag"
         worker_code = (
@@ -185,7 +183,7 @@ class TestResourceWatcherTargetPid:
 
         assert watcher.peak_rss_bytes > 0
         assert watcher.peak_tree_rss_bytes >= watcher.peak_rss_bytes
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("linux") or sys.platform == "win32":
             assert watcher.peak_tree_rss_bytes > watcher.peak_rss_bytes
 
     def test_target_pid_handles_child_exit_mid_poll_without_losing_peaks(self, tmp_path):
