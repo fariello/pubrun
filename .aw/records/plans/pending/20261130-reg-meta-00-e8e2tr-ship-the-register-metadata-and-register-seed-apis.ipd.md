@@ -6,7 +6,7 @@
 - Scope: Five child plans in Set `reg-meta`: the functions and manifest output, the exports from every import mode, the `pubrun inspect` suggestion plus diff and bundle regression tests, the reference documentation, and the top-level notes with whole-Set validation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 - Scope-Paths: src/pubrun/core.py, src/pubrun/tracker.py, tests/test_register_metadata_seed.py, src/pubrun/__init__.py, src/pubrun/auto.py, src/pubrun/full.py, src/pubrun/noauto.py, src/pubrun/nopatch.py, src/pubrun/noconsole.py, src/pubrun/minimal.py, tests/test_import_modes.py, src/pubrun/report/reproducibility.py, tests/test_cli.py, tests/test_reproducibility_assessment.py, tests/test_diff_regression.py, tests/test_bundle_redact.py, docs/api.md, docs/functional_spec.md, docs/manifest.md, docs/configuration.md, docs/architecture.md, src/pubrun/resources/default.toml, README.md, CHANGELOG.md, TODO.md
 - Item-Dependencies: none
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -20,11 +20,13 @@
 - Highest E allocated: 05
 - Author: Claude Opus 5.5
 - Id: e8e2tr
+- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 coverage pass (aw oc run): fingerprint 30b9e78e642b, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-12-01 coverage pass (aw oc run): fingerprint e69dfe22ecba, model uri/its_direct/pt3-claude-opus-5.5-1m-us

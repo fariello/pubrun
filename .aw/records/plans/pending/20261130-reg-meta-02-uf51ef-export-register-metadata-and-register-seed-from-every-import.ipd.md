@@ -6,7 +6,7 @@
 - Scope: Add both names to the root package's lazy-export table, root import, `__all__`, and docstring in `src/pubrun/__init__.py`, and to the `__all__`, core import, and `_pkg.<name> = <name>` assignments in each of the six mode modules. Update the export tests in `tests/test_import_modes.py`.
 - Scope-Paths: src/pubrun/__init__.py, src/pubrun/auto.py, src/pubrun/full.py, src/pubrun/noauto.py, src/pubrun/nopatch.py, src/pubrun/noconsole.py, src/pubrun/minimal.py, tests/test_import_modes.py
 - Item-Dependencies: executed:7322ph
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: feature
@@ -17,11 +17,13 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: uf51ef
+- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
 - 2026-12-01 draft (Claude Opus 5.5): created.
 

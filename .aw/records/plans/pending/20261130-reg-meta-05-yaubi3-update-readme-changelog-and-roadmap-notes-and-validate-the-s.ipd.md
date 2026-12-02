@@ -6,7 +6,7 @@
 - Scope: Update `README.md`, `CHANGELOG.md`, and `TODO.md`, then run the whole-Set validation: the full test suite, Continuous Integration (CI)-parity `mypy` checks, and the leak sanitizer.
 - Scope-Paths: README.md, CHANGELOG.md, TODO.md
 - Item-Dependencies: executed:1t6oy6
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: feature
@@ -17,11 +17,13 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: yaubi3
+- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 draft (Claude Opus 5.5): created.
 

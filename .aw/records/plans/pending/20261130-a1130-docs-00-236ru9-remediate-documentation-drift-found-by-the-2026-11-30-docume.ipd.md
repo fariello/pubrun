@@ -6,7 +6,7 @@
 - Scope: Coordination of eight child plans (`wjwssz`, `0q73e8`, `mwjvg3`, `p577gc`, `pymiot`, `th06j4`, `n853vh`, `ykopkz`), split by file area, that carry every verified documentation-only fix. This orchestrator changes no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md
 - Item-Dependencies: executed:wjwssz, executed:0q73e8, executed:mwjvg3, executed:p577gc, executed:pymiot, executed:th06j4, executed:n853vh, executed:ykopkz
-- Status: reviewed
+- Status: approved
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,11 +19,13 @@
 - Highest E allocated: 08
 - Author: OpenCode Claude Opus 5.5
 - Id: 236ru9
+- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 coverage pass (aw oc run): fingerprint 16688af5ded7, model uri/its_direct/pt3-claude-opus-5.5-1m-us
 - 2026-12-01 review progress (Antigravity / Gemini 4 Neon (High)): fixed PR-002..PR-004; halted at IPD-S408 coverage-fail and escalated blocking OQ-02 (PR-001) for human scope decision on TODO.md migration
