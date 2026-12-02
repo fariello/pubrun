@@ -119,7 +119,7 @@ Controls the real-time `events.jsonl` stream.
 | `enabled` | bool | `true` | Whether to write events (phases, annotations) to `events.jsonl`. |
 | `max_tracked_events` | int | `1000000` | Maximum number of regular events written per run. When exhausted, non-critical events are silently dropped. Critical events (annotations, phases) bypass this limit up to a secondary cap of 10x this value (minimum 10,000). |
 | `flush_interval_events` | int | `100` | Number of non-critical events to buffer before flushing to disk. Higher values improve throughput but increase data-loss window on hard crashes. Critical events (annotations, phases) always flush immediately regardless. |
-| `on_inactive_annotate` | string | `"ignore"` | Behavior when an active-run API function is called with no active run: `"ignore"`, `"warn"`, or `"error"`. Applies to `annotate()`, `phase()`, `report()`, `artifact()`, `register_file()`, `register_input()`, and `register_output()`. |
+| `on_inactive_annotate` | string | `"ignore"` | Behavior when an active-run API function is called with no active run: `"ignore"`, `"warn"`, or `"error"`. Applies to `annotate()`, `phase()`, `report()`, `artifact()`, `register_file()`, `register_input()`, `register_output()`, `register_metadata()`, and `register_seed()`. |
 
 ### `[redaction]`
 
@@ -328,7 +328,7 @@ Controls executable and local container-image inspection defaults for `pubrun ex
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `depth` | string | `"off"` | **Reserved (currently without effect).** Intended to track or lock pseudorandom seeds (Python `random`, numpy). |
+| `depth` | string | `"off"` | **Reserved (currently without effect).** Intended to track or lock pseudorandom seeds automatically (Python `random`, numpy). Explicit seed recording through `pubrun.register_seed()` works regardless of this key. |
 
 ---
 

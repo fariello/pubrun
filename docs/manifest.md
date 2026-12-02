@@ -18,7 +18,7 @@ The formal JSON Schema is at [`schemas/manifest.schema.json`](../schemas/manifes
 
 Phase profiling (`[capture.profiling].enabled`) adds no top-level key to `manifest.json`. Each profiled phase writes `profile-<phase>.prof` in the run directory and emits a `profile_saved` event with the file name in `events.jsonl`.
 
-The JSON Schema also defines `artifacts`, `determinism`, and `extensions`, which `pubrun` does not write (`[capture.determinism]` is not yet implemented). Every top-level key that `pubrun` writes has its own section below.
+The JSON Schema also defines `artifacts`, `determinism`, and `extensions`. `pubrun` writes `extensions` only when a run calls `register_metadata()` and writes `determinism` only when a run calls `register_seed()`; a run that calls neither omits both keys. `pubrun` never writes `artifacts`, and `[capture.determinism]` stays reserved. Every top-level key that `pubrun` can write has its own section below.
 
 ---
 
@@ -741,6 +741,62 @@ While a run is active, a `.pubrun.lock` JSON file exists in the run directory. I
   "import_selected_by": "pubrun"
 }
 ```
+
+---
+
+## `extensions` (optional)
+
+Present only when the run called `pubrun.register_metadata()` with at least one key-value pair. Omitted completely when no metadata was registered.
+
+| Field | Type | Description |
+|---|---|---|
+| `metadata` | object | User-supplied top-level key-value map populated by `pubrun.register_metadata(data=None, **fields)`. Repeated calls merge by top-level key (later values replace earlier values for the same key). All values are strict RFC 8259 JSON without `NaN` or `Infinity`. |
+
+**Example:**
+```json
+{
+  "metadata": {
+    "dataset": "v3",
+    "lr": 0.005,
+    "batch_size": 64
+  }
+}
+```
+
+When exporting a portable bundle, `pubrun bundle` scrubs home paths, usernames, secret-key values, and tokens inside `extensions.metadata` while keeping non-identifying values.
+
+---
+
+## `determinism` (optional)
+
+Present only when the run called `pubrun.register_seed()`. Omitted completely when no seeds were registered. `[capture.determinism]` stays reserved (no automatic seed capture is implemented).
+
+| Field | Type | Description |
+|---|---|---|
+| `registered_seeds` | list[object] | Ordered list of seeds recorded via `pubrun.register_seed(value, name="seed")`. Re-registering the same whitespace-stripped `name` replaces its value in place while preserving list order. |
+| `capture_state` | object | Always `{"status": "complete"}` when seeds are recorded. See [Capture State](#capture-state). |
+
+### `determinism.registered_seeds[]`
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | Non-empty seed label with leading and trailing whitespace stripped (defaults to `"seed"`). |
+| `value` | any JSON value | Strict RFC 8259 JSON seed value (never `null`, `NaN`, or `Infinity`). |
+
+`schemas/manifest.schema.json` (`$defs.determinism_section`) also defines `determinism.python_hash_seed`; `pubrun` never writes this field.
+
+**Example:**
+```json
+{
+  "registered_seeds": [
+    {"name": "seed", "value": 42},
+    {"name": "numpy", "value": 7}
+  ],
+  "capture_state": {"status": "complete"}
+}
+```
+
+`pubrun inspect` counts entries in `determinism.registered_seeds` alongside `events.jsonl` seed annotations and suggests `pubrun.register_seed(...)` (or `pubrun.annotate(seed=...)`) when none are recorded. When exporting a portable bundle, `pubrun bundle` scrubs home paths, usernames, secret-key values, and tokens inside `determinism.registered_seeds` while keeping non-identifying values.
 
 ---
 

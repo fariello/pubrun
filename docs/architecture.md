@@ -267,6 +267,8 @@ Core primitives exposed at module level:
 | `register_file()` | Record provenance for an external file with an explicit role. |
 | `register_input()` | Convenience wrapper for `register_file(..., role="input")`. |
 | `register_output()` | Convenience wrapper for `register_file(..., role="output")`. |
+| `register_metadata()` | Record structured run-level metadata in `manifest.json` (`extensions.metadata`). |
+| `register_seed()` | Record a random seed in `manifest.json` (`determinism.registered_seeds`). |
 | `subprocess` | Explicit tracked subprocess wrappers (`subprocess.run()` and `subprocess.Popen()`). |
 | `popen()` | Drop-in `os.popen()` replacement with provenance tracking. |
 | `tracked_run()` | Context manager for full run lifecycle. |

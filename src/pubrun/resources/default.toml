@@ -174,8 +174,8 @@ max_tracked_events = 1000000
 flush_interval_events = 100
 
 # Behavior when inactive-guarded APIs (pubrun.annotate(), phase(), report(),
-# artifact(), register_file(), register_input(), register_output()) are called
-# with no active run.
+# artifact(), register_file(), register_input(), register_output(),
+# register_metadata(), register_seed()) are called with no active run.
 # Values: "ignore" (default, safest), "warn", "error" (raises RuntimeError)
 on_inactive_annotate = "ignore"
 

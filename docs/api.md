@@ -153,7 +153,7 @@ if run:
 
 ## 3. Custom Annotations
 
-Inject custom key-value events into the `events.jsonl` stream during an active run.
+Record custom runtime data during an active run. `annotate()` writes timestamped events to `events.jsonl`, while `register_metadata()` and `register_seed()` write run-level data into `manifest.json`.
 
 ### `pubrun.annotate(message=None, **payload)`
 
@@ -175,7 +175,49 @@ enabled = true
 on_inactive_annotate = "ignore"
 ```
 
-Despite its name, `on_inactive_annotate` governs all seven functions that handle inactive calls: `annotate()`, `phase()`, `report()`, `artifact()`, `register_file()`, `register_input()`, and `register_output()`.
+Despite its name, `on_inactive_annotate` governs all nine functions that handle inactive calls: `annotate()`, `phase()`, `report()`, `artifact()`, `register_file()`, `register_input()`, `register_output()`, `register_metadata()`, and `register_seed()`.
+
+### `pubrun.register_metadata(data=None, **fields)`
+
+Records structured run-level metadata in `manifest.json` under `extensions.metadata`.
+
+*   **Arguments**:
+    *   `data`: Optional `Mapping` (for example a `dict`) of non-empty string keys to JavaScript Object Notation (JSON)-serializable values, or `None`.
+    *   `**fields`: Additional JSON-serializable key-value pairs merged on top of `data`.
+*   **Merge rule**: Merges top-level keys from `data` and `fields` into `extensions.metadata`. When a key appears in both `data` and `fields`, `fields` wins. Repeated calls merge by top-level key, so a later call replaces an earlier value for the same key and keeps other keys. Values are copied via JSON serialization on registration, so later mutations to caller objects do not change the recorded manifest. An empty call (`pubrun.register_metadata()`, `pubrun.register_metadata({})`, or `pubrun.register_metadata(None)`) is a valid no-op and leaves `extensions` absent from `manifest.json` if nothing else is registered.
+*   **Errors**: Argument validation runs before the active-run check, so invalid arguments raise even when no run is active. Raises `TypeError` if `data` is neither `None` nor a `Mapping` or if any top-level key is not a `str`. Raises `ValueError` if any top-level key is empty or whitespace-only, or if any value is not JSON-serializable without `NaN` or `Infinity`. Raises `RuntimeError` if no run is active and `[events].on_inactive_annotate` is `"error"`.
+*   **Inactive-run behavior**: When no run is active (including in ghost mode), follows `[events].on_inactive_annotate` (`"ignore"`, `"warn"`, or `"error"`).
+*   **Manifest location and safety**: Written to `extensions.metadata` in `manifest.json` when the run finalizes; a run that registers no metadata omits `extensions`. Safe from any thread and across `os.fork()`. `pubrun bundle` scrubs home paths, usernames, secret-key values, and tokens in `extensions.metadata` while keeping non-identifying values.
+*   **Return value**: `None`.
+*   **Example**:
+    ```python
+    import pubrun
+
+    pubrun.register_metadata({"dataset": "v3", "split": "train"}, lr=0.01)
+    pubrun.register_metadata(lr=0.005, batch_size=64)  # replaces lr, keeps dataset and split
+    ```
+
+### `pubrun.register_seed(value, name="seed")`
+
+Records a random seed in `manifest.json` under `determinism.registered_seeds`. This function records the supplied value only: it does not call `random.seed()` or seed any library random number generator. Automatic seed detection and seed locking were deliberately declined; see [Removed from Roadmap](../TODO.md#removed-from-roadmap).
+
+*   **Arguments**:
+    *   `value`: JSON-serializable seed value (must not be `None`, `NaN`, or `Infinity`).
+    *   `name`: Non-empty string identifying the generator or subsystem (default `"seed"`). Leading and trailing whitespace is stripped before matching and storage.
+*   **Replacement rule**: Appends `{"name": <stripped name>, "value": <value>}` to `determinism.registered_seeds`. Registering the same stripped `name` again replaces its recorded value in place while keeping its position in the list. Values are copied via JSON serialization on registration, so later mutations to caller objects do not change the recorded manifest.
+*   **Errors**: Argument validation runs before the active-run check, so invalid arguments raise even when no run is active. Raises `TypeError` if `name` is not a `str`. Raises `ValueError` if `name` is empty or whitespace-only, if `value` is `None`, or if `value` is not JSON-serializable without `NaN` or `Infinity`. Raises `RuntimeError` if no run is active and `[events].on_inactive_annotate` is `"error"`.
+*   **Inactive-run behavior**: When no run is active (including in ghost mode), follows `[events].on_inactive_annotate` (`"ignore"`, `"warn"`, or `"error"`).
+*   **Manifest location and safety**: Written to `determinism.registered_seeds` in `manifest.json` alongside `determinism.capture_state = {"status": "complete"}`; a run that registers no seeds omits `determinism`. Safe from any thread and across `os.fork()`. `pubrun inspect` counts registered seeds alongside `events.jsonl` seed annotations and suggests `pubrun.register_seed(...)` (or `pubrun.annotate(seed=...)`) when none are recorded. `pubrun bundle` scrubs home paths, usernames, secret-key values, and tokens in `determinism.registered_seeds` while keeping non-identifying values.
+*   **Return value**: `None`.
+*   **Example**:
+    ```python
+    import random
+    import pubrun
+
+    random.seed(42)
+    pubrun.register_seed(42)
+    pubrun.register_seed(7, name="numpy")
+    ```
 
 ---
 
@@ -663,6 +705,8 @@ other `fail_on` value raises `ValueError`.
 | `register_file(path, role, ...)` | Record an external file read or written elsewhere | Yes (configurable; returns `None`) |
 | `register_input(path, ...)` | `register_file` with `role="input"` | Yes (configurable; returns `None`) |
 | `register_output(path, ...)` | `register_file` with `role="output"` | Yes (configurable; returns `None`) |
+| `register_metadata(data=None, **fields)` | Record structured run-level metadata in `manifest.json` (`extensions.metadata`) | Yes (configurable) |
+| `register_seed(value, name="seed")` | Record a random seed in `manifest.json` (`determinism.registered_seeds`) | Yes (configurable) |
 | `subprocess.run(...)` / `subprocess.Popen(...)` | Tracked subprocess execution | Yes (falls back to subprocess) |
 | `popen(cmd)` | Tracked os.popen replacement | Yes (falls back to popen) |
 | `tracked_run(**kw)` | Context manager lifecycle | N/A (creates run) |
@@ -689,6 +733,8 @@ other `fail_on` value raises `ValueError`.
 | `paused()` | Safe from any thread; suspends recording only in the calling thread. |
 | `report()` | Safe from any thread. |
 | `artifact()` | Safe from any thread. |
+| `register_metadata()` | Safe from any thread. |
+| `register_seed()` | Safe from any thread. |
 | `get_current_run()` | Safe from any thread (read-only). |
 | `tracked_run` / `audit_run` | Should wrap main-thread code. |
 

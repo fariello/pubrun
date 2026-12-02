@@ -236,7 +236,7 @@ Each category corresponds to a modular capture engine and a top-level manifest s
 
 | Category | Config Section | Status |
 |---|---|---|
-| Determinism | `[capture.determinism]` | Config key exists (`depth = "off"`). No capture engine implemented. |
+| Determinism | `[capture.determinism]` | Config key exists (`depth = "off"`). No automatic capture engine is implemented; explicit seed recording uses `pubrun.register_seed()`. |
 
 ### 5.3 Deferred (Future Work)
 
@@ -849,7 +849,7 @@ Replay is **advisory, not guaranteed**. Environment differences between the orig
 | `start(**overrides)` | Returns `Run` | Begins tracking. If a run is already active, increments `ref_count` and merges overrides (re-entrant). |
 | `stop()` | Returns `None` | Finalizes the active run. Decrements `ref_count`; only writes artifacts when count reaches zero. Safe to call with no active run. |
 | `get_current_run()` | Returns `Run \| None` | Returns the active singleton tracker, or `None`. |
-| `annotate(message=None, **kwargs)` | Returns `None` | Emits an `annotation` event (`message` is optional). When no run is active, `[events].on_inactive_annotate` (`ignore` default, `warn`, or `error`) governs behavior across all seven inactive-guarded functions: `annotate()`, `phase()`, `report()`, `artifact()`, `register_file()`, `register_input()`, and `register_output()` (`src/pubrun/core.py::_handle_inactive`). |
+| `annotate(message=None, **kwargs)` | Returns `None` | Emits an `annotation` event (`message` is optional). When no run is active, `[events].on_inactive_annotate` (`ignore` default, `warn`, or `error`) governs behavior across all nine inactive-guarded functions: `annotate()`, `phase()`, `report()`, `artifact()`, `register_file()`, `register_input()`, `register_output()`, `register_metadata()`, and `register_seed()` (`src/pubrun/core.py::_handle_inactive`). |
 | `phase(name)` | Context manager | Emits `phase_start`/`phase_end` events; `phase_end` carries a monotonic `elapsed_seconds` and `duration_clock: "monotonic"`. Records error type in payload if an exception occurs. Subject to `[events].on_inactive_annotate` when no run is active. |
 | `paused()` | Context manager | Suspends *recording* (console tee + subprocess spy) on the calling thread for the block: output still prints, subprocesses still run, but are not recorded. Thread-local, ref-counted/nestable, resumes on exception. Does not pause `annotate()`/`phase()` or resource sampling. |
 | `tracked_run(**overrides)` | Context manager | Wraps `start()`/`stop()`. Exit outcome (`_classify_exit_outcome`, `_stop_for_exit`): `KeyboardInterrupt` sets `"interrupted"`, `SystemExit(0)` or `SystemExit(None)` sets `"completed"`, and other exceptions or non-zero `SystemExit` set `"failed"`; `SystemExit` also records its exit code on signal capture. |
@@ -864,6 +864,8 @@ Replay is **advisory, not guaranteed**. Environment differences between the orig
 | `register_file(path, role="input", *, label, digest, digest_algorithm, level, verify_digest, defer, metadata)` | Returns `dict \| None` | Records an external file or directory dataset read or written by other code (for example a library) into `data_files.inputs`, `outputs`, or `mixed` without wrapping its I/O. Accepts `role="input" \| "output" \| "input_output"` (`"input_output"` records into `data_files.mixed`). At `sample_hash` or `hash`, regular files use `sampled_3x1mib_v1` or full-file hashing (with `on_over_budget = "sample_hash"` downgrade), and directories use bounded `mtime`-free `dir_fingerprint_v1` (Hive Parquet, Parquet, Zarr v2/v3, Apache Arrow, and general directories; `sha256 = null`). A caller digest is recorded as asserted unless `verify_digest=True` (which supports full-file hashes as well as `sampled_3x1mib_v1` and `dir_fingerprint_v1`). Outputs (including output directories) may be registered before they exist and are completed at finalization. Subject to `[events].on_inactive_annotate` when no run is active; returns `None` with no active run or at level `none`. |
 | `register_input(path, ...)` | Returns `dict \| None` | `register_file(path, role="input", ...)`, supporting both files and directory datasets. Subject to `[events].on_inactive_annotate` when no run is active. |
 | `register_output(path, ..., defer=False)` | Returns `dict \| None` | `register_file(path, role="output", ...)`, supporting both files and directory datasets (including deferred outputs). Subject to `[events].on_inactive_annotate` when no run is active. |
+| `register_metadata(data=None, **fields)` | Returns `None` | Merges top-level keys from `data` (an optional `Mapping`) and `fields` (`fields` wins over `data`) into `manifest.json` under `extensions.metadata`; repeated calls replace earlier values by top-level key and preserve other keys. Empty calls are valid no-ops that leave `extensions` absent when nothing else is registered. Validates arguments before the active-run check (`TypeError` for non-mapping `data` or non-`str` keys; `ValueError` for blank keys or non-JSON-serializable, `NaN`, or `Infinity` values) and follows `[events].on_inactive_annotate` when no run is active. Thread-safe and fork-safe. |
+| `register_seed(value, name="seed")` | Returns `None` | Records `{"name": <stripped name>, "value": <value>}` in `manifest.json` under `determinism.registered_seeds` (alongside `determinism.capture_state = {"status": "complete"}`); registering the same stripped `name` again replaces its value in place while keeping its position. Records only and never seeds any generator. Validates arguments before the active-run check (`TypeError` for non-`str` `name`; `ValueError` for blank `name`, `None` value, or non-JSON-serializable, `NaN`, or `Infinity` values) and follows `[events].on_inactive_annotate` when no run is active. Thread-safe and fork-safe. |
 
 ### 14.2 Re-Entrant Start Behavior
 
@@ -872,12 +874,7 @@ If `start()` is called while a run is already active:
 2. If the override includes a new `output_dir`, the run directory is migrated via `shutil.move()`.
 3. The existing `Run` instance is returned (not a new one).
 
-### 14.3 Deferred APIs (Future Work)
-
-The following APIs are planned but not implemented:
-
-- `register_metadata()`: Inject structured metadata into the manifest.
-- `register_seed()`: Record pseudorandom seeds for determinism tracking.
+### 14.3 Retired APIs
 
 The previously planned `register_artifact()` is retired and will not be added: use
 `pubrun.artifact()` to write a file into the run directory, and
