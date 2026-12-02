@@ -550,9 +550,8 @@ See [Configuration Reference](https://github.com/fariello/pubrun/blob/main/docs/
 
 1. **Sphinx / MkDocs integration**: Generate hosted API documentation from docstrings.
 2. **Plugin / extension model**: Formal extension points for custom capture engines.
-3. **Custom metadata API**: `register_metadata()` for injecting structured data into the manifest (shipped alternatives that do not write into the manifest itself are `pubrun.annotate()` for events in `events.jsonl`, `pubrun.report()` for a separate JSON or text file, and `register_file(..., metadata=...)` for metadata on one file record).
 
-Recently shipped (see the [Changelog](https://github.com/fariello/pubrun/blob/main/CHANGELOG.md)): GitHub Actions CI, timestamped console capture, the `pubrun combined` log interleaver, `self-check`/`inspect` diagnostics, the `pubrun bench` benchmark suite, the file registration API (`pubrun.register_input()`, `pubrun.register_output()`, `pubrun.register_file()`, and `pubrun.artifact()`) with `sample_hash` bounded digests and `dir_fingerprint_v1` directory fingerprinting, `pubrun exec` non-Python executable wrapping, `pubrun bundle` share-safe provenance archives, the `pubrun roots` user-level run-root registry, and `pubrun status --reconcile` out-of-band reconciliation.
+Recently shipped (see the [Changelog](https://github.com/fariello/pubrun/blob/main/CHANGELOG.md)): GitHub Actions CI, timestamped console capture, the `pubrun combined` log interleaver, `self-check`/`inspect` diagnostics, the `pubrun bench` benchmark suite, the file registration API (`pubrun.register_input()`, `pubrun.register_output()`, `pubrun.register_file()`, and `pubrun.artifact()`) with `sample_hash` bounded digests and `dir_fingerprint_v1` directory fingerprinting, `pubrun exec` non-Python executable wrapping, `pubrun bundle` share-safe provenance archives, the `pubrun roots` user-level run-root registry, `pubrun status --reconcile` out-of-band reconciliation, and the run metadata and seed API (`pubrun.register_metadata()` and `pubrun.register_seed()`, recorded in `manifest.json`).
 
 ---
 

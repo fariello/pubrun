@@ -61,11 +61,14 @@ benchmarking confirms >1s scan time at realistic run counts.
 3. **Recording-only has limited value**: If the user did not explicitly set a seed,
    recording the internal RNG state is useless for reproduction (the state is opaque
    and not portable across library versions).
-4. **Better solved by the user**: A single `pubrun.annotate(seed=42)` call is more
-   explicit, safer, and requires no magic detection.
+4. **Better solved by the user**: One explicit `pubrun.register_seed(42)` call (or
+   `pubrun.annotate(seed=42)`) is more explicit, safer, and requires no automatic
+   detection.
 
-The `[capture.determinism].depth = "off"` config key is retained for forward compatibility
-but documented as "not yet implemented / reserved."
+Explicit seed recording shipped as `pubrun.register_seed()`, which writes
+`determinism.registered_seeds` in `manifest.json`, while automatic seed detection and
+seed locking remain rejected. The `[capture.determinism].depth = "off"` config key is
+retained for forward compatibility but documented as "not yet implemented / reserved."
 
 ### `summary.txt` Generation (`[logging].write_summary`)
 
