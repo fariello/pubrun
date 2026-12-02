@@ -6,7 +6,7 @@
 - Scope: Add the two functions to `src/pubrun/core.py`, add per-run storage and the manifest output to `src/pubrun/tracker.py`, and add behavior tests in a new `tests/test_register_metadata_seed.py`. Exporting the names from `pubrun` and the import-mode modules is child `uf51ef`; this plan's tests import them from `pubrun.core`.
 - Scope-Paths: src/pubrun/core.py, src/pubrun/tracker.py, tests/test_register_metadata_seed.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 05
 - Author: Claude Opus 5.5
 - Id: 7322ph
-- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 7322ph verified (set reg-meta, attempt 1).
 - 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 draft (Claude Opus 5.5): created.
