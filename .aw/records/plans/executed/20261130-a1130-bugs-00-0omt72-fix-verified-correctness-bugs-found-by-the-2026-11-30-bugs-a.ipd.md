@@ -6,7 +6,7 @@
 - Scope: whole project (pubrun)
 - Scope-Paths: src/pubrun/capture/signals.py, src/pubrun/tracker.py, src/pubrun/core.py, src/pubrun/__init__.py, tests/test_core_lifecycle_bugs.py, tests/test_explicit_api.py, tests/test_import_modes.py, docs/api.md, docs/manifest.md, docs/functional_spec.md, src/pubrun/capture/file_io.py, src/pubrun/capture/filesystem.py, src/pubrun/capture/subprocesses.py, tests/test_file_io_provenance.py, tests/test_capture_engine_bugs.py, src/pubrun/capture/invocation.py, src/pubrun/capture/git.py, src/pubrun/capture/packages.py, src/pubrun/capture/system_metrics.py, src/pubrun/capture/_markers.py, tests/test_invocation.py, tests/test_config_capture_modes.py, tests/test_platform_capture_seams.py, tests/test_package_transitive.py, docs/configuration.md, src/pubrun/capture/redaction.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/bundle/export.py, tests/test_redaction.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py, tests/test_bundle_export.py, src/pubrun/status.py, src/pubrun/report/crash_diag.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/engine.py, src/pubrun/reconcile/local.py, src/pubrun/exec_wrapper/runner.py, tests/test_status_bugs.py, tests/test_exec_runner.py, tests/test_reconcile_local.py, tests/test_crash_diag.py, tests/test_timing_consumers.py, src/pubrun/__main__.py, src/pubrun/report/checks.py, tests/test_cli_negative_paths.py, tests/test_checks_commands.py, src/pubrun/report/reproducibility.py, src/pubrun/analysis/diff.py, tests/test_reproducibility_preflight.py, tests/test_diff_regression.py, src/pubrun/tui/widgets/config.py, scripts/sanitize_paths.py, tests/test_tui_bugs.py, tests/test_sanitize_paths.py
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,12 +19,12 @@
 - Highest E allocated: 08
 - Author: OpenCode Claude Opus 5.5
 - Id: 0omt72
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1130-bugs reached executed, so the runner (run run-20261202T015705Z-1379134) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 92iawz, c63js0, ny80gv, xksu8b, pug9c6, ezehkk, d8nsud, a67a3m.
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 coverage pass (aw oc run): fingerprint 900df5405905, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -54,6 +54,9 @@ flowchart TD
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
