@@ -6,7 +6,7 @@
 - Scope: Three child plans in Set `win-tree`: a standard-library Toolhelp32 tree sampler, its wiring into `ResourceWatcher`, and the documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 - Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py, tests/test_exec_foundation.py, README.md, docs/configuration.md, docs/functional_spec.md, docs/manifest.md, docs/cli.md, docs/architecture.md, src/pubrun/resources/default.toml, CHANGELOG.md
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -20,12 +20,12 @@
 - Highest E allocated: 03
 - Author: Claude Opus 5.5
 - Id: zl01gw
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set win-tree reached executed, so the runner (run run-20261201T185047Z-604267) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 6m6sn5, q5wb9o, 20ickl.
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 coverage pass (aw oc run): fingerprint 1c8aaaa33794, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -56,6 +56,9 @@ flowchart LR
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: this orchestrator owns no direct implementation work; every code, test, and documentation change is assigned to one of the three child IPDs below. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
