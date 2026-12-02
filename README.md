@@ -202,7 +202,7 @@ pubrun methods --format markdown
 > [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
 
 > [!NOTE]
-> **Windows support**: `pubrun` works on Windows, but some capture engines have reduced functionality. Process `uid`/`gid` fields are not available, and `os.system` interception uses shell-string parsing rather than structured argument lists. Process-tree memory is not measured (only the main process is sampled). System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they come from `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`.
+> **Windows support**: `pubrun` works on Windows, but some capture engines have reduced functionality. Process `uid`/`gid` fields are not available, and `os.system` interception uses shell-string parsing rather than structured argument lists. With `scope = "tree"`, `pubrun` measures process-tree memory and CPU on Windows from a Toolhelp32 process snapshot. System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they come from `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`.
 
 ---
 

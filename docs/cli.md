@@ -949,7 +949,7 @@ to the recorded peak:
 - **process-tree** RSS (`RSS (tree)`) and CPU% (`CPU (tree)`) when the run used
   `[capture.resources].scope = "tree"`. Tree CPU is computed from summed CPU-time deltas
   across the tree and is labeled *"% of one core"* - it may legitimately exceed 100% on
-  multiple cores (it is not clamped). Tree CPU is Linux-only; where unmeasured it is omitted.
+  multiple cores (it is not clamped). Tree CPU is measured on Linux and Windows and is omitted where unmeasured.
 - **system memory**: available RAM at start and the lowest point during the run,
 - **load average** (start and 1-min peak),
 - **node iowait** (labeled *node-wide, indicative only* - a whole-node hint, not run-scoped),

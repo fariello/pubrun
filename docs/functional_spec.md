@@ -927,7 +927,7 @@ If `[redaction].argv_enabled = true`, subprocess argument values matching the se
 
 ### 16.2 Configuration
 
-- `scope` (default `"process"`): `"process"` monitors only the main process; `"tree"` sums RSS across the entire process tree on Linux and macOS (Windows falls back to process) and sums tree CPU on Linux only.
+- `scope` (default `"process"`): `"process"` monitors only the main process; `"tree"` sums RSS across the entire process tree on Linux, macOS, and Windows and sums tree CPU on Linux and Windows.
 - `sample_interval_seconds` (default `15`): How often the thread wakes to sample.
 - `max_consecutive_failures` (default `3`): The thread self-terminates after this many consecutive read failures.
 - `poll_timeout` (default `3`s): Per-poll timeout in seconds for macOS/Windows sampling subprocesses (`ps` and `wmic`).
@@ -939,13 +939,13 @@ If `[redaction].argv_enabled = true`, subprocess argument values matching the se
 |---|---|---|
 | Linux | `/proc/self/statm` | `/proc/<pid>/task/<tid>/children` recursive walk across all threads (`_get_linux_child_pids`) |
 | macOS | `ps -o rss= -p <pid>` | `ps -eo pid,ppid,rss` with in-Python tree walk |
-| Windows | Win32 `K32GetProcessMemoryInfo` / `psapi.GetProcessMemoryInfo` via `ctypes`, with `wmic` subprocess fallback (`_get_rss_windows`) | Not yet implemented (falls back to process) |
+| Windows | Win32 `K32GetProcessMemoryInfo` / `psapi.GetProcessMemoryInfo` via `ctypes`, with `wmic` subprocess fallback (`_get_rss_windows`) | `CreateToolhelp32Snapshot` parent walk with a creation-time guard, summing `WorkingSetSize` (`_sample_tree_windows`) |
 
-Tree CPU (`_poll_tree_cpu`) is Linux-only and computes percentage utilization from `/proc/<pid>/stat` cumulative jiffy deltas across the process tree.
+Tree CPU (`_poll_tree_cpu`) is measured on Linux (from `/proc/<pid>/stat` cumulative jiffy deltas across the process tree) and Windows (from summed `GetProcessTimes` kernel and user time deltas across the process tree via `_sample_tree_windows`), and is unmeasured on macOS.
 
 ### 16.4 Output
 
-The `resources` manifest section contains: `scope`, `peak_rss_bytes`, `end_rss_bytes`, `peak_cpu_percent`, and `capture_state`. When `scope = "tree"`, it also includes `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent` (Linux-only, `% of one core`, `null` where unmeasured). When `system_metrics = true` and available on the host, it also includes:
+The `resources` manifest section contains: `scope`, `peak_rss_bytes`, `end_rss_bytes`, `peak_cpu_percent`, and `capture_state`. When `scope = "tree"`, it also includes `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent` (Linux and Windows, `% of one core`, `null` where unmeasured). When `system_metrics = true` and available on the host, it also includes:
 
 - `system_memory`: `start`, `last`, and `min_available` host memory snapshots.
 - `load_average`: `start`, `last`, and `max_1min` load averages.

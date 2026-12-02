@@ -354,9 +354,9 @@ depth = "standard"
 # Whether to measure the main process only ("process") or the entire process
 # tree ("tree": parent plus descendant processes, useful for multiprocessing,
 # Dask, and Ray workloads where the main process is a thin orchestrator).
-# In "tree" mode, pubrun samples process-tree resident memory (RSS) on Linux
-# and macOS and process-tree CPU on Linux (macOS retains process CPU; Windows
-# falls back to process scope).
+# In "tree" mode, pubrun samples process-tree resident memory (RSS) on Linux,
+# macOS, and Windows and process-tree CPU on Linux and Windows (macOS keeps
+# process CPU).
 # Values: "process" (default) | "tree"
 scope = "process"
 
