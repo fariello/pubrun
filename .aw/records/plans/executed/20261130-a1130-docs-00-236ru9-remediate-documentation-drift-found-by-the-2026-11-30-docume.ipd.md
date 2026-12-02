@@ -6,7 +6,7 @@
 - Scope: Coordination of eight child plans (`wjwssz`, `0q73e8`, `mwjvg3`, `p577gc`, `pymiot`, `th06j4`, `n853vh`, `ykopkz`), split by file area, that carry every verified documentation-only fix. This orchestrator changes no product code, tests, or documentation.
 - Scope-Paths: .aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md
 - Item-Dependencies: executed:wjwssz, executed:0q73e8, executed:mwjvg3, executed:p577gc, executed:pymiot, executed:th06j4, executed:n853vh, executed:ykopkz
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -19,12 +19,12 @@
 - Highest E allocated: 08
 - Author: OpenCode Claude Opus 5.5
 - Id: 236ru9
-- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1130-docs reached executed, so the runner (run run-20261202T202345Z-2800730) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: wjwssz, 0q73e8, mwjvg3, p577gc, pymiot, th06j4, n853vh, ykopkz.
 - 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 coverage pass (aw oc run): fingerprint 16688af5ded7, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -66,6 +66,9 @@ flowchart TD
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: write for a modest executor that cannot hold much in its head. Each E-item is one step (one concern, about one file, executable in one focused pass) and its V-item names each unit it covers with its own check; a plan stays at about 5 E-items and 8 work Scope-Paths, else split it into more child plans (guidance, `IPD-Z603`). Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
