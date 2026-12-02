@@ -11,7 +11,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pubrun.writer import ArtifactWriter
@@ -291,6 +291,7 @@ def _after_fork_in_child() -> None:
         run._spying_subprocesses = False
         run._errors_lock = threading.Lock()
         run._data_files_lock = threading.Lock()
+        run._user_records_lock = threading.Lock()
         run._print_log_lock = threading.Lock()
     except Exception:
         pass
@@ -828,6 +829,9 @@ class Run:
         self.signals_data: Optional[Dict[str, Any]] = None
         self.data_files: Dict[str, Any] = {"inputs": [], "outputs": [], "mixed": []}
         self._data_files_lock = threading.Lock()
+        self.user_metadata: Dict[str, Any] = {}
+        self.registered_seeds: List[Dict[str, Any]] = []
+        self._user_records_lock = threading.Lock()
         self._file_io_budget: Optional[Any] = None
         self._pending_file_registrations: list = []
         self.manual_subprocess_records: list = []
@@ -2959,4 +2963,36 @@ class Run:
         sched_data = getattr(self, "scheduler_data", None)
         if isinstance(sched_data, dict):
             manifest_out["scheduler"] = sched_data
+
+        metadata_snapshot: Dict[str, Any] = {}
+        seeds_snapshot: List[Dict[str, Any]] = []
+        user_records_lock = getattr(self, "_user_records_lock", None)
+        try:
+            if user_records_lock is not None:
+                with _get_dep("finalization_lock")(user_records_lock, 0.25):
+                    raw_meta = getattr(self, "user_metadata", None)
+                    raw_seeds = getattr(self, "registered_seeds", None)
+                    meta_copy = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+                    seeds_copy = list(raw_seeds) if isinstance(raw_seeds, list) else []
+            else:
+                raw_meta = getattr(self, "user_metadata", None)
+                raw_seeds = getattr(self, "registered_seeds", None)
+                meta_copy = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+                seeds_copy = list(raw_seeds) if isinstance(raw_seeds, list) else []
+            if meta_copy:
+                metadata_snapshot = copy.deepcopy(meta_copy)
+            if seeds_copy:
+                seeds_snapshot = [
+                    copy.deepcopy(item) for item in seeds_copy if isinstance(item, dict)
+                ]
+        except Exception:
+            metadata_snapshot = {}
+            seeds_snapshot = []
+        if metadata_snapshot:
+            manifest_out["extensions"] = {"metadata": metadata_snapshot}
+        if seeds_snapshot:
+            manifest_out["determinism"] = {
+                "registered_seeds": seeds_snapshot,
+                "capture_state": {"status": "complete"},
+            }
         return manifest_out

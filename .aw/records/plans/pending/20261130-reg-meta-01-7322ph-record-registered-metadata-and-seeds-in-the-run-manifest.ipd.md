@@ -56,25 +56,25 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Per-run storage and manifest output
 
-- [ ] E-01 Add per-run storage to `src/pubrun/tracker.py::Run`.
+- [x] E-01 Add per-run storage to `src/pubrun/tracker.py::Run`.
   - In `src/pubrun/tracker.py::Run.__init__`, next to `self.data_files` and `self._data_files_lock`, add `self.user_metadata: Dict[str, Any] = {}`, `self.registered_seeds: List[Dict[str, Any]] = []`, and `self._user_records_lock = threading.Lock()`. (This sits before the first `self._enter_ghost_mode(...)` call, so ghost-mode runs also initialize all three attributes.)
   - In `src/pubrun/tracker.py::_after_fork_in_child`, next to `run._data_files_lock = threading.Lock()`, add `run._user_records_lock = threading.Lock()`, so a forked child never inherits a held lock.
   - Depends on: none
   - Expected outcome: A new `Run` has an empty `user_metadata` dict, an empty `registered_seeds` list, and its own lock, and `_after_fork_in_child` replaces `_user_records_lock` with a fresh unlocked lock.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 Write the two sections in `src/pubrun/tracker.py::Run.to_manifest_dict`.
+- [x] E-02 Write the two sections in `src/pubrun/tracker.py::Run.to_manifest_dict`.
   - Mirror the defensive `data_files` snapshot pattern (`getattr(self, "_user_records_lock", None)`, `getattr(self, "user_metadata", None)`, and `getattr(self, "registered_seeds", None)` so synthetic or partial `Run` instances never raise `AttributeError`): when the lock is present, enter `with _get_dep("finalization_lock")(user_records_lock, 0.25):`, otherwise run the same copy block directly.
   - Inside a `try / except Exception:` guard (so a lock-free timeout during lethal-signal finalization can never crash `to_manifest_dict` with `RuntimeError: dictionary changed size during iteration` or similar), take a shallow copy first (`dict(raw_meta)` when `isinstance(raw_meta, dict)`, and `list(raw_seeds)` when `isinstance(raw_seeds, list)`), then deep-copy the metadata dict and seed dicts (`copy.deepcopy(...)`, keeping only `dict` items in seeds).
   - After `manifest_out` is built and before `return manifest_out` (next to the `scheduler` addition), add `manifest_out["extensions"] = {"metadata": metadata_snapshot}` only when `metadata_snapshot` is non-empty, and `manifest_out["determinism"] = {"registered_seeds": seeds_snapshot, "capture_state": {"status": "complete"}}` only when `seeds_snapshot` is non-empty.
   - A run that registers nothing writes neither key, so existing manifests keep their exact shape.
   - Depends on: E-01
   - Expected outcome: A manifest from a run that registered metadata and seeds contains both sections and validates against `schemas/manifest.schema.json`; a manifest from a run that registered nothing contains neither key.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Public functions
 
-- [ ] E-03 Add `register_metadata` and `register_seed` to `src/pubrun/core.py`, after `src/pubrun/core.py::register_output` in the `# -- Public API` block.
+- [x] E-03 Add `register_metadata` and `register_seed` to `src/pubrun/core.py`, after `src/pubrun/core.py::register_output` in the `# -- Public API` block.
   - Import `Mapping` from `typing` on the existing `from typing import ...` line in `src/pubrun/core.py` (do NOT import `collections.abc.Mapping` for subscripted annotations, because `src/pubrun/core.py` does not use `from __future__ import annotations` and Python 3.8 cannot subscript `collections.abc.Mapping` at runtime).
   - `register_metadata(data: Optional[Mapping[str, Any]] = None, **fields: Any) -> None`:
     - Validate before looking up the run, as `src/pubrun/core.py::register_file` does, so programmer errors raise even with no active run.
@@ -93,11 +93,11 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Give each function a docstring with `Args:`, `Raises:`, and an `Example:` block containing `>>>` lines; `tests/test_api.py::TestPublicApiRuntimeHelp::test_public_api_symbols_expose_runtime_help_and_examples` requires an example for every name in `pubrun.__all__`, which child `uf51ef` extends. State in the `register_seed` docstring that it records only and does not seed any generator.
   - Depends on: E-01
   - Expected outcome: Both functions exist in `src/pubrun/core.py`, record into the active run, follow `[events].on_inactive_annotate` with no active run, and raise `TypeError` or `ValueError` on invalid arguments.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Tests and checks
 
-- [ ] E-04 Add `tests/test_register_metadata_seed.py` with behavior tests that call `src/pubrun/core.py::register_metadata` and `src/pubrun/core.py::register_seed`, run real `start()`/`stop()` cycles in `tmp_path`, and read the written `manifest.json`.
+- [x] E-04 Add `tests/test_register_metadata_seed.py` with behavior tests that call `src/pubrun/core.py::register_metadata` and `src/pubrun/core.py::register_seed`, run real `start()`/`stop()` cycles in `tmp_path`, and read the written `manifest.json`.
   - Metadata merge and isolation: two calls with overlapping keys plus one call passing both `data={"a": 1}` and `a=2, b=3` (confirming `fields` wins over `data`); the manifest's `extensions.metadata` has the merged dict, later values win, and nested values survive. Mutating the caller's dict after the call does not change the manifest. Calling `register_metadata()` or `register_metadata({})` on a clean run writes no `extensions` key.
   - Seeds: `register_seed(42)`, `register_seed(7, name="numpy")`, `register_seed(8, name=" numpy ")`, then `register_seed(43)`; the manifest's `determinism.registered_seeds` equals `[{"name": "seed", "value": 43}, {"name": "numpy", "value": 8}]` and `determinism.capture_state.status` is `"complete"`. Also assert `register_seed(999)` does not alter Python's `random` generator state.
   - Absence: a run that registers nothing has no `extensions` and no `determinism` key.
@@ -108,12 +108,12 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Ghost mode: with an unwritable output directory (the setup in `tests/test_file_registration.py::test_ghost_mode_and_closed_event_stream_safety`), both calls follow the inactive policy and do not raise under `"ignore"`.
   - Depends on: E-02, E-03
   - Expected outcome: Every case passes and each asserts on manifest contents, return values, raised exceptions, lock state, or log records, not on source text.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-05 Run the required tests 1 to 4.
+- [x] E-05 Run the required tests 1 to 4.
   - Depends on: E-04
   - Expected outcome: All four commands pass (collected test counts and `mypy` source-file counts re-derived at execution time).
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -190,30 +190,272 @@ No `.spec.md` governs the public Python API, so no spec is amended. The user-fac
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result, which are reachable by construction, name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste `git diff -- src/pubrun/tracker.py` hunks showing the three new attributes in `src/pubrun/tracker.py::Run.__init__` and the new lock in `src/pubrun/tracker.py::_after_fork_in_child`, plus the `PASSED` lines from required test 1 covering thread safety and fork-lock reset.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -11,7 +11,7 @@ import time
+     import uuid
+     from datetime import datetime, timezone
+     from pathlib import Path
+    -from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
+    +from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+    @@ -291,6 +291,7 @@ def _after_fork_in_child() -> None:
+             run._spying_subprocesses = False
+             run._errors_lock = threading.Lock()
+             run._data_files_lock = threading.Lock()
+    +        run._user_records_lock = threading.Lock()
+             run._print_log_lock = threading.Lock()
+         except Exception:
+             pass
+    @@ -828,6 +829,9 @@ class Run:
+             self.signals_data: Optional[Dict[str, Any]] = None
+             self.data_files: Dict[str, Any] = {"inputs": [], "outputs": [], "mixed": []}
+             self._data_files_lock = threading.Lock()
+    +        self.user_metadata: Dict[str, Any] = {}
+    +        self.registered_seeds: List[Dict[str, Any]] = []
+    +        self._user_records_lock = threading.Lock()
+             self._file_io_budget: Optional[Any] = None
+    ```
+    ```text
+    tests/test_register_metadata_seed.py::TestConcurrencyAndForkSafety::test_after_fork_in_child_replaces_held_user_records_lock PASSED [ 17%]
+    tests/test_register_metadata_seed.py::TestConcurrencyAndForkSafety::test_concurrent_registration_from_eight_threads PASSED [ 23%]
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `git diff -- src/pubrun/tracker.py` hunk in `src/pubrun/tracker.py::Run.to_manifest_dict` (confirming defensive `getattr`, `finalization_lock`, `try / except Exception` copy guard, and conditional emission), plus the `PASSED` lines from required test 1 covering schema validation and absence when nothing is registered.
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -2959,4 +2963,36 @@ class Run:
+             sched_data = getattr(self, "scheduler_data", None)
+             if isinstance(sched_data, dict):
+                 manifest_out["scheduler"] = sched_data
+    +
+    +        metadata_snapshot: Dict[str, Any] = {}
+    +        seeds_snapshot: List[Dict[str, Any]] = []
+    +        user_records_lock = getattr(self, "_user_records_lock", None)
+    +        try:
+    +            if user_records_lock is not None:
+    +                with _get_dep("finalization_lock")(user_records_lock, 0.25):
+    +                    raw_meta = getattr(self, "user_metadata", None)
+    +                    raw_seeds = getattr(self, "registered_seeds", None)
+    +                    meta_copy = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    +                    seeds_copy = list(raw_seeds) if isinstance(raw_seeds, list) else []
+    +            else:
+    +                raw_meta = getattr(self, "user_metadata", None)
+    +                raw_seeds = getattr(self, "registered_seeds", None)
+    +                meta_copy = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    +                seeds_copy = list(raw_seeds) if isinstance(raw_seeds, list) else []
+    +            if meta_copy:
+    +                metadata_snapshot = copy.deepcopy(meta_copy)
+    +            if seeds_copy:
+    +                seeds_snapshot = [
+    +                    copy.deepcopy(item) for item in seeds_copy if isinstance(item, dict)
+    +                ]
+    +        except Exception:
+    +            metadata_snapshot = {}
+    +            seeds_snapshot = []
+    +        if metadata_snapshot:
+    +            manifest_out["extensions"] = {"metadata": metadata_snapshot}
+    +        if seeds_snapshot:
+    +            manifest_out["determinism"] = {
+    +                "registered_seeds": seeds_snapshot,
+    +                "capture_state": {"status": "complete"},
+    +            }
+             return manifest_out
+    ```
+    ```text
+    tests/test_register_metadata_seed.py::TestManifestAbsenceAndSchema::test_to_manifest_dict_handles_missing_lock_and_non_dict_seed_entries PASSED [ 88%]
+    tests/test_register_metadata_seed.py::TestManifestAbsenceAndSchema::test_populated_manifest_validates_against_schema PASSED [ 94%]
+    tests/test_register_metadata_seed.py::TestManifestAbsenceAndSchema::test_unregistered_run_omits_extensions_and_determinism PASSED [100%]
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste the `git diff -- src/pubrun/core.py` hunks showing `typing.Mapping` import and both functions, plus the `PASSED` lines from required test 1 covering invalid-argument validation (`TypeError`/`ValueError`, with and without an active run), seed-name stripping and in-place replacement, no-RNG-mutation, and the three inactive policies (`ignore`, `warn`, `error`).
   - Observed evidence:
-  - Result: pending
+    ```diff
+    @@ -20,7 +20,7 @@ import sys
+     import threading
+     import time
+     from pathlib import Path
+    -from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING, Union
+    +from typing import Any, Callable, Dict, Mapping, Optional, Tuple, TYPE_CHECKING, Union
+    @@ -1897,6 +1897,183 @@ def register_output(
+         )
+    +
+    +
+    +def register_metadata(
+    +    data: Optional[Mapping[str, Any]] = None,
+    +    **fields: Any,
+    +) -> None:
+    +    """Record structured run-level metadata in ``manifest.json``.
+    ...
+    +    if data is not None and not isinstance(data, Mapping):
+    +        raise TypeError(
+    +            f"register_metadata() data must be a mapping or None, got {type(data).__name__}"
+    +        )
+    +
+    +    merged: Dict[Any, Any] = {}
+    +    if data is not None:
+    +        for key, val in data.items():
+    +            merged[key] = val
+    +    if fields:
+    +        merged.update(fields)
+    +
+    +    for key in merged:
+    +        if not isinstance(key, str):
+    +            raise TypeError(
+    +                f"register_metadata() keys must be strings, got {type(key).__name__}"
+    +            )
+    +        if not key.strip():
+    +            raise ValueError("register_metadata() keys must be non-empty strings")
+    +
+    +    normalized: Dict[str, Any] = {}
+    +    if merged:
+    +        try:
+    +            normalized = json.loads(json.dumps(merged, allow_nan=False))
+    +        except (TypeError, ValueError) as exc:
+    +            raise ValueError(
+    +                f"register_metadata() values must be JSON-serializable without NaN or Infinity: {exc}"
+    +            ) from exc
+    +
+    +    run = get_current_run()
+    +    if not run or not getattr(run, "is_active", False):
+    +        _handle_inactive("pubrun.register_metadata()")
+    +        return
+    +    _mark_run_activity(run)
+    +    if not normalized:
+    +        return
+    +
+    +    lock = getattr(run, "_user_records_lock", None)
+    +    if lock is not None:
+    +        with lock:
+    +            user_metadata = getattr(run, "user_metadata", None)
+    +            if not isinstance(user_metadata, dict):
+    +                user_metadata = {}
+    +                run.user_metadata = user_metadata
+    +            user_metadata.update(normalized)
+    +    else:
+    +        user_metadata = getattr(run, "user_metadata", None)
+    +        if not isinstance(user_metadata, dict):
+    +            user_metadata = {}
+    +            run.user_metadata = user_metadata
+    +        user_metadata.update(normalized)
+    +
+    +
+    +def register_seed(value: Any, name: str = "seed") -> None:
+    +    """Record a random seed in ``manifest.json`` under ``determinism.registered_seeds``.
+    ...
+    +    if not isinstance(name, str):
+    +        raise TypeError(
+    +            f"register_seed() name must be a string, got {type(name).__name__}"
+    +        )
+    +    norm_name = name.strip()
+    +    if not norm_name:
+    +        raise ValueError("register_seed() name must be a non-empty string")
+    +    if value is None:
+    +        raise ValueError("register_seed() value must not be None")
+    +
+    +    try:
+    +        normalized_value = json.loads(json.dumps(value, allow_nan=False))
+    +    except (TypeError, ValueError) as exc:
+    +        raise ValueError(
+    +            f"register_seed() value must be JSON-serializable without NaN or Infinity: {exc}"
+    +        ) from exc
+    +
+    +    run = get_current_run()
+    +    if not run or not getattr(run, "is_active", False):
+    +        _handle_inactive("pubrun.register_seed()")
+    +        return
+    +    _mark_run_activity(run)
+    +
+    +    entry: Dict[str, Any] = {"name": norm_name, "value": normalized_value}
+    +    lock = getattr(run, "_user_records_lock", None)
+    +    if lock is not None:
+    +        with lock:
+    +            seeds = getattr(run, "registered_seeds", None)
+    +            if not isinstance(seeds, list):
+    +                seeds = []
+    +                run.registered_seeds = seeds
+    +            for idx, existing in enumerate(seeds):
+    +                if isinstance(existing, dict) and existing.get("name") == norm_name:
+    +                    seeds[idx] = entry
+    +                    return
+    +            seeds.append(entry)
+    +    else:
+    +        seeds = getattr(run, "registered_seeds", None)
+    +        if not isinstance(seeds, list):
+    +            seeds = []
+    +            run.registered_seeds = seeds
+    +        for idx, existing in enumerate(seeds):
+    +            if isinstance(existing, dict) and existing.get("name") == norm_name:
+    +                seeds[idx] = entry
+    +                return
+    +        seeds.append(entry)
+    ```
+    ```text
+    tests/test_register_metadata_seed.py::TestSeedRegistration::test_seed_order_and_canonical_sequence PASSED [ 29%]
+    tests/test_register_metadata_seed.py::TestSeedRegistration::test_seed_registration_strip_in_place_replacement_and_no_rng_mutation PASSED [ 35%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_ghost_mode_follows_inactive_policy PASSED [ 41%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_inactive_warn_policy_logs_function_names PASSED [ 47%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_inactive_error_policy_raises_runtime_error PASSED [ 52%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_inactive_ignore_policy_is_silent PASSED [ 58%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_metadata_invalid_arguments[True] PASSED [ 64%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_metadata_invalid_arguments[False] PASSED [ 70%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_seed_invalid_arguments[True] PASSED [ 76%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_seed_invalid_arguments[False] PASSED [ 82%]
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste the full output of required test 1 (re-derived collected/passed count), showing every test in `tests/test_register_metadata_seed.py` passed with zero failed and zero skipped (a `jsonschema` skip is a failure here, because `jsonschema` is a dev dependency in `pyproject.toml`).
   - Observed evidence:
-  - Result: pending
+    ```text
+    ============================= test session starts ==============================
+    collecting ... collected 17 items
 
-- [ ] V-05 validates E-05
+    tests/test_register_metadata_seed.py::TestMetadataRegistration::test_metadata_merge_precedence_and_caller_isolation PASSED [  5%]
+    tests/test_register_metadata_seed.py::TestMetadataRegistration::test_empty_metadata_calls_leave_extensions_absent PASSED [ 11%]
+    tests/test_register_metadata_seed.py::TestConcurrencyAndForkSafety::test_after_fork_in_child_replaces_held_user_records_lock PASSED [ 17%]
+    tests/test_register_metadata_seed.py::TestConcurrencyAndForkSafety::test_concurrent_registration_from_eight_threads PASSED [ 23%]
+    tests/test_register_metadata_seed.py::TestSeedRegistration::test_seed_order_and_canonical_sequence PASSED [ 29%]
+    tests/test_register_metadata_seed.py::TestSeedRegistration::test_seed_registration_strip_in_place_replacement_and_no_rng_mutation PASSED [ 35%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_ghost_mode_follows_inactive_policy PASSED [ 41%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_inactive_warn_policy_logs_function_names PASSED [ 47%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_inactive_error_policy_raises_runtime_error PASSED [ 52%]
+    tests/test_register_metadata_seed.py::TestInactivePolicyAndGhostMode::test_inactive_ignore_policy_is_silent PASSED [ 58%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_metadata_invalid_arguments[True] PASSED [ 64%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_metadata_invalid_arguments[False] PASSED [ 70%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_seed_invalid_arguments[True] PASSED [ 76%]
+    tests/test_register_metadata_seed.py::TestArgumentValidation::test_register_seed_invalid_arguments[False] PASSED [ 82%]
+    tests/test_register_metadata_seed.py::TestManifestAbsenceAndSchema::test_to_manifest_dict_handles_missing_lock_and_non_dict_seed_entries PASSED [ 88%]
+    tests/test_register_metadata_seed.py::TestManifestAbsenceAndSchema::test_populated_manifest_validates_against_schema PASSED [ 94%]
+    tests/test_register_metadata_seed.py::TestManifestAbsenceAndSchema::test_unregistered_run_omits_extensions_and_determinism PASSED [100%]
+
+    ============================== 17 passed in 3.65s ==============================
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Paste the final summary lines of required tests 2 and 3 (re-derived counts, zero failed), and the output of required test 4 showing `Success: no issues found in <N> source files` (`<N>` re-derived at execution time) for default `mypy`, `mypy --python-version 3.10`, `mypy --platform win32`, and `mypy --platform darwin`. State that the CI matrix confirmation (required test 5) is outstanding until the maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    ```text
+    # Required test 2: python3 -m pytest tests/test_manifest_schema.py tests/test_file_registration.py tests/test_api.py tests/test_tracker.py -q --no-cov -p randomly
+    179 passed in 52.48s
+
+    # Required test 3 (full suite via aw suite --thorough):
+    ================= 4621 passed, 3 skipped in 309.22s (0:05:09) ==================
+
+    # Required test 4: mypy && mypy --python-version 3.10 && mypy --platform win32 && mypy --platform darwin
+    Success: no issues found in 98 source files
+    Success: no issues found in 98 source files
+    Success: no issues found in 98 source files
+    Success: no issues found in 98 source files
+    ```
+    Continuous Integration (CI) matrix confirmation (required test 5: 3 operating systems by Python 3.8 to 3.14) is outstanding until the maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 

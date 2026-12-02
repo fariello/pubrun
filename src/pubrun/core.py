@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING, Union
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple, TYPE_CHECKING, Union
 
 if TYPE_CHECKING:
     from pubrun.tracker import Run
@@ -1895,6 +1895,183 @@ def register_output(
         metadata=metadata,
         registration_source="register_output",
     )
+
+
+def register_metadata(
+    data: Optional[Mapping[str, Any]] = None,
+    **fields: Any,
+) -> None:
+    """Record structured run-level metadata in ``manifest.json``.
+
+    Merges ``data`` (if provided) and ``fields`` into ``extensions.metadata``
+    in the active run's manifest. When a key appears in both ``data`` and
+    ``fields``, ``fields`` wins. Repeated calls merge by top-level key, so a
+    later call replaces an earlier value for the same key and preserves other
+    keys. An empty call is a no-op that leaves ``extensions`` absent if no
+    other metadata is registered.
+
+    If no run is active, behavior follows ``[events].on_inactive_annotate``
+    (``"ignore"``, ``"warn"``, or ``"error"``). Argument validation runs before
+    the active-run check, so invalid arguments raise even without an active
+    run.
+
+    Args:
+        data: Optional mapping of non-empty string keys to JSON-serializable
+            values.
+        **fields: Additional JSON-serializable key-value pairs merged on top
+            of ``data``.
+
+    Returns:
+        None.
+
+    Raises:
+        TypeError: If ``data`` is neither ``None`` nor a ``Mapping``, or if any
+            top-level key is not a ``str``.
+        ValueError: If any top-level key is empty or whitespace-only, or if any
+            value is not JSON-serializable without ``NaN`` or ``Infinity``.
+        RuntimeError: If no run is active and ``[events].on_inactive_annotate``
+            is ``"error"``.
+
+    Example:
+        >>> pubrun.register_metadata({"dataset": "v3"}, lr=0.01)
+    """
+    import json
+
+    if data is not None and not isinstance(data, Mapping):
+        raise TypeError(
+            f"register_metadata() data must be a mapping or None, got {type(data).__name__}"
+        )
+
+    merged: Dict[Any, Any] = {}
+    if data is not None:
+        for key, val in data.items():
+            merged[key] = val
+    if fields:
+        merged.update(fields)
+
+    for key in merged:
+        if not isinstance(key, str):
+            raise TypeError(
+                f"register_metadata() keys must be strings, got {type(key).__name__}"
+            )
+        if not key.strip():
+            raise ValueError("register_metadata() keys must be non-empty strings")
+
+    normalized: Dict[str, Any] = {}
+    if merged:
+        try:
+            normalized = json.loads(json.dumps(merged, allow_nan=False))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"register_metadata() values must be JSON-serializable without NaN or Infinity: {exc}"
+            ) from exc
+
+    run = get_current_run()
+    if not run or not getattr(run, "is_active", False):
+        _handle_inactive("pubrun.register_metadata()")
+        return
+    _mark_run_activity(run)
+    if not normalized:
+        return
+
+    lock = getattr(run, "_user_records_lock", None)
+    if lock is not None:
+        with lock:
+            user_metadata = getattr(run, "user_metadata", None)
+            if not isinstance(user_metadata, dict):
+                user_metadata = {}
+                run.user_metadata = user_metadata
+            user_metadata.update(normalized)
+    else:
+        user_metadata = getattr(run, "user_metadata", None)
+        if not isinstance(user_metadata, dict):
+            user_metadata = {}
+            run.user_metadata = user_metadata
+        user_metadata.update(normalized)
+
+
+def register_seed(value: Any, name: str = "seed") -> None:
+    """Record a random seed in ``manifest.json`` under ``determinism.registered_seeds``.
+
+    This function only records the supplied seed value. It does not call
+    ``random.seed()`` or seed any external random number generator.
+
+    Leading and trailing whitespace is stripped from ``name``. Registering the
+    same normalized ``name`` again replaces its recorded value in place while
+    preserving its position in ``determinism.registered_seeds``. If no run is
+    active, behavior follows ``[events].on_inactive_annotate`` (``"ignore"``,
+    ``"warn"``, or ``"error"``). Argument validation runs before the active-run
+    check, so invalid arguments raise even without an active run.
+
+    Args:
+        value: JSON-serializable seed value (must not be ``None``, ``NaN``, or
+            ``Infinity``).
+        name: Non-empty label identifying which generator or subsystem uses the
+            seed (default ``"seed"``).
+
+    Returns:
+        None.
+
+    Raises:
+        TypeError: If ``name`` is not a ``str``.
+        ValueError: If ``name`` is empty or whitespace-only, if ``value`` is
+            ``None``, or if ``value`` is not JSON-serializable without ``NaN``
+            or ``Infinity``.
+        RuntimeError: If no run is active and ``[events].on_inactive_annotate``
+            is ``"error"``.
+
+    Example:
+        >>> pubrun.register_seed(42)
+        >>> pubrun.register_seed(7, name="numpy")
+    """
+    import json
+
+    if not isinstance(name, str):
+        raise TypeError(
+            f"register_seed() name must be a string, got {type(name).__name__}"
+        )
+    norm_name = name.strip()
+    if not norm_name:
+        raise ValueError("register_seed() name must be a non-empty string")
+    if value is None:
+        raise ValueError("register_seed() value must not be None")
+
+    try:
+        normalized_value = json.loads(json.dumps(value, allow_nan=False))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"register_seed() value must be JSON-serializable without NaN or Infinity: {exc}"
+        ) from exc
+
+    run = get_current_run()
+    if not run or not getattr(run, "is_active", False):
+        _handle_inactive("pubrun.register_seed()")
+        return
+    _mark_run_activity(run)
+
+    entry: Dict[str, Any] = {"name": norm_name, "value": normalized_value}
+    lock = getattr(run, "_user_records_lock", None)
+    if lock is not None:
+        with lock:
+            seeds = getattr(run, "registered_seeds", None)
+            if not isinstance(seeds, list):
+                seeds = []
+                run.registered_seeds = seeds
+            for idx, existing in enumerate(seeds):
+                if isinstance(existing, dict) and existing.get("name") == norm_name:
+                    seeds[idx] = entry
+                    return
+            seeds.append(entry)
+    else:
+        seeds = getattr(run, "registered_seeds", None)
+        if not isinstance(seeds, list):
+            seeds = []
+            run.registered_seeds = seeds
+        for idx, existing in enumerate(seeds):
+            if isinstance(existing, dict) and existing.get("name") == norm_name:
+                seeds[idx] = entry
+                return
+        seeds.append(entry)
 
 
 def open(file: Any, mode: str = "r", **kwargs: Any) -> Any:
