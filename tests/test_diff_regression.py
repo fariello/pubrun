@@ -1370,3 +1370,36 @@ class TestPathSplitDuplicateSegmentsBug30:
         assert entry_added["added"] == ["a"]
         assert entry_added["removed"] == []
         assert entry_added["order_changed"] is False
+
+
+class TestRegisteredMetadataAndSeedsDiff:
+    """Regression tests for diffing extensions.metadata and determinism.registered_seeds."""
+
+    def test_changed_metadata_and_registered_seed_reported_at_standard_and_basic_depths(self):
+        m_a = {
+            "extensions": {"metadata": {"experiment": "baseline", "lr": 0.01}},
+            "determinism": {
+                "registered_seeds": [{"name": "numpy", "value": 1}],
+                "capture_state": {"status": "complete"},
+            },
+        }
+        m_b = {
+            "extensions": {"metadata": {"experiment": "baseline", "lr": 0.02}},
+            "determinism": {
+                "registered_seeds": [{"name": "numpy", "value": 2}],
+                "capture_state": {"status": "complete"},
+            },
+        }
+
+        for depth in ("standard", "basic"):
+            report = compare_manifests(m_a, m_b, _ignores(depth), depth=depth)
+            assert report["added"] == {}
+            assert report["removed"] == {}
+            assert set(report["modified"].keys()) == {
+                "extensions.metadata.lr",
+                "determinism.registered_seeds.0.value",
+            }
+            assert report["modified"]["extensions.metadata.lr"]["old"] == 0.01
+            assert report["modified"]["extensions.metadata.lr"]["new"] == 0.02
+            assert report["modified"]["determinism.registered_seeds.0.value"]["old"] == 1
+            assert report["modified"]["determinism.registered_seeds.0.value"]["new"] == 2

@@ -1159,3 +1159,39 @@ class TestHasRecordedSeedAnnotation:
             encoding="utf-8",
         )
         assert repro_mod._has_recorded_seed_annotation(manifest_path) is False
+
+
+class TestRegisteredSeedReproducibilityAssessment:
+    """End-to-end reproducibility checks for manifests written with or without register_seed()."""
+
+    @pytest.mark.parametrize("seeded", [True, False], ids=["seeded", "unseeded"])
+    def test_assess_manifest_reproducibility_registered_seed_presence_and_suggestion(
+        self, tmp_path: Path, seeded: bool
+    ):
+        from pubrun.core import register_seed, start, stop
+
+        run = start(output_dir=str(tmp_path))
+        try:
+            if seeded:
+                register_seed(42)
+        finally:
+            stop()
+
+        manifest_path = Path(run.run_dir) / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assessment = assess_manifest_reproducibility(
+            manifest, manifest_path=str(manifest_path)
+        )
+        seed_findings = [
+            f
+            for f in assessment["findings"]
+            if f["code"] == "determinism_seeds_not_recorded"
+        ]
+
+        if seeded:
+            assert seed_findings == []
+        else:
+            assert len(seed_findings) == 1
+            suggestion = seed_findings[0]["suggestion"] or ""
+            assert "pubrun.register_seed(...)" in suggestion
+            assert "pubrun.annotate(seed=...)" in suggestion

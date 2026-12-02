@@ -2191,7 +2191,7 @@ class TestCliErgonomicsAndCompat2ge0ea:
         assert sv_findings[0]["impact"] == "material"
         assert "2.0" in sv_findings[0]["message"]
 
-        # 2. events.jsonl seed annotation suppresses determinism_seeds_not_recorded; absence suggests pubrun.annotate(seed=...)
+        # 2. events.jsonl seed annotation suppresses determinism_seeds_not_recorded; absence suggests pubrun.register_seed(...) (or pubrun.annotate(seed=...))
         run_with_seed = tmp_path / "run_with_seed"
         run_with_seed.mkdir()
         mp_seed = run_with_seed / "manifest.json"
@@ -2211,6 +2211,7 @@ class TestCliErgonomicsAndCompat2ge0ea:
         res_unseeded = assess_manifest_reproducibility(m_base, manifest_path=str(mp_noseed))
         det_f = [f for f in res_unseeded["findings"] if f["code"] == "determinism_seeds_not_recorded"]
         assert len(det_f) == 1
+        assert "pubrun.register_seed(...)" in det_f[0]["suggestion"]
         assert "pubrun.annotate(seed=...)" in det_f[0]["suggestion"]
 
         # 3. format_reproducibility_summary humanizes portability_diff & not_checked without changing JSON keys

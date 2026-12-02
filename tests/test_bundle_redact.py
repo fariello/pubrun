@@ -1410,3 +1410,59 @@ class TestSchemaScopedSkipKeysAndReconciliation:
             assert key in redacted_rec
         assert "final" not in redacted_rec["evidence"]["note"]
         assert "adapter" not in redacted_rec["evidence"]["note"]
+
+
+class TestRegisteredMetadataAndSeedsBundleRedaction:
+    """Regression tests for bundle redaction of extensions.metadata and determinism.registered_seeds."""
+
+    def test_registered_metadata_and_seeds_redaction_preserves_safe_values_and_scrubs_secrets(
+        self,
+    ) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
+        username = "alice"
+        home = _linux_home(username)
+        ghp_tok = _fake_tok("ghp_")
+        raw_secret = "synthetic_meta_secret_98765"
+
+        raw = _rich_unredacted_manifest(username=username)
+        raw["extensions"] = {
+            "metadata": {
+                "experiment": "ablation-v1",
+                "lr": 0.01,
+                "dataset_path": f"{home}/datasets/train.parquet",
+                "api_token": raw_secret,
+                "owner_note": f"prepared by {username}",
+                "nested": {"cred": ghp_tok},
+            }
+        }
+        raw["determinism"] = {
+            "registered_seeds": [
+                {"name": "numpy", "value": 42},
+                {"name": "data", "value": f"{home}/seeds/data.seed"},
+                {"name": "owner_seed", "value": f"seed-for-{username}"},
+                {"name": "tok_seed", "value": ghp_tok},
+            ],
+            "capture_state": {"status": "complete"},
+        }
+
+        identity = IdentityContext.from_manifest_and_runtime(raw, include_runtime=False)
+        redacted, _counts = redact_manifest_for_bundle(raw, identity=identity)
+
+        jsonschema.validate(instance=redacted, schema=_MANIFEST_SCHEMA)
+        safety = check_manifest_share_safe(redacted, identity=identity)
+        assert safety.safe is True, safety.findings
+
+        meta_out = redacted["extensions"]["metadata"]
+        assert meta_out["experiment"] == "ablation-v1"
+        assert meta_out["lr"] == 0.01
+        assert meta_out["api_token"] == "[REDACTED]"
+
+        seeds_out = redacted["determinism"]["registered_seeds"]
+        assert seeds_out[0] == {"name": "numpy", "value": 42}
+
+        for section_name in ("extensions", "determinism"):
+            serialized = json.dumps(redacted[section_name])
+            assert raw_secret not in serialized
+            assert home not in serialized
+            assert username not in serialized
+            assert ghp_tok not in serialized

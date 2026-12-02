@@ -1715,7 +1715,7 @@ def _assess_capture_completeness(
                 INFO,
                 "determinism_seeds_not_recorded",
                 "No random seeds were registered; nondeterminism in numerical or ML libraries is not tracked automatically.",
-                "Record random seeds explicitly with `pubrun.annotate(seed=...)` if your workflow requires deterministic random state.",
+                "Record random seeds explicitly with `pubrun.register_seed(...)` (or `pubrun.annotate(seed=...)`) if your workflow requires deterministic random state.",
                 category="capture_completeness",
                 evidence_status="not_checked",
                 impact="informational",
