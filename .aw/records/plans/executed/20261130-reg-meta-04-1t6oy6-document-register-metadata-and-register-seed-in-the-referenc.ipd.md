@@ -6,7 +6,7 @@
 - Scope: Document both functions and the two manifest sections in `docs/api.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/configuration.md`, and `docs/architecture.md`, and update the `on_inactive_annotate` comment in `src/pubrun/resources/default.toml`. `README.md`, `CHANGELOG.md`, and `TODO.md` are child `yaubi3`.
 - Scope-Paths: docs/api.md, docs/functional_spec.md, docs/manifest.md, docs/configuration.md, docs/architecture.md, src/pubrun/resources/default.toml
 - Item-Dependencies: executed:7322ph, executed:uf51ef, executed:jc08t4
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: 1t6oy6
-- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 1t6oy6 verified (set reg-meta, attempt 1).
 - 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
 - 2026-12-01 draft (Claude Opus 5.5): created.
