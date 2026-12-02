@@ -860,6 +860,34 @@ class TestCliUxErgonomics26vvpj:
         assert "--create-config" in res.stderr
         assert not (tmp_path / ".pubrun.toml").exists()
 
+    def test_windows_nul_char_device_is_treated_as_non_interactive(self, monkeypatch):
+        import ctypes
+        import types
+        from pubrun.__main__ import _is_interactive_tty
+
+        class _FakeNulStream:
+            def isatty(self):
+                return True
+
+            def fileno(self):
+                return 0
+
+        fake_msvcrt = types.SimpleNamespace(get_osfhandle=lambda fd: 0x10)
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+
+        fake_windll_nul = types.SimpleNamespace(
+            kernel32=types.SimpleNamespace(GetConsoleMode=lambda handle, mode: 0)
+        )
+        monkeypatch.setattr(ctypes, "windll", fake_windll_nul, raising=False)
+        assert _is_interactive_tty(_FakeNulStream()) is False
+
+        fake_windll_console = types.SimpleNamespace(
+            kernel32=types.SimpleNamespace(GetConsoleMode=lambda handle, mode: 1)
+        )
+        monkeypatch.setattr(ctypes, "windll", fake_windll_console, raising=False)
+        assert _is_interactive_tty(_FakeNulStream()) is True
+
     @pytest.mark.parametrize(
         "cmd",
         [

@@ -65,6 +65,50 @@ def _print_warn(message: str) -> None:
     _out.warn(message)
 
 
+def _is_interactive_tty(stream: Any) -> bool:
+    """Return True when *stream* is attached to a real interactive console.
+
+    On Windows, UCRT ``_isatty()`` returns True for any character device
+    (``FILE_TYPE_CHAR``), including ``NUL`` (``subprocess.DEVNULL`` or
+    ``< NUL``). Check ``GetConsoleMode`` so ``NUL`` is treated as
+    non-interactive while real consoles and ConPTY remain interactive.
+    """
+    if stream is None:
+        return False
+    isatty = getattr(stream, "isatty", None)
+    if not callable(isatty):
+        return False
+    try:
+        if not bool(isatty()):
+            return False
+    except (OSError, ValueError):
+        return False
+    if sys.platform == "win32":
+        fileno = getattr(stream, "fileno", None)
+        if callable(fileno):
+            try:
+                fd = fileno()
+            except (OSError, ValueError):
+                return True
+            if isinstance(fd, int):
+                try:
+                    import ctypes
+                    import msvcrt
+
+                    handle = msvcrt.get_osfhandle(fd)
+                    mode = ctypes.c_uint32()
+                    windll = getattr(ctypes, "windll", None)
+                    if windll is not None:
+                        return bool(
+                            windll.kernel32.GetConsoleMode(
+                                ctypes.c_void_p(handle), ctypes.byref(mode)
+                            )
+                        )
+                except (OSError, ValueError, AttributeError):
+                    return False
+    return True
+
+
 def _is_non_interactive_stdin() -> bool:
     """Return True when stdin is non-interactive and ``builtins.input`` is unpatched."""
     import builtins
@@ -72,16 +116,7 @@ def _is_non_interactive_stdin() -> bool:
 
     if not isinstance(builtins.input, types.BuiltinFunctionType):
         return False
-    stdin = sys.stdin
-    if stdin is None:
-        return True
-    isatty = getattr(stdin, "isatty", None)
-    if not callable(isatty):
-        return True
-    try:
-        return not bool(isatty())
-    except (OSError, ValueError):
-        return True
+    return not _is_interactive_tty(sys.stdin)
 
 
 def _reject_filters_with_run(args: argparse.Namespace, run_selector: Optional[str]) -> None:
@@ -3326,7 +3361,7 @@ def _run_bench(iterations, passes, quick, local, submit, yes, as_json, unredacte
     if wait_timeout is not None and wait_timeout < 0:
         _print_error("--wait-timeout must be >= 0.")
         sys.exit(2)
-    interactive = sys.stdin.isatty()
+    interactive = _is_interactive_tty(sys.stdin)
 
     # --- Recovery / HPC / batch path: contribute an EXISTING redacted file, no benchmark run. ---
     if submit_file is not None:
@@ -3655,7 +3690,7 @@ def _run_roots(
             return
 
         if not yes:
-            if not sys.stdin.isatty():
+            if _is_non_interactive_stdin():
                 _print_error(
                     f"Refusing to prune {len(missing)} missing root {noun} on a non-interactive stream. "
                     "Re-run with --yes (or --dry-run to preview)."
