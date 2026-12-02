@@ -41,7 +41,7 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
 
 ### Task group 1: File tracked backlog records for the three `TODO.md` subsections
 
-- [ ] E-01 File the PyPI yank and Zenodo DOI verification backlog record.
+- [x] E-01 File the PyPI yank and Zenodo DOI verification backlog record.
   - Run the following command to create a `blocked` backlog record under `.aw/records/backlog/blocked/`:
     ```sh
     aw backlog new \
@@ -62,9 +62,9 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
     4. Proofread the created backlog record against `.aw/system/workflows/technical-writing/technical-writing.md`.
   - Depends on: none
   - Expected outcome: A conformant `blocked` backlog file matching `.aw/records/backlog/blocked/*-confirm-pypi-yanks-and-zenodo-doi.backlog.md` exists with all four verification steps preserved.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-02 File the historical `CHANGELOG.md` em/en-dash cleanup backlog record.
+- [x] E-02 File the historical `CHANGELOG.md` em/en-dash cleanup backlog record.
   - Run the following command to create a `parked` backlog record under `.aw/records/backlog/parked/`:
     ```sh
     aw backlog new \
@@ -83,9 +83,9 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
     4. Proofread the created backlog record against `.aw/system/workflows/technical-writing/technical-writing.md`.
   - Depends on: none
   - Expected outcome: A conformant `parked` backlog file matching `.aw/records/backlog/parked/*-normalize-historical-changelog-dashes.backlog.md` exists and captures the full scope, deferral rationale, and acceptance criteria.
-  - Execution state: pending
+  - Execution state: performed
 
-- [ ] E-03 File the runs directory index backlog record for fast `pubrun status`.
+- [x] E-03 File the runs directory index backlog record for fast `pubrun status`.
   - Run the following command to create a `parked` backlog record under `.aw/records/backlog/parked/`:
     ```sh
     aw backlog new \
@@ -105,11 +105,11 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
     5. Proofread the created backlog record against `.aw/system/workflows/technical-writing/technical-writing.md`.
   - Depends on: none
   - Expected outcome: A conformant `parked` backlog file matching `.aw/records/backlog/parked/*-runs-directory-index-for-pubrun-status.backlog.md` exists and preserves the proposed `.pubrun-index.json` design and `>1s` benchmark trigger.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Prune `TODO.md` to durable `Removed from Roadmap` notes
 
-- [ ] E-04 Update `TODO.md` to remove the three migrated subsections and describe the file as durable notes.
+- [x] E-04 Update `TODO.md` to remove the three migrated subsections and describe the file as durable notes.
   - Read `TODO.md` on disk before editing so any earlier edit to `## Removed from Roadmap` (such as plan `yaubi3` updating `Determinism Tracking ([capture.determinism])`) is preserved verbatim.
   - Replace the opening sentence directly under `# TODO` (`Known issues and deferred improvements for future releases.`) with a concise durable-notes statement that names `.aw/records/backlog/` as the tracked work surface (for example: `Durable notes on features deliberately removed from the roadmap. Active and deferred work items are tracked under .aw/records/backlog/ rather than in this file.`). Keep the single `---` horizontal rule directly below that opening sentence as the separator above `## Removed from Roadmap` (with no duplicate horizontal rules). Write no Unicode em dashes (`U+2014`) or en dashes (`U+2013`) in `TODO.md`.
   - Remove the entire `## Release-time actions (maintainer checklist)` section (including its `### Confirm prior PyPI releases (...)` subsection and its trailing `---` horizontal rule).
@@ -117,16 +117,16 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
   - Keep the exact heading `## Removed from Roadmap` (so the anchor `#removed-from-roadmap` referenced by `docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")` continues to resolve) and keep both subsections verbatim as found on disk: ``### Determinism Tracking (`[capture.determinism]`)`` and ``### `summary.txt` Generation (`[logging].write_summary`)``.
   - Depends on: E-01, E-02, E-03
   - Expected outcome: `TODO.md` contains `# TODO`, the updated durable-notes opening sentence, the `## Removed from Roadmap` heading, and both `Removed from Roadmap` subsections verbatim, with none of the three migrated subsections or their two parent headings remaining.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Validate backlog tree, attention view, links, dashes, and leak hygiene
 
-- [ ] E-05 Run all validation commands listed in `## Required tests / validation` and verify every check passes.
+- [x] E-05 Run all validation commands listed in `## Required tests / validation` and verify every check passes.
   - Run `aw check backlog`, `aw attention --check`, `aw attention --type backlog --all`, the `TODO.md` heading/anchor and Unicode dash check, `python3 scripts/sanitize_paths.py --check --all`, and `aw sanitize --agent`.
   - If any check reports an error, violation, or leak finding, fix the affected in-scope file before re-running.
   - Depends on: E-04
   - Expected outcome: Every validation command exits 0 with zero errors, zero attention violations, an intact `#removed-from-roadmap` anchor, zero em/en dashes in `TODO.md`, and zero leak findings.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -177,8 +177,8 @@ erDiagram
   - Carrier-Declined: This migration plan files the tracked `parked` backlog record in `E-02`; any future `CHANGELOG.md` rewrite belongs to that record if promoted.
 - **Designing or implementing `.pubrun-index.json` for `pubrun status`**: benchmark-gated feature work outside this backlog-migration chore.
   - Carrier-Declined: This migration plan files the tracked `parked` backlog record in `E-03`; benchmarking and implementation belong to that record if promoted.
-- **Updating `TODO.md` `Determinism Tracking` reason 4 to reference `pubrun.register_seed(42)`**: already owned by approved pending plan `yaubi3` in Set `reg-meta` (if `yaubi3` reaches `executed/` before this plan finalizes, replace `- Carrier: yaubi3` below with `- Carrier-Evidence: .aw/records/plans/executed/20261130-reg-meta-05-yaubi3-update-readme-changelog-and-roadmap-notes-and-validate-the-s.ipd.md` per `.aw/system/workflows/templates/plans-README.md#Discharged carriers and the Carrier-Evidence remedy`).
-  - Carrier: yaubi3
+- **Updating `TODO.md` `Determinism Tracking` reason 4 to reference `pubrun.register_seed(42)`**: already completed by executed plan `yaubi3` in Set `reg-meta`; `TODO.md` already contained that update prior to `E-04` and was preserved verbatim.
+  - Carrier-Evidence: .aw/records/plans/executed/20261130-reg-meta-05-yaubi3-update-readme-changelog-and-roadmap-notes-and-validate-the-s.ipd.md
 
 ## Scope check
 
@@ -250,30 +250,291 @@ Note on Python test suite and `mypy`: this plan modifies zero `.py` files, zero 
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the exact repo-relative path and full contents of the created `.aw/records/backlog/blocked/*-confirm-pypi-yanks-and-zenodo-doi.backlog.md` file showing `- Status: blocked`, `- Gate-Kind: external`, `- Gate-Ref:`, `- Priority: medium`, `- Work-Kind: chore`, and all four PyPI/Zenodo verification steps.
   - Observed evidence:
-  - Result: pending
+    Path: `.aw/records/backlog/blocked/20261202-8o6f7c-01-8o6f7c-confirm-pypi-yanks-and-zenodo-doi.backlog.md`
 
-- [ ] V-02 validates E-02
+    ```markdown
+    - Id: 8o6f7c
+    - Status: blocked
+    - Set: 8o6f7c
+    - Work-Kind: chore
+    - Priority: medium
+    - Summary: Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI is refreshed
+    - Short-Description: Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI is refreshed
+    - Gate-Kind: external
+    - Gate-Ref: maintainer verification on PyPI and Zenodo
+
+    > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+    ## Workflow history
+    - 2026-12-02 created (aw backlog): Migrated from TODO.md Release-time actions (maintainer checklist) per backlog item t9vqol
+
+    ## Context
+
+    `pubrun <= 1.3.0` was published to the Python Package Index (PyPI) under the BSD-3-Clause license before the project relicensed to Apache-2.0. Tag `v1.3.1` was created locally only and was never published to PyPI. Earlier releases (`v1.0.0` through `v1.3.0`) also carried erroneous placeholder citation metadata introduced by automated tooling. Apache-2.0 release `1.4.0` is live on PyPI (`latest == 1.4.0`).
+
+    This record was migrated from `TODO.md` (`Release-time actions (maintainer checklist)`) under graduated backlog item `t9vqol` so the verification checklist remains visible in `aw attention`.
+
+    ## Maintainer verification steps
+
+    1. Confirm that `1.4.0` (or a newer Apache-2.0 release) is live on PyPI.
+    2. Confirm that releases `0.1.1` through `1.3.0` are yanked on PyPI (`Manage -> each release -> Options -> Yank`). Do not delete those releases, so new installs resolve to `1.4.0` or newer while existing pinned installs keep working.
+    3. Confirm that `pip install pubrun` resolves to the latest Apache-2.0 release and that yanked versions show the yanked banner on PyPI.
+    4. Confirm that the GitHub Release triggered Zenodo to refresh concept Digital Object Identifier (DOI) `10.5281/zenodo.20801582` to the Apache-2.0 archive.
+
+    ## Acceptance criteria
+
+    - The maintainer confirms all four verification steps above on PyPI and Zenodo.
+    - The maintainer transitions this backlog record to `done` with `aw backlog set done 8o6f7c --message "<confirmation summary>"`.
+    ```
+  - Result: pass
+
+- [x] V-02 validates E-02
   - Required evidence: Paste the exact repo-relative path and full contents of the created `.aw/records/backlog/parked/*-normalize-historical-changelog-dashes.backlog.md` file showing `- Status: parked`, `- Priority: low`, `- Work-Kind: chore`, the context (including `CHANGELOG.md` historical em/en dashes), deferral rationale, and acceptance criteria.
   - Observed evidence:
-  - Result: pending
+    Path: `.aw/records/backlog/parked/20261202-mxo2oe-01-mxo2oe-normalize-historical-changelog-dashes.backlog.md`
 
-- [ ] V-03 validates E-03
+    ```markdown
+    - Id: mxo2oe
+    - Status: parked
+    - Set: mxo2oe
+    - Work-Kind: chore
+    - Priority: low
+    - Summary: Normalize historical CHANGELOG.md em and en dashes
+    - Short-Description: Normalize historical CHANGELOG.md em and en dashes
+
+    > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+    ## Workflow history
+    - 2026-12-02 created (aw backlog): Migrated from TODO.md Deferred ideas per backlog item t9vqol
+
+    ## Context
+
+    User-facing documentation under `docs/`, `README.md`, and `CONTRIBUTING.md` contains zero Unicode em dashes (`U+2014`) or en dashes (`U+2013`). Historical entries in `CHANGELOG.md` that predate this convention still contain em dashes or en dashes (11 lines observed during planning for backlog item `t9vqol`).
+
+    This record was migrated from `TODO.md` (`Deferred ideas`, `Historical CHANGELOG em/en-dash cleanup`) under graduated backlog item `t9vqol`.
+
+    ## Deferral rationale
+
+    This item is parked as an optional future cleanup pass ("if desired"). Promote this record to `open` with `aw backlog set open mxo2oe --message "<reason>"` only if the maintainer decides to normalize historical release prose.
+
+    ## Acceptance criteria
+
+    - If promoted and executed, `CHANGELOG.md` must contain zero Unicode en dashes (`U+2013`) and zero Unicode em dashes (`U+2014`), confirmed by scanning `CHANGELOG.md` for both code points.
+    - All version headings, release dates, reference links, and historical facts in `CHANGELOG.md` must remain unchanged in meaning and structure.
+    ```
+  - Result: pass
+
+- [x] V-03 validates E-03
   - Required evidence: Paste the exact repo-relative path and full contents of the created `.aw/records/backlog/parked/*-runs-directory-index-for-pubrun-status.backlog.md` file showing `- Status: parked`, `- Priority: low`, `- Work-Kind: feature`, the `.pubrun-index.json` metadata cache description (`run_id`, `status`, `started_at`, `script`, `exit_code`), the 500-run context, and the `>1s` benchmark trigger.
   - Observed evidence:
-  - Result: pending
+    Path: `.aw/records/backlog/parked/20261202-23jfmm-01-23jfmm-runs-directory-index-for-pubrun-status.backlog.md`
 
-- [ ] V-04 validates E-04
+    ```markdown
+    - Id: 23jfmm
+    - Status: parked
+    - Set: 23jfmm
+    - Work-Kind: feature
+    - Priority: low
+    - Summary: Add runs directory index for fast pubrun status
+    - Short-Description: Add runs directory index for fast pubrun status
+
+    > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
+
+    ## Workflow history
+    - 2026-12-02 created (aw backlog): Migrated from TODO.md Deferred ideas per backlog item t9vqol
+
+    ## Context
+
+    When a user accumulates 500 or more runs, `pubrun status` (`src/pubrun/status.py::scan_runs`) reads and parses `manifest.json` or `.pubrun.lock` from every run directory. Scanning every directory makes status queries scale linearly with the number of runs (`O(n)`).
+
+    This record was migrated from `TODO.md` (`Deferred ideas`, `Runs directory index for fast pubrun status`) under graduated backlog item `t9vqol`.
+
+    ## Proposed approach
+
+    Maintain a lightweight index file (`.pubrun-index.json`) in the runs directory that caches key run metadata: `run_id`, `status`, `started_at`, `script`, and `exit_code`. Reading a single index file turns status queries into a constant-time (`O(1)`) lookup instead of scanning every run directory (`O(n)`).
+
+    ## Trigger and deferral rationale
+
+    This item is parked because most users clean runs regularly and will not reach 500 runs. Promote this record with `aw backlog set open 23jfmm --message "<reason>"` and implement it only after benchmarking confirms that `pubrun status` scan time exceeds 1 second (`>1s`) at realistic run counts.
+
+    ## Acceptance criteria
+
+    - Recorded benchmark evidence must confirm scan time exceeding 1 second (`>1s`) at realistic run counts before implementation begins.
+    - If promoted and executed, `.pubrun-index.json` must remain consistent with on-disk runs (including concurrent runs and crashed runs) and must reduce `pubrun status` scan time below the 1 second (`>1s`) benchmark threshold.
+    ```
+  - Result: pass
+
+- [x] V-04 validates E-04
   - Required evidence: Paste `git diff -- TODO.md` and the full resulting contents of `TODO.md`, confirming that: (1) the opening sentence describes durable notes and points to `.aw/records/backlog/`; (2) `## Release-time actions (maintainer checklist)`, `## Deferred ideas`, and all three migrated subsections are removed; (3) `## Removed from Roadmap`, ``### Determinism Tracking (`[capture.determinism]`)``, and ``### `summary.txt` Generation (`[logging].write_summary`)`` remain intact with no unintended edits to either preserved subsection.
   - Observed evidence:
-  - Result: pending
+    `git diff -- TODO.md`:
 
-- [ ] V-05 validates E-05
+    ```diff
+    diff --git a/TODO.md b/TODO.md
+    index 1799b05..2e896bf 100644
+    --- a/TODO.md
+    +++ b/TODO.md
+    @@ -1,48 +1,6 @@
+     # TODO
+
+    -Known issues and deferred improvements for future releases.
+    -
+    ----
+    -
+    -## Release-time actions (maintainer checklist)
+    -
+    -### Confirm prior PyPI releases (`0.1.1`-`1.3.0`) are yanked and Zenodo DOI refreshed
+    -
+    -pubrun <= 1.3.0 was published to PyPI under **BSD-3-Clause** before the project relicensed to
+    -**Apache-2.0** (`v1.3.1` was tagged locally only and never published to PyPI), and earlier
+    -releases (`v1.0.0`-`v1.3.0`) also carried erroneous placeholder citation metadata introduced by
+    -automated tooling. The clean Apache-2.0 **1.4.0** release is now live on PyPI (`latest == 1.4.0`).
+    -Confirm that every prior PyPI release (`0.1.1`-`1.3.0`) has been **yanked** so new installs
+    -resolve to `1.4.0` (or newer) while existing pinned installs keep working.
+    -
+    -Verification steps (maintainer / operator):
+    -1. Confirm `1.4.0` (or the next published Apache-2.0 release) is live on PyPI.
+    -2. Confirm `0.1.1`-`1.3.0` are yanked on PyPI (Manage -> each release -> Options -> **Yank**;
+    -   do NOT delete).
+    -3. Confirm `pip install pubrun` resolves to the latest Apache-2.0 release and yanked versions
+    -   show the yanked banner on PyPI.
+    -4. Confirm the GitHub Release triggered Zenodo to refresh concept DOI
+    -   `10.5281/zenodo.20801582` to the clean Apache-2.0 archive.
+    -
+    ----
+    -
+    -## Deferred ideas
+    -
+    -### Historical CHANGELOG em/en-dash cleanup
+    -
+    -All user-facing files under `docs/` and top-level docs (`README.md`, `CONTRIBUTING.md`) are free
+    -of Unicode em/en dashes. Historical entries in `CHANGELOG.md` predating that convention still
+    -contain some em/en dashes and can be normalized in a future cleanup pass if desired.
+    -
+    -### Runs directory index for fast `pubrun status`
+    -
+    -When a user accumulates 500+ runs, `pubrun status` gets slow because it reads and parses
+    -`manifest.json` (or `.pubrun.lock`) from every single run directory. A lightweight index
+    -file (`.pubrun-index.json`) in the runs directory could cache the key metadata (`run_id`,
+    -`status`, `started_at`, `script`, `exit_code`) so status queries are O(1) instead of O(n).
+    -
+    -Deferred because most users clean regularly and will not hit 500 runs. Implement only after
+    -benchmarking confirms >1s scan time at realistic run counts.
+    +Durable notes on features deliberately removed from the roadmap. Active and deferred work items are tracked under `.aw/records/backlog/` rather than in this file.
+
+     ---
+
+    ```
+
+    Full resulting contents of `TODO.md`:
+
+    ```markdown
+    # TODO
+
+    Durable notes on features deliberately removed from the roadmap. Active and deferred work items are tracked under `.aw/records/backlog/` rather than in this file.
+
+    ---
+
+    ## Removed from Roadmap
+
+    ### Determinism Tracking (`[capture.determinism]`)
+
+    **Removed.** Recording pseudorandom seeds (`random.getstate()`, `numpy.random.get_state()`,
+    `torch.manual_seed()`) was considered but rejected for the following reasons:
+
+    1. **Fragile detection**: Detecting which RNG libraries are in use requires probing
+       optional imports (numpy, torch, tensorflow, jax) at runtime. Each has a different
+       API surface, and versions change frequently.
+    2. **Locking seeds is harmful**: Overwriting user seeds would break scripts that
+       intentionally use randomness for exploration. Recording-only is the only safe option.
+    3. **Recording-only has limited value**: If the user did not explicitly set a seed,
+       recording the internal RNG state is useless for reproduction (the state is opaque
+       and not portable across library versions).
+    4. **Better solved by the user**: One explicit `pubrun.register_seed(42)` call (or
+       `pubrun.annotate(seed=42)`) is more explicit, safer, and requires no automatic
+       detection.
+
+    Explicit seed recording shipped as `pubrun.register_seed()`, which writes
+    `determinism.registered_seeds` in `manifest.json`, while automatic seed detection and
+    seed locking remain rejected. The `[capture.determinism].depth = "off"` config key is
+    retained for forward compatibility but documented as "not yet implemented / reserved."
+
+    ### `summary.txt` Generation (`[logging].write_summary`)
+
+    **Removed.** A human-readable glance file was planned but is superseded by:
+
+    - `pubrun status <run-id>`: shows the same information interactively.
+    - `pubrun show --basic`: produces a concise diagnostic summary.
+    - `manifest.json`: machine-readable and more complete.
+
+    Writing a redundant text file to every run directory adds disk I/O, increases the
+    run directory footprint, and provides no information not already available via the
+    CLI. The config key is retained as "not yet implemented / reserved" for users who
+    may want it in the future.
+    ```
+  - Result: pass
+
+- [x] V-05 validates E-05
   - Required evidence: Paste the actual output and exit codes of all six commands in `## Required tests / validation`: (1) `aw check backlog` (`CONFORMS`, 0 errors, exit 0); (2) `aw attention --check` (`valid`, 0 violations, exit 0); (3) `aw attention --type backlog --all` (listing all three newly created backlog records); (4) the `TODO.md` heading/anchor/dash Python script printing `arch_link_present: True`, `api_link_present: True`, and `ok: True` and exiting 0; (5) `python3 scripts/sanitize_paths.py --check --all` exiting 0; and (6) `aw sanitize --agent` showing `"outcome":"clean"`, `"exit":0`, and `"findings":0`.
   - Observed evidence:
-  - Result: pending
+    ```text
+    === 1. aw check backlog ===
+    AW check  backlog                                                         980 ms
+    ✓ CONFORMS  3 backlog checked
+
+    Findings:
+      Issue: cross-tree collisions NOT checked by a per-type run [INFO]
+      - <collisions>
+        1. <collisions> [INFO]
+        Fix: aw check all
+
+
+    Evidence
+      checked  3
+      errors  0   warnings  0   info  1
+
+    Next  aw backlog check
+    Agent output: --agent
+    EXIT=0
+
+    === 2. aw attention --check ===
+    aw attention --check: the view is valid. 412 items checked, 0 violations.
+    EXIT=0
+
+    === 3. aw attention --type backlog --all (active, blocked, parked, and summary) ===
+    ## active (1)
+    - [backlog] .aw/records/backlog/graduated/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md (graduated)
+    ## blocked (2)
+    - [backlog] .aw/records/backlog/blocked/20261130-sched-recon-01-yxptdx-validate-pbs-lsf-and-sge-reconciliation-adapters-o.backlog.md (blocked)  [gate external: maintainer access to a live PBS, LSF, or SGE cluster]
+    - [backlog] .aw/records/backlog/blocked/20261202-8o6f7c-01-8o6f7c-confirm-pypi-yanks-and-zenodo-doi.backlog.md (blocked)  [gate external: maintainer verification on PyPI and Zenodo]
+    ## done (66)
+    [... 66 done backlog entries omitted for brevity ...]
+    ## parked (2)
+    - [backlog] .aw/records/backlog/parked/20261202-23jfmm-01-23jfmm-runs-directory-index-for-pubrun-status.backlog.md (parked)
+    - [backlog] .aw/records/backlog/parked/20261202-mxo2oe-01-mxo2oe-normalize-historical-changelog-dashes.backlog.md (parked)
+    71 artifacts shown
+    Checkup 0 commits ago: CI FAILING since 2026-11-30 (245 commits); spec pointers: 0 stale
+    EXIT=0
+
+    === 4. TODO.md structure, anchor, dash check ===
+    headings: ['# TODO', '## Removed from Roadmap', '### Determinism Tracking (`[capture.determinism]`)', '### `summary.txt` Generation (`[logging].write_summary`)']
+    dashes: 0
+    arch_link_present: True
+    api_link_present: True
+    ok: True
+    EXIT=0
+
+    === 5. python3 scripts/sanitize_paths.py --check --all ===
+    EXIT=0
+
+    === 6. aw sanitize --agent ===
+    {"schema":"aw.agent/v1","kind":"result","cmd":"check-local-leaks","outcome":"clean","exit":0,"verified":true,"complete":true,"checked":1424,"findings":0,"evidence":["leak-scan"],"next":null}
+    EXIT=0
+    ```
+  - Result: pass
 
 ## Approval and execution gate
 
