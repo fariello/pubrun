@@ -6,7 +6,7 @@
 - Scope: Six child plans in Set `sched-recon`: shared helpers, one adapter per scheduler, registration with command-line tests, and documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 - Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, src/pubrun/reconcile/pbs.py, src/pubrun/reconcile/lsf.py, src/pubrun/reconcile/sge.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/__init__.py, src/pubrun/__main__.py, tests/test_reconcile_scheduler_cli.py, tests/test_reconcile_pbs.py, tests/test_reconcile_lsf.py, tests/test_reconcile_sge.py, tests/test_reconcile_cli.py, docs/hpc.md, docs/cli.md, docs/functional_spec.md, docs/architecture.md, docs/manifest.md, README.md, CHANGELOG.md
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: orchestrator
 - Coverage: pass
@@ -20,12 +20,12 @@
 - Highest E allocated: 06
 - Author: Claude Opus 5.5
 - Id: yln0d9
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set sched-recon reached executed, so the runner (run run-20261201T185047Z-604267) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: nayeq7, hgfk8u, vz6eqy, z4ubi0, 6010qd, qdem95.
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
 - 2026-12-01 coverage pass (aw oc run): fingerprint 33a72c91a928, model uri/its_direct/pt3-claude-opus-5.5-1m-us
@@ -72,6 +72,9 @@ flowchart LR
 ```
 
 ## Detailed Implementation Checklist (TODO)
+
+
+> Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate.
 
 Execution-state rule: mark an `E-*` item complete only after performing the action. That mark is not validation. Right-sizing rule: this orchestrator owns no direct implementation work; every code, test, and documentation change is assigned to one of the six child IPDs below. Accepted execution states: blocked, failed, pending, performed; terminal gate demands 'performed'.
 
