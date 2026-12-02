@@ -379,7 +379,7 @@ pubrun roots prune --dry-run  # Preview stale markers for missing directories (-
 ```
 
 ### `pubrun status`
-Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, supports multi-root scanning (`--all-roots`), scheduler array and `group_id` rollup grouping (`--group` / `--no-group`) with per-job task drill-down (`--job JOB_ID`), supports `--json` / `--jsonl` for versioned machine-readable output, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local or Slurm runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`.
+Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, supports multi-root scanning (`--all-roots`), scheduler array and `group_id` rollup grouping (`--group` / `--no-group`) with per-job task drill-down (`--job JOB_ID`), supports `--json` / `--jsonl` for versioned machine-readable output, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local, Slurm, PBS, LSF, or SGE runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`.
 ```bash
 pubrun status                  # Compact table of local runs (with # index and array rollups)
 pubrun status --all-roots      # Scan all registered run roots grouped by directory
@@ -389,7 +389,7 @@ pubrun status -v               # Verbose listing with PID, RSS, CPU, events
 pubrun status 1                # Inspect the most recent run (recency index)
 pubrun status a3f9             # Inspect a specific run by ID prefix
 pubrun status --dir /path      # Scan a non-default output directory
-pubrun status --reconcile      # Reconcile unfinalized local/Slurm runs into reconciliation.json
+pubrun status --reconcile      # Reconcile unfinalized local, Slurm, PBS, LSF, and SGE runs
 pubrun status --json           # Versioned JSON listing (--jsonl for one run per line)
 ```
 
@@ -436,7 +436,7 @@ If a process is killed (`SIGKILL`, OOM, power loss), the lock file persists. `pu
 | **crashed** | Lock file present, process is dead |
 | **ghost** | Run entered ghost mode (filesystem write failure at init) |
 
-For unfinalized runs that died silently (such as Linux OOM kills, host reboots, or Slurm compute-node timeouts and preemptions), run `pubrun status --reconcile` to classify terminal status out of band and persist an optional immutable `reconciliation.json` sidecar without mutating `manifest.json`.
+For unfinalized runs that died silently (such as Linux OOM kills, host reboots, or Slurm, PBS, LSF, or SGE limit kills, timeouts, and preemptions), run `pubrun status --reconcile` to classify terminal status out of band and persist an optional immutable `reconciliation.json` sidecar without mutating `manifest.json`.
 
 ### Signal and Exit Code Capture
 

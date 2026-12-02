@@ -787,7 +787,7 @@ The formal JSON Schema is at [`schemas/reconciliation.schema.json`](../schemas/r
 | `record_type` | string | Yes | Always `"pubrun-reconciliation"`. |
 | `run_id` | string \| null | Yes | Identifier of the reconciled run, or `null` when unavailable from lock and manifest metadata. |
 | `reconciled_at_utc` | float | Yes | Coordinated Universal Time (UTC) timestamp when reconciliation produced this record, stored as a finite Portable Operating System Interface (POSIX) epoch float (never an ISO 8601 string). |
-| `adapter` | string | Yes | Registered reconciliation adapter name (`^[a-z][a-z0-9_-]{0,63}$`, for example `"slurm"` or `"local"`). |
+| `adapter` | string | Yes | Registered reconciliation adapter name (`^[a-z][a-z0-9_-]{0,63}$`, for example `"slurm"`, `"pbs"`, `"lsf"`, `"sge"`, or `"local"`). |
 | `status` | string | Yes | Terminal run status determined out of band: `"completed"`, `"failed"`, `"interrupted"`, or `"crashed"`. |
 | `reason` | string | Yes | Machine-readable terminal reason token (`^[a-z][a-z0-9_]{0,63}$`). Canonical built-in tokens: `completed`, `oom_killed`, `timeout`, `cancelled`, `preempted`, `node_fail`, `host_rebooted`, `failed`, and `process_missing`. |
 | `confidence` | string | Yes | Adapter confidence level: `"high"`, `"medium"`, or `"low"`. |
