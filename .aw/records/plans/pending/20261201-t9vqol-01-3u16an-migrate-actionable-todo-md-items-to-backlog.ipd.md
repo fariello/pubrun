@@ -6,7 +6,9 @@
 - Scope: Create tracked backlog records under `.aw/records/backlog/` for the three actionable or deferred `TODO.md` subsections, remove those three subsections and their two parent headings from `TODO.md`, update the opening sentence of `TODO.md` to describe the file as durable notes, and keep both `Removed from Roadmap` subsections intact. This plan performs no PyPI or Zenodo actions, edits no `CHANGELOG.md` entries, and changes no Python source code.
 - Scope-Paths: TODO.md, .aw/records/backlog/**/*-confirm-pypi-yanks-and-zenodo-doi.backlog.md, .aw/records/backlog/**/*-normalize-historical-changelog-dashes.backlog.md, .aw/records/backlog/**/*-runs-directory-index-for-pubrun-status.backlog.md
 - Item-Dependencies: none
-- Status: to-review
+- Status: reviewed
+- Readiness: go-pending-approval
+- Review-Depth: standard
 - Short-Description: File backlog records for the three actionable or deferred TODO.md subsections and retain only the two Removed from Roadmap notes
 - Work-Kind: chore
 - Priority: medium
@@ -21,12 +23,13 @@
 
 ## Workflow history
 
+- 2026-12-02 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-02 to-review (aw set): Authored from backlog t9vqol
 - 2026-12-02 draft (Antigravity / Gemini 4 Neon High): created.
 
 ## Goal
 
-Move the three actionable or deferred work subsections out of `TODO.md` into conformant backlog records under `.aw/records/backlog/` so `aw attention` and `aw check backlog` track them, and reduce `TODO.md` to durable notes covering only the two `Removed from Roadmap` decisions. This fulfills open backlog item `t9vqol`, created per the maintainer's `Option 1` resolution of `OQ-01` and `OQ-02` in orchestrator Implementation Plan Document (IPD) `236ru9`.
+Move the three actionable or deferred work subsections out of `TODO.md` into conformant backlog records under `.aw/records/backlog/` so `aw attention` and `aw check backlog` track them, and reduce `TODO.md` to durable notes covering only the two `Removed from Roadmap` decisions. This fulfills graduated backlog item `t9vqol` (`.aw/records/backlog/graduated/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`), created per the maintainer's `Option 1` resolution of `OQ-01` and `OQ-02` in orchestrator Implementation Plan Document (IPD) `236ru9`.
 
 ## Detailed Implementation Checklist (TODO)
 
@@ -52,7 +55,7 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
     ```
   - Append a body to the created file (below `## Workflow history`) that preserves all facts and all four verification steps from `TODO.md#Release-time actions (maintainer checklist)`:
     1. Context: `pubrun <= 1.3.0` was published to PyPI under BSD-3-Clause before relicensing to Apache-2.0 (`v1.3.1` was tagged locally only and never published to PyPI), and `v1.0.0` through `v1.3.0` carried erroneous placeholder citation metadata; Apache-2.0 `1.4.0` is live on PyPI (`latest == 1.4.0`).
-    2. Maintainer verification steps: (a) confirm `1.4.0` (or a newer Apache-2.0 release) is live on PyPI; (b) confirm `0.1.1` through `1.3.0` are yanked on PyPI (`Manage -> each release -> Options -> Yank`; do not delete); (c) confirm `pip install pubrun` resolves to the latest Apache-2.0 release and yanked versions show the yanked banner on PyPI; (d) confirm the GitHub Release triggered Zenodo to refresh concept DOI `10.5281/zenodo.20801582` to the Apache-2.0 archive.
+    2. Maintainer verification steps: (a) confirm `1.4.0` (or a newer Apache-2.0 release) is live on PyPI; (b) confirm `0.1.1` through `1.3.0` are yanked on PyPI (`Manage -> each release -> Options -> Yank`; do not delete, so new installs resolve to `1.4.0` or newer while existing pinned installs keep working); (c) confirm `pip install pubrun` resolves to the latest Apache-2.0 release and yanked versions show the yanked banner on PyPI; (d) confirm the GitHub Release triggered Zenodo to refresh concept DOI `10.5281/zenodo.20801582` to the Apache-2.0 archive.
     3. Acceptance criteria: the maintainer confirms all four steps and transitions the backlog record to `done` with `aw backlog set done <id6> --message "..."`.
     4. Proofread the created backlog record against `.aw/system/workflows/technical-writing/technical-writing.md`.
   - Depends on: none
@@ -106,10 +109,10 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
 
 - [ ] E-04 Update `TODO.md` to remove the three migrated subsections and describe the file as durable notes.
   - Read `TODO.md` on disk before editing so any earlier edit to `## Removed from Roadmap` (such as plan `yaubi3` updating `Determinism Tracking ([capture.determinism])`) is preserved verbatim.
-  - Replace the opening sentence directly under `# TODO` (`Known issues and deferred improvements for future releases.`) with a concise durable-notes statement that names `.aw/records/backlog/` as the tracked work surface (for example: `Durable notes on features deliberately removed from the roadmap. Active and deferred work items are tracked under .aw/records/backlog/ rather than in this file.`). Write no Unicode em dashes (`U+2014`) or en dashes (`U+2013`) in `TODO.md`.
+  - Replace the opening sentence directly under `# TODO` (`Known issues and deferred improvements for future releases.`) with a concise durable-notes statement that names `.aw/records/backlog/` as the tracked work surface (for example: `Durable notes on features deliberately removed from the roadmap. Active and deferred work items are tracked under .aw/records/backlog/ rather than in this file.`). Keep the single `---` horizontal rule directly below that opening sentence as the separator above `## Removed from Roadmap` (with no duplicate horizontal rules). Write no Unicode em dashes (`U+2014`) or en dashes (`U+2013`) in `TODO.md`.
   - Remove the entire `## Release-time actions (maintainer checklist)` section (including its `### Confirm prior PyPI releases (...)` subsection and its trailing `---` horizontal rule).
   - Remove the entire `## Deferred ideas` section (including both `### Historical CHANGELOG em/en-dash cleanup` and `### Runs directory index for fast pubrun status`, plus the trailing `---` horizontal rule).
-  - Keep the exact heading `## Removed from Roadmap` (so the anchor `#removed-from-roadmap` referenced by `docs/architecture.md` section `22. Guiding Principles and Design Decisions` continues to resolve) and keep both subsections verbatim as found on disk: `### Determinism Tracking ([capture.determinism])` and `### summary.txt Generation ([logging].write_summary)`.
+  - Keep the exact heading `## Removed from Roadmap` (so the anchor `#removed-from-roadmap` referenced by `docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")` continues to resolve) and keep both subsections verbatim as found on disk: ``### Determinism Tracking (`[capture.determinism]`)`` and ``### `summary.txt` Generation (`[logging].write_summary`)``.
   - Depends on: E-01, E-02, E-03
   - Expected outcome: `TODO.md` contains `# TODO`, the updated durable-notes opening sentence, the `## Removed from Roadmap` heading, and both `Removed from Roadmap` subsections verbatim, with none of the three migrated subsections or their two parent headings remaining.
   - Execution state: pending
@@ -125,12 +128,12 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
 
 ## Project conventions discovered (Step 0)
 
-- `AGENTS.md` (cross-tree attention section) deprecates `TODO.md` as a work surface and restricts it to durable notes only; tracked backlog items live under `.aw/records/backlog/` and are created with `aw backlog new` (`--apply` to write; dry-run by default).
+- `AGENTS.md#What needs attention (cross-tree view)` deprecates `TODO.md` as a work surface and restricts it to durable notes only; tracked backlog items live under `.aw/records/backlog/` and are created with `aw backlog new` (`--apply` to write; dry-run by default).
 - `.aw/records/backlog/blocked/20261130-sched-recon-01-yxptdx-validate-pbs-lsf-and-sge-reconciliation-adapters-o.backlog.md` establishes the convention for external maintainer verification tasks that cannot run in a sandbox: `--status blocked --gate-kind external --gate-ref "<external prerequisite>"`.
-- `AGENTS.md` defines `parked` backlog items as uncommitted deferred maybes that stay hidden from default `aw attention` until `aw attention --all`, while still being validated by `aw check backlog` and `aw attention --check`.
-- `.aw/system/workflows/templates/plans-README.md` (`## Declaring records in Scope-Paths`) specifies status-agnostic glob entries (`.aw/records/backlog/**/*-<slug>.backlog.md`) when declaring `.aw/records/` artifacts in `- Scope-Paths:`.
-- `docs/architecture.md` (`## 22. Guiding Principles and Design Decisions`) links directly to `[Removed from Roadmap](../TODO.md#removed-from-roadmap)`, so `## Removed from Roadmap` must remain verbatim in `TODO.md`.
-- Approved pending plan `yaubi3` (Set `reg-meta`, Order 5) also modifies `TODO.md` under `## Removed from Roadmap` / `### Determinism Tracking ([capture.determinism])` (reason 4 and the following paragraph). Keeping both `Removed from Roadmap` subsections verbatim on disk prevents conflicts and preserves `yaubi3`'s update regardless of execution order.
+- `AGENTS.md#What needs attention (cross-tree view)` defines `parked` backlog items as uncommitted deferred maybes that stay hidden from default `aw attention` until `aw attention --all`, while still being validated by `aw check backlog` and `aw attention --check`.
+- `.aw/system/workflows/templates/plans-README.md#Declaring records in Scope-Paths` specifies status-agnostic glob entries (`.aw/records/backlog/**/*-<slug>.backlog.md`) when declaring `.aw/records/` artifacts in `- Scope-Paths:`.
+- Two user-facing documents link directly to `[Removed from Roadmap](../TODO.md#removed-from-roadmap)`: `docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")`, so `## Removed from Roadmap` must remain verbatim in `TODO.md`.
+- Approved pending plan `yaubi3` (`.aw/records/plans/pending/20261130-reg-meta-05-yaubi3-update-readme-changelog-and-roadmap-notes-and-validate-the-s.ipd.md`, Set `reg-meta`, Order 5) also modifies `TODO.md` under `## Removed from Roadmap` / ``### Determinism Tracking (`[capture.determinism]`)`` (reason 4 and the following paragraph). Keeping both `Removed from Roadmap` subsections verbatim on disk prevents conflicts and preserves `yaubi3`'s update regardless of execution order. If `yaubi3` reaches `executed/` before this plan finalizes, `.aw/system/workflows/templates/plans-README.md#Discharged carriers and the Carrier-Evidence remedy` requires replacing `- Carrier: yaubi3` in `## Deferred / out of scope (with reason)` with `- Carrier-Evidence: <executed path>`.
 - `.github/workflows/ci.yml` forbids `TODO.md` in built release wheels; editing `TODO.md` does not affect wheel packaging or Python tests (`git grep -n "TODO.md" tests/` returned zero references).
 - Cite code and documents by symbol, heading, or quoted content string rather than by line number (advisory `IPD-C801`).
 
@@ -138,12 +141,12 @@ Edit rule for every E-item: read the current file on disk before editing. Other 
 
 | ID | Location | Observation | Evidence |
 | --- | --- | --- | --- |
-| F-01 | `TODO.md#Release-time actions (maintainer checklist)` | One actionable maintainer checklist (`Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI refreshed`) with four external verification steps sits in `TODO.md`, invisible to `aw attention`. No repository record confirms completion of those four steps. | `TODO.md` read on disk; `git grep -n "20801582\|yanked"` shows DOI wiring in `79ce0da` and citation surfaces, but no confirmation of PyPI yanks or Zenodo refresh after `1.4.0`. |
+| F-01 | `TODO.md#Release-time actions (maintainer checklist)` | One actionable maintainer checklist (`Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI refreshed`) with four external verification steps sits in `TODO.md`, invisible to `aw attention`. No repository record confirms completion of those four steps. | `TODO.md` read on disk; `git grep -n "20801582\|yanked"` and commit `79ce0da` (`feat(citation): wire live Zenodo concept DOI (10.5281/zenodo.20801582)`) show DOI wiring across citation surfaces, but no confirmation of PyPI yanks or Zenodo refresh after `1.4.0`. |
 | F-02 | `TODO.md#Deferred ideas` (`Historical CHANGELOG em/en-dash cleanup`) | One optional deferred cleanup idea sits in `TODO.md`, invisible to `aw attention --all`. Historical entries in `CHANGELOG.md` still contain em or en dashes. | `TODO.md` read on disk; Python check on `CHANGELOG.md` found 11 lines containing `U+2013` or `U+2014`. |
 | F-03 | `TODO.md#Deferred ideas` (`Runs directory index for fast pubrun status`) | One benchmark-gated deferred feature idea (`.pubrun-index.json`, `>1s` threshold) sits in `TODO.md`, invisible to `aw attention --all`. `src/pubrun/status.py::scan_runs` currently reads `manifest.json` or `.pubrun.lock` per run directory with no index file. | `TODO.md` read on disk; `git grep` on `src/pubrun/status.py` confirms `scan_runs` reads per-run files directly. |
-| F-04 | `TODO.md` opening sentence and `## Removed from Roadmap` | The opening sentence reads `Known issues and deferred improvements for future releases.`, describing an active work surface rather than durable notes. Both `Removed from Roadmap` subsections (`Determinism Tracking` and `summary.txt` Generation) are durable design rationale linked from `docs/architecture.md` section `22. Guiding Principles and Design Decisions`. | `TODO.md` read on disk; `docs/architecture.md` section `22. Guiding Principles and Design Decisions` contains `[Removed from Roadmap](../TODO.md#removed-from-roadmap)`. |
+| F-04 | `TODO.md` opening sentence and `## Removed from Roadmap` | The opening sentence reads `Known issues and deferred improvements for future releases.`, describing an active work surface rather than durable notes. Both `Removed from Roadmap` subsections (`Determinism Tracking` and `summary.txt` Generation) are durable design rationale linked from `docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")`. | `TODO.md` read on disk; both `docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")` contain `[Removed from Roadmap](../TODO.md#removed-from-roadmap)`. |
 
-The following entity-relationship diagram shows the records and files governed by this plan: backlog item `t9vqol` (`BACKLOG_T9VQOL`), this plan `3u16an` (`PLAN_3U16AN`), `TODO.md` (`TODO_MD`), `docs/architecture.md` (`DOCS_ARCHITECTURE_MD`), and the three newly created backlog records (`CONFIRM_PYPI_YANKS_AND_ZENODO_DOI`, `NORMALIZE_HISTORICAL_CHANGELOG_DASHES`, and `RUNS_DIRECTORY_INDEX_FOR_PUBRUN_STATUS`). The text above is normative.
+The following entity-relationship diagram shows the records and files governed by this plan: backlog item `t9vqol` (`BACKLOG_T9VQOL`), this plan `3u16an` (`PLAN_3U16AN`), `TODO.md` (`TODO_MD`), `docs/architecture.md` (`DOCS_ARCHITECTURE_MD`), `docs/api.md` (`DOCS_API_MD`), and the three newly created backlog records (`CONFIRM_PYPI_YANKS_AND_ZENODO_DOI`, `NORMALIZE_HISTORICAL_CHANGELOG_DASHES`, and `RUNS_DIRECTORY_INDEX_FOR_PUBRUN_STATUS`). The text above is normative.
 
 ```mermaid
 erDiagram
@@ -153,6 +156,7 @@ erDiagram
     PLAN_3U16AN ||--|| NORMALIZE_HISTORICAL_CHANGELOG_DASHES : "creates parked record (E-02)"
     PLAN_3U16AN ||--|| RUNS_DIRECTORY_INDEX_FOR_PUBRUN_STATUS : "creates parked record (E-03)"
     DOCS_ARCHITECTURE_MD }o--|| TODO_MD : "links to #removed-from-roadmap"
+    DOCS_API_MD }o--|| TODO_MD : "links to #removed-from-roadmap"
 ```
 
 ## Proposed changes (ordered, validatable)
@@ -171,13 +175,13 @@ erDiagram
   - Carrier-Declined: This migration plan files the tracked `parked` backlog record in `E-02`; any future `CHANGELOG.md` rewrite belongs to that record if promoted.
 - **Designing or implementing `.pubrun-index.json` for `pubrun status`**: benchmark-gated feature work outside this backlog-migration chore.
   - Carrier-Declined: This migration plan files the tracked `parked` backlog record in `E-03`; benchmarking and implementation belong to that record if promoted.
-- **Updating `TODO.md` `Determinism Tracking` reason 4 to reference `pubrun.register_seed(42)`**: already owned by approved pending plan `yaubi3` in Set `reg-meta`.
+- **Updating `TODO.md` `Determinism Tracking` reason 4 to reference `pubrun.register_seed(42)`**: already owned by approved pending plan `yaubi3` in Set `reg-meta` (if `yaubi3` reaches `executed/` before this plan finalizes, replace `- Carrier: yaubi3` below with `- Carrier-Evidence: .aw/records/plans/executed/20261130-reg-meta-05-yaubi3-update-readme-changelog-and-roadmap-notes-and-validate-the-s.ipd.md` per `.aw/system/workflows/templates/plans-README.md#Discharged carriers and the Carrier-Evidence remedy`).
   - Carrier: yaubi3
 
 ## Scope check
 
 - Over-scope: none. The plan touches only `TODO.md` and the three newly filed backlog records under `.aw/records/backlog/`. No product code, test files, `CHANGELOG.md`, or `docs/` files are modified.
-- Under-scope: none. Every required action and acceptance criterion of backlog item `t9vqol` maps to `E-01` through `E-05` and `V-01` through `V-05`. The `docs/architecture.md` cross-reference to `../TODO.md#removed-from-roadmap` was verified and is protected by `E-04` and `E-05`.
+- Under-scope: none. Every required action and acceptance criterion of backlog item `t9vqol` maps to `E-01` through `E-05` and `V-01` through `V-05`. Both cross-references to `../TODO.md#removed-from-roadmap` (`docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")`) were verified and are protected by `E-04` and `E-05`.
 
 ## Required tests / validation
 
@@ -192,11 +196,13 @@ Run all six checks after `E-04` and paste the actual output into `V-05` (and the
    import pathlib, sys
    todo = pathlib.Path("TODO.md").read_text(encoding="utf-8")
    arch = pathlib.Path("docs/architecture.md").read_text(encoding="utf-8")
+   api = pathlib.Path("docs/api.md").read_text(encoding="utf-8")
    headings = [l for l in todo.splitlines() if l.startswith("#")]
    dashes = [l for l in todo.splitlines() if "\u2013" in l or "\u2014" in l]
    print("headings:", headings)
    print("dashes:", len(dashes))
    print("arch_link_present:", "../TODO.md#removed-from-roadmap" in arch)
+   print("api_link_present:", "../TODO.md#removed-from-roadmap" in api)
    ok = (
        headings == [
            "# TODO",
@@ -206,6 +212,7 @@ Run all six checks after `E-04` and paste the actual output into `V-05` (and the
        ]
        and not dashes
        and "../TODO.md#removed-from-roadmap" in arch
+       and "../TODO.md#removed-from-roadmap" in api
    )
    print("ok:", ok)
    sys.exit(0 if ok else 1)
@@ -219,7 +226,7 @@ Note on Python test suite and `mypy`: this plan modifies zero `.py` files, zero 
 ## Spec / documentation sync
 
 - No specification under `.aw/records/specs/` governs `TODO.md` or backlog housekeeping, so no spec changes.
-- `docs/architecture.md` section `22. Guiding Principles and Design Decisions` links to `[Removed from Roadmap](../TODO.md#removed-from-roadmap)`. Keeping `## Removed from Roadmap` verbatim in `TODO.md` keeps that link valid without editing `docs/architecture.md`.
+- Both `docs/architecture.md#22. Guiding Principles and Design Decisions` and `docs/api.md#pubrun.register_seed(value, name="seed")` link to `[Removed from Roadmap](../TODO.md#removed-from-roadmap)`. Keeping `## Removed from Roadmap` verbatim in `TODO.md` keeps both links valid without editing `docs/architecture.md` or `docs/api.md`.
 
 ## Open questions
 
@@ -257,12 +264,12 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
   - Result: pending
 
 - [ ] V-04 validates E-04
-  - Required evidence: Paste `git diff -- TODO.md` and the full resulting contents of `TODO.md`, confirming that: (1) the opening sentence describes durable notes and points to `.aw/records/backlog/`; (2) `## Release-time actions (maintainer checklist)`, `## Deferred ideas`, and all three migrated subsections are removed; (3) `## Removed from Roadmap`, `### Determinism Tracking ([capture.determinism])`, and `### summary.txt Generation ([logging].write_summary)` remain intact with no unintended edits to either preserved subsection.
+  - Required evidence: Paste `git diff -- TODO.md` and the full resulting contents of `TODO.md`, confirming that: (1) the opening sentence describes durable notes and points to `.aw/records/backlog/`; (2) `## Release-time actions (maintainer checklist)`, `## Deferred ideas`, and all three migrated subsections are removed; (3) `## Removed from Roadmap`, ``### Determinism Tracking (`[capture.determinism]`)``, and ``### `summary.txt` Generation (`[logging].write_summary`)`` remain intact with no unintended edits to either preserved subsection.
   - Observed evidence:
   - Result: pending
 
 - [ ] V-05 validates E-05
-  - Required evidence: Paste the actual output and exit codes of all six commands in `## Required tests / validation`: (1) `aw check backlog` (`CONFORMS`, 0 errors, exit 0); (2) `aw attention --check` (`valid`, 0 violations, exit 0); (3) `aw attention --type backlog --all` (listing all three newly created backlog records); (4) the `TODO.md` heading/anchor/dash Python script printing `ok: True` and exiting 0; (5) `python3 scripts/sanitize_paths.py --check --all` exiting 0; and (6) `aw sanitize --agent` showing `"outcome":"clean"`, `"exit":0`, and `"findings":0`.
+  - Required evidence: Paste the actual output and exit codes of all six commands in `## Required tests / validation`: (1) `aw check backlog` (`CONFORMS`, 0 errors, exit 0); (2) `aw attention --check` (`valid`, 0 violations, exit 0); (3) `aw attention --type backlog --all` (listing all three newly created backlog records); (4) the `TODO.md` heading/anchor/dash Python script printing `arch_link_present: True`, `api_link_present: True`, and `ok: True` and exiting 0; (5) `python3 scripts/sanitize_paths.py --check --all` exiting 0; and (6) `aw sanitize --agent` showing `"outcome":"clean"`, `"exit":0`, and `"findings":0`.
   - Observed evidence:
   - Result: pending
 
