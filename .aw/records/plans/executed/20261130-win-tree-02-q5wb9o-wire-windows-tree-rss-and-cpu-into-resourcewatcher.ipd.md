@@ -6,7 +6,7 @@
 - Scope: Change `ResourceWatcher._poll_tree_rss`, `ResourceWatcher._poll_tree_cpu`, `ResourceWatcher._update_metrics`, and `ResourceWatcher.__init__` in `src/pubrun/capture/resources.py` so that, on Windows with `scope = "tree"`, each sample takes one `_sample_tree_windows` snapshot and records tree RSS and tree CPU from it. Add watcher tests to `tests/test_resources_windows_tree.py`, and enable the existing real-process tree tests in `tests/test_exec_foundation.py` on Windows.
 - Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py, tests/test_exec_foundation.py
 - Item-Dependencies: executed:6m6sn5
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: q5wb9o
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: q5wb9o verified (set win-tree, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 draft (Claude Opus 5.5): created.
