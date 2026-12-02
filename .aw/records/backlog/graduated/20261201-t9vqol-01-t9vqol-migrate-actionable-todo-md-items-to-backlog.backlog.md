@@ -1,5 +1,6 @@
 - Id: t9vqol
-- Status: open
+- Status: graduated
+- Graduated-To: t9vqol
 - Set: t9vqol
 - Work-Kind: chore
 - Priority: medium
@@ -9,6 +10,7 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-02 graduated (aw set): Graduated via salvaged IPD 3u16an (Set t9vqol)
 - 2026-12-01 created (aw backlog): Created per maintainer Option 1 resolution of OQ-01/OQ-02 in orchestrator plan 236ru9
 
 Created per maintainer resolution (`Option 1`, 2026-12-01) of open questions `OQ-01` and `OQ-02` in orchestrator Implementation Plan Document (IPD) `236ru9` (Set `a1130-docs`). `AGENTS.md` deprecates `TODO.md` as a work surface and restricts it to durable notes only.
