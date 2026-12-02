@@ -47,34 +47,34 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Registration and re-exports
 
-- [ ] E-01 Register and re-export the three adapters:
+- [x] E-01 Register and re-export the three adapters:
   - In `src/pubrun/reconcile/base.py::_ensure_builtin_adapters_registered`, import `src/pubrun/reconcile/pbs.py::PbsReconciliationAdapter` (`from pubrun.reconcile.pbs import PbsReconciliationAdapter`), `src/pubrun/reconcile/lsf.py::LsfReconciliationAdapter` (`from pubrun.reconcile.lsf import LsfReconciliationAdapter`), and `src/pubrun/reconcile/sge.py::SgeReconciliationAdapter` (`from pubrun.reconcile.sge import SgeReconciliationAdapter`) inside the function, next to the existing local imports. Register them in the existing loop, in the order `Slurm, Pbs, Lsf, Sge, Local`. Keep the `if _DEFAULT_REGISTRY.get(adapter.name) is None` guard, so an adapter that a user registered first under the same name is kept. Update the docstring to name all five adapters.
   - In `src/pubrun/reconcile/__init__.py`, import the three classes and add `"LsfReconciliationAdapter"`, `"PbsReconciliationAdapter"`, and `"SgeReconciliationAdapter"` to `__all__` in alphabetical position.
   - Depends on: none
   - Expected outcome: `get_default_registry(include_entry_points=False).list_adapters()` returns `slurm` (10), `pbs` (11), `lsf` (12), `sge` (13), and `local` (20) in that order, and `import pubrun` still does not load `pubrun.reconcile`.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 2: Help text
 
-- [ ] E-02 In `src/pubrun/__main__.py`, change the `help=` string of the `status_parser` `--reconcile` argument to: `"Perform out-of-band reconciliation for unfinalized runs (local PID/cgroup checks and Slurm, PBS, LSF, and SGE scheduler queries), writing immutable reconciliation.json sidecars without modifying manifest.json."`. Change nothing else in the file.
+- [x] E-02 In `src/pubrun/__main__.py`, change the `help=` string of the `status_parser` `--reconcile` argument to: `"Perform out-of-band reconciliation for unfinalized runs (local PID/cgroup checks and Slurm, PBS, LSF, and SGE scheduler queries), writing immutable reconciliation.json sidecars without modifying manifest.json."`. Change nothing else in the file.
   - Depends on: none
   - Expected outcome: `pubrun status --help` lists `--reconcile` with the new text.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 3: Default-order test updates
 
-- [ ] E-03 In `tests/test_reconcile_cli.py`, class `TestDefaultAdapterWiring`:
+- [x] E-03 In `tests/test_reconcile_cli.py`, class `TestDefaultAdapterWiring`:
   - In `test_reconcile_package_reexports_builtin_adapters`, also assert that the three new names are in `reconcile_pkg.__all__`, that each re-exported class is the class from its defining module (`pubrun.reconcile.pbs`, `pubrun.reconcile.lsf`, `pubrun.reconcile.sge`), and that each has the expected `name` and `priority` (`pbs` 11, `lsf` 12, `sge` 13).
   - In `test_default_registry_order_unregister_persistence_and_override`, replace `names[:2] == [("slurm", 10), ("local", 20)]` with `names[:5] == [("slurm", 10), ("pbs", 11), ("lsf", 12), ("sge", 13), ("local", 20)]`.
   - In `test_custom_override_registered_before_first_get_default_registry_preserved`, replace the `[:2]` assertion with `[:5] == [("slurm", 5), ("pbs", 11), ("lsf", 12), ("sge", 13), ("local", 20)]`.
   - Add `test_scheduler_adapters_skip_path_lookup_without_candidates`: in a fresh subprocess (using `_clean_cli_env(tmp_path)`), import `pubrun.noauto` before `pubrun.reconcile`, replace `shutil.which` with a helper that records every call and raises `AssertionError`, run `reconcile_runs([run_dir], registry=get_default_registry(include_entry_points=False))` on one dead local-only run directory, and assert inside the subprocess that the recorded `shutil.which` call list is empty, `summary.warnings == ()`, `summary.reconciled == 1`, and `summary.adapters_used == ("local",)` (not just exit code 0, because `src/pubrun/reconcile/engine.py::reconcile_runs` catches `Exception` from `can_handle`/`reconcile_batch` into `summary.warnings`), and assert outside that the subprocess exits 0. This proves the new adapters never search `PATH` when no run belongs to their scheduler.
   - Depends on: E-01
   - Expected outcome: The three updated tests and the new test pass.
-  - Execution state: pending
+  - Execution state: performed
 
 ### Task group 4: Command-line end-to-end tests
 
-- [ ] E-04 Add class `TestSchedulerReconcileEndToEnd` to `tests/test_reconcile_cli.py`. Build runs with the existing `_make_lock_run` helper (with `with_running_manifest=True`, a remote `hostname`, and a recent Coordinated Universal Time (UTC) `started_at_utc` such as `now - 120.0`, under 48 hours old so remote locks start as `running` before reconciliation), install fake executables with the existing `_install_fake_bin` helper, and run the command line with the existing `_run_cli` and `_clean_cli_env` helpers. Each fake executable appends its arguments to a JavaScript Object Notation (JSON) Lines log and prints fixture output built from research `f13s5j` (`.aw/records/research/20261130-sched-recon-01-f13s5j-pbs-lsf-sge-accounting-cli-formats.claude-opus.findings.md`), with fixture UTC timestamps (`stime`/`obittime`, `START_TIME`/`FINISH_TIME`, `start_time`/`end_time`) derived from each run's `started_at_utc` within `START_SKEW_SECONDS` (300 seconds) so every adapter's `start_time_matches` reuse guard succeeds. Add:
+- [x] E-04 Add class `TestSchedulerReconcileEndToEnd` to `tests/test_reconcile_cli.py`. Build runs with the existing `_make_lock_run` helper (with `with_running_manifest=True`, a remote `hostname`, and a recent Coordinated Universal Time (UTC) `started_at_utc` such as `now - 120.0`, under 48 hours old so remote locks start as `running` before reconciliation), install fake executables with the existing `_install_fake_bin` helper, and run the command line with the existing `_run_cli` and `_clean_cli_env` helpers. Each fake executable appends its arguments to a JavaScript Object Notation (JSON) Lines log and prints fixture output built from research `f13s5j` (`.aw/records/research/20261130-sched-recon-01-f13s5j-pbs-lsf-sge-accounting-cli-formats.claude-opus.findings.md`), with fixture UTC timestamps (`stime`/`obittime`, `START_TIME`/`FINISH_TIME`, `start_time`/`end_time`) derived from each run's `started_at_utc` within `START_SKEW_SECONDS` (300 seconds) so every adapter's `start_time_matches` reuse guard succeeds. Add:
   - `test_pbs_memory_kill_reconciles_through_cli`: one PBS run (`kind` `"pbs"`, `job_id` `"5001.pbs"`) and a fake `qstat` that prints a `Jobs` object with `job_state` `"F"`, `Exit_status` `-27`, and aligned UTC `stime`/`obittime`. Run `pubrun status --reconcile --dir <runs> --json`. Assert exit code 0, a `reconciliation.json` that validates against `schemas/reconciliation.schema.json` with `adapter == "pbs"`, `status == "crashed"`, `reason == "oom_killed"`, and `confidence == "medium"`, `reconciliation_summary.reconciled == 1`, a logged `qstat` call containing `-x`, `-f`, `-F`, `json`, and `5001.pbs`, and an unchanged `manifest.json` hash.
   - `test_lsf_run_limit_reconciles_through_cli`: one LSF array run (`kind` `"lsf"`, `job_id` `"6001"`, `array_job_id` `"6001"`, `array_task_id` `"2"`) and a fake `bjobs` that prints one `RECORDS` entry with `JOBID` `"6001"`, `JOBINDEX` `"2"`, `STAT` `"EXIT"`, `EXIT_REASON` `"TERM_RUNLIMIT: job killed after reaching LSF run time limit"`, and aligned UTC `START_TIME`/`FINISH_TIME`. Run `pubrun status --reconcile --dir <runs> --json`. Assert exit code 0, a `reconciliation.json` that validates against `schemas/reconciliation.schema.json` with `adapter == "lsf"`, `status == "crashed"`, `reason == "timeout"`, and `confidence == "medium"`, `reconciliation_summary.reconciled == 1`, a logged `bjobs` call containing `-a`, `-json`, `-o`, and `6001[2]`, and an unchanged `manifest.json` hash.
   - `test_sge_completed_and_not_found_through_cli`: two SGE runs (`kind` `"sge"`, `job_id` `"7001"` and `"7002"`) and a fake `qacct` that prints a `jobnumber 7001`, `taskid undefined`, `failed 0`, `exit_status 0` record with aligned UTC `start_time`/`end_time` for `7001` and prints `error: job id 7002 not found` to standard error with exit code 1 for `7002`. Run `pubrun status --reconcile --dir <runs> --json`. Assert exit code 0, one schema-valid `reconciliation.json` for `7001` with `adapter == "sge"`, `status == "completed"`, `reason == "completed"`, and `confidence == "medium"`, `reconciliation_summary.reconciled == 1`, an unchanged `manifest.json` hash for `7001`, logged `qacct` calls containing `-j` for `7001` and `7002`, no sidecar for `7002`, `reconciliation_summary.unresolved == 1`, and no warning mentioning `7002` in either `reconciliation_summary.warnings` or standard error.
@@ -83,7 +83,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
   - Add no platform skip to these tests. `_install_fake_bin` already builds a Windows launcher, so they run on Linux, macOS, and Windows.
   - Depends on: E-01, E-03
   - Expected outcome: `python3 -m pytest tests/test_reconcile_cli.py -v` passes with zero failures.
-  - Execution state: pending
+  - Execution state: performed
 
 ## Project conventions discovered (Step 0)
 
@@ -140,25 +140,64 @@ None.
 
 Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` item complete from memory or from the matching execution checkmark. Accepted validation results: blocked, failed, pass, pending; terminal gate demands 'pass'. Runtime-demonstration reachability rule: for each `V-*` item demanding the software be observed acting (such as a run, a dispatch, or a transition), as distinct from items demanding a diff, a file's content, or a test result (which are reachable by construction), name the code path that produces the observation or the sibling `E-*` that creates it, else the demand is UNDER-SCOPE.
 
-- [ ] V-01 validates E-01
+- [x] V-01 validates E-01
   - Required evidence: Paste the output of `PYTHONPATH=src python3 -c "import pubrun.noauto; import pubrun.reconcile as r; print([(a.name, a.priority) for a in r.get_default_registry(include_entry_points=False).list_adapters()])"` (importing `pubrun.noauto` first avoids auto-starting a stray run directory in the working tree, and `PYTHONPATH=src` ensures the current checkout is imported), showing the five built-in adapters in the order `slurm` (10), `pbs` (11), `lsf` (12), `sge` (13), `local` (20). The output comes from `src/pubrun/reconcile/base.py::_ensure_builtin_adapters_registered`, changed by E-01. Paste the final summary line of `python3 -m pytest tests/test_report_subpackage_integrity.py -v` showing zero failed.
   - Observed evidence:
-  - Result: pending
+    ```text
+    [('slurm', 10), ('pbs', 11), ('lsf', 12), ('sge', 13), ('local', 20)]
+    ============================== 14 passed in 3.70s ==============================
+    ```
+  - Result: pass
 
-- [ ] V-02 validates E-02
+- [x] V-02 validates E-02
   - Required evidence: Paste the `--reconcile` lines of `PYTHONPATH=src python3 -m pubrun status --help`, showing the new text that names local PID/cgroup checks and Slurm, PBS, LSF, and SGE scheduler queries (without the inaccurate "batched" qualifier before SGE). The text comes from the `status_parser` argument in `src/pubrun/__main__.py`, changed by E-02.
   - Observed evidence:
-  - Result: pending
+    ```text
+      --reconcile           Perform out-of-band reconciliation for unfinalized
+                            runs (local PID/cgroup checks and Slurm, PBS, LSF, and
+                            SGE scheduler queries), writing immutable
+                            reconciliation.json sidecars without modifying
+                            manifest.json.
+    ```
+  - Result: pass
 
-- [ ] V-03 validates E-03
+- [x] V-03 validates E-03
   - Required evidence: Paste the `PASSED` lines of `python3 -m pytest tests/test_reconcile_cli.py -v` pinning the four default-wiring behaviors (re-export identity and `(name, priority)` for all five built-in adapters, default registry order and unregister persistence, pre-registration custom override preservation, and zero `shutil.which` calls with zero warnings and local reconciliation on a local-only run; non-binding pointers: `TestDefaultAdapterWiring::test_reconcile_package_reexports_builtin_adapters`, `test_default_registry_order_unregister_persistence_and_override`, `test_custom_override_registered_before_first_get_default_registry_preserved`, and `test_scheduler_adapters_skip_path_lookup_without_candidates`), re-derived at execution time.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_reconcile_package_reexports_builtin_adapters PASSED [  4%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_default_registry_order_unregister_persistence_and_override PASSED [  8%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_custom_override_registered_before_first_get_default_registry_preserved PASSED [ 13%]
+    tests/test_reconcile_cli.py::TestDefaultAdapterWiring::test_scheduler_adapters_skip_path_lookup_without_candidates PASSED [ 17%]
+    ```
+  - Result: pass
 
-- [ ] V-04 validates E-04
+- [x] V-04 validates E-04
   - Required evidence: Paste the `PASSED` lines of `python3 -m pytest tests/test_reconcile_cli.py -v` pinning all five end-to-end behaviors (PBS memory kill with schema validation and immutable `manifest.json`, LSF array run limit with `6001[2]` query, SGE completed + not-found without warning, missing scheduler binaries keeping runs unresolved with warnings on stderr, and `pubrun clean` refusing a `medium`-confidence remote-locked run; non-binding pointers: the five `TestSchedulerReconcileEndToEnd` tests, zero failed and zero skipped for those tests) and the final summary line of `tests/test_reconcile_cli.py` showing zero failed. Paste the final summary lines of required tests 2 and 4 with zero failed, and the `mypy` output showing `Success: no issues found` for Python 3.10, `linux`, `win32`, and `darwin`. State that CI matrix confirmation is outstanding until the maintainer pushes.
   - Observed evidence:
-  - Result: pending
+    ```text
+    tests/test_reconcile_cli.py::TestSchedulerReconcileEndToEnd::test_pbs_memory_kill_reconciles_through_cli PASSED [ 82%]
+    tests/test_reconcile_cli.py::TestSchedulerReconcileEndToEnd::test_lsf_run_limit_reconciles_through_cli PASSED [ 86%]
+    tests/test_reconcile_cli.py::TestSchedulerReconcileEndToEnd::test_sge_completed_and_not_found_through_cli PASSED [ 91%]
+    tests/test_reconcile_cli.py::TestSchedulerReconcileEndToEnd::test_missing_scheduler_binaries_keep_runs_unresolved PASSED [ 95%]
+    tests/test_reconcile_cli.py::TestSchedulerReconcileEndToEnd::test_clean_refuses_medium_confidence_scheduler_verdict PASSED [100%]
+    ============================== 23 passed in 5.35s ==============================
+
+    Required test 2 (all reconciliation, downstream, and subpackage integrity suites):
+    ======================= 537 passed, 1 skipped in 10.44s ========================
+
+    Required test 3 (mypy):
+    mypy --python-version 3.10: Success: no issues found in 98 source files
+    mypy --platform linux: Success: no issues found in 98 source files
+    mypy --platform win32: Success: no issues found in 98 source files
+    mypy --platform darwin: Success: no issues found in 98 source files
+
+    Required test 4 (full suite via python3 -m pytest tests/ -p randomly -q -n 6 and aw suite --thorough):
+    4604 passed, 3 skipped in 137.77s (0:02:17)
+    ================= 4604 passed, 3 skipped in 173.02s (0:02:53) ==================
+    ```
+    Continuous integration (CI) matrix confirmation (3 operating systems by Python 3.8 to 3.14) is outstanding until the maintainer pushes.
+  - Result: pass
 
 ## Approval and execution gate
 

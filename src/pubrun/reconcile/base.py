@@ -200,14 +200,23 @@ _DEFAULT_REGISTRY_LOCK = threading.RLock()
 
 
 def _ensure_builtin_adapters_registered() -> None:
-    """Lazily register built-in Slurm and local adapters once on the default registry."""
+    """Lazily register built-in Slurm, PBS, LSF, SGE, and local adapters once on the default registry."""
     global _DEFAULTS_REGISTERED
     if _DEFAULTS_REGISTERED:
         return
     from pubrun.reconcile.local import LocalReconciliationAdapter
+    from pubrun.reconcile.lsf import LsfReconciliationAdapter
+    from pubrun.reconcile.pbs import PbsReconciliationAdapter
+    from pubrun.reconcile.sge import SgeReconciliationAdapter
     from pubrun.reconcile.slurm import SlurmReconciliationAdapter
 
-    for adapter in (SlurmReconciliationAdapter(), LocalReconciliationAdapter()):
+    for adapter in (
+        SlurmReconciliationAdapter(),
+        PbsReconciliationAdapter(),
+        LsfReconciliationAdapter(),
+        SgeReconciliationAdapter(),
+        LocalReconciliationAdapter(),
+    ):
         if _DEFAULT_REGISTRY.get(adapter.name) is None:
             _DEFAULT_REGISTRY.register(adapter, replace=False)
     _DEFAULTS_REGISTERED = True

@@ -10,8 +10,9 @@ import stat
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -20,9 +21,15 @@ from pubrun import roots as roots_mod
 from pubrun.capture.liveness import get_hostname
 from pubrun.reconcile import (
     LocalReconciliationAdapter,
+    LsfReconciliationAdapter,
+    PbsReconciliationAdapter,
+    SgeReconciliationAdapter,
     SlurmReconciliationAdapter,
     get_default_registry,
 )
+from pubrun.reconcile.lsf import LsfReconciliationAdapter as DirectLsfAdapter
+from pubrun.reconcile.pbs import PbsReconciliationAdapter as DirectPbsAdapter
+from pubrun.reconcile.sge import SgeReconciliationAdapter as DirectSgeAdapter
 from pubrun.status import (
     STATUS_COMPLETED,
     STATUS_CRASHED,
@@ -244,11 +251,26 @@ def _make_valid_sidecar_dict(
 class TestDefaultAdapterWiring:
     def test_reconcile_package_reexports_builtin_adapters(self) -> None:
         assert "SlurmReconciliationAdapter" in reconcile_pkg.__all__
+        assert "PbsReconciliationAdapter" in reconcile_pkg.__all__
+        assert "LsfReconciliationAdapter" in reconcile_pkg.__all__
+        assert "SgeReconciliationAdapter" in reconcile_pkg.__all__
         assert "LocalReconciliationAdapter" in reconcile_pkg.__all__
         assert reconcile_pkg.SlurmReconciliationAdapter is SlurmReconciliationAdapter
+        assert reconcile_pkg.PbsReconciliationAdapter is DirectPbsAdapter
+        assert reconcile_pkg.PbsReconciliationAdapter is PbsReconciliationAdapter
+        assert reconcile_pkg.LsfReconciliationAdapter is DirectLsfAdapter
+        assert reconcile_pkg.LsfReconciliationAdapter is LsfReconciliationAdapter
+        assert reconcile_pkg.SgeReconciliationAdapter is DirectSgeAdapter
+        assert reconcile_pkg.SgeReconciliationAdapter is SgeReconciliationAdapter
         assert reconcile_pkg.LocalReconciliationAdapter is LocalReconciliationAdapter
         assert SlurmReconciliationAdapter().name == "slurm"
         assert SlurmReconciliationAdapter().priority == 10
+        assert PbsReconciliationAdapter().name == "pbs"
+        assert PbsReconciliationAdapter().priority == 11
+        assert LsfReconciliationAdapter().name == "lsf"
+        assert LsfReconciliationAdapter().priority == 12
+        assert SgeReconciliationAdapter().name == "sge"
+        assert SgeReconciliationAdapter().priority == 13
         assert LocalReconciliationAdapter().name == "local"
         assert LocalReconciliationAdapter().priority == 20
 
@@ -262,7 +284,13 @@ import pubrun.reconcile as r
 reg = r.get_default_registry(include_entry_points=False)
 adapters = reg.list_adapters()
 names = [(a.name, a.priority) for a in adapters]
-assert names[:2] == [("slurm", 10), ("local", 20)], f"unexpected order: {names}"
+assert names[:5] == [
+    ("slurm", 10),
+    ("pbs", 11),
+    ("lsf", 12),
+    ("sge", 13),
+    ("local", 20),
+], f"unexpected order: {names}"
 
 # Explicit unregister must persist across subsequent get_default_registry() calls.
 assert reg.unregister("slurm") is True
@@ -304,7 +332,13 @@ r.register_adapter(custom)
 reg = r.get_default_registry(include_entry_points=False)
 assert reg.get("slurm") is custom
 assert reg.get("local") is not None
-assert [(a.name, a.priority) for a in reg.list_adapters()][:2] == [("slurm", 5), ("local", 20)]
+assert [(a.name, a.priority) for a in reg.list_adapters()][:5] == [
+    ("slurm", 5),
+    ("pbs", 11),
+    ("lsf", 12),
+    ("sge", 13),
+    ("local", 20),
+]
 print("OK_CUSTOM_OVERRIDE")
 """
         env = _clean_cli_env(tmp_path)
@@ -318,6 +352,50 @@ print("OK_CUSTOM_OVERRIDE")
         )
         assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
         assert "OK_CUSTOM_OVERRIDE" in proc.stdout
+
+    def test_scheduler_adapters_skip_path_lookup_without_candidates(
+        self, tmp_path: Path
+    ) -> None:
+        runs_dir = tmp_path / "runs"
+        run_dir = _make_lock_run(
+            runs_dir,
+            "loconly1",
+            script="local_only.py",
+            pid=99999998,
+        )
+        code = f"""
+import shutil
+from pathlib import Path
+
+import pubrun.noauto
+import pubrun.reconcile as r
+
+which_calls = []
+
+def _fail_which(*args, **kwargs):
+    which_calls.append((args, kwargs))
+    raise AssertionError(f"Unexpected shutil.which call: {{args!r}} {{kwargs!r}}")
+
+shutil.which = _fail_which
+reg = r.get_default_registry(include_entry_points=False)
+summary = r.reconcile_runs([Path({str(run_dir)!r})], registry=reg)
+assert which_calls == [], f"shutil.which was called: {{which_calls!r}}"
+assert summary.warnings == (), f"unexpected warnings: {{summary.warnings!r}}"
+assert summary.reconciled == 1, f"expected reconciled=1, got {{summary.reconciled}}"
+assert summary.adapters_used == ("local",), f"unexpected adapters: {{summary.adapters_used!r}}"
+print("OK_NO_PATH_LOOKUP")
+"""
+        env = _clean_cli_env(tmp_path)
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        assert "OK_NO_PATH_LOOKUP" in proc.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -1123,3 +1201,401 @@ for jid in [j for j in jobs_csv.split(",") if j]:
         assert payload["run"]["reconciliation"]["sidecar"] == "reconciliation.json"
         assert payload["reconciliation_summary"]["already_reconciled"] == 1
         assert not (sibling_dir / "reconciliation.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# 7. PBS, LSF, and SGE command-line end-to-end reconciliation tests
+# ---------------------------------------------------------------------------
+
+_UTC_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_UTC_MONTHS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
+def _format_utc_ctime(ts: float) -> str:
+    """Format a POSIX epoch float as a locale-independent UTC ctime string."""
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    return (
+        f"{_UTC_WEEKDAYS[dt.weekday()]} {_UTC_MONTHS[dt.month - 1]} "
+        f"{dt.day:2d} {dt.hour:02d}:{dt.minute:02d}:{dt.second:02d} {dt.year:04d}"
+    )
+
+
+def _format_utc_lsf(ts: float) -> str:
+    """Format a POSIX epoch float as an LSF UTC timestamp with year."""
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    return (
+        f"{_UTC_MONTHS[dt.month - 1]} {dt.day:2d} "
+        f"{dt.hour:02d}:{dt.minute:02d}:{dt.second:02d} {dt.year:04d}"
+    )
+
+
+def _install_pbs_memory_kill_fixture(
+    tmp_path: Path,
+    *,
+    started_at_utc: float,
+    job_id: str = "5001.pbs",
+) -> Tuple[Path, Path, Path, Path]:
+    """Create a remote PBS run and fake ``qstat`` reporting a memory-limit kill."""
+    runs_dir = tmp_path / "runs"
+    run_dir = _make_lock_run(
+        runs_dir,
+        "pbs05001",
+        script="train.py",
+        pid=41001,
+        hostname="pbs-node-01",
+        started_at_utc=started_at_utc,
+        scheduler={"kind": "pbs", "job_id": job_id},
+        with_running_manifest=True,
+    )
+    stime = _format_utc_ctime(started_at_utc)
+    obittime = _format_utc_ctime(started_at_utc + 60.0)
+    payload_obj = {
+        "timestamp": int(started_at_utc + 90.0),
+        "pbs_version": "23.06.06",
+        "pbs_server": "pbs",
+        "Jobs": {
+            job_id: {
+                "job_state": "F",
+                "Exit_status": -27,
+                "stime": stime,
+                "obittime": obittime,
+                "resources_used": {
+                    "walltime": "00:01:00",
+                    "mem": "1048576kb",
+                },
+            }
+        },
+    }
+    call_log = tmp_path / "pbs_calls.jsonl"
+    fake_bin = tmp_path / "fake_pbs_bin"
+    qstat_py = f"""
+import json, sys
+args = sys.argv[1:]
+with open({str(call_log)!r}, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"tool": "qstat", "args": args}}) + "\\n")
+print(json.dumps({payload_obj!r}))
+"""
+    _install_fake_bin(fake_bin, "qstat", qstat_py)
+    return runs_dir, run_dir, fake_bin, call_log
+
+
+class TestSchedulerReconcileEndToEnd:
+    def test_pbs_memory_kill_reconciles_through_cli(self, tmp_path: Path) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
+        started = time.time() - 120.0
+        runs_dir, run_dir, fake_bin, call_log = _install_pbs_memory_kill_fixture(
+            tmp_path, started_at_utc=started
+        )
+        manifest_sha = _sha256_bytes(run_dir / "manifest.json")
+        env = _clean_cli_env(tmp_path, extra_path=fake_bin)
+
+        proc = _run_cli(
+            ["status", "--reconcile", "--dir", str(runs_dir), "--json"],
+            cwd=tmp_path,
+            env=env,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        payload = json.loads(proc.stdout)
+        assert payload["reconciliation_summary"]["reconciled"] == 1
+
+        sidecar_path = run_dir / "reconciliation.json"
+        assert sidecar_path.is_file()
+        rec = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        jsonschema.validate(instance=rec, schema=_load_reconciliation_schema())
+        assert rec["adapter"] == "pbs"
+        assert rec["status"] == STATUS_CRASHED
+        assert rec["reason"] == "oom_killed"
+        assert rec["confidence"] == "medium"
+
+        calls = [
+            json.loads(line)
+            for line in call_log.read_text(encoding="utf-8").splitlines()
+        ]
+        assert len(calls) == 1
+        qstat_args = calls[0]["args"]
+        for expected_arg in ("-x", "-f", "-F", "json", "5001.pbs"):
+            assert expected_arg in qstat_args, f"missing {expected_arg!r} in {qstat_args!r}"
+
+        assert _sha256_bytes(run_dir / "manifest.json") == manifest_sha
+
+    def test_lsf_run_limit_reconciles_through_cli(self, tmp_path: Path) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
+        started = time.time() - 120.0
+        runs_dir = tmp_path / "runs"
+        run_dir = _make_lock_run(
+            runs_dir,
+            "lsf06001",
+            script="sweep.py",
+            pid=42001,
+            hostname="lsf-node-01",
+            started_at_utc=started,
+            scheduler={
+                "kind": "lsf",
+                "job_id": "6001",
+                "array_job_id": "6001",
+                "array_task_id": "2",
+            },
+            with_running_manifest=True,
+        )
+        manifest_sha = _sha256_bytes(run_dir / "manifest.json")
+        bjobs_payload = {
+            "COMMAND": "bjobs",
+            "JOBS": 1,
+            "RECORDS": [
+                {
+                    "JOBID": "6001",
+                    "JOBINDEX": "2",
+                    "STAT": "EXIT",
+                    "EXIT_CODE": "140",
+                    "EXIT_REASON": "TERM_RUNLIMIT: job killed after reaching LSF run time limit",
+                    "START_TIME": _format_utc_lsf(started),
+                    "FINISH_TIME": _format_utc_lsf(started + 60.0),
+                    "RUN_TIME": "60 second(s)",
+                    "MAX_MEM": "256 Mbytes",
+                }
+            ],
+        }
+        call_log = tmp_path / "lsf_calls.jsonl"
+        fake_bin = tmp_path / "fake_lsf_bin"
+        bjobs_py = f"""
+import json, sys
+args = sys.argv[1:]
+with open({str(call_log)!r}, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"tool": "bjobs", "args": args}}) + "\\n")
+print(json.dumps({bjobs_payload!r}))
+"""
+        _install_fake_bin(fake_bin, "bjobs", bjobs_py)
+        env = _clean_cli_env(tmp_path, extra_path=fake_bin)
+
+        proc = _run_cli(
+            ["status", "--reconcile", "--dir", str(runs_dir), "--json"],
+            cwd=tmp_path,
+            env=env,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        payload = json.loads(proc.stdout)
+        assert payload["reconciliation_summary"]["reconciled"] == 1
+
+        sidecar_path = run_dir / "reconciliation.json"
+        assert sidecar_path.is_file()
+        rec = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        jsonschema.validate(instance=rec, schema=_load_reconciliation_schema())
+        assert rec["adapter"] == "lsf"
+        assert rec["status"] == STATUS_CRASHED
+        assert rec["reason"] == "timeout"
+        assert rec["confidence"] == "medium"
+
+        calls = [
+            json.loads(line)
+            for line in call_log.read_text(encoding="utf-8").splitlines()
+        ]
+        assert len(calls) == 1
+        bjobs_args = calls[0]["args"]
+        for expected_arg in ("-a", "-json", "-o", "6001[2]"):
+            assert expected_arg in bjobs_args, f"missing {expected_arg!r} in {bjobs_args!r}"
+
+        assert _sha256_bytes(run_dir / "manifest.json") == manifest_sha
+
+    def test_sge_completed_and_not_found_through_cli(self, tmp_path: Path) -> None:
+        jsonschema = pytest.importorskip("jsonschema")
+        started = time.time() - 120.0
+        runs_dir = tmp_path / "runs"
+        run_7001 = _make_lock_run(
+            runs_dir,
+            "sge07001",
+            script="sge_done.py",
+            pid=43001,
+            hostname="sge-node-01",
+            started_at_utc=started,
+            scheduler={"kind": "sge", "job_id": "7001"},
+            with_running_manifest=True,
+        )
+        run_7002 = _make_lock_run(
+            runs_dir,
+            "sge07002",
+            script="sge_live.py",
+            pid=43002,
+            hostname="sge-node-02",
+            started_at_utc=started,
+            scheduler={"kind": "sge", "job_id": "7002"},
+            with_running_manifest=True,
+        )
+        manifest_sha_7001 = _sha256_bytes(run_7001 / "manifest.json")
+        start_str = _format_utc_ctime(started)
+        end_str = _format_utc_ctime(started + 60.0)
+        record_7001 = (
+            "==============================================================\n"
+            "qname        all.q\n"
+            "hostname     sge-node-01\n"
+            "jobnumber    7001\n"
+            "taskid       undefined\n"
+            f"start_time   {start_str}\n"
+            f"end_time     {end_str}\n"
+            "ru_wallclock 60s\n"
+            "failed       0\n"
+            "exit_status  0\n"
+            "maxvmem      512.000M\n"
+        )
+        call_log = tmp_path / "sge_calls.jsonl"
+        fake_bin = tmp_path / "fake_sge_bin"
+        qacct_py = f"""
+import json, sys
+args = sys.argv[1:]
+with open({str(call_log)!r}, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"tool": "qacct", "args": args}}) + "\\n")
+job_id = args[args.index("-j") + 1] if "-j" in args and args.index("-j") + 1 < len(args) else ""
+if job_id == "7001":
+    sys.stdout.write({record_7001!r})
+    sys.exit(0)
+if job_id == "7002":
+    sys.stderr.write("error: job id 7002 not found\\n")
+    sys.exit(1)
+sys.stderr.write(f"error: job id {{job_id}} not found\\n")
+sys.exit(1)
+"""
+        _install_fake_bin(fake_bin, "qacct", qacct_py)
+        env = _clean_cli_env(tmp_path, extra_path=fake_bin)
+
+        proc = _run_cli(
+            ["status", "--reconcile", "--dir", str(runs_dir), "--json"],
+            cwd=tmp_path,
+            env=env,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        payload = json.loads(proc.stdout)
+        summary = payload["reconciliation_summary"]
+        assert summary["reconciled"] == 1
+        assert summary["unresolved"] == 1
+
+        sidecar_7001 = run_7001 / "reconciliation.json"
+        assert sidecar_7001.is_file()
+        rec = json.loads(sidecar_7001.read_text(encoding="utf-8"))
+        jsonschema.validate(instance=rec, schema=_load_reconciliation_schema())
+        assert rec["adapter"] == "sge"
+        assert rec["status"] == STATUS_COMPLETED
+        assert rec["reason"] == "completed"
+        assert rec["confidence"] == "medium"
+        assert _sha256_bytes(run_7001 / "manifest.json") == manifest_sha_7001
+
+        assert not (run_7002 / "reconciliation.json").exists()
+
+        calls = [
+            json.loads(line)
+            for line in call_log.read_text(encoding="utf-8").splitlines()
+        ]
+        assert len(calls) == 2
+        queried_jobs = set()
+        for call in calls:
+            qacct_args = call["args"]
+            assert "-j" in qacct_args
+            queried_jobs.add(qacct_args[qacct_args.index("-j") + 1])
+        assert queried_jobs == {"7001", "7002"}
+
+        assert not any("7002" in w for w in summary["warnings"]), summary["warnings"]
+        assert "7002" not in proc.stderr, proc.stderr
+
+    def test_missing_scheduler_binaries_keep_runs_unresolved(
+        self, tmp_path: Path
+    ) -> None:
+        started = time.time() - 120.0
+        runs_dir = tmp_path / "runs"
+        pbs_dir = _make_lock_run(
+            runs_dir,
+            "mispbs01",
+            script="pbs.py",
+            pid=44001,
+            hostname="pbs-node-02",
+            started_at_utc=started,
+            scheduler={"kind": "pbs", "job_id": "5002.pbs"},
+            with_running_manifest=True,
+        )
+        lsf_dir = _make_lock_run(
+            runs_dir,
+            "mislsf01",
+            script="lsf.py",
+            pid=44002,
+            hostname="lsf-node-02",
+            started_at_utc=started,
+            scheduler={"kind": "lsf", "job_id": "6002"},
+            with_running_manifest=True,
+        )
+        sge_dir = _make_lock_run(
+            runs_dir,
+            "missge01",
+            script="sge.py",
+            pid=44003,
+            hostname="sge-node-03",
+            started_at_utc=started,
+            scheduler={"kind": "sge", "job_id": "7003"},
+            with_running_manifest=True,
+        )
+        empty_bin = tmp_path / "empty_bin"
+        empty_bin.mkdir()
+        env = _clean_cli_env(tmp_path, override_path=str(empty_bin))
+
+        proc = _run_cli(
+            ["status", "--reconcile", "--dir", str(runs_dir), "--json"],
+            cwd=tmp_path,
+            env=env,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        payload = json.loads(proc.stdout)
+        summary = payload["reconciliation_summary"]
+        assert summary["unresolved"] == 3
+        for rdir in (pbs_dir, lsf_dir, sge_dir):
+            assert not (rdir / "reconciliation.json").exists()
+
+        warnings_lower = [w.lower() for w in summary["warnings"]]
+        stderr_lower = proc.stderr.lower()
+        for binary_name in ("qstat", "bjobs", "qacct"):
+            assert any(binary_name in w for w in warnings_lower), (
+                f"expected {binary_name!r} in summary warnings: {summary['warnings']!r}"
+            )
+            assert binary_name in stderr_lower, (
+                f"expected {binary_name!r} in stderr: {proc.stderr!r}"
+            )
+
+    def test_clean_refuses_medium_confidence_scheduler_verdict(
+        self, tmp_path: Path
+    ) -> None:
+        started = time.time() - 120.0
+        runs_dir, run_dir, fake_bin, _call_log = _install_pbs_memory_kill_fixture(
+            tmp_path, started_at_utc=started
+        )
+        assert RunInfo(run_dir, keep_manifest=False).status == STATUS_RUNNING
+        env = _clean_cli_env(tmp_path, extra_path=fake_bin)
+
+        proc_rec = _run_cli(
+            ["status", "--reconcile", "--dir", str(runs_dir), "--json"],
+            cwd=tmp_path,
+            env=env,
+        )
+        assert proc_rec.returncode == 0, f"STDOUT:\n{proc_rec.stdout}\nSTDERR:\n{proc_rec.stderr}"
+        rec_payload = json.loads(proc_rec.stdout)
+        assert rec_payload["reconciliation_summary"]["reconciled"] == 1
+        rec = json.loads((run_dir / "reconciliation.json").read_text(encoding="utf-8"))
+        assert rec["adapter"] == "pbs"
+        assert rec["status"] == STATUS_CRASHED
+        assert rec["confidence"] == "medium"
+
+        proc_clean = _run_cli(
+            ["clean", "--dir", str(runs_dir), "-s", "crashed", "-y"],
+            cwd=tmp_path,
+            env=env,
+        )
+        assert proc_clean.returncode == 0, f"STDOUT:\n{proc_clean.stdout}\nSTDERR:\n{proc_clean.stderr}"
+        assert run_dir.exists()
+        assert "unverified remote-host lock" in proc_clean.stdout

@@ -6114,7 +6114,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
         "--reconcile",
         action="store_true",
         default=False,
-        help="Perform out-of-band local PID/cgroup and batched Slurm reconciliation for unfinalized runs, writing immutable reconciliation.json sidecars without modifying manifest.json.",
+        help="Perform out-of-band reconciliation for unfinalized runs (local PID/cgroup checks and Slurm, PBS, LSF, and SGE scheduler queries), writing immutable reconciliation.json sidecars without modifying manifest.json.",
     )
     _add_run_filter_args(status_parser)
 

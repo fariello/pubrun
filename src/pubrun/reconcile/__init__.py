@@ -27,6 +27,9 @@ from pubrun.reconcile.engine import (
     reconcile_runs,
 )
 from pubrun.reconcile.local import LocalReconciliationAdapter
+from pubrun.reconcile.lsf import LsfReconciliationAdapter
+from pubrun.reconcile.pbs import PbsReconciliationAdapter
+from pubrun.reconcile.sge import SgeReconciliationAdapter
 from pubrun.reconcile.sidecar import (
     RECONCILIATION_FILENAME,
     ReconciliationWriteError,
@@ -46,12 +49,15 @@ __all__ = [
     "AdapterBatchResult",
     "AdapterRegistry",
     "LocalReconciliationAdapter",
+    "LsfReconciliationAdapter",
+    "PbsReconciliationAdapter",
     "ReconciliationAdapter",
     "ReconciliationCandidate",
     "ReconciliationObservation",
     "ReconciliationSummary",
     "ReconciliationWriteError",
     "RunReconciliationOutcome",
+    "SgeReconciliationAdapter",
     "SlurmReconciliationAdapter",
     "build_reconciliation_record",
     "candidate_from_run_dir",
