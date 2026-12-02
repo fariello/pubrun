@@ -10,6 +10,7 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Label, Static, TabbedContent, TabPane, Tree
@@ -210,10 +211,14 @@ class PubrunTUIApp(App):
 
     def action_refresh_all(self) -> None:
         """Refresh the sidebar runs list, diff dropdowns, and active run view."""
-        sidebar = self.query_one("#sidebar", RunsSidebar)
+        if not self.is_running:
+            return
+        try:
+            sidebar = self.query_one("#sidebar", RunsSidebar)
+            diff_view = self.query_one("#diff-view", DiffView)
+        except NoMatches:
+            return
         sidebar.load_runs()
-
-        diff_view = self.query_one("#diff-view", DiffView)
         diff_view.populate_dropdowns(sidebar.all_runs)
 
         if sidebar.all_runs:
@@ -223,10 +228,13 @@ class PubrunTUIApp(App):
         else:
             self.selected_run_info = None
             self._dirty_tabs.clear()
-            self.query_one("#details-view", RunDetailsView).show_onboarding()
-            self.query_one("#logs-view", LogViewer).clear()
-            self.query_one("#resources-view", RunResourcesView).clear()
-            self.query_one("#actions-view", ActionsPanel).display_run(None)
+            try:
+                self.query_one("#details-view", RunDetailsView).show_onboarding()
+                self.query_one("#logs-view", LogViewer).clear()
+                self.query_one("#resources-view", RunResourcesView).clear()
+                self.query_one("#actions-view", ActionsPanel).display_run(None)
+            except NoMatches:
+                return
 
         self.notify("Runs database and cache refreshed.", severity="information")
 
@@ -238,19 +246,26 @@ class PubrunTUIApp(App):
     @on(RunDetailsView.RunFinalized)
     def on_run_finalized(self, event: RunDetailsView.RunFinalized) -> None:
         """Synchronize sidebar, diff dropdowns, and other tabs when a running run finishes."""
+        if not self.is_running:
+            return
         if (
             self.selected_run_info is not None
             and self.selected_run_info.run_dir != event.run_info.run_dir
         ):
             return
 
-        sidebar = self.query_one("#sidebar", RunsSidebar)
+        try:
+            sidebar = self.query_one("#sidebar", RunsSidebar)
+            diff_view = self.query_one("#diff-view", DiffView)
+            tabs = self.query_one("#workspace-tabs", TabbedContent)
+        except NoMatches:
+            return
         sidebar.load_runs()
-        self.query_one("#diff-view", DiffView).populate_dropdowns(sidebar.all_runs)
+        diff_view.populate_dropdowns(sidebar.all_runs)
 
         self.selected_run_info = event.run_info
         self._dirty_tabs = set(_LAZY_RUN_TABS - {"tab-details"})
-        active_tab = self.query_one("#workspace-tabs", TabbedContent).active
+        active_tab = tabs.active
         if active_tab in self._dirty_tabs:
             self._render_tab(active_tab)
 

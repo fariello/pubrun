@@ -125,9 +125,24 @@ async def _wait_until(pilot, predicate, max_pauses=40):
             return
 
 
-async def _wait_for_modal(app, pilot, modal_cls, selector, max_pauses=40):
-    """Wait until ``modal_cls`` is active and ``selector`` (str or tuple) is mounted in its DOM."""
-    selectors = (selector,) if isinstance(selector, str) else tuple(selector)
+_MODAL_REQUIRED_SELECTORS = {
+    "ConfirmBulkPruneModal": (
+        "#input-confirm-bulk-yes",
+        "#btn-confirm-bulk-prune",
+        "#btn-cancel-bulk-prune",
+    ),
+    "ConfirmDeleteModal": (
+        "#input-confirm-yes",
+        "#btn-confirm-del",
+        "#btn-cancel-del",
+    ),
+}
+
+
+async def _wait_for_modal(app, pilot, modal_cls, selector, max_pauses=50):
+    """Wait until ``modal_cls`` is active and ``selector`` (and standard modal controls) are mounted."""
+    requested = (selector,) if isinstance(selector, str) else tuple(selector)
+    selectors = tuple(dict.fromkeys((*requested, *_MODAL_REQUIRED_SELECTORS.get(modal_cls.__name__, ()))))
     for _ in range(max_pauses):
         await pilot.pause(0.02)
         if isinstance(app.screen, modal_cls) and all(
@@ -1867,8 +1882,11 @@ class TestBulkPruneConfirmationAndStderr:
             panel.query_one("#input-clean-older", Input).value = "7d"
             await pilot.pause()
             panel.query_one("#btn-prune-dry", Button).press()
-            await pilot.pause()
-            await pilot.pause()
+            await _wait_until(
+                pilot,
+                lambda: "Simulated stderr warning from clean_runs"
+                in "\n".join(_log_lines(panel.query_one("#cleanup-log-output", RichLog))),
+            )
             dry_log_text = "\n".join(_log_lines(panel.query_one("#cleanup-log-output", RichLog)))
             assert "Simulated stderr warning from clean_runs" in dry_log_text
             assert old1.exists() and old2.exists() and recent.exists()
@@ -1884,7 +1902,7 @@ class TestBulkPruneConfirmationAndStderr:
             assert "2 run(s)" in rendered
 
             modal.query_one("#btn-cancel-bulk-prune", Button).press()
-            await pilot.pause()
+            await _wait_until(pilot, lambda: not isinstance(app.screen, ConfirmBulkPruneModal))
             assert not isinstance(app.screen, ConfirmBulkPruneModal)
             assert old1.exists() and old2.exists() and recent.exists()
 
@@ -1899,8 +1917,16 @@ class TestBulkPruneConfirmationAndStderr:
             await pilot.pause()
             assert confirm_btn.disabled is False
             confirm_btn.press()
-            await pilot.pause()
-            await pilot.pause()
+            await _wait_until(
+                pilot,
+                lambda: (
+                    not isinstance(app.screen, ConfirmBulkPruneModal)
+                    and not old1.exists()
+                    and not old2.exists()
+                    and "Pruning complete: deleted 2 run(s)."
+                    in "\n".join(_log_lines(panel.query_one("#cleanup-log-output", RichLog)))
+                ),
+            )
 
             assert not old1.exists()
             assert not old2.exists()
@@ -3167,8 +3193,10 @@ class TestModalShortcutsAndDestructiveSafety:
             inp2.value = " YES "
             await pilot.pause()
             await pilot.press("enter")
-            await pilot.pause()
-            await pilot.pause()
+            await _wait_until(
+                pilot,
+                lambda: not isinstance(app.screen, ConfirmDeleteModal) and not run_dir.exists(),
+            )
 
             assert not isinstance(app.screen, ConfirmDeleteModal)
             assert not run_dir.exists()
@@ -3308,8 +3336,10 @@ class TestModalShortcutsAndDestructiveSafety:
             inp3.value = "yes"
             await pilot.pause()
             await pilot.press("enter")
-            await pilot.pause()
-            await pilot.pause()
+            await _wait_until(
+                pilot,
+                lambda: not isinstance(app.screen, ConfirmDeleteModal) and not run1.exists(),
+            )
 
             assert not run1.exists()
             assert run2.exists()

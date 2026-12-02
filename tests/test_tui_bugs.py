@@ -1836,12 +1836,14 @@ class TestModalAndArchiveDestructiveRegressions:
                     status_filter="failed[/]",
                 )
                 app.push_screen(modal, lambda res: results.append(res))
-                for _ in range(20):
-                    await pilot.pause()
-                    if isinstance(app.screen, ConfirmBulkPruneModal) and len(
-                        app.screen.query("#input-confirm-bulk-yes")
-                    ) > 0:
-                        break
+                await _wait_until(
+                    pilot,
+                    lambda: (
+                        isinstance(app.screen, ConfirmBulkPruneModal)
+                        and len(app.screen.query("#input-confirm-bulk-yes")) > 0
+                        and len(app.screen.query("#btn-confirm-bulk-prune")) > 0
+                    ),
+                )
                 assert isinstance(app.screen, ConfirmBulkPruneModal)
                 rendered = " ".join(str(lbl.render()) for lbl in modal.query("Label"))
                 assert "[red]7d[/]" in rendered
@@ -1872,12 +1874,14 @@ class TestModalAndArchiveDestructiveRegressions:
                 # Second open: typing "yes" + Enter returns True.
                 modal2 = ConfirmBulkPruneModal(matched_count=1, total_size_bytes=512)
                 app.push_screen(modal2, lambda res: results.append(res))
-                for _ in range(20):
-                    await pilot.pause()
-                    if isinstance(app.screen, ConfirmBulkPruneModal) and len(
-                        app.screen.query("#input-confirm-bulk-yes")
-                    ) > 0:
-                        break
+                await _wait_until(
+                    pilot,
+                    lambda: (
+                        isinstance(app.screen, ConfirmBulkPruneModal)
+                        and len(app.screen.query("#input-confirm-bulk-yes")) > 0
+                        and len(app.screen.query("#btn-confirm-bulk-prune")) > 0
+                    ),
+                )
                 inp2 = modal2.query_one("#input-confirm-bulk-yes", Input)
                 inp2.focus()
                 inp2.value = "yes"
@@ -2131,12 +2135,14 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
                 await pilot.pause()
 
                 panel.query_one("#btn-prune-execute", Button).press()
-                for _ in range(20):
-                    await pilot.pause()
-                    if isinstance(app.screen, ConfirmBulkPruneModal) and len(
-                        app.screen.query("#input-confirm-bulk-yes")
-                    ) > 0:
-                        break
+                await _wait_until(
+                    pilot,
+                    lambda: (
+                        isinstance(app.screen, ConfirmBulkPruneModal)
+                        and len(app.screen.query("#input-confirm-bulk-yes")) > 0
+                        and len(app.screen.query("#btn-confirm-bulk-prune")) > 0
+                    ),
+                )
                 modal = app.screen
                 assert isinstance(modal, ConfirmBulkPruneModal)
                 assert modal.matched_count == 2
@@ -2158,8 +2164,16 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
                 modal.query_one("#input-confirm-bulk-yes", Input).value = "yes"
                 await pilot.pause()
                 modal.query_one("#btn-confirm-bulk-prune", Button).press()
-                await pilot.pause()
-                await pilot.pause()
+                await _wait_until(
+                    pilot,
+                    lambda: (
+                        not isinstance(app.screen, ConfirmBulkPruneModal)
+                        and not old1.exists()
+                        and not old2.exists()
+                        and panel.run_info is not None
+                        and panel.run_info.run_dir == late_matching
+                    ),
+                )
 
                 assert not old1.exists()
                 assert not old2.exists()
@@ -2192,12 +2206,14 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
                 await pilot.pause()
 
                 panel.query_one("#btn-delete-selected", Button).press()
-                for _ in range(20):
-                    await pilot.pause()
-                    if isinstance(app.screen, ConfirmDeleteModal) and len(
-                        app.screen.query("#input-confirm-yes")
-                    ) > 0:
-                        break
+                await _wait_until(
+                    pilot,
+                    lambda: (
+                        isinstance(app.screen, ConfirmDeleteModal)
+                        and len(app.screen.query("#input-confirm-yes")) > 0
+                        and len(app.screen.query("#btn-confirm-del")) > 0
+                    ),
+                )
                 modal = app.screen
                 assert isinstance(modal, ConfirmDeleteModal)
 
@@ -2209,8 +2225,10 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
                 modal.query_one("#input-confirm-yes", Input).value = "yes"
                 await pilot.pause()
                 modal.query_one("#btn-confirm-del", Button).press()
-                await pilot.pause()
-                await pilot.pause()
+                await _wait_until(
+                    pilot,
+                    lambda: not isinstance(app.screen, ConfirmDeleteModal) and not run_a.exists(),
+                )
 
                 assert not run_a.exists()
                 assert run_b.exists()
