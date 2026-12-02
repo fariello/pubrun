@@ -6,7 +6,7 @@
 - Scope: Create tracked backlog records under `.aw/records/backlog/` for the three actionable or deferred `TODO.md` subsections, remove those three subsections and their two parent headings from `TODO.md`, update the opening sentence of `TODO.md` to describe the file as durable notes, and keep both `Removed from Roadmap` subsections intact. This plan performs no PyPI or Zenodo actions, edits no `CHANGELOG.md` entries, and changes no Python source code.
 - Scope-Paths: TODO.md, .aw/records/backlog/**/*-confirm-pypi-yanks-and-zenodo-doi.backlog.md, .aw/records/backlog/**/*-normalize-historical-changelog-dashes.backlog.md, .aw/records/backlog/**/*-runs-directory-index-for-pubrun-status.backlog.md
 - Item-Dependencies: none
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Short-Description: File backlog records for the three actionable or deferred TODO.md subsections and retain only the two Removed from Roadmap notes
@@ -18,12 +18,12 @@
 - Highest E allocated: 05
 - Author: Antigravity / Gemini 4 Neon High
 - Id: 3u16an
-- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 3u16an verified (set t9vqol, attempt 1).
 - 2026-12-02 approved (aw set): status set to approved
 - 2026-12-02 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-02 to-review (aw set): Authored from backlog t9vqol
