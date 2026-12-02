@@ -6,7 +6,7 @@
 - Scope: Change the `determinism_seeds_not_recorded` suggestion text, update the existing Command-Line Interface (CLI) test that asserts it, and add a new reproducibility-assessment test covering seeded and unseeded runs. Add regression tests for the diff and bundle behavior of the new sections. No diff or bundle production code changes unless a new test fails, which E-04 handles by stopping.
 - Scope-Paths: src/pubrun/report/reproducibility.py, tests/test_cli.py, tests/test_reproducibility_assessment.py, tests/test_diff_regression.py, tests/test_bundle_redact.py
 - Item-Dependencies: executed:7322ph
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: complex
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: jc08t4
-- Approval: 2026-12-02, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: jc08t4 verified (set reg-meta, attempt 1).
 - 2026-12-02 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
 - 2026-12-01 draft (Claude Opus 5.5): created.
