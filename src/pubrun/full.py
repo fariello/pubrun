@@ -42,6 +42,8 @@ __all__ = [
     "register_file",
     "register_input",
     "register_output",
+    "register_metadata",
+    "register_seed",
     "subprocess",
     "popen",
     "__version__",
@@ -69,6 +71,8 @@ from pubrun.core import (  # noqa: F401, E402
     register_file,
     register_input,
     register_output,
+    register_metadata,
+    register_seed,
     subprocess,
     popen,
     _run_lock,
@@ -103,6 +107,8 @@ _pkg.open = open
 _pkg.register_file = register_file
 _pkg.register_input = register_input
 _pkg.register_output = register_output
+_pkg.register_metadata = register_metadata
+_pkg.register_seed = register_seed
 _pkg.subprocess = subprocess
 _pkg.popen = popen
 _pkg._run_lock = _run_lock

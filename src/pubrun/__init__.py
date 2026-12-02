@@ -34,7 +34,7 @@ Usage
     import pubrun.noconsole as pubrun # Auto-start; skip console wrapping.
     import pubrun.minimal as pubrun   # No auto-start, no subprocess/console/signal hooks.
 
-Public API (``__all__``, 20 symbols)
+Public API (``__all__``, 22 symbols)
 ------------------------------------
 - ``start(**kwargs)``: Start a tracking run (or merge overrides into the active run).
 - ``stop()``: Stop the active run and write artifacts.
@@ -52,6 +52,8 @@ Public API (``__all__``, 20 symbols)
 - ``register_file(path, role, ...)``: Register an external input, output, or mixed file.
 - ``register_input(path, ...)``: Register an external input file.
 - ``register_output(path, ...)``: Register an external output file.
+- ``register_metadata(data, **fields)``: Record structured metadata in ``manifest.json`` (``extensions.metadata``).
+- ``register_seed(value, name)``: Record a random seed in ``manifest.json`` (``determinism.registered_seeds``); it does not seed any generator.
 - ``subprocess``: Explicit ``subprocess.run`` / ``subprocess.Popen`` provenance wrappers.
 - ``popen(cmd, ...)``: Explicit ``os.popen`` provenance wrapper.
 - ``__version__``: Package version string (lazily resolved via PEP 562).
@@ -419,6 +421,8 @@ _CORE_EXPORT_NAMES = frozenset({
     "register_file",
     "register_input",
     "register_output",
+    "register_metadata",
+    "register_seed",
     "subprocess",
     "popen",
     "_run_lock",
@@ -447,6 +451,8 @@ def _load_core_exports() -> None:
             register_file,
             register_input,
             register_output,
+            register_metadata,
+            register_seed,
             subprocess,
             popen,
             _run_lock,
@@ -472,6 +478,8 @@ def _load_core_exports() -> None:
         g["register_file"] = register_file
         g["register_input"] = register_input
         g["register_output"] = register_output
+        g["register_metadata"] = register_metadata
+        g["register_seed"] = register_seed
         g["subprocess"] = subprocess
         g["popen"] = popen
         g["_run_lock"] = _run_lock
@@ -515,6 +523,8 @@ __all__ = [
     "register_file",
     "register_input",
     "register_output",
+    "register_metadata",
+    "register_seed",
     "subprocess",
     "popen",
     "__version__",
@@ -613,6 +623,8 @@ elif not _is_mode_import():
         register_file,
         register_input,
         register_output,
+        register_metadata,
+        register_seed,
         subprocess,
         popen,
         _run_lock,

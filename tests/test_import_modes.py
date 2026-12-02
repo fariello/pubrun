@@ -1073,6 +1073,7 @@ class TestModeAliasApiParity:
         "start", "stop", "annotate", "phase", "diff", "audit_run",
         "tracked_run", "get_current_run", "report", "artifact",
         "print", "open", "register_file", "register_input", "register_output",
+        "register_metadata", "register_seed",
         "subprocess", "popen",
     ]
 
@@ -1278,6 +1279,28 @@ print(json.dumps({{
         assert data["outputs"][0]["registered_before_creation"] is True
         assert data["outputs"][0]["path"] == os.path.abspath(str(out_path))
 
+    def test_noauto_alias_register_metadata_and_seed_end_to_end(self, tmp_path):
+        """pubrun.noauto exports reach the real register_metadata and register_seed functions."""
+        script = """
+import pubrun.noauto as pubrun
+
+run = pubrun.start()
+pubrun.register_metadata(model="resnet50")
+pubrun.register_seed(42)
+pubrun.stop()
+print(run.run_dir)
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True, text=True, timeout=20, cwd=str(tmp_path),
+            env=self._clean_env(),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        run_dir = pathlib.Path(result.stdout.strip().splitlines()[-1])
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["extensions"]["metadata"] == {"model": "resnet50"}
+        assert manifest["determinism"]["registered_seeds"] == [{"name": "seed", "value": 42}]
+
 
 class TestModeModuleBackgroundCapture:
     """Every import mode completes hardware, host, and filesystem capture.
@@ -1440,8 +1463,8 @@ if mod.get_current_run() is not None:
         )
         assert result.returncode == 0, f"stderr: {result.stderr}"
         data = json.loads(result.stdout.strip().splitlines()[-1])
-        assert data["base_all_len"] == 20
-        assert data["mod_all_len"] == 20
+        assert data["base_all_len"] == 22
+        assert data["mod_all_len"] == 22
         assert data["all_equal"] is True
         assert data["paused_in_all"] is True
         assert data["all_in_dir"] is True
@@ -1452,6 +1475,57 @@ if mod.get_current_run() is not None:
         assert data["version_in_dict"] is False
         assert data["commit_in_dict"] is False
         assert data["unknown_raised"] is True
+
+    def test_lazy_pep562_getattr_resolves_register_metadata_and_seed(self, tmp_path):
+        """Deferred core loading resolves register_metadata and register_seed via PEP 562 __getattr__."""
+        script = """
+import importlib.util, json, sys
+
+spec = importlib.util.find_spec("pubrun.tracker")
+assert spec is not None
+
+pubrun_mod = sys.modules["pubrun"]
+meta_in_dict_before = "register_metadata" in pubrun_mod.__dict__
+seed_in_dict_before = "register_seed" in pubrun_mod.__dict__
+
+rm = pubrun_mod.register_metadata
+meta_in_dict_after = "register_metadata" in pubrun_mod.__dict__
+seed_in_dict_after_first = "register_seed" in pubrun_mod.__dict__
+
+# Clear register_seed from the module dict so register_seed also exercises __getattr__ -> _load_core_exports directly.
+del pubrun_mod.__dict__["register_seed"]
+seed_in_dict_after_clear = "register_seed" in pubrun_mod.__dict__
+rs = pubrun_mod.register_seed
+seed_in_dict_after_second = "register_seed" in pubrun_mod.__dict__
+
+import pubrun.core as core
+print(json.dumps({
+    "meta_in_dict_before": meta_in_dict_before,
+    "seed_in_dict_before": seed_in_dict_before,
+    "meta_in_dict_after": meta_in_dict_after,
+    "seed_in_dict_after_first": seed_in_dict_after_first,
+    "seed_in_dict_after_clear": seed_in_dict_after_clear,
+    "seed_in_dict_after_second": seed_in_dict_after_second,
+    "meta_is_core": rm is core.register_metadata,
+    "seed_is_core": rs is core.register_seed,
+}))
+"""
+        result = subprocess.run(
+            [PYTHON, "-c", script],
+            capture_output=True, text=True, timeout=20,
+            cwd=str(tmp_path), env=self._clean_env(),
+        )
+        assert result.returncode == 0, f"stderr: {result.stderr}"
+        data = json.loads(result.stdout.strip().splitlines()[-1])
+        assert data["meta_in_dict_before"] is False
+        assert data["seed_in_dict_before"] is False
+        assert data["meta_in_dict_after"] is True
+        assert data["seed_in_dict_after_first"] is True
+        assert data["seed_in_dict_after_clear"] is False
+        assert data["seed_in_dict_after_second"] is True
+        assert data["meta_is_core"] is True
+        assert data["seed_is_core"] is True
+        assert not (tmp_path / "runs").exists()
 
     @pytest.mark.parametrize("mode", ["minimal", "noauto"])
     def test_cold_start_import_leaves_heavy_modules_unloaded(self, mode, tmp_path):
