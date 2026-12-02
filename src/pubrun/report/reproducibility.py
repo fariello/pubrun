@@ -2484,14 +2484,16 @@ def _preflight_runtime(
         ver_match = _PY_VERSION_RE.match(raw_ver) if isinstance(raw_ver, str) else None
         parsed_ver: Optional[Tuple[int, int, Optional[int]]] = None
         if ver_match is not None:
-            try:
-                parsed_ver = (
-                    int(ver_match.group(1)),
-                    int(ver_match.group(2)),
-                    int(ver_match.group(3)) if ver_match.group(3) is not None else None,
-                )
-            except ValueError:
-                parsed_ver = None
+            parts = (ver_match.group(1), ver_match.group(2), ver_match.group(3))
+            if all(p is None or len(p) <= 10 for p in parts):
+                try:
+                    parsed_ver = (
+                        int(parts[0]),
+                        int(parts[1]),
+                        int(parts[2]) if parts[2] is not None else None,
+                    )
+                except ValueError:
+                    parsed_ver = None
         if parsed_ver is None:
             checks.append(
                 _make_preflight_check(

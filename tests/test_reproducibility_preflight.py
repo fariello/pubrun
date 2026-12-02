@@ -1213,7 +1213,7 @@ class TestPreflightOutputDirAndInputDedupeBugs:
 
         # Restore train.py and verify relative capture.output_base_dir resolves
         # against probed_dir even when process cwd is a different directory.
-        (repo / "train.py").write_text(script_text, encoding="utf-8")
+        (repo / "train.py").write_bytes(script_text.encode("utf-8"))
         rel_manifest = copy.deepcopy(manifest)
         rel_manifest.pop("filesystem", None)
         rel_manifest["capture"]["output_base_dir"] = "runs"

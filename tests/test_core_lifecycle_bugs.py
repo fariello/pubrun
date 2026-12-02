@@ -2268,7 +2268,7 @@ class TestWhitespaceOutputDirConfig:
         run = pubrun.start(output_dir="   ")
         try:
             assert run.run_dir.parent == tmp_path / "runs"
-            assert not (tmp_path / "   ").exists()
+            assert "   " not in {p.name for p in tmp_path.iterdir()}
         finally:
             run.stop()
 

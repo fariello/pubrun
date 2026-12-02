@@ -1085,9 +1085,8 @@ def test_export_strips_full_pem_private_key_block_from_stdout_log(tmp_path: Path
     key_body = "A" * 64
     begin_line = "-----BEGIN " + "PRIVATE KEY-----"
     end_line = "-----END " + "PRIVATE KEY-----"
-    (run_dir / "stdout.log").write_text(
-        f"start\n{begin_line}\n{key_body}\n{end_line}\nend\n",
-        encoding="utf-8",
+    (run_dir / "stdout.log").write_bytes(
+        f"start\n{begin_line}\n{key_body}\n{end_line}\nend\n".encode("utf-8")
     )
 
     out_path = tmp_path / "pem.zip"

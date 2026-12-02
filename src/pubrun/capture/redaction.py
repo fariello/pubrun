@@ -330,9 +330,13 @@ def redact_env_vars(env: Dict[str, str], config: Optional[Dict[str, Any]] = None
 
 
 def _argv_entry_to_str(arg: Any) -> str:
-    """Convert an argv element to str, using os.fsdecode for bytes/bytearray."""
+    """Convert an argv element to str, decoding bytes/bytearray without raising."""
     if isinstance(arg, (bytes, bytearray)):
-        return os.fsdecode(bytes(arg))
+        raw = bytes(arg)
+        try:
+            return os.fsdecode(raw)
+        except UnicodeDecodeError:
+            return raw.decode("utf-8", errors="surrogateescape")
     return str(arg)
 
 

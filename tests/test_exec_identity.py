@@ -134,10 +134,10 @@ class TestResolveExecutable:
             raise AssertionError(f"shutil.which must not be called for drive-relative token: {cmd}")
 
         monkeypatch.setattr(identity.shutil, "which", forbid_which)
-        drv_res, drv_code, drv_msg = resolve_executable("C:tool")
+        drv_res, drv_code, drv_msg = resolve_executable("C:missing_drive_rel_tool")
         assert drv_res is None
         assert drv_code == 127
-        assert drv_msg == "executable not found: C:tool"
+        assert drv_msg == "executable not found: C:missing_drive_rel_tool"
 
     @pytest.mark.skipif(os.name != "nt", reason="Native Windows PATHEXT resolution test")
     def test_native_windows_relative_pathext_resolution(self, tmp_path, monkeypatch):

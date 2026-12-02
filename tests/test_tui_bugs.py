@@ -7,6 +7,7 @@ model display), BUG-52 (diff depth fallback and warning preservation), BUG-53
 """
 import asyncio
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -75,6 +76,14 @@ async def _show_tab(app, pilot, tab_id):
     app.query_one("#workspace-tabs", TabbedContent).active = tab_id
     await pilot.pause()
     await pilot.pause()
+
+
+async def _wait_until(pilot, predicate, max_pauses=40):
+    """Pause until ``predicate()`` becomes true (accommodates slow CI runners)."""
+    for _ in range(max_pauses):
+        await pilot.pause(0.02)
+        if predicate():
+            return
 
 
 # --------------------------------------------------------------------------- #
@@ -242,8 +251,9 @@ class TestActionsPanel:
                 await pilot.pause()
                 posted.clear()
                 panel.run_bulk_prune(dry_run=False)
-                await pilot.pause()
-                log_text = _log_text(panel.query_one("#cleanup-log-output", RichLog))
+                cleanup_log = panel.query_one("#cleanup-log-output", RichLog)
+                await _wait_until(pilot, lambda: "Pruning failed" in _log_text(cleanup_log))
+                log_text = _log_text(cleanup_log)
                 assert "Pruning failed" in log_text
                 assert any(sev == "error" for _, sev in notes)
                 assert "RefreshSidebar" not in posted
@@ -263,11 +273,18 @@ class TestActionsPanel:
             app = PubrunTUIApp(output_dir=str(runs))
             notes = _capture_notifications(app, monkeypatch)
             async with app.run_test() as pilot:
+                await _wait_until(pilot, lambda: len(app.query("#sidebar")) > 0)
+                await _show_tab(app, pilot, "tab-actions")
                 panel = app.query_one("#actions-view", ActionsPanel)
                 panel.query_one("#input-clean-older", Input).value = age
                 await pilot.pause()
                 panel.run_bulk_prune(dry_run=False)
-                await pilot.pause()
+                cleanup_log = panel.query_one("#cleanup-log-output", RichLog)
+                await _wait_until(
+                    pilot,
+                    lambda: (old.exists() is (not expect_deleted))
+                    and len(cleanup_log.lines) >= 2,
+                )
                 assert not any(sev == "error" for _, sev in notes)
                 assert old.exists() is (not expect_deleted)
 
@@ -486,8 +503,9 @@ class TestDiffView:
                 await pilot.pause()
                 assert view.query_one("#select-diff-a", Select).value == _SELECT_EMPTY_VALUE
                 view.run_difference()
-                await pilot.pause()
-                out = _log_text(view.query_one("#diff-output-area", RichLog))
+                diff_log = view.query_one("#diff-output-area", RichLog)
+                await _wait_until(pilot, lambda: "Select baseline and comparison runs" in _log_text(diff_log))
+                out = _log_text(diff_log)
                 assert "Select baseline and comparison runs" in out
                 assert "against itself" not in out
                 assert "Error computing diff" not in out
@@ -524,8 +542,9 @@ class TestDiffView:
                 view.query_one("#select-diff-depth", Select).value = depth
                 await pilot.pause()
                 view.run_difference()
-                await pilot.pause()
-                out = _log_text(view.query_one("#diff-output-area", RichLog))
+                diff_log = view.query_one("#diff-output-area", RichLog)
+                await _wait_until(pilot, lambda: "PUBRUN SEMANTIC DIFFERENCE" in _log_text(diff_log))
+                out = _log_text(diff_log)
                 assert "Error computing diff" not in out
                 assert "PUBRUN SEMANTIC DIFFERENCE" in out
                 assert "[Warning] hydration note for pubrun-diffa001" in out
@@ -1264,7 +1283,9 @@ class TestWidgetMarkupAndNonStringRunInfo:
 
         runs = tmp_path / "runs"
         run_dir = _write_manifest(runs / "pubrun-blog0001", "blog0001")
-        (run_dir / "[rank=0:1].log").write_text("rank log line\n", encoding="utf-8")
+        # Colon is an NTFS Alternate Data Stream separator on Windows; use ';' on win32.
+        rank_log = "[rank=0:1].log" if os.name != "nt" else "[rank=0;1].log"
+        (run_dir / rank_log).write_text("rank log line\n", encoding="utf-8")
         (run_dir / "[red]bad.log").write_text("red log line\n", encoding="utf-8")
 
         async def _drive():
@@ -1275,7 +1296,7 @@ class TestWidgetMarkupAndNonStringRunInfo:
                 viewer.display_run_logs(run_dir)
                 await pilot.pause()
                 names = [p.name for p in viewer.log_files]
-                assert "[rank=0:1].log" in names
+                assert rank_log in names
                 assert "[red]bad.log" in names
                 out = _log_text(viewer.query_one("#log-content-area", RichLog))
                 assert "log line" in out
@@ -2046,7 +2067,9 @@ class TestYr2awwMarkupSafety:
             extra={"invocation": {"script": {"basename": "normal.py"}}},
         )
         # Bracketed style-syntax-breaking and tag-like filenames valid on POSIX/Windows filesystems.
-        (d2 / "[bad=1:2].log").write_text("bad style log line\n", encoding="utf-8")
+        # Colon denotes an NTFS Alternate Data Stream on Windows; use ';' on win32.
+        bad_log = "[bad=1:2].log" if os.name != "nt" else "[bad=1;2].log"
+        (d2 / bad_log).write_text("bad style log line\n", encoding="utf-8")
         (d2 / "[red]bad.log").write_text("red tag log line\n", encoding="utf-8")
 
         async def _drive():
@@ -2064,14 +2087,14 @@ class TestYr2awwMarkupSafety:
                 viewer = app.query_one("#logs-view", LogViewer)
                 viewer.display_run_logs(d2)
                 await pilot.pause()
-                assert "[bad=1:2].log" in [p.name for p in viewer.log_files]
+                assert bad_log in [p.name for p in viewer.log_files]
                 assert "[red]bad.log" in [p.name for p in viewer.log_files]
                 sel_texts = [str(w.render()) for w in viewer.query_one("#select-log-file", Select).query("*")]
-                assert any("[bad=1:2].log" in txt for txt in sel_texts)
+                assert any(bad_log in txt for txt in sel_texts)
                 # Refresh rescan also keeps Text(f.name) markup-safe.
                 viewer.query_one("#btn-refresh-log", Button).press()
                 await pilot.pause()
-                assert "[bad=1:2].log" in [p.name for p in viewer.log_files]
+                assert bad_log in [p.name for p in viewer.log_files]
                 svg_logs = app.export_screenshot()
                 assert isinstance(svg_logs, str) and len(svg_logs) > 0
 

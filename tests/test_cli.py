@@ -17,7 +17,7 @@ def _dead_pid() -> int:
     return proc.pid
 
 
-def run_pubrun(*args, cwd=None, env=None):
+def run_pubrun(*args, cwd=None, env=None, stdin=None):
     """Helper to invoke pubrun CLI and return the completed process."""
     cmd = [PYTHON, "-m", "pubrun"] + list(args)
     run_env = dict(os.environ)
@@ -29,6 +29,7 @@ def run_pubrun(*args, cwd=None, env=None):
         run_env.update(env)
     return subprocess.run(
         cmd,
+        stdin=stdin,
         capture_output=True,
         text=True,
         cwd=cwd or os.getcwd(),

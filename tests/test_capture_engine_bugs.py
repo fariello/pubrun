@@ -1025,7 +1025,7 @@ class TestFileIoChdirAnchoring:
             },
         )
         try:
-            with pubrun.open("result.txt", "w", encoding="utf-8") as proxy:
+            with pubrun.open("result.txt", "w", encoding="utf-8", newline="\n") as proxy:
                 proxy.write(payload_a)
                 # Change cwd before close() triggers post-close text-mode hashing.
                 monkeypatch.chdir(dir_b)
@@ -1079,7 +1079,7 @@ class TestFileIoChdirAnchoring:
         out_root.mkdir()
 
         target_a = dir_a / "target_a.txt"
-        target_a.write_text("symlink payload A\n", encoding="utf-8")
+        target_a.write_bytes(b"symlink payload A\n")
         link_a = dir_a / "input_link.txt"
         try:
             os.symlink("target_a.txt", link_a)

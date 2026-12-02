@@ -874,6 +874,7 @@ class TestCleanDeleteAndPruneReconciliation:
         self, tmp_path: Path
     ) -> None:
         pytest.importorskip("textual")
+        import asyncio
         from pubrun.tui.widgets.actions import ActionsPanel
 
         runs_dir = tmp_path / "runs"
@@ -906,8 +907,11 @@ class TestCleanDeleteAndPruneReconciliation:
             with_running_manifest=False,
         )
 
-        panel = ActionsPanel(output_dir=str(runs_dir))
-        candidates = panel._preview_prune_candidates(older_val="", status_val="crashed")
+        async def _drive():
+            panel = ActionsPanel(output_dir=str(runs_dir))
+            return panel._preview_prune_candidates(older_val="", status_val="crashed")
+
+        candidates = asyncio.run(_drive())
         candidate_dirs = {c.run_dir.resolve() for c in candidates}
 
         assert d_high.resolve() in candidate_dirs

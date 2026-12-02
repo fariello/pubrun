@@ -526,10 +526,15 @@ def parse_memory_bytes(raw: Any) -> Optional[int]:
 
 def resolve_signal_name(sig: int) -> str:
     """Resolve a positive POSIX signal number to its symbolic name."""
+    if sig in _POSIX_SIGNAL_NAMES:
+        return _POSIX_SIGNAL_NAMES[sig]
     try:
-        return signal.Signals(sig).name
+        name = signal.Signals(sig).name
+        if name.startswith("SIG"):
+            return name
     except (ValueError, AttributeError):
-        return _POSIX_SIGNAL_NAMES.get(sig, f"SIG{sig}")
+        pass
+    return f"SIG{sig}"
 
 
 def signal_exit_fields(sig: Any) -> Optional[Tuple[int, int, str]]:

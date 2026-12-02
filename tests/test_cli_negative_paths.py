@@ -811,7 +811,8 @@ class TestCliUxErgonomics26vvpj:
         assert exc_info.value.code == 2
         err = capsys.readouterr().err
         assert "invalid choice: 'mla2'" in err
-        assert "'bibtex'" in err
+        assert "choose from" in err
+        assert "bibtex" in err
         assert "unknown command" not in err
 
     def test_invalid_exec_console_choice_does_not_suggest_top_level_command(self, monkeypatch, capsys):
@@ -834,13 +835,16 @@ class TestCliUxErgonomics26vvpj:
         assert exc_info.value.code == 2
         err = capsys.readouterr().err
         assert "invalid choice: 'lst'" in err
-        assert "'list'" in err
+        assert "choose from" in err
+        assert "list" in err
         assert "unknown command" not in err
 
     def test_clean_non_tty_refuses_with_exit_1(self, tmp_path):
         runs_dir = tmp_path / "runs"
         run_dir = _write_run(runs_dir, "pubrun-clean-1", manifest=_good_manifest("aaaa1111", 1000.0))
-        res = run_pubrun("clean", "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV)
+        res = run_pubrun(
+            "clean", "--dir", str(runs_dir), cwd=str(tmp_path), env=_CLI_ENV, stdin=subprocess.DEVNULL
+        )
         assert res.returncode == 1
         assert "[ERROR]" in res.stderr
         assert "--yes" in res.stderr
@@ -848,7 +852,7 @@ class TestCliUxErgonomics26vvpj:
         assert run_dir.exists()
 
     def test_create_config_non_tty_refuses_with_guidance(self, tmp_path):
-        res = run_pubrun("--create-config", cwd=str(tmp_path), env=_CLI_ENV)
+        res = run_pubrun("--create-config", cwd=str(tmp_path), env=_CLI_ENV, stdin=subprocess.DEVNULL)
         assert res.returncode == 1
         assert "[ERROR]" in res.stderr
         assert "Configuration abandoned." in res.stderr

@@ -144,7 +144,7 @@ class EventStream:
         try:
             # We keep the handle open in append mode for rapid high-frequency writes
             # typical in machine learning epochs.
-            self._file = open(self.stream_path, "a", encoding="utf-8")
+            self._file = open(self.stream_path, "a", encoding="utf-8", newline="\n")
         except Exception as e:
             from pubrun.capture.redaction import format_safe_error_detail
             detail = format_safe_error_detail(e, self._config)
@@ -265,7 +265,7 @@ class EventStream:
                 _flush_and_close(f, buf)
             self.stream_path = new_dir / "events.jsonl"
             try:
-                self._file = open(self.stream_path, "a", encoding="utf-8")
+                self._file = open(self.stream_path, "a", encoding="utf-8", newline="\n")
                 self._write_failed = False
                 self._last_error = None
             except Exception as e:

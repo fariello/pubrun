@@ -1084,7 +1084,7 @@ class TestTuiParityPilotRendering:
             encoding="utf-8",
         )
 
-        async def _drive() -> tuple[str, str]:
+        async def _drive():
             app = PubrunTUIApp(output_dir=str(runs_dir))
             async with app.run_test(size=(120, 40)) as pilot:
                 await pilot.pause()
@@ -1103,10 +1103,12 @@ class TestTuiParityPilotRendering:
                 diff_view.query_one("#select-diff-b").value = str(run_b)
                 await pilot.pause()
                 diff_view.run_difference()
-                await pilot.pause()
-
                 diff_log = diff_view.query_one("#diff-output-area", RichLog)
-                diff_text = "\n".join(line.text for line in diff_log.lines)
+                for _ in range(40):
+                    await pilot.pause(0.02)
+                    diff_text = "\n".join(line.text for line in diff_log.lines)
+                    if "PHASE TIMING DELTAS:" in diff_text or "No differences" in diff_text:
+                        break
                 return details_text, diff_text
 
         details_text, diff_text = asyncio.run(_drive())

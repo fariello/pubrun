@@ -117,14 +117,26 @@ async def _show_tab(app, pilot, tab_id):
     await pilot.pause()
 
 
-async def _wait_for_modal(app, pilot, modal_cls, selector, max_pauses=20):
-    """Wait until ``modal_cls`` is active and ``selector`` is mounted in its DOM."""
+async def _wait_until(pilot, predicate, max_pauses=40):
+    """Pause until ``predicate()`` becomes true (accommodates slow CI runners)."""
     for _ in range(max_pauses):
-        await pilot.pause()
-        if isinstance(app.screen, modal_cls) and len(app.screen.query(selector)) > 0:
+        await pilot.pause(0.02)
+        if predicate():
+            return
+
+
+async def _wait_for_modal(app, pilot, modal_cls, selector, max_pauses=40):
+    """Wait until ``modal_cls`` is active and ``selector`` (str or tuple) is mounted in its DOM."""
+    selectors = (selector,) if isinstance(selector, str) else tuple(selector)
+    for _ in range(max_pauses):
+        await pilot.pause(0.02)
+        if isinstance(app.screen, modal_cls) and all(
+            len(app.screen.query(sel)) > 0 for sel in selectors
+        ):
             return app.screen
     assert isinstance(app.screen, modal_cls)
-    app.screen.query_one(selector)
+    for sel in selectors:
+        app.screen.query_one(sel)
     return app.screen
 
 
@@ -973,9 +985,10 @@ class TestDiffViewStates:
             await pilot.pause()
             (b / "manifest.json").write_text("{not json", encoding="utf-8")
             view.run_difference()
-            await pilot.pause()
+            diff_log = app.query_one("#diff-output-area", RichLog)
+            await _wait_until(pilot, lambda: len(_log_lines(diff_log)) >= 2)
 
-            lines = _log_lines(app.query_one("#diff-output-area", RichLog))
+            lines = _log_lines(diff_log)
             assert lines[0] == "Computing semantic difference..."
             assert lines[1].startswith("Error computing diff: Expecting property name")
 
@@ -1059,18 +1072,18 @@ class TestDiffViewStates:
             view = self._select_pair(app, a, b)
             await pilot.pause()
             view.run_difference()
-            await pilot.pause()
-            assert "UNCHANGED KEYS (=):" not in _log_lines(
-                app.query_one("#diff-output-area", RichLog)
+            diff_log = app.query_one("#diff-output-area", RichLog)
+            await _wait_until(
+                pilot,
+                lambda: any(line != "Computing semantic difference..." for line in _log_lines(diff_log)),
             )
+            assert "UNCHANGED KEYS (=):" not in _log_lines(diff_log)
 
             view.query_one("#check-show-same", Checkbox).value = True
             await pilot.pause()
             view.run_difference()
-            await pilot.pause()
-            assert "UNCHANGED KEYS (=):" in _log_lines(
-                app.query_one("#diff-output-area", RichLog)
-            )
+            await _wait_until(pilot, lambda: "UNCHANGED KEYS (=):" in _log_lines(diff_log))
+            assert "UNCHANGED KEYS (=):" in _log_lines(diff_log)
 
         _run_app(runs, _body, monkeypatch)
 
@@ -1964,7 +1977,10 @@ class TestBulkPruneConfirmationAndStderr:
 
             panel.query_one("#btn-prune-execute", Button).press()
             modal = await _wait_for_modal(
-                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
+                app,
+                pilot,
+                ConfirmBulkPruneModal,
+                ("#input-confirm-bulk-yes", "#btn-confirm-bulk-prune"),
             )
             assert modal.matched_count == 2
             assert modal.total_size_bytes == expected_bytes
@@ -3176,7 +3192,10 @@ class TestModalShortcutsAndDestructiveSafety:
             # 1. Button starts disabled; Enter on invalid text keeps modal open; Escape cancels.
             panel.query_one("#btn-prune-execute", Button).press()
             modal = await _wait_for_modal(
-                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
+                app,
+                pilot,
+                ConfirmBulkPruneModal,
+                ("#input-confirm-bulk-yes", "#btn-confirm-bulk-prune"),
             )
             btn = modal.query_one("#btn-confirm-bulk-prune", Button)
             inp = modal.query_one("#input-confirm-bulk-yes", Input)
@@ -3203,7 +3222,10 @@ class TestModalShortcutsAndDestructiveSafety:
             # 2. Typing " YES " enables button and Enter submits confirmation.
             panel.query_one("#btn-prune-execute", Button).press()
             modal2 = await _wait_for_modal(
-                app, pilot, ConfirmBulkPruneModal, "#input-confirm-bulk-yes"
+                app,
+                pilot,
+                ConfirmBulkPruneModal,
+                ("#input-confirm-bulk-yes", "#btn-confirm-bulk-prune"),
             )
             btn2 = modal2.query_one("#btn-confirm-bulk-prune", Button)
             inp2 = modal2.query_one("#input-confirm-bulk-yes", Input)
@@ -3212,8 +3234,10 @@ class TestModalShortcutsAndDestructiveSafety:
             await pilot.pause()
             assert btn2.disabled is False
             await pilot.press("enter")
-            await pilot.pause()
-            await pilot.pause()
+            await _wait_until(
+                pilot,
+                lambda: not isinstance(app.screen, ConfirmBulkPruneModal) and not old1.exists(),
+            )
 
             assert not isinstance(app.screen, ConfirmBulkPruneModal)
             assert not old1.exists()
@@ -3646,7 +3670,7 @@ class TestTuiUsabilityAndParityYcln5u:
             await pilot.pause()
 
             view.run_difference()
-            await pilot.pause()
+            await _wait_until(pilot, lambda: "PHASE TIMING DELTAS:" in "\n".join(_log_lines(output)))
 
             text = "\n".join(_log_lines(output))
             assert "PHASE TIMING DELTAS:" in text
@@ -3853,7 +3877,7 @@ class TestTuiUsabilityAndParityYcln5u:
             assert _log_lines(diff_log) == ["Computing semantic difference..."]
             assert len(compare_calls) == 0
 
-            await pilot.pause()
+            await _wait_until(pilot, lambda: len(compare_calls) >= 1 and _log_lines(diff_log)[0] == "=== PUBRUN SEMANTIC DIFFERENCE ===")
             assert len(compare_calls) == 1
             assert _log_lines(diff_log)[0] == "=== PUBRUN SEMANTIC DIFFERENCE ==="
 
@@ -3863,7 +3887,7 @@ class TestTuiUsabilityAndParityYcln5u:
             diff_view.run_difference()
             assert _log_lines(diff_log) == ["Computing semantic difference..."]
             assert len(compare_calls) == 0
-            await pilot.pause()
+            await _wait_until(pilot, lambda: len(compare_calls) >= 1 and _log_lines(diff_log)[0] == "=== PUBRUN SEMANTIC DIFFERENCE ===")
             assert len(compare_calls) == 1
             assert _log_lines(diff_log)[0] == "=== PUBRUN SEMANTIC DIFFERENCE ==="
 
@@ -3877,7 +3901,11 @@ class TestTuiUsabilityAndParityYcln5u:
             assert _log_lines(prune_log) == ["Scanning runs for pruning (dry_run=True)..."]
             assert len(prune_calls) == 0
 
-            await pilot.pause()
+            await _wait_until(
+                pilot,
+                lambda: len(prune_calls) >= 1
+                and any("Dry run: no files were deleted." in line for line in _log_lines(prune_log)),
+            )
             assert len(prune_calls) == 1
             assert any("Dry run: no files were deleted." in line for line in _log_lines(prune_log))
 
@@ -3886,7 +3914,7 @@ class TestTuiUsabilityAndParityYcln5u:
             panel.run_bulk_prune(dry_run=True)
             panel.run_bulk_prune(dry_run=True)
             assert len(prune_calls) == 0
-            await pilot.pause()
+            await _wait_until(pilot, lambda: len(prune_calls) >= 1)
             assert len(prune_calls) == 1
 
         _run_app(runs, _body, monkeypatch)
