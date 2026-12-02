@@ -1122,9 +1122,13 @@ class TestDetailsMarkupAndTypeSafety:
 
         asyncio.run(_drive())
 
-    def test_general_pane_guards_non_numeric_metrics_and_non_string_lock_fields(self, tmp_path):
+    def test_general_pane_guards_non_numeric_metrics_and_non_string_lock_fields(
+        self, tmp_path, monkeypatch
+    ):
         from pubrun.tui.app import PubrunTUIApp
         from pubrun.tui.widgets.details import RunDetailsView
+
+        monkeypatch.setattr(RunDetailsView, "refresh_live_metrics", lambda self: None)
 
         runs = tmp_path / "runs"
         # 1. Completed run with malformed numeric manifest fields and non-string hostname/status.
