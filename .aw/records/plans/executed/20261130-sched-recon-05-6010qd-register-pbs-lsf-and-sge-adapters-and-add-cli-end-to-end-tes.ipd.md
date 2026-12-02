@@ -6,7 +6,7 @@
 - Scope: Register the three adapters in `src/pubrun/reconcile/base.py::_ensure_builtin_adapters_registered`, re-export them from `src/pubrun/reconcile/__init__.py`, update the `--reconcile` help text in `src/pubrun/__main__.py`, update the default-order assertions in `tests/test_reconcile_cli.py`, and add command-line end-to-end tests that use fake `qstat`, `bjobs`, and `qacct` executables. Documentation belongs to child `qdem95`.
 - Scope-Paths: src/pubrun/reconcile/base.py, src/pubrun/reconcile/__init__.py, src/pubrun/__main__.py, tests/test_reconcile_cli.py
 - Item-Dependencies: executed:hgfk8u, executed:vz6eqy, executed:z4ubi0
-- Status: approved
+- Status: executed
 - Readiness: go-pending-approval
 - Review-Depth: standard
 - Work-Kind: feature
@@ -17,12 +17,12 @@
 - Highest E allocated: 04
 - Author: Claude Opus 5.5
 - Id: 6010qd
-- Approval: 2026-12-01, recorded via aw ipd set: status set to approved
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
 ## Workflow history
 
+- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 6010qd verified (set sched-recon, attempt 1).
 - 2026-12-01 approved (aw set): status set to approved
 - 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
 - 2026-12-01 to-review (aw set): status set to to-review
