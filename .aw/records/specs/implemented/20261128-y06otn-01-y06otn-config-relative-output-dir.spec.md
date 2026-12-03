@@ -1,13 +1,16 @@
 # Spec: Config-Relative Output Directory and Upward Project Config Discovery
 
 - Id: y06otn
-- Status: approved
+- Status: implemented
+- Graduated-To: hpc-scale
 - Short-Description: Resolve relative [core].output_dir against its defining config directory and discover nearest ancestor .pubrun.toml
 - Author: Antigravity
 
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-03 implemented (aw specs): Implemented by kr060l (commit aedf3e90, finalized 44d2a4b9); verified tests/test_config.py, tests/test_config_boot.py, and tests/test_show_config.py on HEAD.
+- 2026-12-03 implementing (aw specs): Executed via IPD kr060l (Set hpc-scale, commit aedf3e90)
 - 2026-11-28 approved (aw set, --by-human): Human approved specs in chat ('3. Review, approve, exec')
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; SR-001..SR-007
 - 2026-11-28 reviewed (aw set): APPROVE WITH REVISIONS APPLIED; SR-001..SR-007

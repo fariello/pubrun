@@ -1,13 +1,16 @@
 # Spec: Slurm Array Grouping and Drill-Down in pubrun status
 
 - Id: rnh8y4
-- Status: approved
+- Status: implemented
+- Graduated-To: hpc-scale
 - Short-Description: Capture compact Slurm job/array metadata and collapse array tasks into rollup rows with drill-down in pubrun status
 - Author: Antigravity
 
 > Write and proofread this spec per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-03 implemented (aw specs): Implemented by i3gg4x (commit 9eaeb824, finalized c52b5b90) and amended by 1vjfcg (commit 816fa55b, finalized bbbf2e56); verified tests/test_slurm_grouping.py and tests/test_exec_and_scheduler_parity.py on HEAD.
+- 2026-12-03 implementing (aw specs): Executed via IPD i3gg4x (Set hpc-scale, commit 9eaeb824) and amendment 1vjfcg (commit 816fa55b)
 - 2026-11-30 note (aw specs): amended by plan 1vjfcg: PBS/LSF/SGE capture
 - 2026-11-28 approved (aw set, --by-human): Human approved specs in chat ('3. Review, approve, exec')
 - 2026-11-28 note (aw specs): /spec-review (Antigravity): APPROVE WITH REVISIONS APPLIED; Round 3 resolved SR-004 (OQ-01) and SR-011
