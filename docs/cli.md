@@ -142,7 +142,7 @@ pubrun feedback [--no-browser]
 ### `cite`: Academic Citation
 
 Generates a formatted citation for crediting `pubrun` in academic publications. The
-citation includes the archived Zenodo **concept DOI** (`10.5281/zenodo.20801582`), which
+citation includes the archived Zenodo **concept DOI** (`10.5281/zenodo.20801392`), which
 always resolves to the latest archived release.
 
 ```bash

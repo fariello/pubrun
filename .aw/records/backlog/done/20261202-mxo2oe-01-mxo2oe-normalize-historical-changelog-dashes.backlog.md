@@ -1,5 +1,5 @@
 - Id: mxo2oe
-- Status: parked
+- Status: done
 - Set: mxo2oe
 - Work-Kind: chore
 - Priority: low
@@ -9,6 +9,8 @@
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-03 done (aw set): Replaced all 10 em dashes and 1 en dash in CHANGELOG.md (lines 299-407) with ASCII hyphens; verified zero U+2013 and U+2014 code points remain.
+- 2026-12-03 open (aw set): Maintainer requested normalizing the remaining 11 historical CHANGELOG.md em/en dashes with ASCII hyphens.
 - 2026-12-02 created (aw backlog): Migrated from TODO.md Deferred ideas per backlog item t9vqol
 
 ## Context

@@ -1267,9 +1267,9 @@ class TestMethodsGpuPackagesDoiAndLatex:
         m = self._base()
         md = generate_report(m, "markdown")
         tex = generate_report(m, "latex")
-        assert "https://doi.org/10.5281/zenodo.20801582" in md
-        assert "10.5281/zenodo.20801582" in tex
-        assert "doi" in tex and "{10.5281/zenodo.20801582}" in tex
+        assert "https://doi.org/10.5281/zenodo.20801392" in md
+        assert "10.5281/zenodo.20801392" in tex
+        assert "doi" in tex and "{10.5281/zenodo.20801392}" in tex
 
     def test_escape_latex_all_10_special_chars_single_pass(self):
         from pubrun.report.methods import _escape_latex

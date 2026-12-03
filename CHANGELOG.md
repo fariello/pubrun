@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Expanded Continuous Integration (CI) gates (`.github/workflows/ci.yml` and `pyproject.toml`).** Raised the `ubuntu-latest` Python 3.12 coverage floor from 78% to 82% (`--cov-fail-under=82`). The `extra-suites` job now installs `.[dev,bench]` and runs `tests/test_compatibility.py`, a headless `benchmarks/plot.py` smoke test, and `python examples/verify_all.py`. The `no-tui` job now runs on a Python 3.10 and 3.12 matrix and verifies the conditional `tomli` dependency on Python 3.10. The `packaging` job now runs on Linux and Windows (`ubuntu-latest` and `windows-latest`), verifies packaged `pubrun/_bench/` contents and wheel-installed `pubrun bench` execution outside a source checkout, and runs `TestWheelNonCheckoutBench`. The `typecheck` job now runs `mypy --python-version 3.10`, includes `hatch_build.py` in `pyproject.toml` `[tool.mypy]` `files`, and checks the six Python Enhancement Proposal 561 (PEP 561) import-mode submodules downstream with `--strict --no-implicit-reexport`.
 
 ### Fixed
+- **Zenodo concept DOI across citation surfaces.** Updated `CITATION.cff`, `README.md`, `docs/cli.md`, `docs/research-use.md`, `examples/minimal-research-workflow/expected_methods.md`, `pubrun cite`, and `pubrun methods` templates from the `v1.2.0` version-locked DOI (`10.5281/zenodo.20801582`) to the all-versions Zenodo concept DOI (`10.5281/zenodo.20801392`), which resolves to the latest Apache-2.0 archive.
 - **`pubrun exec` run-label precedence and lock-file recording.** `pubrun exec` now honors `PUBRUN_LABEL` and `[core].label` (with `--label` taking precedence), sanitizes the resolved label, and writes `run_label` to `.pubrun.lock`, so `pubrun status` shows the label for live and crashed `exec` runs.
 - **Security and privacy hardening.** Lock-file `sys.argv` redaction in `Run._write_lock_file` now fails closed on redaction errors, `[redaction]` helpers safely handle malformed non-dict config sections, TUI `LogViewer` rejects symlinks and paths outside `run_dir`, TUI `RunDetailsView` escapes Rich markup in run IDs/exit codes/git dirty flags, and `gh gist create` passes `--` before the path with `BaseException` gist rollback and `OSError` handling on inline fallback.
 - **Crash closeout and fork safety.** `close_out_crashed_run` and `RunInfo._classify` now preserve finalized terminal manifests (`completed`/`failed`/`interrupted`/`ghost`) when a stale dead-PID `.pubrun.lock` lingers on disk, sanitize invalid PIDs and populate fallback `started_at_utc`, and `_after_fork_in_child` resets remaining module-level locks across `packages`, `_bootstrap`, `__init__`, `writer`, and `file_io`.
@@ -296,20 +297,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **Import modes**: Namespaced import presets for controlling import-time behavior:
-  - `import pubrun.noauto as pubrun` — Load API without auto-starting.
-  - `import pubrun.nopatch as pubrun` — Auto-start without global hooks (subprocess spy, console tee, signals).
-  - `import pubrun.quiet as pubrun` — API only, no auto-start, no hooks.
-  - `import pubrun.auto as pubrun` — Explicit auto mode (same as plain `import pubrun`).
+  - `import pubrun.noauto as pubrun` - Load API without auto-starting.
+  - `import pubrun.nopatch as pubrun` - Auto-start without global hooks (subprocess spy, console tee, signals).
+  - `import pubrun.quiet as pubrun` - API only, no auto-start, no hooks.
+  - `import pubrun.auto as pubrun` - Explicit auto mode (same as plain `import pubrun`).
 - **`pubrun run` CLI command**: Spawn a child process with `PUBRUN_IMPORT_MODE` set. Useful for CI, shell scripts, Slurm, and HPC workflows where source code should remain unchanged. Returns the child's exit code.
 - **Import provenance metadata**: Manifest now includes a `pubrun_imports` section recording the selected mode, source, timestamp, conflict count, and caller provenance. Lock files include compact `import_mode` and `import_selected_by` fields.
 - **Import conflict detection**: When multiple imports request different modes, pubrun warns by default (configurable to `error` or `ignore` via `[imports].on_conflict` or `PUBRUN_IMPORT_CONFLICT`).
 - **`[imports]` config section**: New configuration section with `mode`, `on_conflict`, `record_provenance`, `provenance_depth`, `provenance_path_mode`, and `max_requests`.
 - **`PUBRUN_IMPORT_MODE` environment variable**: Canonical way to set import mode from the shell. Takes precedence over config files.
-- **`broken pipe` status display**: `pubrun status` now shows `broken pipe` (yellow) instead of `completed` when a run received SIGPIPE during execution. Surfaces cases where a script terminated early because a downstream reader closed. The manifest outcome remains `"completed"` and the exit code is unchanged — this is a display-level enhancement only.
+- **`broken pipe` status display**: `pubrun status` now shows `broken pipe` (yellow) instead of `completed` when a run received SIGPIPE during execution. Surfaces cases where a script terminated early because a downstream reader closed. The manifest outcome remains `"completed"` and the exit code is unchanged - this is a display-level enhancement only.
 
 ### Changed
 
-- **Internal architecture**: Public API moved from `__init__.py` to `pubrun.core`. The root package is now a thin router that delegates to `core.py`. This is an internal refactor — all public symbols remain at `pubrun.*`.
+- **Internal architecture**: Public API moved from `__init__.py` to `pubrun.core`. The root package is now a thin router that delegates to `core.py`. This is an internal refactor - all public symbols remain at `pubrun.*`.
 - **Boot sequence centralized**: Import-mode resolution moved to `_config_boot.py` and `_bootstrap.py`. The old inline logic in `__init__.py` is replaced by `_execute_boot_sequence()`.
 
 ### Security
@@ -345,8 +346,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`pubrun status` CLI command**: List all runs with a compact table (`pubrun status`), verbose detail (`pubrun status -v`), or inspect a specific run (`pubrun status <run-id>`). Shows status (completed/running/interrupted/crashed/failed), exit code, elapsed time, git commit, command-line arguments, and live RSS/CPU for running processes. Script column width adapts to terminal width; command-line args are displayed when space permits.
 - **Run lock file**: A `.pubrun.lock` file is written at run start and removed at finalization. Enables external tools to detect active, crashed, or orphaned runs via PID liveness checks with start-time verification to handle PID recycling.
 - **Cross-platform process liveness** (`capture/liveness.py`): PID alive check, process start time, RSS memory, and CPU usage queries for Linux (`/proc`), macOS (`ps`), and Windows (`ctypes`/`wmic`). All stdlib, zero dependencies.
-- **`pubrun clean` CLI command**: Interactively delete old run directories. Lists candidates with exit code, args, age, and size (terminal-width-adaptive). Requires explicit selection via numbers, ranges (e.g. `1-3,5`), or `all` — then shows the selected runs in a confirmation table before final `y/N` prompt. Supports `--older-than` (e.g. `7d`, `24h`), `--status` filter, `--yes` (non-interactive), and `--dry-run`. Running processes are never deleted.
-- **`interrupted` outcome**: Runs that received SIGINT, SIGTERM, or SIGHUP are now marked as `"interrupted"` rather than `"completed"`. This applies even when user code catches `KeyboardInterrupt` — the signal was still received and recorded. Displayed in magenta in `pubrun status`.
+- **`pubrun clean` CLI command**: Interactively delete old run directories. Lists candidates with exit code, args, age, and size (terminal-width-adaptive). Requires explicit selection via numbers, ranges (e.g. `1-3,5`), or `all` - then shows the selected runs in a confirmation table before final `y/N` prompt. Supports `--older-than` (e.g. `7d`, `24h`), `--status` filter, `--yes` (non-interactive), and `--dry-run`. Running processes are never deleted.
+- **`interrupted` outcome**: Runs that received SIGINT, SIGTERM, or SIGHUP are now marked as `"interrupted"` rather than `"completed"`. This applies even when user code catches `KeyboardInterrupt` - the signal was still received and recorded. Displayed in magenta in `pubrun status`.
 
 ### Security
 
@@ -370,14 +371,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Console stream restore safety**: `stop()` now only restores `sys.stdout`/`sys.stderr` if they still point to pubrun's tees. If a third-party wrapper was installed after pubrun, streams are left alone.
 - **`pubrun status` script column**: Removed hard cap of 24 characters on the script column. Width now scales proportionally with terminal width (up to 40% of available columns).
 - **Removed `rich` dependency**: Dropped the optional `rich` integration from `pubrun diff` and `pubrun --show-config`. All output now uses the built-in ANSI renderer, which supports color, truncation, wrapping, and path-split diffs natively. Eliminates the "pip install rich" suggestion and the risk of runtime errors from broken rich installations.
-- **Ghost outcome preserved after `stop()`**: Previously, calling `stop()` on a ghost-mode run would overwrite the outcome to `"completed"`. The outcome is now sticky — `"ghost"` and `"failed"` outcomes are never overwritten.
+- **Ghost outcome preserved after `stop()`**: Previously, calling `stop()` on a ghost-mode run would overwrite the outcome to `"completed"`. The outcome is now sticky - `"ghost"` and `"failed"` outcomes are never overwritten.
 - **SIGTERM/SIGHUP finalization**: Active runs now write artifacts (manifest) before SIG_DFL re-delivery on SIGTERM/SIGHUP, preventing data loss on polite kills.
 - **Config resolution fallback**: If `.pubrun.toml` contains invalid TOML, `Run()` now falls back to default config with a warning instead of crashing.
 - **Critical-event secondary cap**: Annotations and phases have a secondary cap (10x `max_tracked_events`, minimum 10,000) to prevent unbounded disk writes from `annotate()` in tight loops.
 - **macOS `disable_spy()` in hardware capture**: Darwin `sysctl` and `system_profiler` calls are now wrapped in `disable_spy()` to prevent self-logging in subprocess records.
 - **ResourceWatcher thread join**: `stop()` now joins the background thread (capped at 5s) before taking the final measurement, eliminating a race between the daemon thread and the caller.
 - **CLI error message consistency**: All CLI error messages now use the `Error: ...` prefix format consistently.
-- **Convenience kwarg flattening**: `start(profile="deep", output_dir="./x")` now works — flat kwargs matching `core` keys (`profile`, `output_dir`, `auto_start`, `meta_ref`) are automatically nested. The caller's dict is not mutated.
+- **Convenience kwarg flattening**: `start(profile="deep", output_dir="./x")` now works - flat kwargs matching `core` keys (`profile`, `output_dir`, `auto_start`, `meta_ref`) are automatically nested. The caller's dict is not mutated.
 - **Removed undocumented `pbr` easter egg** from CLI entrypoint.
 - **GitHub URLs**: Fixed `pyproject.toml` and `CITATION.cff` URLs from `gfariello/pubrun` to `fariello/pubrun`.
 
@@ -404,7 +405,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`pyproject.toml`**: Fixed GitHub URLs (`gfariello` → `fariello`).
 - **`default.toml`**: Added `max_tracked_events` to `[events]`, commented `meta_ref` to `[core]`, marked `[capture.determinism]` and `[logging].write_summary` as not yet implemented, fixed documentation URL, updated console mode descriptions.
 - **`TODO.md`**: Added deferred audit issues, test coverage gaps, feature plans (timestamped console capture, `pubrun combined` command), and removed-from-roadmap rationale.
-- **CI**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) with matrix testing across Python 3.8–3.13 on Linux, macOS, and Windows.
+- **CI**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) with matrix testing across Python 3.8-3.13 on Linux, macOS, and Windows.
 
 ## [0.1.1] - 2026-05-09
 

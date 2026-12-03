@@ -199,7 +199,7 @@ pubrun methods --format markdown
 > To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `a1b2c3d4`. Environment and execution provenance were captured with pubrun v1.4.0 [1].
 >
 > **References:**
-> [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
+> [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801392
 
 > [!NOTE]
 > **Windows support**: `pubrun` works on Windows, but some capture engines have reduced functionality. Process `uid`/`gid` fields are not available, and `os.system` interception uses shell-string parsing rather than structured argument lists. With `scope = "tree"`, `pubrun` measures process-tree memory and CPU on Windows from a Toolhelp32 process snapshot. System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they come from `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`.
@@ -557,16 +557,16 @@ Recently shipped (see the [Changelog](https://github.com/fariello/pubrun/blob/ma
 
 ## Citation
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20801582.svg)](https://doi.org/10.5281/zenodo.20801582)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20801392.svg)](https://doi.org/10.5281/zenodo.20801392)
 
 If you use `pubrun` in your research, please cite it. Because no peer-reviewed
 publication exists yet, cite the software itself (see `pubrun cite`, the `CITATION.cff`
 file, or GitHub's "Cite this repository" button):
 
-> Fariello, Gabriele. (2026). *pubrun* [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
+> Fariello, Gabriele. (2026). *pubrun* [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801392
 
 The DOI is archived via [Zenodo](https://zenodo.org/); citing the **concept DOI**
-(`10.5281/zenodo.20801582`, above) always resolves to the latest archived version. This
+(`10.5281/zenodo.20801392`, above) always resolves to the latest archived version. This
 citation will be updated to a peer-reviewed reference only *if and when* a journal article
 is actually accepted; pubrun does not yet have one, and this section will not
 imply otherwise. See the [License & Attribution](#license--attribution) section below for

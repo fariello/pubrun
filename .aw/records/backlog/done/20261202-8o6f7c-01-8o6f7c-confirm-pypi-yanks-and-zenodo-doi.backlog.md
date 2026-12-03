@@ -1,16 +1,15 @@
 - Id: 8o6f7c
-- Status: blocked
+- Status: done
 - Set: 8o6f7c
 - Work-Kind: chore
 - Priority: medium
 - Summary: Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI is refreshed
 - Short-Description: Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI is refreshed
-- Gate-Kind: external
-- Gate-Ref: maintainer verification on PyPI and Zenodo
 
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
 ## Workflow history
+- 2026-12-03 done (aw set): Verified via PyPI JSON API (1.4.0 live Apache-2.0; 0.1.1-1.3.0 all yanked) and Zenodo API (records/24576981 v1.4.0 apache2.0, conceptdoi 10.5281/zenodo.20801392); updated repo citation surfaces from v1.2.0 DOI 20801582 to concept DOI 20801392.
 - 2026-12-02 created (aw backlog): Migrated from TODO.md Release-time actions (maintainer checklist) per backlog item t9vqol
 
 ## Context

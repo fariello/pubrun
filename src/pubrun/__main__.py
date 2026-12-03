@@ -2171,7 +2171,7 @@ def _run_cite(style: str) -> None:
     title = "pubrun: Low-friction execution provenance for Python research"
     # Zenodo concept DOI (all versions; always resolves to the latest archived release).
     # Keep this in sync with CITATION.cff / README / docs (a consistency test guards drift).
-    doi = "10.5281/zenodo.20801582"
+    doi = "10.5281/zenodo.20801392"
     doi_url = f"https://doi.org/{doi}"
     if style == "apa":
         print(f"Fariello, G. (2026). {title}{ver_apa} [Computer software]. {url}. {doi_url}")

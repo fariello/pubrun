@@ -24,7 +24,7 @@ Computational experiments were executed on a machine running {os_name} equipped 
 To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `{git_commit}`{git_repo_text}. Environment and execution provenance were captured with {pubrun_version_text} [1].
 
 **References:**
-[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801582
+[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801392
 """
 
 LATEX_TEMPLATE = """
@@ -41,7 +41,7 @@ To facilitate computational reproducibility, the exact state of the source code 
 %%   author    = {{Gabriele Fariello}},
 %%   title     = {{pubrun: Low-friction execution provenance for Python research}},
 %%   year      = {{2026}},
-%%   doi       = {{10.5281/zenodo.20801582}},
+%%   doi       = {{10.5281/zenodo.20801392}},
 %%   url       = {{https://github.com/fariello/pubrun}}
 %% }}
 """

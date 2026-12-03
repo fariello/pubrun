@@ -377,7 +377,7 @@ def _render_exec_methods_body(
             "%%   author    = {Gabriele Fariello},\n"
             "%%   title     = {pubrun: Low-friction execution provenance for Python research},\n"
             "%%   year      = {2026},\n"
-            "%%   doi       = {10.5281/zenodo.20801582},\n"
+            "%%   doi       = {10.5281/zenodo.20801392},\n"
             "%%   url       = {https://github.com/fariello/pubrun}\n"
             "%% }"
         )
@@ -418,7 +418,7 @@ def _render_exec_methods_body(
         "**References:**\n"
         "[1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research "
         "[Computer software]. https://github.com/fariello/pubrun. "
-        "https://doi.org/10.5281/zenodo.20801582"
+        "https://doi.org/10.5281/zenodo.20801392"
     )
 
 
