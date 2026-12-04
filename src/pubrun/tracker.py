@@ -2728,7 +2728,15 @@ class Run:
                     spy_records = []
             else:
                 spy_records = []
-        manual_records = list(getattr(self, "manual_subprocess_records", []))
+        manual_lock = getattr(self, "_manual_subproc_lock", None)
+        try:
+            if manual_lock is not None:
+                with _get_dep("finalization_lock")(manual_lock, 0.25):
+                    manual_records = list(getattr(self, "manual_subprocess_records", []))
+            else:
+                manual_records = list(getattr(self, "manual_subprocess_records", []))
+        except Exception:
+            manual_records = []
         subprocess_records = spy_records + manual_records
 
         __version__: str

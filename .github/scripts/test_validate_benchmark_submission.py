@@ -133,3 +133,18 @@ def test_gist_lookalike_host_rejected(v):
         v._download("https://evil-gist.githubusercontent.com.attacker.tld/x.json",
                     Path("/tmp/x.json"))
     assert ei.value.stage == "shape"
+
+
+def test_filesystem_key_injection_never_reflected_in_verdict_reason(v, tmp_path):
+    import json
+    payload = json.loads((_FX / "valid.json").read_text(encoding="utf-8"))
+    evil_key = "bad`\n[phish](https://evil.example) @all"
+    payload["machine"]["filesystem"] = {evil_key: {"path": "/scratch/raw"}}
+    fp = tmp_path / "evil_fs_key.json"
+    fp.write_text(json.dumps(payload), encoding="utf-8")
+    verdict = v.validate_file(fp)
+    assert verdict["accepted"] is False
+    assert verdict["stage"] == "share-safety"
+    assert "evil.example" not in verdict["reason"]
+    assert "@all" not in verdict["reason"]
+    assert "\n" not in verdict["reason"]

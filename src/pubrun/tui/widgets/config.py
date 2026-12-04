@@ -282,7 +282,7 @@ class ConfigPanel(Vertical):
             yield Checkbox("Redact Command Line Arguments", value=True, id="cfg-redact-argv")
             yield Static(
                 Text(
-                    "Settings not shown here, such as [capture.*] and [resources], "
+                    "Settings not shown here, such as [capture.*] and [capture.resources], "
                     "are edited in .pubrun.toml. Run 'pubrun show config' to see the values in effect."
                 ),
                 id="cfg-advanced-note",

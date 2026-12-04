@@ -659,3 +659,19 @@ class TestFilesystemLiveProbing:
         live = out["fallback_only"]["live"]
         assert live["status"] == "complete", live
         assert isinstance(live["total_bytes"], int) and live["total_bytes"] > 0
+
+
+def test_scalar_false_capture_config_returns_suppressed():
+    from pubrun.capture.hardware import get_hardware
+    from pubrun.capture.host import get_host
+    from pubrun.capture.process import get_process_info
+    from pubrun.capture.python_runtime import get_python_runtime
+
+    for fn, key in (
+        (get_host, "host"),
+        (get_process_info, "process"),
+        (get_python_runtime, "python"),
+        (get_hardware, "hardware"),
+    ):
+        assert fn({"capture": False})["capture_state"]["status"] == "suppressed"
+        assert fn({"capture": {key: False}})["capture_state"]["status"] == "suppressed"

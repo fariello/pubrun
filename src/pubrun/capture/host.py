@@ -3,6 +3,8 @@ import socket
 import logging
 from typing import Dict, Any
 
+from pubrun.config import _section
+
 logger = logging.getLogger("pubrun")
 
 def get_host(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -11,7 +13,13 @@ def get_host(config: Dict[str, Any]) -> Dict[str, Any]:
     Args:
         config: Resolved pubrun configuration.
     """
-    host_config = config.get("capture", {}).get("host", {})
+    capture_raw = config.get("capture") if isinstance(config, dict) else None
+    if capture_raw is False:
+        return {"capture_state": {"status": "suppressed", "detail": "Capture explicitly disabled."}}
+    capture_cfg = _section(config, "capture")
+    if capture_cfg.get("host") is False:
+        return {"capture_state": {"status": "suppressed", "detail": "Host profile explicitly disabled."}}
+    host_config = _section(capture_cfg, "host")
     if host_config.get("enabled", True) is False:
         return {"capture_state": {"status": "suppressed", "detail": "Host profile explicitly disabled."}}
     if host_config.get("depth") == "off":

@@ -449,3 +449,16 @@ def test_harness_redact_result_windows_posix_slash_and_root_guard(bench_harness,
             {"schema": "pubrun-benchmark/5", "note": "a/b\\c ~ kept"}
         )
         assert out["note"] == "a/b\\c ~ kept"
+
+
+def test_filesystem_adversarial_key_not_reflected_in_reasons(ss):
+    r = copy.deepcopy(_SAFE)
+    evil_key = "evil`\n[click](https://evil.example) @maintainer"
+    r["machine"]["filesystem"] = {evil_key: {"path": "/scratch/unredacted"}}
+    ok, reasons = ss.check_share_safe(r)
+    assert not ok
+    joined = " ".join(reasons)
+    assert evil_key not in joined
+    assert "evil.example" not in joined
+    assert "@maintainer" not in joined
+    assert "\n" not in joined

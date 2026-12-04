@@ -331,7 +331,7 @@ class TestGetRssBytes:
 
     def test_dead_pid_returns_none(self):
         """A non-existent PID should return None."""
-        result = get_rss_bytes(4000000)
+        result = get_rss_bytes(99_999_999)
         assert result is None
 
 
@@ -348,7 +348,7 @@ class TestGetCpuPercent:
 
     def test_dead_pid_returns_none(self):
         """A non-existent PID should return None."""
-        result = get_cpu_percent(4000000)
+        result = get_cpu_percent(99_999_999)
         assert result is None
 
 
@@ -596,3 +596,12 @@ class TestLivenessPlatformBranches:
         # When ctypes.get_last_error is unavailable (e.g. non-Windows host), returns False safely.
         monkeypatch.delattr(ctypes, "get_last_error", raising=False)
         assert liveness._is_pid_alive_windows(1234) is False
+
+    def test_windows_exec_script_name_forms_strips_exe_suffix(self):
+        forms = liveness._script_name_forms(r"C:\tools\mytool.exe", windows=True)
+        assert "mytool.exe" in forms
+        assert "mytool" in forms
+        assert "mytool" in liveness._script_name_forms(r"C:\tools\mytool.EXE", windows=True)
+        assert "run" in liveness._script_name_forms(r"C:\tools\run.bat", windows=True)
+        # POSIX does not strip Windows .exe suffix
+        assert "mytool" not in liveness._script_name_forms("/usr/bin/mytool.exe", windows=False)

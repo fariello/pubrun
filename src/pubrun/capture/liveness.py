@@ -133,19 +133,27 @@ def _sanitize_script_name(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_\-\.]", "_", name)
 
 
+_WINDOWS_EXEC_SUFFIXES = (".exe", ".bat", ".cmd", ".com")
+
+
 def _script_name_forms(tok: str, *, windows: bool = False) -> set:
     """Names under which a command-line token may have been recorded.
 
     The lock file records a sanitized stem (``my train.py`` -> ``my_train``) and
     a manifest records the basename (``train.py``), so both, raw and sanitized,
-    count as exact. Only a ``.py``/``.pyw`` suffix is stripped, so
-    ``train.py.bak`` never yields ``train.py``.
+    count as exact. On Windows, executable suffixes (``.exe``/``.bat``/``.cmd``/
+    ``.com``) are also stripped case-insensitively so ``pubrun exec -- mytool``
+    matches the resolved ``PATHEXT`` basename ``mytool.exe`` recorded in the
+    lock file. Only known suffixes are stripped, so ``train.py.bak`` never
+    yields ``train.py``.
     """
     from pathlib import PurePath, PureWindowsPath
     name = PureWindowsPath(tok).name if windows else PurePath(tok).name
     forms = {name, _sanitize_script_name(name)}
-    for suffix in _SCRIPT_SUFFIXES:
-        if name.endswith(suffix) and len(name) > len(suffix):
+    suffixes = _SCRIPT_SUFFIXES + (_WINDOWS_EXEC_SUFFIXES if windows else ())
+    lower_name = name.lower() if windows else name
+    for suffix in suffixes:
+        if lower_name.endswith(suffix) and len(name) > len(suffix):
             stem = name[: -len(suffix)]
             forms.add(stem)
             forms.add(_sanitize_script_name(stem))

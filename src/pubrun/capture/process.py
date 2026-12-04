@@ -2,6 +2,8 @@ import os
 import getpass
 from typing import Dict, Any
 
+from pubrun.config import _section
+
 def get_process_info(config: Dict[str, Any]) -> Dict[str, Any]:
     """Capture process-level info: PID, PPID, username, UID, GID.
 
@@ -11,7 +13,13 @@ def get_process_info(config: Dict[str, Any]) -> Dict[str, Any]:
     Args:
         config: Resolved pubrun configuration.
     """
-    cfg = config.get("capture", {}).get("process", {})
+    capture_raw = config.get("capture") if isinstance(config, dict) else None
+    if capture_raw is False:
+        return {"capture_state": {"status": "suppressed"}}
+    capture_cfg = _section(config, "capture")
+    if capture_cfg.get("process") is False:
+        return {"capture_state": {"status": "suppressed"}}
+    cfg = _section(capture_cfg, "process")
     if cfg.get("enabled", True) is False or cfg.get("depth") == "off":
         return {"capture_state": {"status": "suppressed"}}
 

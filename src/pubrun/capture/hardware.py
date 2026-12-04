@@ -873,10 +873,20 @@ def get_hardware(config: Dict[str, Any]) -> Dict[str, Any]:
     Args:
         config: Resolved pubrun configuration.
     """
-    hw_config_root = _section(_section(config, "capture"), "hardware")
+    capture_raw = config.get("capture") if isinstance(config, dict) else None
+    if capture_raw is False:
+        return {
+            "capture_state": {"status": "suppressed", "detail": "Capture explicitly disabled."}
+        }
+    capture_cfg = _section(config, "capture")
+    if capture_cfg.get("hardware") is False:
+        return {
+            "capture_state": {"status": "suppressed", "detail": "Hardware capture explicitly disabled."}
+        }
+    hw_config_root = _section(capture_cfg, "hardware")
     depth = hw_config_root.get("depth", "basic")
 
-    if depth == "off":
+    if hw_config_root.get("enabled", True) is False or depth == "off":
         return {
             "capture_state": {"status": "suppressed", "detail": "Hardware depth set to off."}
         }

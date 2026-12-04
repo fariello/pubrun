@@ -54,7 +54,15 @@ def get_python_runtime(config: Dict[str, Any]) -> Dict[str, Any]:
     Args:
         config: Resolved pubrun configuration.
     """
-    cfg = config.get("capture", {}).get("python", {})
+    from pubrun.config import _section
+
+    capture_raw = config.get("capture") if isinstance(config, dict) else None
+    if capture_raw is False:
+        return {"capture_state": {"status": "suppressed"}}
+    capture_cfg = _section(config, "capture")
+    if capture_cfg.get("python") is False:
+        return {"capture_state": {"status": "suppressed"}}
+    cfg = _section(capture_cfg, "python")
     if cfg.get("enabled", True) is False or cfg.get("depth") == "off":
         return {"capture_state": {"status": "suppressed"}}
 

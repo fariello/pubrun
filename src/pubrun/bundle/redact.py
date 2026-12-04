@@ -904,6 +904,63 @@ def redact_manifest_for_bundle(
             in_schema_object=False,
             schema_extensions_top_level=True,
         )
+    det_sec = out.get("determinism")
+    if isinstance(det_sec, dict) and isinstance(det_sec.get("registered_seeds"), list):
+        new_seeds: List[Any] = []
+        for entry in det_sec["registered_seeds"]:
+            if isinstance(entry, dict):
+                entry_copy = dict(entry)
+                seed_name = entry_copy.get("name")
+                if isinstance(seed_name, str):
+                    entry_copy["name"] = _redact_freeform_object(
+                        seed_name,
+                        identity=identity,
+                        config=config,
+                        norm_cfg=norm_cfg,
+                        counts=counts,
+                        in_schema_object=False,
+                    )
+                if isinstance(seed_name, str) and _is_bundle_secret_key(seed_name, config):
+                    raw_val = entry_copy.get("value")
+                    if (
+                        raw_val is not None
+                        and not (isinstance(raw_val, str) and raw_val in _REDACTION_MARKERS)
+                        and not _is_safe_redacted_value(raw_val)
+                    ):
+                        entry_copy["value"] = REDACTED
+                        _bump(counts, "secret_key")
+                elif "value" in entry_copy:
+                    entry_copy["value"] = _redact_freeform_object(
+                        entry_copy["value"],
+                        identity=identity,
+                        config=config,
+                        norm_cfg=norm_cfg,
+                        counts=counts,
+                        in_schema_object=False,
+                    )
+                for ek in list(entry_copy.keys()):
+                    if ek not in ("name", "value"):
+                        entry_copy[ek] = _redact_freeform_object(
+                            entry_copy[ek],
+                            identity=identity,
+                            config=config,
+                            norm_cfg=norm_cfg,
+                            counts=counts,
+                            in_schema_object=False,
+                        )
+                new_seeds.append(entry_copy)
+            else:
+                new_seeds.append(
+                    _redact_freeform_object(
+                        entry,
+                        identity=identity,
+                        config=config,
+                        norm_cfg=norm_cfg,
+                        counts=counts,
+                        in_schema_object=False,
+                    )
+                )
+        det_sec["registered_seeds"] = new_seeds
 
     # 19. Final belt-and-suspenders whole-manifest recursive scrub pass.
     scrubbed = _scrub_json_tree(

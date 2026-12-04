@@ -594,6 +594,7 @@ _FREEFORM_DICT_KEYS: FrozenSet[str] = frozenset(
     {
         "extensions",
         "metadata",
+        "registered_seeds",
         "change_details",
         "access_observations",
         "hash_stats",
@@ -1680,6 +1681,29 @@ def _check_manifest_structural(
                     _check_fs(v, f"{prefix}.{k}")
 
         _check_fs(fs_val, "filesystem")
+
+    # Rule group 2b: Sensitive registered seed names (determinism.registered_seeds).
+    reg_seeds = _get_dotted(manifest, "determinism.registered_seeds")
+    if isinstance(reg_seeds, list):
+        for idx, entry in enumerate(reg_seeds):
+            if not isinstance(entry, Mapping):
+                continue
+            seed_name = entry.get("name")
+            seed_val = entry.get("value")
+            if isinstance(seed_name, str) and _is_bundle_secret_key(seed_name, config):
+                if not (
+                    seed_val is None
+                    or (isinstance(seed_val, str) and seed_val in _REDACTION_MARKERS)
+                    or _is_safe_redacted_value(seed_val)
+                ):
+                    findings.append(
+                        ShareSafetyFinding(
+                            member=member,
+                            location=f"determinism.registered_seeds[{idx}].value",
+                            rule_id="unredacted_secret_key",
+                            message="value for sensitive registered seed name is not safely redacted",
+                        )
+                    )
 
     # Rule group 2: Sensitive and identifying environment variables.
     env_vars = _get_dotted(manifest, "environment.variables")

@@ -109,11 +109,11 @@ class RunsSidebar(Vertical):
 
         if not filtered_runs:
             if not self.all_runs:
-                tree.root.add_leaf(Text("No runs found", style="dim italic"))
+                tree.root.add_leaf(Text("No runs found", style="italic"))
             else:
                 query = filter_text.strip()
                 tree.root.add_leaf(
-                    Text(f"No runs match '{query}' (Esc to clear)", style="dim italic")
+                    Text(f"No runs match '{query}' (Esc to clear)", style="italic")
                 )
             return
 
@@ -123,7 +123,7 @@ class RunsSidebar(Vertical):
             status = _as_text(r.status) or "crashed"
 
             label = Text(script_name, style="bold")
-            label.append(f" [{run_id}]", style="dim")
+            label.append(f" [{run_id}]")
 
             color = _STATUS_COLORS.get(status, "#f38ba8")
             label.append(f" • {status.upper()}", style=color)

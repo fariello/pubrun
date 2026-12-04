@@ -280,6 +280,8 @@ def load_reconciliation(run_dir: Path) -> Optional[Dict[str, Any]]:
 
     if not isinstance(data, dict):
         return None
+    if data.get("schema_version") != RECONCILIATION_SCHEMA_VERSION:
+        return None
     if data.get("record_type") != RECONCILIATION_RECORD_TYPE:
         return None
     if data.get("status") not in TERMINAL_RECONCILIATION_STATUSES:
@@ -299,6 +301,8 @@ def load_reconciliation(run_dir: Path) -> Optional[Dict[str, Any]]:
         return None
     detail = data.get("detail")
     if not isinstance(detail, str) or len(detail) > _DETAIL_MAX_LENGTH:
+        return None
+    if not isinstance(data.get("evidence"), dict):
         return None
     return data
 

@@ -3,8 +3,9 @@ import os
 import shlex
 import stat
 import sys
+import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pubrun.config import _section
 
@@ -15,6 +16,46 @@ _PYTHON_NOARG_SHORT_FLAGS = frozenset("bBdEiIOqsSuv")
 
 _JUPYTER_CONN_FLAGS = ("-f", "--f", "--ConnectionFile", "--IPKernelApp.connection_file")
 _JUPYTER_CONN_PREFIXES = tuple(flag + "=" for flag in _JUPYTER_CONN_FLAGS)
+
+
+_WIN_CTYPES_LOCK = threading.Lock()
+_WIN_ARGV_DLLS: Optional[Tuple[Any, Any]] = None
+
+
+def _get_win_argv_dlls() -> Tuple[Any, Any]:
+    """Return private kernel32/shell32 WinDLL handles with explicit argtypes/restype."""
+    global _WIN_ARGV_DLLS
+    import ctypes
+    from ctypes import wintypes
+
+    windll_obj = getattr(ctypes, "windll", None)
+    windll_k32 = getattr(windll_obj, "kernel32", None)
+    windll_s32 = getattr(windll_obj, "shell32", None)
+    win_dll_cls = getattr(ctypes, "WinDLL", None)
+    if (
+        win_dll_cls is not None
+        and isinstance(windll_k32, win_dll_cls)
+        and isinstance(windll_s32, win_dll_cls)
+    ):
+        cached = _WIN_ARGV_DLLS
+        if cached is not None:
+            return cached
+        with _WIN_CTYPES_LOCK:
+            if _WIN_ARGV_DLLS is None:
+                k32 = win_dll_cls("kernel32", use_last_error=True)
+                k32.GetCommandLineW.argtypes = []
+                k32.GetCommandLineW.restype = wintypes.LPCWSTR
+                k32.LocalFree.argtypes = [ctypes.c_void_p]
+                k32.LocalFree.restype = ctypes.c_void_p
+                s32 = win_dll_cls("shell32", use_last_error=True)
+                s32.CommandLineToArgvW.argtypes = [
+                    wintypes.LPCWSTR,
+                    ctypes.POINTER(ctypes.c_int),
+                ]
+                s32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
+                _WIN_ARGV_DLLS = (k32, s32)
+            return _WIN_ARGV_DLLS
+    return ctypes.windll.kernel32, ctypes.windll.shell32  # type: ignore[attr-defined]
 
 
 def _get_orig_argv() -> List[str]:
@@ -35,17 +76,12 @@ def _get_orig_argv() -> List[str]:
     elif sys.platform == "win32":
         try:
             import ctypes
-            from ctypes import wintypes
 
-            get_cmd = ctypes.windll.kernel32.GetCommandLineW
-            get_cmd.restype = wintypes.LPCWSTR
-            cmdline = get_cmd()
+            k32, s32 = _get_win_argv_dlls()
+            cmdline = k32.GetCommandLineW()
             if cmdline:
-                cmd_to_argv = ctypes.windll.shell32.CommandLineToArgvW
-                cmd_to_argv.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
-                cmd_to_argv.restype = ctypes.POINTER(wintypes.LPWSTR)
                 argc = ctypes.c_int(0)
-                argv_ptr = cmd_to_argv(cmdline, ctypes.byref(argc))
+                argv_ptr = s32.CommandLineToArgvW(cmdline, ctypes.byref(argc))
                 if argv_ptr:
                     try:
                         return [
@@ -54,10 +90,7 @@ def _get_orig_argv() -> List[str]:
                             if argv_ptr[i] is not None
                         ]
                     finally:
-                        local_free = ctypes.windll.kernel32.LocalFree
-                        local_free.argtypes = [ctypes.c_void_p]
-                        local_free.restype = ctypes.c_void_p
-                        local_free(argv_ptr)
+                        k32.LocalFree(argv_ptr)
         except Exception:
             pass
     elif sys.platform == "darwin":

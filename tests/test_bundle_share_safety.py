@@ -1268,3 +1268,20 @@ class TestIdentityMatcherCharacterization:
             identity=rec_ctx,
         )
         assert member_rep.safe is True, member_rep.findings
+
+    def test_registered_seeds_secret_name_and_skip_key_identity_rejected(self) -> None:
+        ctx = IdentityContext(usernames=("alice",), hostnames=("compute-07",))
+        manifest = _safe_exec_and_dir_fp_manifest()
+        manifest["determinism"] = {
+            "registered_seeds": [
+                {"name": "api_token", "value": "leaked-seed-value"},
+                {"name": "cfg", "value": {"mode": "alice on compute-07"}},
+            ],
+            "capture_state": {"status": "complete"},
+        }
+        rep = check_manifest_share_safe(manifest, identity=ctx)
+        assert rep.safe is False
+        rule_ids = {f.rule_id for f in rep.findings}
+        assert "unredacted_secret_key" in rule_ids
+        assert "identity_username" in rule_ids or "identity_hostname" in rule_ids
+        _assert_no_raw_echo(rep, "leaked-seed-value", "alice", "compute-07")

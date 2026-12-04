@@ -1466,3 +1466,30 @@ class TestRegisteredMetadataAndSeedsBundleRedaction:
             assert home not in serialized
             assert username not in serialized
             assert ghp_tok not in serialized
+
+    def test_registered_seeds_redacts_secret_names_json_strings_and_skip_key_dicts(self) -> None:
+        username = "seeduser_zyx"
+        hostname = "seedhost-99"
+        manifest = _rich_unredacted_manifest(username=username)
+        identity = IdentityContext(usernames=(username,), hostnames=(hostname,))
+        manifest["determinism"] = {
+            "registered_seeds": [
+                {"name": "numpy", "value": 42},
+                {"name": "api_token", "value": "plain-seed-secret-999"},
+                {"name": "payload_json", "value": '{"password": "nested-json-secret"}'},
+                {"name": "nested_dict", "value": {"mode": f"{username}@{hostname}", "source": hostname}},
+            ],
+            "capture_state": {"status": "complete"},
+        }
+        redacted, _counts = redact_manifest_for_bundle(manifest, identity=identity)
+        safety = check_manifest_share_safe(redacted, identity=identity)
+        assert safety.safe is True, safety.findings
+
+        seeds = redacted["determinism"]["registered_seeds"]
+        assert seeds[0] == {"name": "numpy", "value": 42}
+        assert seeds[1]["value"] == "<redacted>"
+        serialized = json.dumps(redacted["determinism"])
+        assert "plain-seed-secret-999" not in serialized
+        assert "nested-json-secret" not in serialized
+        assert username not in serialized
+        assert hostname not in serialized

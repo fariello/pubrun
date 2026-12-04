@@ -110,6 +110,7 @@ def check_share_safe(result: Dict[str, Any]) -> Tuple[bool, List[str]]:
                     break
 
     # Filesystem path / mount_point fields anywhere under machine.filesystem
+    _safe_fs_key_re = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
     fs_val = _get(result, "machine.filesystem")
     if fs_val is not _MISSING and fs_val is not None:
         if not isinstance(fs_val, (dict, list)):
@@ -118,13 +119,18 @@ def check_share_safe(result: Dict[str, Any]) -> Tuple[bool, List[str]]:
             def _check_fs(obj: Any, prefix: str) -> None:
                 if isinstance(obj, dict):
                     for k, v in obj.items():
+                        safe_k = (
+                            k
+                            if isinstance(k, str) and _safe_fs_key_re.match(k)
+                            else "<key>"
+                        )
                         if k in ("path", "mount_point") and v is not None:
                             if not isinstance(v, str) or v != REDACTED:
                                 reasons.append(
-                                    f'field `{prefix}.{k}` is not redacted (must equal "{REDACTED}")'
+                                    f'field `{prefix}.{safe_k}` is not redacted (must equal "{REDACTED}")'
                                 )
                         elif isinstance(v, (dict, list)):
-                            _check_fs(v, f"{prefix}.{k}")
+                            _check_fs(v, f"{prefix}.{safe_k}")
                 elif isinstance(obj, list):
                     for idx, item in enumerate(obj):
                         if isinstance(item, (dict, list)):

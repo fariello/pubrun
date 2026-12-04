@@ -1897,3 +1897,35 @@ class TestManifestPrefetchDeduplication:
         assert cand_locked.hostname == "node-locked"
         assert cand_locked.raw_script == "eval_locked.py"
         assert cand_locked.scheduler == {"kind": "slurm", "job_id": "88002"}
+
+    def test_load_reconciliation_rejects_bad_schema_version_or_non_dict_evidence(
+        self, tmp_path: Path
+    ) -> None:
+        base = {
+            "schema_version": "1.0",
+            "record_type": "pubrun-reconciliation",
+            "run_id": "run-1",
+            "reconciled_at_utc": 1700000000.0,
+            "adapter": "local",
+            "status": "crashed",
+            "reason": "process_missing",
+            "confidence": "high",
+            "final": True,
+            "detail": "pid gone",
+            "evidence": {},
+        }
+        r1 = tmp_path / "bad-ver"
+        r1.mkdir()
+        _write_json(r1 / "reconciliation.json", {**base, "schema_version": "2.0"})
+        assert load_reconciliation(r1) is None
+
+        r2 = tmp_path / "bad-evidence"
+        r2.mkdir()
+        _write_json(r2 / "reconciliation.json", {**base, "evidence": ["not-a-dict"]})
+        assert load_reconciliation(r2) is None
+
+        r3 = tmp_path / "good"
+        r3.mkdir()
+        _write_json(r3 / "reconciliation.json", base)
+        loaded = load_reconciliation(r3)
+        assert loaded is not None and loaded["schema_version"] == "1.0"

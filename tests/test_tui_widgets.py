@@ -2764,7 +2764,7 @@ class TestTuiSelfDocumentation:
 
             advanced_note = str(panel.query_one("#cfg-advanced-note").render())
             assert "[capture.*]" in advanced_note
-            assert "[resources]" in advanced_note
+            assert "[capture.resources]" in advanced_note
             assert ".pubrun.toml" in advanced_note
             assert "pubrun show config" in advanced_note
 

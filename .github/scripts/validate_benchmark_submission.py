@@ -141,7 +141,18 @@ def check_schema(data: dict) -> None:
 def check_share_safe(data: dict) -> None:
     ok, reasons = share_safety.check_share_safe(data)
     if not ok:
-        raise Reject("share-safety", "; ".join(reasons))
+        # Defense in depth: never reflect arbitrary submitter-controlled key text
+        # into public GitHub issue comments (strip newlines and collapse non-safe chars).
+        safe_reasons = []
+        for reason in reasons:
+            cleaned = " ".join(str(reason).splitlines())
+            if "`machine.filesystem." in cleaned and "<key>" in cleaned:
+                safe_reasons.append(
+                    'a field under `machine.filesystem` is not redacted (must equal "<redacted>")'
+                )
+            else:
+                safe_reasons.append(cleaned)
+        raise Reject("share-safety", "; ".join(safe_reasons))
 
 
 def check_semantic(data: dict) -> None:

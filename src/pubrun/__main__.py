@@ -5005,7 +5005,18 @@ def _run_tests() -> None:
     print("==================================================\n")
 
     failed = False
-    if Path("tests").exists() and Path("tox.ini").exists():
+    try:
+        from pubrun import _is_verified_source_checkout
+        verified_root = _is_verified_source_checkout(Path(__file__).resolve().parent)
+    except Exception:
+        verified_root = None
+    in_pubrun_checkout = False
+    if verified_root is not None:
+        try:
+            in_pubrun_checkout = Path.cwd().resolve() == Path(verified_root).resolve()
+        except OSError:
+            in_pubrun_checkout = False
+    if in_pubrun_checkout and Path("tests").exists() and Path("tox.ini").exists():
         _out.info("Source repository detected. Running PyTest matrix...", stream=sys.stdout)
         try:
             pytest_proc = subprocess.run([sys.executable, "-m", "pytest", "tests/", "-q"])
@@ -5044,8 +5055,9 @@ print('Mock Training Complete.')
         script_path = Path(td) / "mock_training.py"
         script_path.write_text(MOCK_SCRIPT.strip(), encoding="utf-8")
 
-        env = os.environ.copy()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PUBRUN_")}
         env["PUBRUN_AUTO_START"] = "true"
+        env["PUBRUN_NO_CONFIG_WALK"] = "1"
 
         result = subprocess.run(
             [sys.executable, str(script_path)],
@@ -5075,6 +5087,9 @@ print('Mock Training Complete.')
             if not isinstance(manifest_data, dict):
                 raise ValueError("manifest is not a JSON object")
             rcs = manifest_data.get("subprocesses", [])
+            if not isinstance(rcs, list) or len(rcs) < 1:
+                _out.fail("Subprocess spy failed to capture the mock shell command.")
+                sys.exit(1)
             _out.ok(f"Subprocess spy captured {len(rcs)} shell commands.")
         except Exception as e:
             _out.fail(f"Mock run manifest is invalid: {e}")
@@ -5146,10 +5161,10 @@ def _add_run_filter_args(parser: argparse.ArgumentParser, include_limit: bool = 
     status_choices_text = ", ".join(VALID_STATUSES)
     has_f = any("-f" in getattr(action, "option_strings", []) for action in parser._actions)
     if has_f:
-        parser.add_argument("--filter", type=str, default=None, metavar="QUERY", help="Filter runs by script name, arguments, or run ID (supports regex or plain string).")
+        parser.add_argument("--filter", type=str, default=None, metavar="QUERY", help="Filter runs by script name, arguments, run ID, or run label (supports regex or plain string).")
     else:
-        parser.add_argument("-f", "--filter", type=str, default=None, metavar="QUERY", help="Filter runs by script name, arguments, or run ID (supports regex or plain string).")
-    parser.add_argument("-F", "--not-filter", type=str, default=None, metavar="QUERY", help="Exclude runs matching script name, arguments, or run ID.")
+        parser.add_argument("-f", "--filter", type=str, default=None, metavar="QUERY", help="Filter runs by script name, arguments, run ID, or run label (supports regex or plain string).")
+    parser.add_argument("-F", "--not-filter", type=str, default=None, metavar="QUERY", help="Exclude runs matching script name, arguments, run ID, or run label.")
     parser.add_argument("-s", "--status", type=str, default=None, metavar="STATUS", help=f"Comma-separated status filter. Valid statuses: {status_choices_text}.")
     parser.add_argument("-S", "--not-status", type=str, default=None, metavar="STATUS", help=f"Comma-separated status exclusion filter. Valid statuses: {status_choices_text}.")
     parser.add_argument("--older-than", type=str, default=None, metavar="AGE", help="Only consider runs older than AGE (e.g. '7d', '24h', '30' for 30 days).")
