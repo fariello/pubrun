@@ -292,13 +292,16 @@ class TestRootsRegistryStore:
             roots.register_root(target, source="manual")
 
     def test_startup_and_migration_auto_registration_in_subprocess(self, tmp_path):
-        # Create two non-temp directories inside a repo-local temporary scratch folder
-        # outside /tmp (and clean it up in finally).
-        scratch_parent = Path(__file__).resolve().parents[1] / ".pytest_roots_probe"
-        scratch_parent.mkdir(parents=True, exist_ok=True)
+        # Create two non-temp directories inside a unique per-test scratch folder
+        # outside /tmp (cleaning up only this test's folder in finally).
         import shutil
-        run_root_1 = scratch_parent / f"root1_{os.getpid()}"
-        run_root_2 = scratch_parent / f"root2_{os.getpid()}"
+        import uuid
+
+        scratch_parent = Path(__file__).resolve().parents[1] / ".pytest_roots_probe"
+        test_scratch = scratch_parent / f"probe_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+        test_scratch.mkdir(parents=True, exist_ok=True)
+        run_root_1 = test_scratch / "root1"
+        run_root_2 = test_scratch / "root2"
         state_dir = tmp_path / "state"
         cfg_dir = tmp_path / "cfg"
         try:
@@ -353,7 +356,11 @@ class TestRootsRegistryStore:
             assert p4.returncode == 0, p4.stderr
             assert not (state_off / "roots").exists()
         finally:
-            shutil.rmtree(scratch_parent, ignore_errors=True)
+            shutil.rmtree(test_scratch, ignore_errors=True)
+            try:
+                scratch_parent.rmdir()
+            except OSError:
+                pass
 
 
 class TestRootsCLIAndCrossRootStatus:
@@ -481,7 +488,10 @@ class TestRootsCLIAndCrossRootStatus:
             # Remove registered root leaves run directories untouched
             cli_main(["pubrun", "roots", "remove", str(r_old)])
             capsys.readouterr()
-            assert (r_old / "pubrun-old_job-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(1700000100.0)) + "-12345-aaaa1111").exists() if False else any(r_old.iterdir())
+            expected_old = r_old / (
+                f"pubrun-old_job-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(1700000100.0))}-12345-aaaa1111"
+            )
+            assert expected_old.is_dir()
         finally:
             if test_unreadable:
                 os.chmod(r_unreadable, 0o700)

@@ -23,22 +23,35 @@ def _load_sanitize_paths_module():
     if not _SCRIPT.is_file():
         pytest.skip("checkout-only scripts/sanitize_paths.py not present")
     before_modules = dict(sys.modules)
+    added_keys = []
+    overwritten = {}
     spec = importlib.util.spec_from_file_location("sanitize_paths", _SCRIPT)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     sys.modules["sanitize_paths"] = mod
     try:
         spec.loader.exec_module(mod)
+        added_keys = [name for name in sys.modules if name not in before_modules]
+        overwritten = {
+            name: prev
+            for name, prev in before_modules.items()
+            if sys.modules.get(name) is not prev
+        }
         sp = mod
         yield mod
     finally:
         sp = None
-        for name in list(sys.modules):
-            if name not in before_modules:
-                sys.modules.pop(name, None)
-        for name, prev in before_modules.items():
-            if sys.modules.get(name) is not prev:
-                sys.modules[name] = prev
+        if not added_keys and not overwritten:
+            added_keys = [name for name in sys.modules if name not in before_modules]
+            overwritten = {
+                name: prev
+                for name, prev in before_modules.items()
+                if sys.modules.get(name) is not prev
+            }
+        for name in added_keys:
+            sys.modules.pop(name, None)
+        for name, prev in overwritten.items():
+            sys.modules[name] = prev
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 

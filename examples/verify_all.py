@@ -31,8 +31,21 @@ def main() -> None:
     src_dir = os.path.join(repo_root, "src")
 
     env = os.environ.copy()
+    exact_strip = {
+        "JOB_ID",
+        "JOB_NAME",
+        "QUEUE",
+        "PE_HOSTFILE",
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR",
+        "CLICOLOR_FORCE",
+    }
     for key in list(env):
-        if key.startswith("PUBRUN_"):
+        if (
+            key.startswith(("PUBRUN_", "SLURM_", "PBS_", "LSB_", "SGE_"))
+            or key in exact_strip
+        ):
             del env[key]
     existing_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = (
@@ -47,9 +60,14 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="pubrun-examples-") as tmp_dir:
         config_home = os.path.join(tmp_dir, "config_home")
+        state_home = os.path.join(tmp_dir, "state_home")
         os.makedirs(config_home, exist_ok=True)
+        os.makedirs(state_home, exist_ok=True)
         env["XDG_CONFIG_HOME"] = config_home
         env["APPDATA"] = config_home
+        env["XDG_STATE_HOME"] = state_home
+        env["LOCALAPPDATA"] = state_home
+        env["PUBRUN_STATE_DIR"] = os.path.join(state_home, "pubrun")
         runs_dir = os.path.join(tmp_dir, "runs")
         outputs_dir = os.path.join(tmp_dir, "outputs")
 

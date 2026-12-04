@@ -702,6 +702,7 @@ class TestCliRunTests:
 
         (tmp_path / "tests").mkdir()
         (tmp_path / "tox.ini").write_text("[tox]\n", encoding="utf-8")
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "pubrun"\n', encoding="utf-8")
         monkeypatch.chdir(tmp_path)
 
         src_dir = Path(__file__).resolve().parents[1] / "src"
@@ -2289,6 +2290,46 @@ class TestCliErgonomicsAndCompat2ge0ea:
             res = run_pubrun(*args, cwd=str(empty_cwd), env=env)
             assert res.returncode == 0, f"{args} failed: {res.stderr}"
             assert expected in res.stdout, f"{args} missing {expected!r} in stdout:\n{res.stdout}"
+
+    def test_pubrun_output_dir_env_and_dir_flag_precedence_across_subcommands(self, tmp_path):
+        env_runs = tmp_path / "env_runs"
+        cli_runs = tmp_path / "cli_runs"
+        ev = [
+            {"type": "resource_sample", "timestamp_utc": 1780250000.0, "payload": {"rss_bytes": 10 * 1024 * 1024, "cpu_percent": 15.0}},
+            {"type": "resource_sample", "timestamp_utc": 1780250010.0, "payload": {"rss_bytes": 20 * 1024 * 1024, "cpu_percent": 30.0}},
+        ]
+        self._write_run(env_runs, "pubrun-env-1-eeee1111", run_id="eeee1111", started_at=1780250000.0, script="env_job.py", events=ev)
+        self._write_run(cli_runs, "pubrun-cli-1-cccc2222", run_id="cccc2222", started_at=1780250200.0, script="cli_job.py", events=ev)
+
+        empty_cwd = tmp_path / "work"
+        empty_cwd.mkdir()
+        env_only = {"NO_COLOR": "1", "PUBRUN_AUTO_START": "false", "PUBRUN_OUTPUT_DIR": str(env_runs)}
+
+        for args, expected in [
+            (["status"], "eeee1111"),
+            (["show"], "eeee1111"),
+            (["report"], "eeee1111"),
+            (["inspect"], "pubrun inspect:"),
+            (["methods"], "Computational Methods"),
+            (["rerun"], "python env_job.py"),
+            (["res", "--utc"], "2026-05-31 17:53:20Z"),
+            (["clean", "--dry-run", "--yes"], "eeee1111"),
+        ]:
+            res = run_pubrun(*args, cwd=str(empty_cwd), env=env_only)
+            assert res.returncode == 0, f"PUBRUN_OUTPUT_DIR {args} failed: {res.stderr}"
+            assert expected in res.stdout, f"PUBRUN_OUTPUT_DIR {args} missing {expected!r}:\n{res.stdout}"
+
+        # Explicit --dir must beat a conflicting PUBRUN_OUTPUT_DIR.
+        for args, expected in [
+            (["status", "--dir", str(cli_runs)], "cccc2222"),
+            (["show", "--dir", str(cli_runs)], "cccc2222"),
+            (["rerun", "--dir", str(cli_runs)], "python cli_job.py"),
+            (["clean", "--dir", str(cli_runs), "--dry-run", "--yes"], "cccc2222"),
+        ]:
+            res = run_pubrun(*args, cwd=str(empty_cwd), env=env_only)
+            assert res.returncode == 0, f"--dir override {args} failed: {res.stderr}"
+            assert expected in res.stdout, f"--dir override {args} missing {expected!r}:\n{res.stdout}"
+            assert "eeee1111" not in res.stdout
 
     def test_status_json_and_diff_json(self, tmp_path):
         runs_dir = tmp_path / "runs"

@@ -31,18 +31,31 @@ def _loaded_module(mod_name: str, rel_path: str):
     mod = importlib.util.module_from_spec(spec)
     saved_path = list(sys.path)
     saved_modules = dict(sys.modules)
+    added_keys = []
+    overwritten = {}
     try:
         sys.modules[mod_name] = mod
         spec.loader.exec_module(mod)
+        added_keys = [key for key in sys.modules if key not in saved_modules]
+        overwritten = {
+            key: prev_mod
+            for key, prev_mod in saved_modules.items()
+            if sys.modules.get(key) is not prev_mod
+        }
         yield mod
     finally:
         sys.path[:] = saved_path
-        for key in list(sys.modules):
-            if key not in saved_modules:
-                sys.modules.pop(key, None)
-        for key, prev_mod in saved_modules.items():
-            if sys.modules.get(key) is not prev_mod:
-                sys.modules[key] = prev_mod
+        if not added_keys and not overwritten:
+            added_keys = [key for key in sys.modules if key not in saved_modules]
+            overwritten = {
+                key: prev_mod
+                for key, prev_mod in saved_modules.items()
+                if sys.modules.get(key) is not prev_mod
+            }
+        for key in added_keys:
+            sys.modules.pop(key, None)
+        for key, prev_mod in overwritten.items():
+            sys.modules[key] = prev_mod
 
 
 @pytest.fixture(scope="module")

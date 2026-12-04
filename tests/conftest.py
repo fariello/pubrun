@@ -51,14 +51,25 @@ def _isolate_user_config(tmp_path_factory):
         key: os.environ.get(key)
         for key in ("XDG_CONFIG_HOME", "APPDATA", "XDG_STATE_HOME", "LOCALAPPDATA")
     }
-    exact_scheduler_keys = frozenset({"JOB_ID", "JOB_NAME", "QUEUE"})
+    exact_ambient_keys = frozenset(
+        {
+            "JOB_ID",
+            "JOB_NAME",
+            "QUEUE",
+            "PE_HOSTFILE",
+            "NO_COLOR",
+            "FORCE_COLOR",
+            "CLICOLOR",
+            "CLICOLOR_FORCE",
+        }
+    )
     ambient_pubrun = {
         key: os.environ.pop(key)
         for key in list(os.environ.keys())
         if (
             (key.startswith("PUBRUN_") and key != "PUBRUN_REQUIRE_WHEEL_TEST")
             or key.startswith(("SLURM_", "PBS_", "LSB_", "SGE_"))
-            or key in exact_scheduler_keys
+            or key in exact_ambient_keys
         )
     }
     os.environ["XDG_CONFIG_HOME"] = empty_config

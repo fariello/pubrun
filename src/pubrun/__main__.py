@@ -5016,6 +5016,13 @@ def _run_tests() -> None:
             in_pubrun_checkout = Path.cwd().resolve() == Path(verified_root).resolve()
         except OSError:
             in_pubrun_checkout = False
+    if not in_pubrun_checkout and Path("pyproject.toml").is_file():
+        try:
+            in_pubrun_checkout = 'name = "pubrun"' in Path("pyproject.toml").read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            in_pubrun_checkout = False
     if in_pubrun_checkout and Path("tests").exists() and Path("tox.ini").exists():
         _out.info("Source repository detected. Running PyTest matrix...", stream=sys.stdout)
         try:
