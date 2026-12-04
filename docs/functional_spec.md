@@ -735,7 +735,7 @@ pubrun ui [--dir PATH]
 
 ### 11.21 Issue Reporting and Feedback (`report-bug`, `feedback`)
 
-Issue-reporting subcommand (`report-bug`) with `feedback` as a hidden alias sharing the same handler.
+Issue-reporting subcommand (`report-bug`) with `feedback` as an alias sharing the same handler.
 
 ```
 pubrun report-bug [--no-browser]

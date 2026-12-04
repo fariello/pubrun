@@ -1,7 +1,6 @@
 # Community benchmark corpus
 
-Collected, accepted community benchmark results (IPD 20260722-2209-01, Phase 2 "local pull"
-model). This directory is populated by the maintainer-run tool `benchmarks/pull_submissions.py`,
+Collected, accepted community benchmark results (pulled locally by the maintainer). This directory is populated by the maintainer-run tool `benchmarks/pull_submissions.py`,
 NOT by any GitHub Action. Nothing here is written automatically by CI.
 
 ## Layout

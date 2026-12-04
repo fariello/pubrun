@@ -83,7 +83,7 @@ both `/4` (stored stats) and `/5` (recomputed) files, producing identical output
 > version, so single-machine figures are not published as representative). A
 > sample single-machine result is committed under `benchmarks/results/` so the
 > aggregation and plotting scripts have real input, and a committed
-> single-machine aggregate is at `benchmarks/data/summary.md`. Run the harness
+> single-machine aggregate is at [benchmarks/data/summary.md](../benchmarks/data/summary.md). Run the harness
 > locally for numbers specific to your environment.
 
 | Scenario | What it measures | Overhead (median) |

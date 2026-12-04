@@ -199,7 +199,7 @@ Records structured run-level metadata in `manifest.json` under `extensions.metad
 
 ### `pubrun.register_seed(value, name="seed")`
 
-Records a random seed in `manifest.json` under `determinism.registered_seeds`. This function records the supplied value only: it does not call `random.seed()` or seed any library random number generator. Automatic seed detection and seed locking were deliberately declined; see [Removed from Roadmap](../TODO.md#removed-from-roadmap).
+Records a random seed in `manifest.json` under `determinism.registered_seeds`. This function records the supplied value only: it does not call `random.seed()` or seed any library random number generator. Automatic seed detection and seed locking are intentionally excluded so `pubrun` stays an observer that never mutates program state (see [Guiding Principles and Design Decisions](architecture.md#22-guiding-principles-and-design-decisions)).
 
 *   **Arguments**:
     *   `value`: JSON-serializable seed value (must not be `None`, `NaN`, or `Infinity`).

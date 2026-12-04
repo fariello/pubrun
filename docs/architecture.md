@@ -390,7 +390,7 @@ New contributors and maintainers can orient quickly from six principles that gov
 5. **Privacy and redaction by default**: secrets in environment variables, argv, lock files, and diagnostic messages are redacted before writing to disk, and benchmark exports default to share-safe redacted JSON only.
 6. **Bounded latency and resources**: external tools (`git`, hardware queries, resource polls) enforce per-command and total timeouts, and high-frequency streams (`events.jsonl`, subprocesses, console tee buffers) enforce explicit bounds.
 
-For deliberately declined features (such as automatic RNG seed locking and `summary.txt` generation), see [Removed from Roadmap](../TODO.md#removed-from-roadmap).
+Some candidate features are deliberately excluded by these principles: `pubrun` does not lock or auto-detect RNG seeds (which would mutate user execution state) and does not write a redundant `summary.txt` alongside `manifest.json` (which would duplicate structured data already rendered on demand by `pubrun show`).
 
 ## 23. Summary
 

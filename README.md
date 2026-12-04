@@ -72,6 +72,26 @@ See [`examples/`](https://github.com/fariello/pubrun/tree/main/examples) for the
 - **Publication-Ready Methods**: Optionally generates LaTeX/Markdown methodology blocks from a run (`pubrun methods`), handy when a run needs to become a paper's Methods section.
 - **Portable Share-Safe Provenance Bundles**: Exports one or more runs into self-contained `.zip` or `.tar.gz` archives (`pubrun bundle`) with optional Research Object Crate (RO-Crate) 1.1 JSON-LD metadata, guarded by a fail-closed share-safety gate that redacts secrets, home paths, usernames, and hostnames and supports standalone in-memory verification (`--verify`).
 
+## In Action
+
+### Run status and Slurm array rollups (`pubrun status`)
+
+![pubrun status output showing completed runs, failed runs, and a Slurm array rollup](https://raw.githubusercontent.com/fariello/pubrun/main/docs/assets/pubrun-status.svg)
+
+### CPU and memory utilization over a run (`pubrun res`)
+
+![pubrun res output showing peak/average/minimum RSS memory, CPU utilization, system metrics, and ASCII history charts](https://raw.githubusercontent.com/fariello/pubrun/main/docs/assets/pubrun-res.svg)
+
+### Semantic diff across runs (`pubrun diff`)
+
+![pubrun diff output showing metadata, git commit, argument, phase timing, data file, and resource deltas between two runs](https://raw.githubusercontent.com/fariello/pubrun/main/docs/assets/pubrun-diff.svg)
+
+### Interactive terminal dashboard (`pubrun ui`)
+
+![pubrun ui dashboard showing the runs sidebar and Run Details tab](https://raw.githubusercontent.com/fariello/pubrun/main/docs/assets/pubrun-tui-dashboard.svg)
+
+![pubrun ui Resources tab showing RSS memory and CPU utilization sparklines alongside manifest resource metrics](https://raw.githubusercontent.com/fariello/pubrun/main/docs/assets/pubrun-tui-resources.svg)
+
 ## The Problem
 
 Real runs depend on implicit state: the exact code, dependency versions, hardware, and environment that produced a result. Six months later, when a nightly job starts failing, or you need to know which version of your script produced last quarter's output, or you're comparing two runs to explain why the numbers moved (or shipping a model with confidence), that context has usually evaporated and has to be reconstructed from memory.
@@ -202,7 +222,7 @@ pubrun methods --format markdown
 > [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801392
 
 > [!NOTE]
-> **Windows support**: `pubrun` works on Windows, but some capture engines have reduced functionality. Process `uid`/`gid` fields are not available, and `os.system` interception uses shell-string parsing rather than structured argument lists. With `scope = "tree"`, `pubrun` measures process-tree memory and CPU on Windows from a Toolhelp32 process snapshot. System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they come from `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`.
+> **Windows support**: `pubrun` works on Windows, with reduced functionality in some capture and CLI paths. Process `uid` and `gid` fields are unavailable, and `os.system` interception uses shell-string parsing rather than structured argument lists. With `[capture.resources].scope = "tree"`, `pubrun` measures process-tree memory and CPU on Windows from a Toolhelp32 process snapshot; a descendant whose parent exits before a sample is not counted. System memory, load average, node iowait (`system_iowait_pct`), and per-process I/O counters (`io_counters`) are not captured because they rely on `/proc` or `os.getloadavg()`. The Unix-only signals `SIGHUP`, `SIGPIPE`, `SIGUSR1`, and `SIGUSR2` are not captured, and `artifact_durability = "strict"` skips the parent-directory `fsync`. In `pubrun exec`, Windows has no POSIX `os.wait4` `rusage` peak RSS floor, records `timing.cpu_time_seconds` as `null`, and does not perform POSIX process-group signal forwarding (`start_new_session` / `os.killpg`). In `pubrun status --reconcile`, the local adapter lacks Linux `boot_id` reboot detection and cgroup v1/v2 Out of Memory (OOM) detection.
 
 ---
 
@@ -221,7 +241,7 @@ pubrun init
 ```
 
 ### `pubrun report-bug` / `pubrun feedback`
-Open the GitHub issue tracker (on interactive graphical sessions; pass `--no-browser` to print the URL only) and print environment diagnostics for copy-pasting. `feedback` is a hidden alias of `report-bug` using the same flow.
+Open the GitHub issue tracker (on interactive graphical sessions; pass `--no-browser` to print the URL only) and print environment diagnostics for copy-pasting. `feedback` is an alias of `report-bug` using the same flow.
 ```bash
 pubrun report-bug [--no-browser]
 pubrun feedback [--no-browser]
@@ -271,9 +291,8 @@ scheduler (Slurm, PBS, LSF, or SGE; override with `--scheduler`) and offers to s
 For Slurm, accepting also waits for the job and then contributes from the login node; for PBS, LSF, and
 SGE (or if a Slurm wait is interrupted), `pubrun` submits the job and exits so you can contribute the
 written `*.redacted.json` file later with `pubrun bench --submit-file <path>`. A validate-only check on
-the issue posts a
-pass/fail receipt. Use `--no-contribute` to never offer publishing, or `--prepare-submission` to stage
-the safe file in a clean `pubrun-share/` folder for a manual browser attach.
+the issue posts a pass/fail receipt. Use `--no-contribute` to never offer publishing, or `--prepare-submission` to stage
+the safe file in a clean `pubrun-share/` folder for a manual browser attach. See [Performance](https://github.com/fariello/pubrun/blob/main/docs/performance.md) for current single-machine measurements; multi-machine representative overhead tables are still awaiting community submissions.
 
 ### `pubrun bundle`
 Exports one or more tracked runs into a portable, share-safe `.zip` or `.tar.gz` provenance bundle with a SHA-256 inventory (`bundle_manifest.json`) and optional Research Object Crate (RO-Crate) 1.1 JSON-LD metadata (`ro-crate-metadata.json`). A fail-closed share-safety gate redacts secrets, home paths, usernames, hostnames, and custom `--redact-literal`/`--redact-pattern` needles and writes zero archive files if any leak survives. Pass `--verify ARCHIVE` to verify an existing bundle archive in memory without extracting it to disk.
@@ -285,7 +304,7 @@ pubrun bundle --verify study.tar.gz --json                         # In-memory i
 ```
 
 ### `pubrun clean`
-Interactively delete old run directories. Lists candidates with age and size, then prompts for confirmation.
+Interactively delete old run directories. Lists candidates with age and size, then prompts for confirmation. On shared storage, `pubrun clean` skips runs whose `.pubrun.lock` belongs to another host unless a valid `high`-confidence `reconciliation.json` sidecar matches the run or you pass `--force-remote-locks` (see [HPC Out-of-Band Reconciliation](https://github.com/fariello/pubrun/blob/main/docs/hpc.md#out-of-band-reconciliation-pubrun-status---reconcile)).
 ```bash
 pubrun clean                        # Interactive: list and confirm
 pubrun clean --older-than 7d --yes  # Non-interactive: delete every non-running run older than 7 days
@@ -369,7 +388,7 @@ pubrun run --mode nopatch -- python train.py
 ```
 
 ### `pubrun roots`
-Inspect and curate the lock-free user-level run-root registry (per-root markers stored under `$XDG_STATE_HOME/pubrun/roots` or `~/.local/state/pubrun/roots`, overridable via `PUBRUN_STATE_DIR`). Non-ephemeral run output directories are registered automatically on first run startup; `pubrun roots` manages registry markers only and never deletes run directories on disk.
+Inspect and curate the lock-free user-level run-root registry (per-root markers stored under `$XDG_STATE_HOME/pubrun/roots` or `~/.local/state/pubrun/roots` on Linux and macOS, `%LOCALAPPDATA%\pubrun\roots` on Windows, overridable via `PUBRUN_STATE_DIR`). Non-ephemeral run output directories are registered automatically on first run startup; `pubrun roots` manages registry markers only and never deletes run directories on disk.
 ```bash
 pubrun roots                  # List registered run roots (ok, empty, unreadable, missing)
 pubrun roots --json           # Versioned JSON listing (--jsonl for one root per line)
@@ -379,7 +398,7 @@ pubrun roots prune --dry-run  # Preview stale markers for missing directories (-
 ```
 
 ### `pubrun status`
-Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, supports multi-root scanning (`--all-roots`), scheduler array and `group_id` rollup grouping (`--group` / `--no-group`) with per-job task drill-down (`--job JOB_ID`), supports `--json` / `--jsonl` for versioned machine-readable output, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local, Slurm, PBS, LSF, or SGE runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`.
+Lists all runs with their current status (completed, failed, interrupted, broken pipe, running, crashed, ghost), or inspects a specific run in detail. Detects active processes via cross-platform PID liveness checks, supports multi-root scanning (`--all-roots`), scheduler array and `group_id` rollup grouping (`--group` / `--no-group`) with per-job task drill-down (`--job JOB_ID`), supports `--json` / `--jsonl` for versioned machine-readable output, and supports Command-Line Interface (CLI)-only out-of-band reconciliation (`--reconcile`) for unfinalized local, Slurm, PBS, LSF, or SGE runs via immutable write-once `reconciliation.json` sidecars that never modify `manifest.json`. PBS, LSF, and SGE verdicts are capped at `medium` confidence pending live cluster validation; see [HPC Out-of-Band Reconciliation](https://github.com/fariello/pubrun/blob/main/docs/hpc.md#out-of-band-reconciliation-pubrun-status---reconcile) and [Call for Testers](https://github.com/fariello/pubrun/blob/main/README.md#call-for-testers).
 ```bash
 pubrun status                  # Compact table of local runs (with # index and array rollups)
 pubrun status --all-roots      # Scan all registered run roots grouped by directory
@@ -406,11 +425,12 @@ pubrun ui --dir /path  # Scan a non-default output directory
 | Flag | Description |
 |---|---|
 | `--version` | Print the installed pubrun version and exit |
+| `--color`, `--no-color` | Force or disable ANSI color output (overrides `NO_COLOR` and `FORCE_COLOR`) |
 | `--create-config` | Bootstrap a fully commented `.pubrun.toml` file |
 | `--info` | Display import mode, invocation, and hardware/capture diagnostics |
 | `--run-tests` | Execute the built-in self-test suite |
 
-> `--show-config` is **deprecated** (hidden from `--help`); it still prints the built-in defaults but use [`pubrun show default config`](#pubrun-show-config) instead.
+> `--show-config` is **deprecated** (hidden from `--help`); it still prints the built-in defaults but use [`pubrun show default config`](https://github.com/fariello/pubrun/blob/main/README.md#pubrun-show-config) instead.
 
 See [CLI Reference](https://github.com/fariello/pubrun/blob/main/docs/cli.md) for full details and examples.
 
@@ -436,7 +456,7 @@ If a process is killed (`SIGKILL`, OOM, power loss), the lock file persists. `pu
 | **crashed** | Lock file present, process is dead |
 | **ghost** | Run entered ghost mode (filesystem write failure at init) |
 
-For unfinalized runs that died silently (such as Linux OOM kills, host reboots, or Slurm, PBS, LSF, or SGE limit kills, timeouts, and preemptions), run `pubrun status --reconcile` to classify terminal status out of band and persist an optional immutable `reconciliation.json` sidecar without mutating `manifest.json`.
+For unfinalized runs that died silently (such as Linux OOM kills, host reboots, or Slurm, PBS, LSF, or SGE limit kills, timeouts, and preemptions), run `pubrun status --reconcile` to classify terminal status out of band and persist an optional immutable `reconciliation.json` sidecar without mutating `manifest.json`. Because PBS, LSF, and SGE reconciliation adapters are capped at `medium` confidence pending live cluster validation, remote-locked runs reconciled by those adapters still require `pubrun clean --force-remote-locks` for deletion; see [HPC Out-of-Band Reconciliation](https://github.com/fariello/pubrun/blob/main/docs/hpc.md#out-of-band-reconciliation-pubrun-status---reconcile).
 
 ### Signal and Exit Code Capture
 
@@ -516,7 +536,7 @@ alone does **not** suppress capture; use the explicit `capture.*` keys.
 1. **API overrides**: `pubrun.start(output_dir="./runs")`
 2. **Environment variables**: `PUBRUN_OUTPUT_DIR=/path/to/runs`
 3. **Local project config**: nearest ancestor `.pubrun.toml` or `.config/pubrun/config.toml` (bounded by `.git`, `$HOME`, mount boundaries, and world-writable directories; set `PUBRUN_NO_CONFIG_WALK=1` to restrict to the current directory; relative `[core].output_dir` anchors to the project root)
-4. **User home config**: `~/.config/pubrun/config.toml`
+4. **User home config**: `~/.config/pubrun/config.toml` on Linux and macOS (`%APPDATA%\pubrun\config.toml` on Windows)
 5. **Built-in defaults**: `default.toml` (shipped with the library)
 
 ### Generate a Configuration File
@@ -545,6 +565,16 @@ See [Configuration Reference](https://github.com/fariello/pubrun/blob/main/docs/
 
 ---
 
+## Call for Testers
+
+`pubrun` is tested continuously across Linux, macOS, and Windows on Python 3.8 through 3.14, and its Slurm workflows have been exercised on a live Slurm cluster. A few cluster and cross-platform areas cannot be validated from a single lab environment alone, and community testing will directly strengthen future releases:
+
+1. **Live PBS/OpenPBS, LSF, and SGE clusters (`pubrun status --reconcile` and `pubrun bench`)**: The PBS, LSF, and SGE reconciliation adapters and batch benchmark scripts are verified against recorded command-output fixtures and CI, not live clusters. Because of that, those three reconciliation adapters are deliberately capped at `confidence: "medium"`: `pubrun clean` skips remote-locked runs they reconcile unless you pass `--force-remote-locks`, and `pubrun ui` refuses to delete them until a `high`-confidence sidecar exists. If you have access to a PBS Professional, OpenPBS, IBM Spectrum LSF (10.1+), or SGE cluster, please test `pubrun status --reconcile` and `pubrun bench`, and open an issue on [GitHub Issues](https://github.com/fariello/pubrun/issues) with anonymized `qstat -x -f -F json`, `bjobs -a -json`, or `qacct -j` output (see [HPC Out-of-Band Reconciliation](https://github.com/fariello/pubrun/blob/main/docs/hpc.md#out-of-band-reconciliation-pubrun-status---reconcile)).
+2. **Multi-machine overhead benchmark corpus (`pubrun bench`)**: The representative cross-machine overhead table in [Performance](https://github.com/fariello/pubrun/blob/main/docs/performance.md) is currently awaiting community submissions across diverse CPUs, operating systems (especially Windows and macOS), and shared filesystems (NFS, Lustre, GPFS). Run `pubrun bench` and share the redacted, share-safe output with `pubrun bench --contribute`.
+3. **Large shared-filesystem run directories and Windows workloads**: Scanning hundreds of runs stored directly on NFS or Lustre is slower than local disk, and Windows has platform-specific limits in `pubrun exec`, `scope = "tree"`, and local `--reconcile` (see the Windows note above and [HPC](https://github.com/fariello/pubrun/blob/main/docs/hpc.md)). Please report unexpected behavior or performance regressions with `pubrun report-bug`.
+
+---
+
 ## Roadmap
 
 ### Future
@@ -570,7 +600,7 @@ The DOI is archived via [Zenodo](https://zenodo.org/); citing the **concept DOI*
 (`10.5281/zenodo.20801392`, above) always resolves to the latest archived version. This
 citation will be updated to a peer-reviewed reference only *if and when* a journal article
 is actually accepted; pubrun does not yet have one, and this section will not
-imply otherwise. See the [License & Attribution](#license--attribution) section below for
+imply otherwise. See the [License & Attribution](https://github.com/fariello/pubrun/blob/main/README.md#license--attribution) section below for
 the required attribution.
 
 ---
@@ -596,7 +626,7 @@ screen the software presents:
 
 > Based on the original pubrun by Gabriele Fariello (https://github.com/fariello/pubrun).
 
-For how to cite `pubrun` in academic work, see the [Citation](#citation) section above. The
+For how to cite `pubrun` in academic work, see the [Citation](https://github.com/fariello/pubrun/blob/main/README.md#citation) section above. The
 attribution and citation requests impose no warranty or liability on the author; the software
 is provided "AS IS" per the LICENSE.
 

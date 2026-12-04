@@ -121,8 +121,8 @@ After init, add `import pubrun` to your script to begin tracking.
 ### `report-bug` / `feedback`: Report a Bug or Send Feedback
 
 Prints system-configuration diagnostics for easy copy-paste and, on an interactive local
-graphical session, opens the GitHub issue tracker in your default browser. `feedback` is a
-hidden alias of `report-bug` that runs the same handler. On non-TTY streams, headless Linux sessions
+graphical session, opens the GitHub issue tracker in your default browser. `feedback` is an
+alias of `report-bug` that runs the same handler. On non-TTY streams, headless Linux sessions
 without `DISPLAY`/`WAYLAND_DISPLAY`, or SSH sessions without display forwarding, opening a
 browser is skipped automatically and the GitHub issue URL is printed instead.
 
@@ -797,10 +797,11 @@ pubrun show config [--all] [--json | --jsonl] | show run config [<id>] [--dir PA
   When `RUN_DIR` is omitted, passing any run filter (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`)
   or `-n`/`--limit` prints a separate report for every matching run (up to `N` most recent matches when
   `-n N` is given). `RUN_DIR` must be omitted for filters or `-n` to select several runs.
-- **Section extracts (`logs`, `env`, `packages`):** pass `logs`, `env`, or `packages` after `RUN_DIR` to
-  print only that section (captured console logs, environment variables, or recorded packages). A bare
-  section name in the `RUN_DIR` position (for example `pubrun show env`) selects the most recent matching
-  run and prints that section. Passing an unknown section or two section keywords exits `2`.
+- **Section extracts (`logs`, `env`, `packages`):** pass `logs`, `env`, or `packages` before or after
+  `RUN_DIR` (for example `pubrun show 1 env` or `pubrun show env 1`) to print only that section
+  (captured console logs, environment variables, or recorded packages). A bare section name in the
+  `RUN_DIR` position (for example `pubrun show env`) selects the most recent matching run and prints
+  that section. Passing an unknown section or two section keywords exits `2`.
 - **Machine-readable output (`--json` and `--jsonl`):** `--json` and `--jsonl` cannot be combined (exits `2`), and all hydration, config, and missing-log warnings go to `stderr`:
   - **Single-run report:** `--json` emits `mode: "run"` with `schema_version`, `pubrun_version`, `depth`, `run_id`, `run_dir`, `manifest_path`, `effective_status` (the reconciled sidecar status when applied to an unfinalized manifest, otherwise `manifest.status.outcome` or `null`), `reconciliation` (`null` when no valid sidecar applies to an unfinalized manifest, or a 7-key summary matching `pubrun status --json`: `adapter`, `status`, `reason`, `confidence`, `reconciled_at_utc`, `detail`, and `sidecar`), `manifest` (always untouched, matching on-disk `manifest.json`), `parent_metadata`, `failed_sections`, `warnings`, `events_summary`, `reproducibility` (`null` at `--basic`), and `resolved_config` (populated at `--deep`). `--jsonl` emits one compact record per run.
   - **Multi-run report (filters or `-n` without `RUN_DIR`):** `--json` emits `mode: "runs"` (`schema_version`, `pubrun_version`, `mode`, `depth`, `section`, `matched_runs`, `runs`). `--jsonl` emits one record per matching run (or per section item when combined with `logs`, `env`, or `packages`).
@@ -1069,7 +1070,7 @@ pubrun roots prune [--dry-run] [-y|--yes]
 
 ### `status`: Run Monitoring
 
-Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file Process Identifier (PID) liveness checks and any existing `reconciliation.json` sidecar. When a crashed run still has a `.pubrun.lock` file (its process is no longer alive) and has no `reconciliation.json` sidecar, plain `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so plain `pubrun status` can modify run directories. By contrast, `pubrun status --reconcile` skips crashed-run `manifest.json` closeout and writes only immutable `reconciliation.json` sidecars; once a run directory carries `reconciliation.json`, subsequent `pubrun status` calls never auto-close or overwrite its `manifest.json`.
+Lists all runs in the output directory with their current status, or inspects a specific run in detail. Classifies runs as completed, failed, interrupted, broken pipe, running, crashed, or ghost via lock-file Process Identifier (PID) liveness checks and any existing `reconciliation.json` sidecar. When a local-host crashed run (whose `.pubrun.lock` hostname matches the current host and whose process is no longer alive) has no `reconciliation.json` sidecar, plain `pubrun status` closes it out by writing or updating `manifest.json` and removing `.pubrun.lock`, so plain `pubrun status` can modify local crashed run directories (it never auto-closes remote-host locks on shared storage). By contrast, `pubrun status --reconcile` skips crashed-run `manifest.json` closeout and writes only immutable `reconciliation.json` sidecars; once a run directory carries `reconciliation.json`, subsequent `pubrun status` calls never auto-close or overwrite its `manifest.json`.
 
 ```bash
 pubrun status [RUN_ID] [--dir PATH | --all-roots] [--job JOB_ID] [--group | --no-group] [--reconcile] [-v|--verbose] [--utc] [--json | --jsonl] [-f QUERY] [-F QUERY] [-s STATUS] [-S STATUS] [--older-than AGE] [--exit-code CODE] [-n N]
@@ -1160,17 +1161,45 @@ pubrun ui [--dir PATH]
 |---|---|
 | `--dir PATH` | Override the directory containing the runs (default: configured `output_dir`, `PUBRUN_OUTPUT_DIR`, or `./runs`) |
 
-**Resources view:** selecting a run populates a **Resources** tab showing peak/avg/min for
-CPU and memory (main process, and the process tree when captured) plus a compact sparkline of
-each over the run's lifecycle - the same per-sample data `pubrun res` uses. Press `r` to jump
-to it. Runs with no resource samples (very short runs, or capture off) show a clear message.
+**Keyboard shortcuts:**
 
-**Reproducibility view:** Run Details includes a `REPRODUCIBILITY & EVIDENCE` section with the
-same summary `pubrun show` prints (categories needing attention, inherited parent sections,
-next step, and the non-guarantee note). Browsing runs never starts a live preflight
+| Key | Action |
+|---|---|
+| `1` - `6` | Switch workspace tabs (`Run Details`, `Console Logs`, `Resources`, `Semantic Diff`, `Actions & Citations`, `Project Config`) |
+| `Up` / `Down` | Move through the runs list in the sidebar |
+| `Enter` | Open the highlighted run |
+| `Tab` / `Shift+Tab` | Move focus forward or backward |
+| `r` | Jump directly to the `Resources` tab |
+| `/` | Focus the sidebar run search box |
+| `?` | Show the keyboard shortcuts help dialog |
+| `Ctrl+S` | Toggle the runs sidebar |
+| `Ctrl+R` | Refresh the runs list and diff dropdowns from disk |
+| `Ctrl+Q` | Quit the Pubrun TUI Manager |
+| `Esc` | Close an open dialog |
+
+**Resources view:** selecting a run populates the **Resources** tab with peak/avg/min CPU and
+memory usage (main process, and the process tree when captured), a compact sparkline of each over
+the run's lifecycle (the same per-sample data `pubrun res` uses), and the manifest resource summary
+(system RAM, load average, node iowait, and I/O counters when present). Press `r` to jump to it.
+Runs with no resource samples (very short runs, or capture off) show a clear message.
+
+**Reproducibility and reconciliation view:** `Run Details` includes a `REPRODUCIBILITY & EVIDENCE`
+section with the same summary `pubrun show` prints (categories needing attention, inherited parent
+sections, next step, and the non-guarantee note). Browsing runs never starts a live preflight
 comparison; use `pubrun inspect --preflight` for that. A run that is still in progress shows a
-note instead. When a run's rerun command contains `[REDACTED]` placeholders, the Actions tab
-shows a separate advisory below the command; the command you copy stays exactly as recorded.
+note instead. When an unfinalized run carries a valid `reconciliation.json` sidecar, `Run Details`
+also displays a `RECONCILIATION` block (adapter, reconciled status, reason, confidence, timestamp,
+and sanitized detail).
+
+**Actions, cleanup guards, and Project Config:** When a run's rerun command contains `[REDACTED]`
+placeholders, `Actions & Citations` shows a separate advisory below the command while keeping the
+copied command unchanged. Single-run deletion and bulk prune enforce the same safety guards as
+`pubrun clean`: a remote-locked run is deleted only when a valid `high`-confidence
+`reconciliation.json` sidecar matches the run's `run_id`. Because the TUI provides no
+`--force-remote-locks` override, runs with `medium`-confidence or `low`-confidence sidecars or
+unreconciled remote locks are refused/skipped and must be removed from the CLI with
+`pubrun clean --force-remote-locks`. The `Project Config` tab edits `.pubrun.toml` atomically,
+validating regex settings before saving and preserving `${VAR}` templates.
 
 **Example:**
 ```bash
@@ -1243,8 +1272,8 @@ All seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`
 | Code | Meaning |
 |---|---|
 | `0` | Success (including valid zero-record `--jsonl` streams that write zero bytes to `stdout`) |
-| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, `pubrun run` with no command after `--`, non-interactive `clean`/`combined`/`--create-config` refusal, `combined` exceeding 500 MB without `--force`, or an invalid `-s`/`-S` status, negative `-n`/`--limit`, or unparseable/negative `--older-than`), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
-| `2` | Invalid command-line arguments, an unknown subcommand (the error message ends with a `"Did you mean: ...?"` suggestion when a close match exists), or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+| `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, `pubrun run` with no command after `--`, non-interactive `clean`/`combined`/`--create-config` refusal, `combined` exceeding 500 MB without `--force`, `bundle` share-safety or verification failure, or an invalid `-s`/`-S` status, negative `-n`/`--limit`, or unparseable/negative `--older-than`), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
+| `2` | Invalid command-line arguments, an unknown subcommand (the error message ends with a `"Did you mean: ...?"` suggestion when a close match exists), or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, `bundle` incompatible flags or invalid `--redact-pattern`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
 | child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
 | `126` | For `pubrun exec`, the target path is a directory or lacks execute permission (non-executable). `pubrun run` returns `126` only when `subprocess.Popen` raises `IsADirectoryError`; when `subprocess.Popen` raises `PermissionError` (`EACCES`, which occurs on Linux and macOS for non-executable files and directories), `pubrun run` exits `127` instead |
 | `127` | For `pubrun run` and `pubrun exec`, the target command could not be found. In `pubrun run`, `PermissionError` from `subprocess.Popen` also exits `127` for both a non-executable file and (on platforms such as Linux where `execve` reports `EACCES`) a directory target |
