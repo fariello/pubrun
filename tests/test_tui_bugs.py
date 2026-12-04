@@ -2166,8 +2166,10 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
                 monkeypatch.setattr(panel, "display_run", _spy_display)
 
                 modal.query_one("#input-confirm-bulk-yes", Input).value = "yes"
-                await pilot.pause()
-                modal.query_one("#btn-confirm-bulk-prune", Button).press()
+                confirm_btn = modal.query_one("#btn-confirm-bulk-prune", Button)
+                await _wait_until(pilot, lambda: not confirm_btn.disabled)
+                assert confirm_btn.disabled is False
+                confirm_btn.press()
                 await _wait_until(
                     pilot,
                     lambda: (
@@ -2227,8 +2229,10 @@ class TestYr2awwPruneDeleteArchiveAndRerun:
                 assert panel.run_info is not None and panel.run_info.run_dir == run_b
 
                 modal.query_one("#input-confirm-yes", Input).value = "yes"
-                await pilot.pause()
-                modal.query_one("#btn-confirm-del", Button).press()
+                confirm_btn = modal.query_one("#btn-confirm-del", Button)
+                await _wait_until(pilot, lambda: not confirm_btn.disabled)
+                assert confirm_btn.disabled is False
+                confirm_btn.press()
                 await _wait_until(
                     pilot,
                     lambda: not isinstance(app.screen, ConfirmDeleteModal) and not run_a.exists(),

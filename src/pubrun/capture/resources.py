@@ -1402,9 +1402,19 @@ class ResourceWatcher(threading.Thread):
                         if self.end_rss_bytes > self.peak_rss_bytes:
                             self.peak_rss_bytes = self.end_rss_bytes
                     if end_tree_rss > 0:
+                        if end_rss > end_tree_rss:
+                            end_tree_rss = end_rss
                         self.end_tree_rss_bytes = end_tree_rss
                         if end_tree_rss > self.peak_tree_rss_bytes:
                             self.peak_tree_rss_bytes = end_tree_rss
+                    if (
+                        self._scope == "tree"
+                        and self.peak_tree_rss_bytes > 0
+                        and self.peak_rss_bytes > self.peak_tree_rss_bytes
+                    ):
+                        # Process-tree RSS includes the main process; separate non-atomic
+                        # OS reads (for example two ps calls on macOS) can skew by a page.
+                        self.peak_tree_rss_bytes = self.peak_rss_bytes
             except Exception as e:
                 logger.debug(f"pubrun failed final resource measurement on stop: {e}")
 
@@ -1470,6 +1480,10 @@ class ResourceWatcher(threading.Thread):
             "capture_state": capture_state,
         }
         if self._scope == "tree":
+            if peak_tree > 0 and peak_rss > peak_tree:
+                peak_tree = peak_rss
+            if end_tree > 0 and end_rss > end_tree:
+                end_tree = end_rss
             result["peak_tree_rss_bytes"] = peak_tree if peak_tree > 0 else None
             result["end_tree_rss_bytes"] = end_tree if end_tree > 0 else None
             # Tree CPU% ("of one core"; may exceed 100% on multi-core). Linux and Windows;

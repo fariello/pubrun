@@ -112,6 +112,43 @@ class TestResourceWatcherTargetPid:
         assert manifest_res["capture_state"]["status"] in ("complete", "partial")
         jsonschema.validate(manifest_res, _resources_subschema())
 
+    def test_tree_rss_manifest_and_stop_floor_non_atomic_skew_at_main_rss(self):
+        """Separate main/tree OS reads can skew by a page; measured tree RSS never under-reports main."""
+        watcher = ResourceWatcher(
+            _FakeTracker(),
+            interval_seconds=60.0,
+            scope="tree",
+            system_metrics=False,
+        )
+        watcher._poll_rss = lambda: 25_395_200  # type: ignore[method-assign]
+        watcher._poll_tree_rss = lambda: 25_378_816  # type: ignore[method-assign]
+        watcher._poll_cpu = lambda: 0.0  # type: ignore[method-assign]
+        watcher._poll_tree_cpu = lambda: 0.0  # type: ignore[method-assign]
+        watcher.start()
+        watcher.stop()
+
+        assert watcher.peak_rss_bytes == 25_395_200
+        assert watcher.peak_tree_rss_bytes >= watcher.peak_rss_bytes
+        assert watcher.end_tree_rss_bytes >= watcher.end_rss_bytes
+        manifest_res = watcher.to_manifest_dict()
+        assert manifest_res["peak_tree_rss_bytes"] == 25_395_200
+        assert manifest_res["end_tree_rss_bytes"] == 25_395_200
+
+        # When tree polling never produced a reading, peak_tree_rss_bytes remains None (not fabricated).
+        unmeasured = ResourceWatcher(
+            _FakeTracker(),
+            interval_seconds=60.0,
+            scope="tree",
+            system_metrics=False,
+        )
+        unmeasured._poll_rss = lambda: 25_395_200  # type: ignore[method-assign]
+        unmeasured._poll_tree_rss = lambda: 0  # type: ignore[method-assign]
+        unmeasured._poll_cpu = lambda: 0.0  # type: ignore[method-assign]
+        unmeasured._poll_tree_cpu = lambda: 0.0  # type: ignore[method-assign]
+        unmeasured.start()
+        unmeasured.stop()
+        assert unmeasured.to_manifest_dict()["peak_tree_rss_bytes"] is None
+
     def test_target_pid_tree_includes_descendant_worker_memory(self, tmp_path):
         stop_file = tmp_path / "stop_tree.flag"
         worker_code = (

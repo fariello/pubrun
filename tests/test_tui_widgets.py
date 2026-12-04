@@ -155,6 +155,17 @@ async def _wait_for_modal(app, pilot, modal_cls, selector, max_pauses=50):
     return app.screen
 
 
+async def _wait_button_enabled(pilot, modal, selector: str, max_pauses: int = 40) -> Button:
+    """Wait until ``modal``'s confirmation button finishes enabling after Input.Changed."""
+    btn = modal.query_one(selector, Button)
+    for _ in range(max_pauses):
+        if not btn.disabled:
+            return btn
+        await pilot.pause(0.02)
+    assert btn.disabled is False
+    return btn
+
+
 def _run_app(runs, body, monkeypatch):
     result = {}
 
@@ -792,8 +803,8 @@ class TestConfirmDeleteModal:
         async def _body(app, pilot, notes):
             await self._open_modal(app, pilot, run_dir)
             app.screen.query_one("#input-confirm-yes", Input).value = "yes"
-            await pilot.pause()
-            app.screen.query_one("#btn-confirm-del", Button).press()
+            confirm_btn = await _wait_button_enabled(pilot, app.screen, "#btn-confirm-del")
+            confirm_btn.press()
             await pilot.pause()
             await pilot.pause()
 
@@ -2129,8 +2140,8 @@ class TestSafeDeleteGuardsAndLabels:
                 panel.archive_selected_run()
                 modal = await _wait_for_modal(app, pilot, ConfirmDeleteModal, "#input-confirm-yes")
                 modal.query_one("#input-confirm-yes", Input).value = "yes"
-                await pilot.pause()
-                modal.query_one("#btn-confirm-del", Button).press()
+                confirm_btn = await _wait_button_enabled(pilot, modal, "#btn-confirm-del")
+                confirm_btn.press()
                 await pilot.pause()
                 await pilot.pause()
                 assert any(sev == "error" and msg.startswith("Deletion failed: ") for msg, sev in notes)
