@@ -240,6 +240,16 @@ Initialize pubrun in the current project (writes a commented `.pubrun.toml`) and
 pubrun init
 ```
 
+### `pubrun completion`
+Generate zero-dependency shell tab-completion scripts for `pubrun` (and its `pbr` alias) directly from the live CLI parser (`bash`, `zsh`, `fish`, or `powershell`), or write them to your user completion directory with `--install` (`--dest PATH` overrides the destination).
+```bash
+eval "$(pubrun completion bash)"                                        # Enable in current bash session
+eval "$(pubrun completion zsh)"                                         # Enable in current zsh session
+pubrun completion fish | source                                         # Enable in current fish session
+pubrun completion powershell | Out-String | Invoke-Expression           # Enable in current PowerShell session
+pubrun completion bash --install                                        # Write to user completion directory
+```
+
 ### `pubrun report-bug` / `pubrun feedback`
 Open the GitHub issue tracker (on interactive graphical sessions; pass `--no-browser` to print the URL only) and print environment diagnostics for copy-pasting. `feedback` is an alias of `report-bug` using the same flow.
 ```bash

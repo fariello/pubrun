@@ -744,6 +744,17 @@ pubrun feedback [--no-browser]
 
 - Prints copy-ready environment diagnostics (`pubrun` version, Python version, platform, machine, processor, and system time) and, on an interactive local graphical session unless `--no-browser` is passed, opens the GitHub issue tracker URL (`https://github.com/fariello/pubrun/issues/new`) in the default browser (or prints the URL on headless/non-TTY/SSH sessions).
 
+### 11.21a Shell Tab Completion (`completion`)
+
+Zero-dependency shell tab-completion generator and opt-in installer (`src/pubrun/completion.py`) for `pubrun` and its `pbr` alias across `bash`, `zsh`, `fish`, and `powershell`.
+
+```
+pubrun completion <bash|zsh|fish|powershell> [--install [--dest PATH]]
+```
+
+- Introspects the live CLI `argparse.ArgumentParser` to emit up-to-date completions for top-level commands, global options, per-command options, choice lists, and nested subcommands (omitting suppressed deprecated flags such as `--show-config`).
+- With `--install`, writes the completion script atomically to the shell's standard user completion directory (or `--dest PATH`), refusing symlinks and directory targets, and never modifying shell rc files automatically. Exits `2` if `--dest` is passed without `--install` or an unsupported shell is named; exits `1` on filesystem write errors.
+
 ### 11.22 Non-Python Executable Wrapper (`exec`)
 
 Wraps an arbitrary non-Python or external executable (Rust, C++, R, DuckDB, shell scripts, or container runtimes) and records a schema-valid manifest without modifying the target binary or injecting `pubrun` into Python imports (`pubrun run` remains the Python import-mode override wrapper).

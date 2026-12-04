@@ -5424,7 +5424,7 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
             "  Inspect runs:   status, show, diff, inspect, rerun, combined\n"
             "  Resources:      res (resources), cpu, mem\n"
             "  Publish & UI:   methods, bundle, cite, ui (tui/gui), bench\n"
-            "  Maintenance:    roots, clean, report-bug"
+            "  Maintenance:    roots, clean, completion, report-bug"
         ),
         epilog=(
             "Quick start:\n"
@@ -5460,6 +5460,42 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
     )
     init_parser.add_argument("dest", nargs="?", default=".pubrun.toml",
                              help="Destination path (default: .pubrun.toml).")
+
+    # ---------------- Completion Subparser ----------------
+    completion_parser = subparsers.add_parser(
+        "completion",
+        help="Generate or install shell tab-completion scripts (bash, zsh, fish, powershell).",
+        description=(
+            "Generate a zero-dependency shell tab-completion script for pubrun (and its pbr alias) "
+            "from the live CLI parser, or write it to your user completion directory with --install."
+        ),
+        epilog=(
+            "Examples:\n"
+            f"  eval \"$({prog_name} completion bash)\"\n"
+            f"  eval \"$({prog_name} completion zsh)\"\n"
+            f"  {prog_name} completion fish | source\n"
+            f"  {prog_name} completion powershell | Out-String | Invoke-Expression\n"
+            f"  {prog_name} completion bash --install"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    completion_parser.add_argument(
+        "shell",
+        choices=["bash", "zsh", "fish", "powershell"],
+        help="Target shell (bash, zsh, fish, or powershell).",
+    )
+    completion_parser.add_argument(
+        "--install",
+        action="store_true",
+        help="Write the completion script to the user completion directory instead of stdout.",
+    )
+    completion_parser.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Custom output path when used with --install.",
+    )
 
     # ---------------- Bug Report Subparser ----------------
     report_bug_parser = subparsers.add_parser(
@@ -6652,6 +6688,38 @@ def _main_impl(argv: Optional[List[str]] = None) -> None:
             not_filter_str=getattr(args, "not_filter", None),
             not_status_filter=getattr(args, "not_status", None),
         )
+        executed = True
+
+    elif args.command == "completion":
+        from pubrun.completion import (
+            generate_completion_script,
+            install_completion_script,
+        )
+
+        dest_arg = getattr(args, "dest", None)
+        install_flag = bool(getattr(args, "install", False))
+        if dest_arg is not None and not install_flag:
+            _print_error("--dest requires --install.")
+            sys.exit(2)
+        if install_flag:
+            try:
+                written_path, hint = install_completion_script(
+                    args.shell,
+                    parser,
+                    dest=Path(dest_arg) if dest_arg else None,
+                )
+            except (OSError, ValueError) as exc:
+                _print_error(f"Failed to install {args.shell} completion: {exc}")
+                sys.exit(1)
+            print(f"Installed {args.shell} completion to {written_path}")
+            print(hint)
+        else:
+            script = generate_completion_script(args.shell, parser)
+            try:
+                sys.stdout.write(script)
+                sys.stdout.flush()
+            except BrokenPipeError:
+                pass
         executed = True
 
     elif args.command in {"report-bug", "feedback"}:

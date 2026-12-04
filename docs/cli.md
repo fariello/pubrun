@@ -118,6 +118,38 @@ After init, add `import pubrun` to your script to begin tracking.
 
 ---
 
+### `completion`: Shell Tab Completion
+
+Generates a zero-dependency shell tab-completion script for `pubrun` (and its `pbr` alias) by introspecting the live CLI parser, or writes it atomically to your user completion directory with `--install` (never mutating `~/.bashrc`, `~/.zshrc`, or PowerShell `$PROFILE` automatically).
+
+```bash
+pubrun completion <bash|zsh|fish|powershell> [--install [--dest PATH]]
+```
+
+**Options:**
+
+| Flag | Description |
+|---|---|
+| `--install` | Atomically write the completion script to the shell's user completion directory instead of printing to `stdout` (refuses symlinks and directories). |
+| `--dest PATH` | Custom file path when used with `--install` (passing `--dest` without `--install` exits `2`). |
+
+**Default `--install` destinations:**
+- `bash`: `${XDG_DATA_HOME:-~/.local/share}/bash-completion/completions/pubrun`
+- `zsh`: `${XDG_DATA_HOME:-~/.local/share}/zsh/site-functions/_pubrun`
+- `fish`: `${XDG_CONFIG_HOME:-~/.config}/fish/completions/pubrun.fish`
+- `powershell`: `%LOCALAPPDATA%\pubrun\pubrun-completion.ps1` on Windows (`${XDG_CONFIG_HOME:-~/.config}/pubrun/pubrun-completion.ps1` on POSIX)
+
+**Examples:**
+```bash
+eval "$(pubrun completion bash)"
+eval "$(pubrun completion zsh)"
+pubrun completion fish | source
+pubrun completion powershell | Out-String | Invoke-Expression
+pubrun completion bash --install
+```
+
+---
+
 ### `report-bug` / `feedback`: Report a Bug or Send Feedback
 
 Prints system-configuration diagnostics for easy copy-paste and, on an interactive local
@@ -1273,7 +1305,7 @@ All seven read commands (`status`, `show`/`report`, `inspect`, `diff`, `methods`
 |---|---|
 | `0` | Success (including valid zero-record `--jsonl` streams that write zero bytes to `stdout`) |
 | `1` | Operational or data error (missing or corrupt manifest, invalid path, lock-only non-logs run, invalid `res --last` duration, config already exists, `pubrun run` with no command after `--`, non-interactive `clean`/`combined`/`--create-config` refusal, `combined` exceeding 500 MB without `--force`, `bundle` share-safety or verification failure, or an invalid `-s`/`-S` status, negative `-n`/`--limit`, or unparseable/negative `--older-than`), or a triggered `--strict` / `--fail-on` threshold on `inspect`, `rerun --preflight`, or `self-check` |
-| `2` | Invalid command-line arguments, an unknown subcommand (the error message ends with a `"Did you mean: ...?"` suggestion when a close match exists), or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, `bundle` incompatible flags or invalid `--redact-pattern`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
+| `2` | Invalid command-line arguments, an unknown subcommand (the error message ends with a `"Did you mean: ...?"` suggestion when a close match exists), or an unsupported flag combination: `--json` combined with `--jsonl`, `diff --json`/`--jsonl`/`--git-diff` with `--export`, `roots --json`/`--jsonl` with `add`/`remove`/`prune`, `bundle` incompatible flags or invalid `--redact-pattern`, `completion --dest` without `--install`, unknown or multiple `show` sections, `inspect --last-failed` with `RUN_DIR` or `-s`/`-S`, `status --all-roots` with `--dir` or `RUN_ID`, `status --job` with `RUN_ID`, a positional `RUN` selector combined with run-filter flags (`-f`, `-F`, `-s`, `-S`, `--older-than`, `--exit-code`, `-n`) on `status`, `show`/`report`, `inspect`, `rerun`, `methods`, or `res`/`resources`/`cpu`/`mem`, `rerun --strict`/`--fail-on`/`--json` without `--preflight`, or `pubrun exec` with a missing command, blank `--input`/`--output`, or invalid `--sample-interval` |
 | child exit code | For `pubrun run` and `pubrun exec`, returns the child process's exit code directly |
 | `126` | For `pubrun exec`, the target path is a directory or lacks execute permission (non-executable). `pubrun run` returns `126` only when `subprocess.Popen` raises `IsADirectoryError`; when `subprocess.Popen` raises `PermissionError` (`EACCES`, which occurs on Linux and macOS for non-executable files and directories), `pubrun run` exits `127` instead |
 | `127` | For `pubrun run` and `pubrun exec`, the target command could not be found. In `pubrun run`, `PermissionError` from `subprocess.Popen` also exits `127` for both a non-executable file and (on platforms such as Linux where `execve` reports `EACCES`) a directory target |
