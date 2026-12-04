@@ -444,7 +444,12 @@ class TestResourceWatcherTreeScope:
         os.environ["PUBRUN_AUTO_START"] = "false"
         import pubrun
 
-        # Patch the cross-platform entry point so all OSes observe the exact value.
+        # Patch both cross-platform entry points with a consistent main <= tree pair
+        # so all OSes observe the exact value regardless of pytest's own RSS.
+        monkeypatch.setattr(
+            "pubrun.capture.resources.ResourceWatcher._poll_rss",
+            lambda self: 40_000_000,
+        )
         monkeypatch.setattr(
             "pubrun.capture.resources.ResourceWatcher._poll_tree_rss",
             lambda self: 100_000_000,
