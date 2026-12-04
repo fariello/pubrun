@@ -515,16 +515,17 @@ alone does **not** suppress capture; use the explicit `capture.*` keys.
 
 1. **API overrides**: `pubrun.start(output_dir="./runs")`
 2. **Environment variables**: `PUBRUN_OUTPUT_DIR=/path/to/runs`
-3. **Local project config**: `.pubrun.toml` or `.config/pubrun/config.toml`
+3. **Local project config**: nearest ancestor `.pubrun.toml` or `.config/pubrun/config.toml` (bounded by `.git`, `$HOME`, mount boundaries, and world-writable directories; set `PUBRUN_NO_CONFIG_WALK=1` to restrict to the current directory; relative `[core].output_dir` anchors to the project root)
 4. **User home config**: `~/.config/pubrun/config.toml`
 5. **Built-in defaults**: `default.toml` (shipped with the library)
 
 ### Generate a Configuration File
 ```bash
-pubrun --create-config
+pubrun init                # Create .pubrun.toml in the current project
+pubrun --create-config     # Interactive prompt (project or user-global)
 ```
 
-See [Configuration Reference](https://github.com/fariello/pubrun/blob/main/docs/configuration.md) for all settings and examples.
+For run-level provenance annotations in Python code, use `pubrun.register_metadata(**fields)` (stored under `extensions.metadata`) and `pubrun.register_seed(42, name="numpy")` (stored under `determinism.registered_seeds`; see the [API Reference](https://github.com/fariello/pubrun/blob/main/docs/api.md)). See [Configuration Reference](https://github.com/fariello/pubrun/blob/main/docs/configuration.md) for all settings and examples.
 
 ---
 

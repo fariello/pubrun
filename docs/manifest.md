@@ -874,8 +874,8 @@ The `pubrun meta` command generates a similar JSON structure, with `manifest_typ
 
 A child manifest's top-level `meta_ref` names a parent snapshot, resolved relative to the
 child's run directory. Report and analysis callers (`pubrun show` and its hidden alias `report`,
-`pubrun inspect`, `pubrun methods`, `pubrun rerun`, `pubrun diff`, `pubrun res`, `pubrun cpu`,
-`pubrun mem`, the TUI, and `pubrun.diff()`) apply the parent at **report time**:
+`pubrun inspect`, `pubrun methods`, `pubrun rerun --preflight`, `pubrun diff`, `pubrun bundle`,
+`pubrun res`, `pubrun cpu`, `pubrun mem`, the TUI, and `pubrun.diff()`) apply the parent at **report time**:
 
 - **No change on disk:** hydration builds an in-memory copy. `manifest.json` is never
   rewritten, so the recorded file always shows what the child itself captured.

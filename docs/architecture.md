@@ -96,7 +96,7 @@ The manifest is the canonical record for every run. Its top-level structure:
 }
 ```
 
-When a batch scheduler is detected, an optional top-level `scheduler` key is added to the manifest.
+When a batch scheduler is detected, an optional top-level `scheduler` key is added to the manifest. When the user records run metadata (`pubrun.register_metadata()`) or explicit seeds (`pubrun.register_seed()`), optional top-level `extensions` and `determinism` keys are added as well.
 
 See [Manifest Reference](manifest.md) for field-level details.
 
@@ -174,6 +174,9 @@ Each capture category is a modular sub-engine responsible for one section of the
 | Inputs | `invocation.inputs` | `enabled = true/false` |
 | File I/O | `data_files` | `[capture.file_io].level`: `none`, `name`, `stat` (default), `realpath`, `sample_hash`, `hash` |
 | Profiling | none (writes `profile-<phase>.prof` files and `profile_saved` events) | `[capture.profiling].enabled` with backend `cprofile` or `yappi` |
+| Scheduler | `scheduler` (optional) | none (zero-subprocess Slurm/PBS/LSF/SGE env capture) |
+| Executable wrapper | `invocation.executable` (optional) | `[capture.exec]` (`pubrun exec` identity and container capture) |
+| Extensions and seeds | `extensions`, `determinism` (optional) | explicit `pubrun.register_metadata()` and `pubrun.register_seed()` |
 
 ## 11. Progressive Depth Model
 
@@ -322,7 +325,7 @@ When exporting portable provenance bundles (`pubrun bundle`), `pubrun.bundle.red
 pubrun is not:
 
 - A workflow engine or DAG scheduler
-- An experiment tracking platform (no server, no dashboard)
+- An experiment tracking platform (no server, no hosted web dashboard)
 - A data versioning tool
 - A replacement for proper version control
 
@@ -373,7 +376,7 @@ The execution engine is divided into these key systems:
 - **Reproducibility Extractor** (`pubrun rerun`): Extracts cross-platform replay commands from historical manifests.
 - **Run Monitor** (`pubrun status`): Lists and inspects runs with live PID liveness checking, signal detection, and resource usage queries.
 - **Run Cleanup** (`pubrun clean`): Interactive deletion of old run directories with safety constraints and explicit confirmation.
-- **Import Mode Wrapper** (`pubrun run`): Spawns child processes with `PUBRUN_IMPORT_MODE` set for external workflow integration.
+- **Import Mode Wrapper** (`pubrun run`): Spawns child processes with `PUBRUN_IMPORT_MODE` and `PUBRUN_RUN_MODE_OVERRIDE` set for external workflow integration.
 - **Non-Python Executable Wrapper** (`pubrun exec`): Wraps arbitrary non-Python executables (Rust, C++, R, DuckDB, containers) via `exec_wrapper/`, recording executable identity, target process-tree RSS/CPU with POSIX `wait4` `rusage` floor, `--input`/`--output` provenance, `PUBRUN_PARENT_RUN_ID` double-tracking protection, and TTY-safe signal forwarding.
 
 ## 22. Guiding Principles and Design Decisions

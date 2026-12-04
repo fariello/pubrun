@@ -6,6 +6,9 @@ on:
     - cron: "0 9 * * 1"
 permissions:
   contents: read
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pip-audit:
     runs-on: ubuntu-latest

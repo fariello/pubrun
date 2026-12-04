@@ -143,6 +143,7 @@ jobs:
               "pubrun/COMMIT" \
               "pubrun/py.typed" \
               "pubrun/resources/default.toml" \
+              "pubrun/tui/css/style.css" \
               "licenses/LICENSE" \
               "licenses/NOTICE" \
               "pubrun/_bench/__init__.py" \

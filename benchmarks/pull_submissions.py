@@ -411,8 +411,7 @@ def process(repo: str, label: str, state: str, limit: int, data_dir: Path, apply
             # recorded without the payload and without relabeling the issue, and the batch
             # continues with the next issue.
             report["errors"].append({"issue": num, "reason": type(exc).__name__})
-    if apply or True:
-        report["aggregate_rows"] = aggregate_corpus(data_dir, apply=apply)
+    report["aggregate_rows"] = aggregate_corpus(data_dir, apply=apply)
     return report
 
 

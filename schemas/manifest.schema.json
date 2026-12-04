@@ -101,7 +101,14 @@
         },
         "extensions": {
             "type": "object",
-            "description": "Optional namespaced extension sections contributed by plugins.",
+            "description": "Optional namespaced extension sections contributed by plugins and user metadata (extensions.metadata via pubrun.register_metadata()).",
+            "properties": {
+                "metadata": {
+                    "type": "object",
+                    "description": "User-supplied JSON-serializable run metadata recorded via pubrun.register_metadata().",
+                    "additionalProperties": true
+                }
+            },
             "propertyNames": {
                 "pattern": "^[A-Za-z0-9_.-]+$"
             },
@@ -1643,7 +1650,8 @@
                     "type": [
                         "number",
                         "null"
-                    ]
+                    ],
+                    "minimum": 0
                 },
                 "system_memory": {
                     "type": [
@@ -1979,19 +1987,22 @@
                     "type": [
                         "integer",
                         "null"
-                    ]
+                    ],
+                    "minimum": 0
                 },
                 "end_tree_rss_bytes": {
                     "type": [
                         "integer",
                         "null"
-                    ]
+                    ],
+                    "minimum": 0
                 },
                 "peak_tree_cpu_percent": {
                     "type": [
                         "number",
                         "null"
-                    ]
+                    ],
+                    "minimum": 0
                 }
             }
         },
@@ -2224,7 +2235,8 @@
                         ],
                         "properties": {
                             "name": {
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1
                             },
                             "value": {}
                         }

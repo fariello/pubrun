@@ -31,7 +31,8 @@ The import mode chosen at `import pubrun` time (`[imports].mode` or `[core].auto
 ### Generating a Configuration File
 
 ```bash
-pubrun --create-config                    # Interactive prompt
+pubrun init                               # Create .pubrun.toml in the current project
+pubrun --create-config                    # Interactive prompt (project or user-global)
 pubrun --create-config .pubrun.toml       # Write to specific path
 ```
 
@@ -334,7 +335,7 @@ Controls executable and local container-image inspection defaults for `pubrun ex
 
 ### `[report]`
 
-Controls `meta_ref` parent-snapshot hydration in every command and API that hydrates a manifest: `show`/`report`, `methods`, `inspect`, `rerun --preflight`, `diff`, `res`/`cpu`/`mem`, `ui`, and the `pubrun.diff()` API.
+Controls `meta_ref` parent-snapshot hydration in every command and API that hydrates a manifest: `show`/`report`, `methods`, `inspect`, `rerun --preflight`, `diff`, `bundle`, `res`/`cpu`/`mem`, `ui`, and the `pubrun.diff()` API.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
@@ -444,8 +445,8 @@ The benchmark and batch-submission scripts read their own environment variables 
 ## Example: Minimal `.pubrun.toml`
 
 ```toml
-[core]
-auto_start = false
+[imports]
+mode = "noauto"
 
 [console]
 capture_mode = "off"

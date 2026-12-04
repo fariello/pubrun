@@ -116,7 +116,6 @@ def generate_synthetic_data(seed: int, n: int, effect: float) -> List[Dict[str, 
                 "value": value,
             }
         )
-        pass # for auto-indentation
 
     return rows
 
@@ -193,14 +192,11 @@ def write_outputs(
         writer = csv.DictWriter(csv_file, fieldnames=["id", "group", "value"])
         writer.writeheader()
         writer.writerows(rows)
-        pass # for auto-indentation
 
     (output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True),
         encoding="utf-8",
     )
-
-    pass # for auto-indentation
 
 
 def main(argv: Sequence[str] | None = None) -> int:

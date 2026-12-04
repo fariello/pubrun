@@ -29,7 +29,7 @@ from pubrun import start, tracked_run, audit_run
 pubrun is not:
 
 - A workflow engine or DAG scheduler
-- An experiment tracking platform (no server, no dashboard)
+- An experiment tracking platform (no server, no hosted web dashboard)
 - A data versioning tool
 - A replacement for proper version control
 
@@ -230,6 +230,9 @@ Each category corresponds to a modular capture engine and a top-level manifest s
 | Errors | `errors` | None | Always captured |
 | Config | `config` | None | Always captured |
 | Capture metadata | `capture` | None | Always captured |
+| Scheduler metadata | `scheduler` (optional) | None | Zero-subprocess Slurm/PBS/LSF/SGE env capture |
+| Extensions / user metadata | `extensions` (optional) | None | `pubrun.register_metadata()` and plugin namespaces |
+| Executable wrapper | `invocation.executable` (optional) | `[capture.exec]` | `pubrun exec` executable identity and container metadata |
 | Status | `status` | None | Always captured |
 
 ### 5.2 Configured but Not Yet Implemented
@@ -384,7 +387,7 @@ Supported locations, applied in precedence order (lowest to highest):
 | 2 | User home config | `$XDG_CONFIG_HOME/pubrun/config.toml`, else `~/.config/pubrun/config.toml` (`%APPDATA%/pubrun/config.toml` on Windows when `APPDATA` is set) |
 | 3 | Local deep config | `<project_root>/.config/pubrun/config.toml` (nearest ancestor directory via `find_local_config_dir`) |
 | 4 | Local root config | `<project_root>/.pubrun.toml` |
-| 5 | Environment variables | `PUBRUN_OUTPUT_DIR`, `PUBRUN_META_REF`, `PUBRUN_PROFILE` (deprecated, inert) |
+| 5 | Environment variables | `PUBRUN_OUTPUT_DIR`, `PUBRUN_META_REF`, `PUBRUN_LABEL`, `PUBRUN_GROUP`, `PUBRUN_COLOR`, `PUBRUN_ICONS`, `PUBRUN_ELAPSED_FORMAT`, `PUBRUN_GROUP_ARRAYS`, `PUBRUN_REGISTER_ROOT`, `PUBRUN_STATE_DIR`, `PUBRUN_PROFILE` (deprecated, inert) |
 | 6 (highest) | API overrides | `pubrun.start(output_dir="./runs", console={"capture_mode": "standard"})` |
 
 When both `.pubrun.toml` and `.config/pubrun/config.toml` exist in the matched project directory `D`, `.pubrun.toml` takes precedence (it is applied last). A non-empty relative `[core].output_dir` declared in the local project layer expands `${VAR:-default}`, `$VAR`, and `~`, and anchors to `D`; relative paths from user config, `PUBRUN_OUTPUT_DIR`, or API overrides remain CWD-relative. Upward discovery stops at `.git`, `Path.home()`, mount boundaries, POSIX world-writable ancestors, or 64 parent levels, and can be disabled with `PUBRUN_NO_CONFIG_WALK=1`.
@@ -406,6 +409,10 @@ An empty or whitespace-only `XDG_CONFIG_HOME` or `APPDATA` is treated as unset. 
 | `PUBRUN_REGISTER_ROOT` | Overrides `[registry].enabled` in `resolve_config()` (`1`/`true`/`yes`/`on` -> `true`; `0`/`false`/`no`/`off` -> `false`). Unrecognized non-empty values log a warning and fall back to the lower layer. |
 | `PUBRUN_STATE_DIR` | Overrides `[registry].state_dir` (expanded with `~` and `$VAR`) for user-level run-root markers under `<state_dir>/roots`. |
 | `PUBRUN_GROUP` | Sets optional `[core].group` (`run.group_id`) for grouping sweeps in `pubrun status`. Overridden by `pubrun.start(group="...")`. |
+| `PUBRUN_LABEL` | Sets optional `[core].label` (`run.run_label`) for human-readable run labels in `pubrun status` and `pubrun exec`. Overridden by `pubrun.start(label="...")` or `pubrun exec --label`. |
+| `PUBRUN_COLOR` | Overrides `[display].color` (`"auto"`, `"always"`, or `"never"`) for CLI color output. Overridden by `--color`/`--no-color` and `NO_COLOR`. |
+| `PUBRUN_ICONS` | Overrides `[display].icons` (`"auto"`, `"always"`, or `"never"`) for CLI Unicode status icons. |
+| `PUBRUN_ELAPSED_FORMAT` | Overrides `[display].elapsed_format` (`"hms"`, `"units"`, or `"compact"`) for elapsed durations in CLI output. |
 | `PUBRUN_GROUP_ARRAYS` | Overrides `[display].group_arrays` (`"auto"`, `"always"`, or `"never"`) for scheduler array and `group_id` rollup grouping in `pubrun status`. |
 | `XDG_STATE_HOME` | POSIX default parent for the user-level run-root registry (`$XDG_STATE_HOME/pubrun/roots`, else `~/.local/state/pubrun/roots`). |
 | `LOCALAPPDATA` | Windows default parent for the user-level run-root registry (`%LOCALAPPDATA%\pubrun\roots`, else `~/.local/state/pubrun/roots`). |
@@ -435,6 +442,8 @@ The configuration MUST support defaults for:
 - Diff engine configuration (`[diff]`)
 - Methods format (`[methods]`)
 - Report and hydration policy (`[report]`: `allow_external_meta_ref`, `meta_ref_allowed_dirs`)
+- Display preferences (`[display]`: `color`, `icons`, `elapsed_format`, `group_arrays`)
+- User-level run-root registry (`[registry]`: `enabled`, `fallback_on_empty`, `state_dir`)
 - Logging (`[logging]`: `write_summary` is reserved and not yet implemented)
 
 ### 10.5 Configuration Format

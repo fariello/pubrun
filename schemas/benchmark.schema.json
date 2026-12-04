@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/fariello/pubrun/main/schemas/benchmark.schema.json",
     "title": "pubrun Benchmark Result",
-    "description": "Schema for a pubrun benchmark result (schema pubrun-benchmark/5), as produced by benchmarks/harness.py and submitted (redacted) by pubrun bench. Validates the structural contract; machine and pass_env blocks are intentionally permissive because their fields vary by OS and Python version and are not the contract's point. Both the full (*.unredacted.json) and the redacted (*.redacted.json) forms validate against this schema; redaction masks string values (e.g. hostname, paths) but never changes the structure.",
+    "description": "Schema for a pubrun benchmark result (schema pubrun-benchmark/5), as produced by pubrun._bench.harness (and the benchmarks/harness.py checkout shim) and submitted (redacted) by pubrun bench. Validates the structural contract; machine and pass_env blocks are intentionally permissive because their fields vary by OS and Python version and are not the contract's point. Both the full (*.unredacted.json) and the redacted (*.redacted.json) forms validate against this schema; redaction masks string values (e.g. hostname, paths) but never changes the structure.",
     "type": "object",
     "additionalProperties": false,
     "required": [
