@@ -1,0 +1,8 @@
+# Exclude internal agent workflow state and instructions from git archive,
+# GitHub Release source archives, and Zenodo snapshots.
+/.aw export-ignore
+/.agents export-ignore
+/.claude export-ignore
+/.opencode export-ignore
+/AGENTS.md export-ignore
+/.gitattributes export-ignore
