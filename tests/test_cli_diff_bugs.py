@@ -366,6 +366,7 @@ class TestRunTests:
         monkeypatch.chdir(tmp_path)
         (tmp_path / "tests").mkdir()
         (tmp_path / "tox.ini").write_text("", encoding="utf-8")
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "pubrun"\n', encoding="utf-8")
         seen = []
         real_run = subprocess.run
 
@@ -379,6 +380,23 @@ class TestRunTests:
             m._run_tests()
         assert ei.value.code == 1
         assert seen == [sys.executable]
+
+    def test_unrelated_repo_skips_pytest_matrix(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tox.ini").write_text("[tox]\n", encoding="utf-8")
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "other-pkg"\n', encoding="utf-8")
+        seen = []
+        real_run = subprocess.run
+
+        def fake(cmd, *a, **k):
+            if isinstance(cmd, list) and cmd[1:3] == ["-m", "pytest"]:
+                seen.append(cmd)
+                return subprocess.CompletedProcess(cmd, 1)
+            return real_run(cmd, *a, **k)
+        monkeypatch.setattr(subprocess, "run", fake)
+        m._run_tests()
+        assert seen == []
 
     def test_mock_script_failure_exits_nonzero(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
