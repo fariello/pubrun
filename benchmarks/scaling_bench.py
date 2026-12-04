@@ -592,7 +592,7 @@ def _bench_bundle_redact_and_verify(
             "run_id": "20261128_120000_abcd1234",
             "run_label": f"training run by {base_user} on {base_host}",
             "group_id": "perf-study-01",
-            "library_version": "1.4.0",
+            "library_version": "1.5.0",
             "capture_state": {"status": "complete"},
         },
         "timing": {

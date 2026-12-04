@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pubrun"
-version = "1.4.0"
+version = "1.5.0"
 description = "A lightweight Python library for capturing execution context."
 readme = "README.md"
 license = "Apache-2.0"
@@ -22,7 +22,7 @@ keywords = [
     "execution-tracking",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",

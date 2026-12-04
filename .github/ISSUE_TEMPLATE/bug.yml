@@ -41,7 +41,7 @@ body:
       placeholder: |
         - OS: e.g., Ubuntu 22.04 / WSL2
         - Python version: e.g., 3.12.3
-        - pubrun version: e.g., 1.4.0
+        - pubrun version: e.g., 1.5.0
     validations:
       required: true
   - type: textarea

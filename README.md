@@ -216,7 +216,7 @@ pubrun methods --format markdown
 >
 > Key dependencies tracked include torch (v2.0.1), numpy (v1.24.3).
 >
-> To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `a1b2c3d4`. Environment and execution provenance were captured with pubrun v1.4.0 [1].
+> To facilitate computational reproducibility, the exact state of the source code was archived at Git commit `a1b2c3d4`. Environment and execution provenance were captured with pubrun v1.5.0 [1].
 >
 > **References:**
 > [1] Fariello, G. (2026). pubrun: Low-friction execution provenance for Python research [Computer software]. https://github.com/fariello/pubrun. https://doi.org/10.5281/zenodo.20801392
