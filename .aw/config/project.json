@@ -37,7 +37,8 @@
     "graduation_ready": "2026-11-22",
     "spec_requirement_ids": "2026-11-22",
     "ipd_begin_receipt": "2026-11-22",
-    "ipd_plan_format": "2026-11-22"
+    "ipd_plan_format": "2026-11-22",
+    "mnemonic_setid": "2026-12-05"
   },
   "ci_checkup_workflow": "ci.yml"
 }
