@@ -1,10 +1,9 @@
+---
+subject: ny80gv
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ny80gv.jsonl; use aw show ny80gv; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ny80gv
-
-- Subject-Id: ny80gv
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

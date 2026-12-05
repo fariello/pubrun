@@ -1,10 +1,9 @@
+---
+subject: 386ej4
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/386ej4.jsonl; use aw show 386ej4; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan 386ej4
-
-- Subject-Id: 386ej4
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

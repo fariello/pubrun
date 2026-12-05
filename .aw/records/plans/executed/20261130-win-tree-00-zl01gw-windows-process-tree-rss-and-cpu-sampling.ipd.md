@@ -1,36 +1,19 @@
+---
+id: zl01gw
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/zl01gw.jsonl; use `aw show zl01gw`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Windows process-tree RSS and CPU sampling
-
-- Date: 2026-11-30
-- Kind: orchestrator
-- Concern: On Windows, `[capture.resources].scope = "tree"` records no tree values. `ResourceWatcher._poll_tree_rss` in `src/pubrun/capture/resources.py` returns `0` ("Windows tree not yet implemented"), and `ResourceWatcher._poll_tree_cpu` measures only on Linux. `README.md` (Windows support note) and `docs/configuration.md` (`[capture.resources]` `scope` row) document this limit. Backlog item `nifmdx`, deferred from orchestrator `vyqd2t` finding UC-11, asks for native Windows process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) sampling.
-- Scope: Three child plans in Set `win-tree`: a standard-library Toolhelp32 tree sampler, its wiring into `ResourceWatcher`, and the documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
-- Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py, tests/test_exec_foundation.py, README.md, docs/configuration.md, docs/functional_spec.md, docs/manifest.md, docs/cli.md, docs/architecture.md, src/pubrun/resources/default.toml, CHANGELOG.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 1c8aaaa3379470ed03ad744dc0ea814090bfb4490f0f0b2244613c4480ab5e95
-- Coverage-Checked: 2026-12-01 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nifmdx
-- Set: win-tree
-- Order: 0
-- Highest E allocated: 03
-- Author: Claude Opus 5.5
-- Id: zl01gw
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set win-tree reached executed, so the runner (run run-20261201T185047Z-604267) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 6m6sn5, q5wb9o, 20ickl.
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 coverage pass (aw oc run): fingerprint 1c8aaaa33794, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 coverage pass (aw oc run): fingerprint 6647601ab8ec, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 draft (Claude Opus 5.5): created.
+On Windows, `[capture.resources].scope = "tree"` records no tree values. `ResourceWatcher._poll_tree_rss` in `src/pubrun/capture/resources.py` returns `0` ("Windows tree not yet implemented"), and `ResourceWatcher._poll_tree_cpu` measures only on Linux. `README.md` (Windows support note) and `docs/configuration.md` (`[capture.resources]` `scope` row) document this limit. Backlog item `nifmdx`, deferred from orchestrator `vyqd2t` finding UC-11, asks for native Windows process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) sampling.
+
+## Scope
+
+Three child plans in Set `win-tree`: a standard-library Toolhelp32 tree sampler, its wiring into `ResourceWatcher`, and the documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 
 ## Goal
 

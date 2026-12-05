@@ -1,32 +1,19 @@
+---
+id: thbepl
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/thbepl.jsonl; use `aw show thbepl`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Core explicit API file IO streaming timing and capture test hardening
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Fix `pubrun.popen()` POSIX signal exit decoding (`BUG-C5`) and `file_io` small-chunk streaming hash timing (`BUG-E3`), and close high/medium testing gaps across `tests/test_explicit_api.py`, `tests/test_runtime_safety.py`, `tests/test_file_io_provenance.py`, and `tests/test_file_registration.py` (`TEST-C1`/`TEST-I3`, `TEST-C2`, `TEST-C5`, `TEST-C6`, `TEST-C7` manual `Path.cwd`, `TEST-C9` file I/O pinning, `TEST-I7` fixed sleeps).
-- Scope: Fix `src/pubrun/core.py::_PopenPipeProxy.close` and `src/pubrun/capture/file_io.py::ProvenanceFileProxy._update_stream_hash`, and harden `tests/test_explicit_api.py` (leaving `test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively` untouched for pending plan `8o6o83`), `tests/test_runtime_safety.py`, `tests/test_file_io_provenance.py`, and `tests/test_file_registration.py`.
-- Scope-Paths: src/pubrun/core.py, src/pubrun/capture/file_io.py, tests/test_explicit_api.py, tests/test_runtime_safety.py, tests/test_file_io_provenance.py, tests/test_file_registration.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix pubrun.popen POSIX signal decoding and small-chunk stream hash timing; close explicit API, symlink-escape, and file_io coverage gaps
-- Work-Kind: bug
-- Priority: high
-- Set: assess-bt
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: thbepl
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: thbepl verified (set assess-bt, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-27 to-review (Antigravity): Authored review-ready child IPD from parallel `/assess bugs` and `/assess testing` audits on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Fix `pubrun.popen()` POSIX signal exit decoding (`BUG-C5`) and `file_io` small-chunk streaming hash timing (`BUG-E3`), and close high/medium testing gaps across `tests/test_explicit_api.py`, `tests/test_runtime_safety.py`, `tests/test_file_io_provenance.py`, and `tests/test_file_registration.py` (`TEST-C1`/`TEST-I3`, `TEST-C2`, `TEST-C5`, `TEST-C6`, `TEST-C7` manual `Path.cwd`, `TEST-C9` file I/O pinning, `TEST-I7` fixed sleeps).
+
+## Scope
+
+Fix `src/pubrun/core.py::_PopenPipeProxy.close` and `src/pubrun/capture/file_io.py::ProvenanceFileProxy._update_stream_hash`, and harden `tests/test_explicit_api.py` (leaving `test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively` untouched for pending plan `8o6o83`), `tests/test_runtime_safety.py`, `tests/test_file_io_provenance.py`, and `tests/test_file_registration.py`.
 
 ## Goal
 
@@ -132,7 +119,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - Fixing the `pubrun-hw` race in `tests/test_explicit_api.py::test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively`: already owned by pending plan `8o6o83` (graduated from `7jd8g1`).
   - Carrier: 8o6o83
-  - Carrier-Evidence: .aw/records/plans/executed/20261127-7jd8g1-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md
+  - Carrier-Evidence: .aw/records/plans/executed/20261127-pubrunhwfix-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md
 
 ## Scope check
 

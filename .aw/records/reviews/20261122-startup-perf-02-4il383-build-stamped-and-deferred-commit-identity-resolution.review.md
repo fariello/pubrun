@@ -1,10 +1,9 @@
+---
+subject: 4il383
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/4il383.jsonl; use aw show 4il383; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 4il383
-
-- Subject-Id: 4il383
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

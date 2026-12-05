@@ -1,33 +1,19 @@
+---
+id: hs7ist
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/hs7ist.jsonl; use `aw show hs7ist`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix Windows path-key casing, report alias parity, and py310 mypy
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: compatibility
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/reconcile/engine.py, src/pubrun/__main__.py, src/pubrun/capture/file_io.py, src/pubrun/__init__.py, .github/workflows/ci.yml, docs/cli.md, docs/functional_spec.md, tests/test_reconcile_core.py, tests/test_file_io_provenance.py, tests/test_compatibility.py
-- Item-Dependencies: executed:lmu6rh, executed:mcm1er
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Apply normcase to Windows path keys, restore report alias options, fix __init__.py toml_mod redef, and add mypy --python-version 3.10 in CI.
-- Work-Kind: bug
-- Priority: medium
-- Set: a1128-compat
-- Order: 3
-- Highest E allocated: 08
-- Author: Antigravity
-- Id: hs7ist
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: hs7ist verified (set a1128-compat, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009
-- 2026-11-28 /assess compatibility (Antigravity): assessed; proposed 3 findings (`COMPAT-07`, `COMPAT-08`, `COMPAT-09`) plus whole-Set verification with 5 execution items
+compatibility
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

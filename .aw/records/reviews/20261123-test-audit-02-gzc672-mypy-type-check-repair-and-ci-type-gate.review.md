@@ -1,10 +1,9 @@
+---
+subject: gzc672
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/gzc672.jsonl; use aw show gzc672; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd gzc672
-
-- Subject-Id: gzc672
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-23
-- Reviewer: uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

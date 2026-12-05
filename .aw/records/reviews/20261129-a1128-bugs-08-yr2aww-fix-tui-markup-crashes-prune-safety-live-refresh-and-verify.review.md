@@ -1,10 +1,9 @@
+---
+subject: yr2aww
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/yr2aww.jsonl; use aw show yr2aww; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan yr2aww
-
-- Subject-Id: yr2aww
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

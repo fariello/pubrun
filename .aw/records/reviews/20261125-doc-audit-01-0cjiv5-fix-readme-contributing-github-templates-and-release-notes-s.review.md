@@ -1,10 +1,9 @@
+---
+subject: 0cjiv5
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/0cjiv5.jsonl; use aw show 0cjiv5; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 0cjiv5
-
-- Subject-Id: 0cjiv5
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Claude Opus 5.5 (OpenCode)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

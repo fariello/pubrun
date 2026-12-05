@@ -1,10 +1,9 @@
+---
+subject: vslh3s
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/vslh3s.jsonl; use aw show vslh3s; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd vslh3s
-
-- Subject-Id: vslh3s
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-30
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

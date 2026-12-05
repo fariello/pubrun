@@ -1,32 +1,19 @@
+---
+id: kvwplo
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/kvwplo.jsonl; use `aw show kvwplo`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Harden console resource polling liveness hardware and filesystem edge cases
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: edge-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/console.py, src/pubrun/tracker.py, src/pubrun/capture/resources.py, src/pubrun/capture/liveness.py, src/pubrun/capture/hardware.py, src/pubrun/capture/filesystem.py, docs/configuration.md, docs/manifest.md, tests/test_capture.py, tests/test_new_features.py, tests/test_exec_runner.py, tests/test_env_capture.py, tests/test_runtime_safety.py, tests/test_liveness.py, tests/test_hardware.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: medium
-- Set: a1128-edge
-- Order: 3
-- Highest E allocated: 08
-- Author: Antigravity
-- Id: kvwplo
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: kvwplo verified (set a1128-edge, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-017, PR-018, PR-019, PR-020, PR-021
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (OpenCode / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014, PR-015, PR-016
-- 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering console interception, resource polling, PID liveness, hardware, and filesystem capture boundaries.
+edge-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

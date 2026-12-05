@@ -1,10 +1,9 @@
+---
+subject: 9po32s
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/9po32s.jsonl; use aw show 9po32s; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 9po32s
-
-- Subject-Id: 9po32s
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

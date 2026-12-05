@@ -1,10 +1,9 @@
+---
+subject: hr8zi7
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/hr8zi7.jsonl; use aw show hr8zi7; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd hr8zi7
-
-- Subject-Id: hr8zi7
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

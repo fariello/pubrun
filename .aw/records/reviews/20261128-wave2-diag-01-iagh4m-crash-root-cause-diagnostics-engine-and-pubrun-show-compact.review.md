@@ -1,10 +1,9 @@
+---
+subject: iagh4m
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/iagh4m.jsonl; use aw show iagh4m; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd iagh4m
-
-- Subject-Id: iagh4m
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

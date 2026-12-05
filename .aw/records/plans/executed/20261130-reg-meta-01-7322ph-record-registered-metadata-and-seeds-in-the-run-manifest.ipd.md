@@ -1,31 +1,19 @@
+---
+id: 7322ph
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/7322ph.jsonl; use `aw show 7322ph`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Record registered metadata and seeds in the run manifest
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `docs/functional_spec.md` section `14.3 Deferred APIs (Future Work)` lists `register_metadata()` and `register_seed()` as planned but not implemented. Today a user can put structured data only in `events.jsonl` (`pubrun.annotate()`), in a separate run-directory file (`pubrun.report()`), or on one file record (`register_file(..., metadata=...)`). None of these writes into `manifest.json`. `schemas/manifest.schema.json` already defines the top-level `extensions` object and the `determinism` section (`$defs.determinism_section`, with `registered_seeds` items of `{name, value}`), but `Run.to_manifest_dict` in `src/pubrun/tracker.py` writes neither.
-- Scope: Add the two functions to `src/pubrun/core.py`, add per-run storage and the manifest output to `src/pubrun/tracker.py`, and add behavior tests in a new `tests/test_register_metadata_seed.py`. Exporting the names from `pubrun` and the import-mode modules is child `uf51ef`; this plan's tests import them from `pubrun.core`.
-- Scope-Paths: src/pubrun/core.py, src/pubrun/tracker.py, tests/test_register_metadata_seed.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nwua8b
-- Set: reg-meta
-- Order: 1
-- Highest E allocated: 05
-- Author: Claude Opus 5.5
-- Id: 7322ph
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 7322ph verified (set reg-meta, attempt 1).
-- 2026-12-02 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 draft (Claude Opus 5.5): created.
+`docs/functional_spec.md` section `14.3 Deferred APIs (Future Work)` lists `register_metadata()` and `register_seed()` as planned but not implemented. Today a user can put structured data only in `events.jsonl` (`pubrun.annotate()`), in a separate run-directory file (`pubrun.report()`), or on one file record (`register_file(..., metadata=...)`). None of these writes into `manifest.json`. `schemas/manifest.schema.json` already defines the top-level `extensions` object and the `determinism` section (`$defs.determinism_section`, with `registered_seeds` items of `{name, value}`), but `Run.to_manifest_dict` in `src/pubrun/tracker.py` writes neither.
+
+## Scope
+
+Add the two functions to `src/pubrun/core.py`, add per-run storage and the manifest output to `src/pubrun/tracker.py`, and add behavior tests in a new `tests/test_register_metadata_seed.py`. Exporting the names from `pubrun` and the import-mode modules is child `uf51ef`; this plan's tests import them from `pubrun.core`.
 
 ## Goal
 

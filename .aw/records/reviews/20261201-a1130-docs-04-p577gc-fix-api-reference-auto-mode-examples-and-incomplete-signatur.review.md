@@ -1,10 +1,9 @@
+---
+subject: p577gc
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/p577gc.jsonl; use aw show p577gc; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd p577gc
-
-- Subject-Id: p577gc
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

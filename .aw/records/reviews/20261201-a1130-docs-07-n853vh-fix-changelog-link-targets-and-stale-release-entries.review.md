@@ -1,10 +1,9 @@
+---
+subject: n853vh
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/n853vh.jsonl; use aw show n853vh; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd n853vh
-
-- Subject-Id: n853vh
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

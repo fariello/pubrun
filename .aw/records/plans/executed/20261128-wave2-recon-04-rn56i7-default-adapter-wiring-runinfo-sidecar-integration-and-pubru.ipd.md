@@ -1,34 +1,19 @@
+---
+id: rn56i7
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/rn56i7.jsonl; use `aw show rn56i7`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Default adapter wiring, RunInfo sidecar integration, and pubrun status --reconcile CLI
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `iq836y` requires exposing out-of-band reconciliation exclusively via the Command-Line Interface (CLI) command `pubrun status --reconcile` using the pluggable local and Slurm adapters, writing immutable `reconciliation.json` sidecars without mutating `manifest.json`, and surfacing reconciled run state in `pubrun status` views.
-- Scope: Register `SlurmReconciliationAdapter` (priority `10`) and `LocalReconciliationAdapter` (priority `20`) in `src/pubrun/reconcile/base.py` and re-export them from `src/pubrun/reconcile/__init__.py`; add read-only `reconciliation.json` sidecar loading, rendering, and auto-closeout protection in `src/pubrun/status.py`; wire CLI-only `pubrun status --reconcile` (list, `--job`, `--all-roots`, single `RUN`, `-v`, `--json`) in `src/pubrun/__main__.py`; and add end-to-end CLI and integration tests in `tests/test_reconcile_cli.py`.
-- Scope-Paths: src/pubrun/reconcile/__init__.py, src/pubrun/reconcile/base.py, src/pubrun/status.py, src/pubrun/__main__.py, tests/test_reconcile_cli.py
-- Scope-Exceeded: .aw/records/backlog/open/20261128-xshjlg-01-xshjlg-filter-runs-returns-early-on-blank-job-id-before-v.backlog.md (Filed low-priority backlog item xshjlg for adjacent filter_runs blank job_id validation bypass discovered during rn56i7)
-- Item-Dependencies: executed:dw6l1p, executed:tchbgo, executed:9w4aqx
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Register default Slurm/local adapters, render immutable reconciliation.json in RunInfo/status, wire CLI-only pubrun status --reconcile, and add E2E tests
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: iq836y
-- Set: wave2-recon
-- Order: 4
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: rn56i7
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: rn56i7 verified (set wave2-recon, attempt 1). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261128-xshjlg-01-xshjlg-filter-runs-returns-early-on-blank-job-id-before-v.backlog.md: Filed low-priority backlog item xshjlg for adjacent filter_runs blank job_id validation bypass discovered during rn56i7]
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `iq836y` requires exposing out-of-band reconciliation exclusively via the Command-Line Interface (CLI) command `pubrun status --reconcile` using the pluggable local and Slurm adapters, writing immutable `reconciliation.json` sidecars without mutating `manifest.json`, and surfacing reconciled run state in `pubrun status` views.
+
+## Scope
+
+Register `SlurmReconciliationAdapter` (priority `10`) and `LocalReconciliationAdapter` (priority `20`) in `src/pubrun/reconcile/base.py` and re-export them from `src/pubrun/reconcile/__init__.py`; add read-only `reconciliation.json` sidecar loading, rendering, and auto-closeout protection in `src/pubrun/status.py`; wire CLI-only `pubrun status --reconcile` (list, `--job`, `--all-roots`, single `RUN`, `-v`, `--json`) in `src/pubrun/__main__.py`; and add end-to-end CLI and integration tests in `tests/test_reconcile_cli.py`.
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: dlpqfs
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/dlpqfs.jsonl; use aw show dlpqfs; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd dlpqfs
-
-- Subject-Id: dlpqfs
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

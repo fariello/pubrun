@@ -1,32 +1,19 @@
+---
+id: pug9c6
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/pug9c6.jsonl; use `aw show pug9c6`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix exec liveness, stale remote lock, close-out elapsed, and exec log bugs
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/status.py, src/pubrun/report/crash_diag.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/engine.py, src/pubrun/reconcile/local.py, src/pubrun/exec_wrapper/runner.py, docs/manifest.md, tests/test_status_bugs.py, tests/test_exec_runner.py, tests/test_reconcile_local.py, tests/test_crash_diag.py, tests/test_timing_consumers.py
-- Scope-Exceeded: tests/test_tui_bugs.py (Update two TUI test fixtures to set status.outcome=running so they model active runs rather than relying on BUG-19); tests/test_tui_widgets.py (Update one TUI test fixture to set status.outcome=running so it models an active run rather than relying on BUG-19)
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1130-bugs
-- Order: 5
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: pug9c6
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: pug9c6 verified (set a1130-bugs, attempt 1). [Scope reconciliation - out-of-scope tests/test_tui_bugs.py: Update two TUI test fixtures to set status.outcome=running so they model active runs rather than relying on BUG-19; out-of-scope tests/test_tui_widgets.py: Update one TUI test fixture to set status.outcome=running so it models an active run rather than relying on BUG-19]
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 4 changes
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 
@@ -140,7 +127,7 @@ Test rule for every E-item: tests build run directories on disk and call `RunInf
 
 - `BUG-22`: writing `run_label` into the exec lock (`src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file`).
   - Carrier: ev5v7m
-  - Carrier-Evidence: .aw/records/plans/pending/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md
+  - Carrier-Evidence: .aw/records/plans/pending/20261130-pubrunlabelc-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md
 - `CHANGELOG.md` is not edited here.
   - Carrier-Declined: the release-notes workflow drafts changelog entries from the executed changes at release time.
 - The manifest-only liveness branch of `src/pubrun/status.py::RunInfo._load_from_manifest` (a `running` manifest with no lock) still checks only `process.pid`.

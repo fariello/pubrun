@@ -3,7 +3,7 @@
 The sanitizer's whole job is correct match/replace PLUS the hard invariant that a
 `/home/<user>`-anchored rule NEVER touches an author name or email (those are public
 identity in pyproject.toml / CITATION.cff and must be preserved). These tests guard
-that invariant and the ruleset behavior. See IPD 20260720-2331-01.
+that invariant and the ruleset behavior. See IPD 20260720-pathguard-01.
 """
 import importlib.util
 import os

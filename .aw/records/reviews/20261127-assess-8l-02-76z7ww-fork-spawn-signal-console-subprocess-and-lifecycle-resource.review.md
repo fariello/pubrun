@@ -1,10 +1,9 @@
+---
+subject: 76z7ww
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/76z7ww.jsonl; use aw show 76z7ww; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 76z7ww
-
-- Subject-Id: 76z7ww
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

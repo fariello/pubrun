@@ -1,33 +1,19 @@
+---
+id: tni9ek
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/tni9ek.jsonl; use `aw show tni9ek`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Generalized structural share-safety gate and bundle redaction engine
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `777g1f` requires exporting portable provenance bundles with a fail-closed share-safety redaction gate modeled on `src/pubrun/_bench/share_safety.py` while reusing `src/pubrun/capture/redaction.py`. Today, `src/pubrun/_bench/share_safety.py` validates only benchmark result JavaScript Object Notation (JSON) dictionaries and must remain standalone-importable for Continuous Integration (CI) benchmark intake via `benchmarks/share_safety.py`. No generalized validator or schema-preserving redaction engine exists for full `pubrun` run artifacts (`manifest.json`, `config.resolved.json`, `events.jsonl`, `methods.md` or `methods.tex`, and optional console logs).
-- Scope: Create the `src/pubrun/bundle/` subpackage with two core modules adding zero new third-party dependencies: `src/pubrun/bundle/share_safety.py` (generalized fail-closed structural, identity, and token share-safety gate across run manifests, configuration documents, JSON documents, JSON Lines (JSONL) event streams, and text files) and `src/pubrun/bundle/redact.py` (schema-preserving redaction engine reusing `src/pubrun/capture/redaction.py` and lazily using `src/pubrun/writer.py::_sanitize_json_value`), exported from `src/pubrun/bundle/__init__.py` and verified by behavioral unit tests in `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py`. Does not modify `src/pubrun/_bench/share_safety.py` or wire archive writing or Command-Line Interface (CLI) flags (covered by `e2nz8u` and `9po32s`).
-- Scope-Paths: src/pubrun/bundle/__init__.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add stdlib structural share-safety validator and schema-valid run artifact redaction engine under src/pubrun/bundle/
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: 777g1f
-- Set: wave2-bundle
-- Order: 1
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: tni9ek
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: tni9ek verified (set wave2-bundle, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `777g1f` requires exporting portable provenance bundles with a fail-closed share-safety redaction gate modeled on `src/pubrun/_bench/share_safety.py` while reusing `src/pubrun/capture/redaction.py`. Today, `src/pubrun/_bench/share_safety.py` validates only benchmark result JavaScript Object Notation (JSON) dictionaries and must remain standalone-importable for Continuous Integration (CI) benchmark intake via `benchmarks/share_safety.py`. No generalized validator or schema-preserving redaction engine exists for full `pubrun` run artifacts (`manifest.json`, `config.resolved.json`, `events.jsonl`, `methods.md` or `methods.tex`, and optional console logs).
+
+## Scope
+
+Create the `src/pubrun/bundle/` subpackage with two core modules adding zero new third-party dependencies: `src/pubrun/bundle/share_safety.py` (generalized fail-closed structural, identity, and token share-safety gate across run manifests, configuration documents, JSON documents, JSON Lines (JSONL) event streams, and text files) and `src/pubrun/bundle/redact.py` (schema-preserving redaction engine reusing `src/pubrun/capture/redaction.py` and lazily using `src/pubrun/writer.py::_sanitize_json_value`), exported from `src/pubrun/bundle/__init__.py` and verified by behavioral unit tests in `tests/test_bundle_share_safety.py` and `tests/test_bundle_redact.py`. Does not modify `src/pubrun/_bench/share_safety.py` or wire archive writing or Command-Line Interface (CLI) flags (covered by `e2nz8u` and `9po32s`).
 
 ## Goal
 

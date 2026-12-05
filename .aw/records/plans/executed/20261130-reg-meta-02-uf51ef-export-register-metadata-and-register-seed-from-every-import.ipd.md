@@ -1,31 +1,19 @@
+---
+id: uf51ef
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/uf51ef.jsonl; use `aw show uf51ef`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Export register_metadata and register_seed from every import mode
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: After child `7322ph`, `register_metadata` and `register_seed` exist only in `pubrun.core`. `import pubrun` and the six import-mode modules (`pubrun.auto`, `pubrun.full`, `pubrun.noauto`, `pubrun.nopatch`, `pubrun.noconsole`, `pubrun.minimal`) each list the public names separately, so a user writing `pubrun.register_seed(42)` would get `AttributeError`.
-- Scope: Add both names to the root package's lazy-export table, root import, `__all__`, and docstring in `src/pubrun/__init__.py`, and to the `__all__`, core import, and `_pkg.<name> = <name>` assignments in each of the six mode modules. Update the export tests in `tests/test_import_modes.py`.
-- Scope-Paths: src/pubrun/__init__.py, src/pubrun/auto.py, src/pubrun/full.py, src/pubrun/noauto.py, src/pubrun/nopatch.py, src/pubrun/noconsole.py, src/pubrun/minimal.py, tests/test_import_modes.py
-- Item-Dependencies: executed:7322ph
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nwua8b
-- Set: reg-meta
-- Order: 2
-- Highest E allocated: 04
-- Author: Claude Opus 5.5
-- Id: uf51ef
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: uf51ef verified (set reg-meta, attempt 1).
-- 2026-12-02 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
-- 2026-12-01 draft (Claude Opus 5.5): created.
+After child `7322ph`, `register_metadata` and `register_seed` exist only in `pubrun.core`. `import pubrun` and the six import-mode modules (`pubrun.auto`, `pubrun.full`, `pubrun.noauto`, `pubrun.nopatch`, `pubrun.noconsole`, `pubrun.minimal`) each list the public names separately, so a user writing `pubrun.register_seed(42)` would get `AttributeError`.
+
+## Scope
+
+Add both names to the root package's lazy-export table, root import, `__all__`, and docstring in `src/pubrun/__init__.py`, and to the `__all__`, core import, and `_pkg.<name> = <name>` assignments in each of the six mode modules. Update the export tests in `tests/test_import_modes.py`.
 
 ## Goal
 

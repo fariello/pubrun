@@ -1,10 +1,9 @@
+---
+subject: 8co0wy
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/8co0wy.jsonl; use aw show 8co0wy; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 8co0wy
-
-- Subject-Id: 8co0wy
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

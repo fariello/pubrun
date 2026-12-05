@@ -1,32 +1,19 @@
+---
+id: kgoymu
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/kgoymu.jsonl; use `aw show kgoymu`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Global test isolation assertion hardening and sleep or pinning cleanup
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Close global test-isolation leaks (`TEST-C7`, `TEST-I4`), tighten vacuous/hedged/does-not-throw assertions (`TEST-C8`, `TEST-I10`), and eliminate fixed-sleep synchronization and private-slot pinning in `tests/test_signals.py` (`TEST-C9`, `TEST-I7`).
-- Scope: Harden `tests/conftest.py` (user-config isolation + resetting 7 omitted module-level caches/latches), add real-file `load_user_config()` tests in `tests/test_config.py`, and tighten assertions / replace sleeps and private pinning across `tests/test_api.py`, `tests/test_edge_cases.py`, `tests/test_import_modes.py`, `tests/test_signals.py`, `tests/test_capture.py`, and `tests/test_events.py`.
-- Scope-Paths: tests/conftest.py, tests/test_config.py, tests/test_api.py, tests/test_edge_cases.py, tests/test_import_modes.py, tests/test_signals.py, tests/test_capture.py, tests/test_events.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Isolate host user config and reset 7 module caches in conftest.py, tighten vacuous assertions, and replace fixed sleeps and private slot pins
-- Work-Kind: followup
-- Priority: medium
-- Set: assess-bt
-- Order: 8
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: kgoymu
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: kgoymu verified (set assess-bt, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-27 to-review (Antigravity): Authored review-ready child IPD from `/assess testing` Slices 1 and 3 on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Close global test-isolation leaks (`TEST-C7`, `TEST-I4`), tighten vacuous/hedged/does-not-throw assertions (`TEST-C8`, `TEST-I10`), and eliminate fixed-sleep synchronization and private-slot pinning in `tests/test_signals.py` (`TEST-C9`, `TEST-I7`).
+
+## Scope
+
+Harden `tests/conftest.py` (user-config isolation + resetting 7 omitted module-level caches/latches), add real-file `load_user_config()` tests in `tests/test_config.py`, and tighten assertions / replace sleeps and private pinning across `tests/test_api.py`, `tests/test_edge_cases.py`, `tests/test_import_modes.py`, `tests/test_signals.py`, `tests/test_capture.py`, and `tests/test_events.py`.
 
 ## Goal
 

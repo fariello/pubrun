@@ -1,31 +1,19 @@
+---
+id: 20ickl
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/20ickl.jsonl; use `aw show 20ickl`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Document Windows process-tree RSS and CPU sampling
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: After child `q5wb9o`, a Windows run with `[capture.resources].scope = "tree"` records tree RSS and tree CPU. Several documents still say that Windows records no tree values, that tree CPU is Linux-only, or that Windows falls back to process scope. Users reading them would not know that the values now exist on Windows.
-- Scope: Update every statement about tree-scope platform support in `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, `docs/architecture.md`, and the `scope` comment in `src/pubrun/resources/default.toml`, and add a `CHANGELOG.md` entry. Keep every statement about the Windows limits that this Set does not remove.
-- Scope-Paths: README.md, docs/configuration.md, docs/functional_spec.md, docs/manifest.md, docs/cli.md, docs/architecture.md, src/pubrun/resources/default.toml, CHANGELOG.md
-- Item-Dependencies: executed:q5wb9o
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nifmdx
-- Set: win-tree
-- Order: 3
-- Highest E allocated: 04
-- Author: Claude Opus 5.5
-- Id: 20ickl
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 20ickl verified (set win-tree, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 draft (Claude Opus 5.5): created.
+After child `q5wb9o`, a Windows run with `[capture.resources].scope = "tree"` records tree RSS and tree CPU. Several documents still say that Windows records no tree values, that tree CPU is Linux-only, or that Windows falls back to process scope. Users reading them would not know that the values now exist on Windows.
+
+## Scope
+
+Update every statement about tree-scope platform support in `README.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/cli.md`, `docs/architecture.md`, and the `scope` comment in `src/pubrun/resources/default.toml`, and add a `CHANGELOG.md` entry. Keep every statement about the Windows limits that this Set does not remove.
 
 ## Goal
 

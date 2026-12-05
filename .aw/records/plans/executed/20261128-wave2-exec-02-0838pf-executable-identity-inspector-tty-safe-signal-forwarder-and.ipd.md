@@ -1,33 +1,19 @@
+---
+id: 0838pf
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/0838pf.jsonl; use `aw show 0838pf`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Executable identity inspector, TTY-safe signal forwarder, and pubrun exec runner engine
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `knwww5` requires a wrapper engine for arbitrary non-Python executables (Rust, C++, R, DuckDB, containers, and shell pipelines) that records a schema-valid manifest, captures executable identity, monitors process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) usage, registers `--input` and `--output` files, enforces the `PUBRUN_PARENT_RUN_ID` double-tracking guard, and performs Teletypewriter (TTY)-safe signal forwarding without calling `start_new_session=True` on interactive TTYs. Order 01 (`ue4o74`) provides the schema contract, target Process Identifier (PID) `ResourceWatcher`, and Python boot guard, but no `pubrun.exec_wrapper` engine exists yet.
-- Scope: Create the Python standard-library-only `src/pubrun/exec_wrapper/` package (`__init__.py`, `identity.py`, `signals.py`, `runner.py`), add `[capture.exec]` defaults and `PUBRUN_PARENT_RUN_ID` documentation to `src/pubrun/resources/default.toml`, and add behavioral unit and integration tests in `tests/test_exec_identity.py` and `tests/test_exec_runner.py`.
-- Scope-Paths: src/pubrun/exec_wrapper/__init__.py, src/pubrun/exec_wrapper/identity.py, src/pubrun/exec_wrapper/signals.py, src/pubrun/exec_wrapper/runner.py, src/pubrun/resources/default.toml, tests/test_exec_identity.py, tests/test_exec_runner.py
-- Item-Dependencies: executed:ue4o74
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Build stdlib-only pubrun.exec_wrapper engine with executable identity, container detection, TTY-safe signal forwarding, wait4 rusage floor, and --input/--output registration
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: knwww5
-- Set: wave2-exec
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 0838pf
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 0838pf verified (set wave2-exec, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `knwww5` requires a wrapper engine for arbitrary non-Python executables (Rust, C++, R, DuckDB, containers, and shell pipelines) that records a schema-valid manifest, captures executable identity, monitors process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) usage, registers `--input` and `--output` files, enforces the `PUBRUN_PARENT_RUN_ID` double-tracking guard, and performs Teletypewriter (TTY)-safe signal forwarding without calling `start_new_session=True` on interactive TTYs. Order 01 (`ue4o74`) provides the schema contract, target Process Identifier (PID) `ResourceWatcher`, and Python boot guard, but no `pubrun.exec_wrapper` engine exists yet.
+
+## Scope
+
+Create the Python standard-library-only `src/pubrun/exec_wrapper/` package (`__init__.py`, `identity.py`, `signals.py`, `runner.py`), add `[capture.exec]` defaults and `PUBRUN_PARENT_RUN_ID` documentation to `src/pubrun/resources/default.toml`, and add behavioral unit and integration tests in `tests/test_exec_identity.py` and `tests/test_exec_runner.py`.
 
 ## Goal
 

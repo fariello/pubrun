@@ -1,33 +1,19 @@
+---
+id: ue4o74
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ue4o74.jsonl; use `aw show ue4o74`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Manifest schema executable identity, target-PID tree resource watcher, and PUBRUN_PARENT_RUN_ID guard
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `knwww5` requires a `pubrun exec` wrapper for arbitrary non-Python executables that records a schema-valid manifest with executable identity, monitors process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) usage of the wrapped command, and prevents double-tracking via `PUBRUN_PARENT_RUN_ID`. Today, `schemas/manifest.schema.json` has `additionalProperties: false` on `$defs.invocation` without an `executable` identity object or `"exec"` entrypoint type, `src/pubrun/capture/resources.py::ResourceWatcher` hardcodes `os.getpid()` (measuring the Python wrapper instead of the target executable tree), and `src/pubrun/core.py::_execute_boot_sequence` auto-starts a duplicate run even when `PUBRUN_PARENT_RUN_ID` is present in the environment.
-- Scope: Extend `schemas/manifest.schema.json` with `"exec"` entrypoint type and `$defs.executable_identity`; parameterize `src/pubrun/capture/resources.py` and `src/pubrun/capture/system_metrics.py` for an optional target `root_pid` (with `rusage` peak floor for short-lived commands); implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `run.parent_run_id` recording in `src/pubrun/tracker.py`; and add unit and schema tests in `tests/test_manifest_schema.py` and `tests/test_exec_foundation.py`.
-- Scope-Paths: schemas/manifest.schema.json, src/pubrun/capture/resources.py, src/pubrun/capture/system_metrics.py, src/pubrun/core.py, src/pubrun/tracker.py, tests/test_manifest_schema.py, tests/test_exec_foundation.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Extend manifest schema for exec identity, add target-PID tree RSS/CPU polling to ResourceWatcher, and add PUBRUN_PARENT_RUN_ID double-tracking guard
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: knwww5
-- Set: wave2-exec
-- Order: 1
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: ue4o74
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ue4o74 verified (set wave2-exec, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 reviewed (/plan-review): Round 1 complex review applied 7 low-risk revisions (zero-argument monkeypatch and Win32 _WIN_RSS_API compatibility, post-stop record_rusage_floor and capture_state invariants, container sub-property schema types, PID validation and platform CPU/fallback fixes, Ghost Mode parent_run_id and lock-file test coverage, broadened regression validation commands, and technical-writing/IPD-C802 polish); Verdict: APPROVE WITH REVISIONS APPLIED; Readiness: go-pending-approval.
-- 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `knwww5` requires a `pubrun exec` wrapper for arbitrary non-Python executables that records a schema-valid manifest with executable identity, monitors process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) usage of the wrapped command, and prevents double-tracking via `PUBRUN_PARENT_RUN_ID`. Today, `schemas/manifest.schema.json` has `additionalProperties: false` on `$defs.invocation` without an `executable` identity object or `"exec"` entrypoint type, `src/pubrun/capture/resources.py::ResourceWatcher` hardcodes `os.getpid()` (measuring the Python wrapper instead of the target executable tree), and `src/pubrun/core.py::_execute_boot_sequence` auto-starts a duplicate run even when `PUBRUN_PARENT_RUN_ID` is present in the environment.
+
+## Scope
+
+Extend `schemas/manifest.schema.json` with `"exec"` entrypoint type and `$defs.executable_identity`; parameterize `src/pubrun/capture/resources.py` and `src/pubrun/capture/system_metrics.py` for an optional target `root_pid` (with `rusage` peak floor for short-lived commands); implement the `PUBRUN_PARENT_RUN_ID` double-tracking guard in `src/pubrun/core.py` and `run.parent_run_id` recording in `src/pubrun/tracker.py`; and add unit and schema tests in `tests/test_manifest_schema.py` and `tests/test_exec_foundation.py`.
 
 ## Goal
 

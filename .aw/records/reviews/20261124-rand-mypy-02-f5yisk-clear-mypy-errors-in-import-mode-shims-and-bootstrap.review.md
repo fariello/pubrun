@@ -1,10 +1,9 @@
+---
+subject: f5yisk
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/f5yisk.jsonl; use aw show f5yisk; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd f5yisk
-
-- Subject-Id: f5yisk
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

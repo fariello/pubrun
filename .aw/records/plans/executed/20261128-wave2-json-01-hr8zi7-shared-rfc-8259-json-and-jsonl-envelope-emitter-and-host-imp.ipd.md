@@ -1,33 +1,19 @@
+---
+id: hr8zi7
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/hr8zi7.jsonl; use `aw show hr8zi7`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Shared RFC 8259 JSON and JSONL envelope emitter and host-import isolation guard
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Existing pubrun Command-Line Interface (CLI) read commands (`status`, `inspect`, `diff`, `roots`) serialize JavaScript Object Notation (JSON) inline via `src/pubrun/__main__.py::_dump_strict_json` without a shared versioned envelope (`schema_version` and `pubrun_version`), lack JSON Lines (JSONL) streaming helpers, and lack a single validation helper for `--json` versus `--jsonl` mutual exclusion.
-- Scope: Create a Python standard-library-only `src/pubrun/report/json_output.py` module providing strict Request for Comments (RFC) 8259 JSON and JSONL envelope builders, non-finite float sanitization, broken-pipe-safe streaming emission, and reusable diff/config JSONL record iterators; list the new submodule in `src/pubrun/report/__init__.py`; add host-path import-isolation guards in `tests/test_report_subpackage_integrity.py`; and add unit tests in `tests/test_json_output.py`.
-- Scope-Paths: src/pubrun/report/json_output.py, src/pubrun/report/__init__.py, tests/test_report_subpackage_integrity.py, tests/test_json_output.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Create stdlib-only pubrun.report.json_output envelope serializer and guard host-path import isolation
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: w5gpy9
-- Set: wave2-json
-- Order: 1
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: hr8zi7
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: hr8zi7 verified (set wave2-json, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan 01 for Set wave2-json from backlog item w5gpy9.
-- 2026-11-28 draft (Antigravity): created.
+Existing pubrun Command-Line Interface (CLI) read commands (`status`, `inspect`, `diff`, `roots`) serialize JavaScript Object Notation (JSON) inline via `src/pubrun/__main__.py::_dump_strict_json` without a shared versioned envelope (`schema_version` and `pubrun_version`), lack JSON Lines (JSONL) streaming helpers, and lack a single validation helper for `--json` versus `--jsonl` mutual exclusion.
+
+## Scope
+
+Create a Python standard-library-only `src/pubrun/report/json_output.py` module providing strict Request for Comments (RFC) 8259 JSON and JSONL envelope builders, non-finite float sanitization, broken-pipe-safe streaming emission, and reusable diff/config JSONL record iterators; list the new submodule in `src/pubrun/report/__init__.py`; add host-path import-isolation guards in `tests/test_report_subpackage_integrity.py`; and add unit tests in `tests/test_json_output.py`.
 
 ## Goal
 

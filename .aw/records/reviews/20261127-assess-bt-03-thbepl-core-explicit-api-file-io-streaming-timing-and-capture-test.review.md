@@ -1,10 +1,9 @@
+---
+subject: thbepl
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/thbepl.jsonl; use aw show thbepl; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd thbepl
-
-- Subject-Id: thbepl
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -42,7 +41,7 @@ AW-TIER: complex
 
 ### Step R1
 
-- Checked: every file and symbol cited in `thbepl` against the repository: `src/pubrun/core.py` (`phase.__exit__:736-848`, `_resolve_within_run_dir:1046-1069`, `report:1072-1129`, `artifact:1132-1169`, `_should_log_pubrun_print:1217-1236`, `print:1239-1328`, `popen:1896-2010`, `_PopenPipeProxy.close:1953-1987`), `src/pubrun/capture/file_io.py` (`FileIoBudgetTracker:304-460`, `register_file_provenance:1834-2134`, pending re-registration `1993-2036`, `finalize_pending_registrations:2137-2226`, `ProvenanceFileProxy._update_stream_hash:2330-2369`, `_populate_hash_fields:2710-2830`), `tests/conftest.py` (`isolated_cwd:42-53`), `tests/test_explicit_api.py` (all 1013 lines, including the 4 racy tests, 4 `Path.cwd` sites, and `8o6o83`'s untouched function at line 596), `tests/test_runtime_safety.py` (`time.sleep` sites at lines 473, 809, 918), `tests/test_file_io_provenance.py` (`Path.cwd` sites and private pins at lines 1306-1307, 1403-1409), `tests/test_file_registration.py` (`_run_manifest:27-47`), `.aw/records/plans/pending/20261127-7jd8g1-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md`, and `docs/{configuration,manifest,api,functional_spec}.md`.
+- Checked: every file and symbol cited in `thbepl` against the repository: `src/pubrun/core.py` (`phase.__exit__:736-848`, `_resolve_within_run_dir:1046-1069`, `report:1072-1129`, `artifact:1132-1169`, `_should_log_pubrun_print:1217-1236`, `print:1239-1328`, `popen:1896-2010`, `_PopenPipeProxy.close:1953-1987`), `src/pubrun/capture/file_io.py` (`FileIoBudgetTracker:304-460`, `register_file_provenance:1834-2134`, pending re-registration `1993-2036`, `finalize_pending_registrations:2137-2226`, `ProvenanceFileProxy._update_stream_hash:2330-2369`, `_populate_hash_fields:2710-2830`), `tests/conftest.py` (`isolated_cwd:42-53`), `tests/test_explicit_api.py` (all 1013 lines, including the 4 racy tests, 4 `Path.cwd` sites, and `8o6o83`'s untouched function at line 596), `tests/test_runtime_safety.py` (`time.sleep` sites at lines 473, 809, 918), `tests/test_file_io_provenance.py` (`Path.cwd` sites and private pins at lines 1306-1307, 1403-1409), `tests/test_file_registration.py` (`_run_manifest:27-47`), `.aw/records/plans/pending/20261127-pubrunhwfix-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md`, and `docs/{configuration,manifest,api,functional_spec}.md`.
 - Verified: all cited files and symbols exist; empirically confirmed on Linux that `os.popen("kill -TERM $$").close()` returns `-3840` (`-15 << 8`) and `os.popen("kill -9 $$").close()` returns `-2304` (`-9 << 8`); caught `_should_log_pubrun_print` bypassing `core.py`'s timestamped branch when `stdout_tee` is active (`PR-001`) and `round(self._stream_elapsed, 6)` rounding real small-chunk timings to `0.0` (`PR-002`).
 
 ### Step R2

@@ -1,32 +1,19 @@
+---
+id: vz6eqy
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/vz6eqy.jsonl; use `aw show vz6eqy`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Batched LSF bjobs reconciliation adapter
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: A Load Sharing Facility (LSF) job killed for exceeding its memory or run-time limit exits without running `pubrun` finalization, so its run stays `running` in `pubrun status`. Backlog item `fw6yj1` asks for an out-of-band adapter that reads the outcome from `bjobs`.
-- Scope: Add `LsfReconciliationAdapter` in `src/pubrun/reconcile/lsf.py`. It runs batched `bjobs -a -json -o "<fields>"` calls (at most 200 job IDs per call) through the shared helpers from `nayeq7`, maps `STAT`, `EXIT_CODE`, and the `EXIT_REASON` keyword to a reconciliation observation, and caps every terminal verdict at `medium` confidence. Add `tests/test_reconcile_lsf.py`, which drives the adapter with a fake `runner` and fixture output. Registration in the default registry belongs to child `6010qd`.
-- Scope-Paths: src/pubrun/reconcile/lsf.py, tests/test_reconcile_lsf.py
-- Item-Dependencies: executed:nayeq7
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: fw6yj1
-- Set: sched-recon
-- Order: 3
-- Highest E allocated: 03
-- Author: Claude Opus 5.5
-- Id: vz6eqy
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: vz6eqy verified (set sched-recon, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-12-01 draft (Claude Opus 5.5): created.
+A Load Sharing Facility (LSF) job killed for exceeding its memory or run-time limit exits without running `pubrun` finalization, so its run stays `running` in `pubrun status`. Backlog item `fw6yj1` asks for an out-of-band adapter that reads the outcome from `bjobs`.
+
+## Scope
+
+Add `LsfReconciliationAdapter` in `src/pubrun/reconcile/lsf.py`. It runs batched `bjobs -a -json -o "<fields>"` calls (at most 200 job IDs per call) through the shared helpers from `nayeq7`, maps `STAT`, `EXIT_CODE`, and the `EXIT_REASON` keyword to a reconciliation observation, and caps every terminal verdict at `medium` confidence. Add `tests/test_reconcile_lsf.py`, which drives the adapter with a fake `runner` and fixture output. Registration in the default registry belongs to child `6010qd`.
 
 ## Goal
 

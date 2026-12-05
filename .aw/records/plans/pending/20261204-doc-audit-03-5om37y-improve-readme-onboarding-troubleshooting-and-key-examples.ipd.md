@@ -1,25 +1,19 @@
+---
+id: 5om37y
+status: to-review
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/5om37y.jsonl; use `aw show 5om37y`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Improve README onboarding, troubleshooting, and key examples
-
-- Date: 2026-12-04
-- Kind: child
-- Concern: The documentation audit surfaced novice-onboarding and example-accuracy defects across `README.md` and key example scripts: (1) `README.md` has no Troubleshooting section, stops `## Quick Start` before `pubrun status` / `pubrun show`, omits optional extras (`pubrun[tui]` with Python `>=3.8.1`, `pubrun[bench]`) from `## Installation`, never links to `CONTRIBUTING.md` or `CODE_OF_CONDUCT.md`, loosely calls `examples/minimal-research-workflow/` "inspect" (which can be confused with `pubrun inspect`), and omits commit hash and Apache-2.0 attribution from the `--version` description; (2) `examples/13_hpc_array_meta_ref.py` claims to demonstrate parent-snapshot sharing so child tasks skip redundant package capture, yet calls `pubrun meta --basic` (which suppresses `packages` in the parent snapshot too, so zero packages are captured or hydrated); (3) `examples/10_hardware_probe.py` passes `capture={"hardware": {"depth": "deep"}}` and claims "deep hardware depth" even though `src/pubrun/capture/hardware.py::get_hardware` treats `"basic"`, `"standard"`, and `"deep"` identically; and (4) `examples/06_subprocess_spy.py`, `examples/07_file_capture.py`, and `examples/12_external_file_provenance.py` still use the legacy `os.environ["PUBRUN_AUTO_START"] = "false"` pattern and private/indirect `run_dir` lookups instead of `import pubrun.noauto as pubrun` and public `run_dir`.
-- Scope: Update `README.md`, `examples/13_hpc_array_meta_ref.py`, `examples/10_hardware_probe.py`, `examples/06_subprocess_spy.py`, `examples/07_file_capture.py`, and `examples/12_external_file_provenance.py`. Remaining numbered examples (`01` through `05`, `08`, `14`) and whole-Set validation are handled in child `1ms03j`.
-- Scope-Paths: README.md, examples/13_hpc_array_meta_ref.py, examples/10_hardware_probe.py, examples/06_subprocess_spy.py, examples/07_file_capture.py, examples/12_external_file_provenance.py
-- Item-Dependencies: none
-- Status: to-review
-- Work-Kind: chore
-- Priority: medium
-- Set: doc-audit
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity model=Gemini
-- Id: 5om37y
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-04 /assess documentation (Antigravity model=Gemini): assessed; proposed 4 improvements covering DOC-01 (example 10), DOC-02 (example 13), DOC-05 (README), and DOC-09 (examples 06, 07, 12).
+The documentation audit surfaced novice-onboarding and example-accuracy defects across `README.md` and key example scripts: (1) `README.md` has no Troubleshooting section, stops `## Quick Start` before `pubrun status` / `pubrun show`, omits optional extras (`pubrun[tui]` with Python `>=3.8.1`, `pubrun[bench]`) from `## Installation`, never links to `CONTRIBUTING.md` or `CODE_OF_CONDUCT.md`, loosely calls `examples/minimal-research-workflow/` "inspect" (which can be confused with `pubrun inspect`), and omits commit hash and Apache-2.0 attribution from the `--version` description; (2) `examples/13_hpc_array_meta_ref.py` claims to demonstrate parent-snapshot sharing so child tasks skip redundant package capture, yet calls `pubrun meta --basic` (which suppresses `packages` in the parent snapshot too, so zero packages are captured or hydrated); (3) `examples/10_hardware_probe.py` passes `capture={"hardware": {"depth": "deep"}}` and claims "deep hardware depth" even though `src/pubrun/capture/hardware.py::get_hardware` treats `"basic"`, `"standard"`, and `"deep"` identically; and (4) `examples/06_subprocess_spy.py`, `examples/07_file_capture.py`, and `examples/12_external_file_provenance.py` still use the legacy `os.environ["PUBRUN_AUTO_START"] = "false"` pattern and private/indirect `run_dir` lookups instead of `import pubrun.noauto as pubrun` and public `run_dir`.
+
+## Scope
+
+Update `README.md`, `examples/13_hpc_array_meta_ref.py`, `examples/10_hardware_probe.py`, `examples/06_subprocess_spy.py`, `examples/07_file_capture.py`, and `examples/12_external_file_provenance.py`. Remaining numbered examples (`01` through `05`, `08`, `14`) and whole-Set validation are handled in child `1ms03j`.
 
 ## Goal
 

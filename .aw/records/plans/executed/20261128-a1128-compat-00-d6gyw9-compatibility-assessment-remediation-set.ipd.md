@@ -1,38 +1,19 @@
+---
+id: d6gyw9
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/d6gyw9.jsonl; use `aw show d6gyw9`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Compatibility assessment remediation set
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: compatibility
-- Scope: Coordination of three ordered, file-disjoint child plans for Set `a1128-compat`: `lmu6rh` (Order 01: bundle schema alignment and host-path redaction), `mcm1er` (Order 02: Windows and macOS capture, liveness, filesystem `WinDLL`, and `pubrun exec` resolution seams), and `hs7ist` (Order 03: Windows case-insensitive path keys, `pubrun report` alias parity and doc sync, Python 3.10 `mypy` compatibility and CI gate, and whole-Set validation). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-a1128-compat-00-d6gyw9-compatibility-assessment-remediation-set.ipd.md
-- Item-Dependencies: executed:lmu6rh, executed:mcm1er, executed:hs7ist
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: ceb952e66246fa6f6cff2458b9609202e47f406e0d97e7d309bc976cfab0cd93
-- Coverage-Checked: 2026-11-29 by host-default
-- Short-Description: Coordinate compatibility fixes for bundle schema alignment, Windows/macOS capture seams, case-insensitive path keys, CLI alias parity, and Python 3.10 typecheck coverage.
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-compat
-- Order: 0
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: d6gyw9
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-compat reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: lmu6rh, mcm1er, hs7ist.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE; no findings
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-29 coverage pass (aw agy run): fingerprint ceb952e66246, model by host-default
-- 2026-11-29 coverage pass (aw agy run): fingerprint 2d9bdda9f24d, model by host-default
-- 2026-11-28 /assess compatibility (Antigravity): assessed; proposed 9 changes across 3 child IPDs (`lmu6rh`, `mcm1er`, `hs7ist`)
+compatibility
+
+## Scope
+
+Coordination of three ordered, file-disjoint child plans for Set `a1128-compat`: `lmu6rh` (Order 01: bundle schema alignment and host-path redaction), `mcm1er` (Order 02: Windows and macOS capture, liveness, filesystem `WinDLL`, and `pubrun exec` resolution seams), and `hs7ist` (Order 03: Windows case-insensitive path keys, `pubrun report` alias parity and doc sync, Python 3.10 `mypy` compatibility and CI gate, and whole-Set validation). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

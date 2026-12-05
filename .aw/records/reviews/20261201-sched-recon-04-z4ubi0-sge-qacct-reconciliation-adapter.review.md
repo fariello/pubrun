@@ -1,10 +1,9 @@
+---
+subject: z4ubi0
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/z4ubi0.jsonl; use aw show z4ubi0; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd z4ubi0
-
-- Subject-Id: z4ubi0
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

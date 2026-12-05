@@ -1,10 +1,9 @@
+---
+subject: vz6eqy
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/vz6eqy.jsonl; use aw show vz6eqy; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd vz6eqy
-
-- Subject-Id: vz6eqy
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

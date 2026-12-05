@@ -1,34 +1,19 @@
+---
+id: zp2yyu
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/zp2yyu.jsonl; use `aw show zp2yyu`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Isolation Overhead Measurement Documentation Reconciliation and Whole-Set Verification
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Reproducible local measurement of capture-isolation startup and hot-path overhead, reconciliation of architecture/spec/manifest/API/performance documentation, and whole-Set regression verification.
-- Scope: Measure startup and hot-path (`TqdmSafeTee.write`, `SubprocessSpy` wrapper, `EventStream.emit`) overhead locally against a pre-isolation baseline without publishing or submitting; reconcile `docs/architecture.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/api.md`, and `docs/performance.md` against the implemented behavior from `p6pon8`, `ed0yds`, and `26euz0`; run the full test suite, example verification, and path sanitizer.
-- Scope-Paths: docs/architecture.md, docs/functional_spec.md, docs/manifest.md, docs/api.md, docs/performance.md
-- Item-Dependencies: executed:p6pon8, executed:ed0yds, executed:26euz0
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Benchmark capture-isolation startup and hot-path overhead, reconcile architecture/spec/manifest/API docs, and run whole-Set verification
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: x21s6w
-- Blocks-Release: next
-- Set: cap-isolation
-- Order: 4
-- Highest E allocated: 05
-- Author: agent
-- Id: zp2yyu
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: zp2yyu verified (set cap-isolation, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-22 to-review (agent): authored review-ready child plan from backlog item `x21s6w`.
-- 2026-11-22 draft (agent): created.
+Reproducible local measurement of capture-isolation startup and hot-path overhead, reconciliation of architecture/spec/manifest/API/performance documentation, and whole-Set regression verification.
+
+## Scope
+
+Measure startup and hot-path (`TqdmSafeTee.write`, `SubprocessSpy` wrapper, `EventStream.emit`) overhead locally against a pre-isolation baseline without publishing or submitting; reconcile `docs/architecture.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/api.md`, and `docs/performance.md` against the implemented behavior from `p6pon8`, `ed0yds`, and `26euz0`; run the full test suite, example verification, and path sanitizer.
 
 ## Goal
 

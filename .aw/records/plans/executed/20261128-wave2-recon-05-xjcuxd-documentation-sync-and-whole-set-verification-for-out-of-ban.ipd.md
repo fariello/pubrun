@@ -1,34 +1,19 @@
+---
+id: xjcuxd
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/xjcuxd.jsonl; use `aw show xjcuxd`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Documentation sync and whole-Set verification for out-of-band reconciliation
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `iq836y` introduces Command-Line Interface (CLI)-only `pubrun status --reconcile`, the immutable `reconciliation.json` sidecar (Portable Operating System Interface (POSIX) epoch floats, never mutating `manifest.json`), and the pluggable local Process Identifier (PID)/`boot_id`/control group (cgroup) and batched Slurm (`<= 200` IDs/call) reconciliation adapter architecture, requiring synchronized user and technical documentation and full-repository verification.
-- Scope: Synchronize `docs/cli.md`, `docs/hpc.md`, `docs/manifest.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added Unicode em or en dashes in user-facing prose, and run whole-Set verification covering targeted reconciliation suites, full `pytest` with coverage `>= 78%`, three-platform `mypy` (`linux`, `win32`, `darwin`), leak sanitization (`scripts/sanitize_paths.py --check --all`), documentation dash hygiene, and fresh-subprocess host-path import isolation across all six import modes.
-- Scope-Paths: docs/cli.md, docs/hpc.md, docs/manifest.md, docs/architecture.md, docs/functional_spec.md, README.md
-- Scope-Exceeded: .aw/records/backlog/open/20261128-vyj8ag-01-vyj8ag-move-misplaced-pubrun-lock-json-example-from-sched.backlog.md (Filed low-priority backlog item vyj8ag for pre-existing misplaced .pubrun.lock example under ## scheduler optional in docs/manifest.md)
-- Item-Dependencies: executed:rn56i7
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Synchronize docs and README for pubrun status --reconcile and reconciliation.json, and execute whole-Set test, typing, and isolation verification
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: iq836y
-- Set: wave2-recon
-- Order: 5
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: xjcuxd
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: xjcuxd verified (set wave2-recon, attempt 1). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261128-vyj8ag-01-vyj8ag-move-misplaced-pubrun-lock-json-example-from-sched.backlog.md: Filed low-priority backlog item vyj8ag for pre-existing misplaced .pubrun.lock example under ## scheduler (optional) in docs/manifest.md]
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `iq836y` introduces Command-Line Interface (CLI)-only `pubrun status --reconcile`, the immutable `reconciliation.json` sidecar (Portable Operating System Interface (POSIX) epoch floats, never mutating `manifest.json`), and the pluggable local Process Identifier (PID)/`boot_id`/control group (cgroup) and batched Slurm (`<= 200` IDs/call) reconciliation adapter architecture, requiring synchronized user and technical documentation and full-repository verification.
+
+## Scope
+
+Synchronize `docs/cli.md`, `docs/hpc.md`, `docs/manifest.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added Unicode em or en dashes in user-facing prose, and run whole-Set verification covering targeted reconciliation suites, full `pytest` with coverage `>= 78%`, three-platform `mypy` (`linux`, `win32`, `darwin`), leak sanitization (`scripts/sanitize_paths.py --check --all`), documentation dash hygiene, and fresh-subprocess host-path import isolation across all six import modes.
 
 ## Goal
 

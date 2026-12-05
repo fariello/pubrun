@@ -1,10 +1,9 @@
+---
+subject: wcjdbu
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/wcjdbu.jsonl; use aw show wcjdbu; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd wcjdbu
-
-- Subject-Id: wcjdbu
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: dd7noz
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/dd7noz.jsonl; use aw show dd7noz; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd dd7noz
-
-- Subject-Id: dd7noz
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Claude Opus 5.5 (OpenCode)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

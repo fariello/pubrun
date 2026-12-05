@@ -1,10 +1,9 @@
+---
+subject: p4ueaj
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/p4ueaj.jsonl; use aw show p4ueaj; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd p4ueaj
-
-- Subject-Id: p4ueaj
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

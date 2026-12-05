@@ -1,32 +1,19 @@
+---
+id: 37sth0
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/37sth0.jsonl; use `aw show 37sth0`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Slow test markers and workflow or benchmark test isolation cleanup
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Add missing `@pytest.mark.slow` markers (`TEST-I6`), replace brittle workflow raw-substring pins in `tests/test_compatibility.py` (`TEST-I8`), and clean up global `sys.path` and `sys.modules` mutations in `tests/test_package_benchmark.py` and `tests/test_startup_benchmark.py` (`TEST-I5`).
-- Scope: Update `tests/test_compatibility.py`, `tests/test_package_benchmark.py`, and `tests/test_startup_benchmark.py` (test-only changes; no production source edits).
-- Scope-Paths: tests/test_compatibility.py, tests/test_package_benchmark.py, tests/test_startup_benchmark.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Add @pytest.mark.slow markers, harden workflow assertions in test_compatibility.py, and isolate sys.path/sys.modules in benchmark tests
-- Work-Kind: followup
-- Priority: low
-- Set: assess-bt
-- Order: 10
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 37sth0
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 37sth0 verified (set assess-bt, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-27 to-review (Antigravity): Authored review-ready child IPD from `/assess testing` Slice 3 audit on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Add missing `@pytest.mark.slow` markers (`TEST-I6`), replace brittle workflow raw-substring pins in `tests/test_compatibility.py` (`TEST-I8`), and clean up global `sys.path` and `sys.modules` mutations in `tests/test_package_benchmark.py` and `tests/test_startup_benchmark.py` (`TEST-I5`).
+
+## Scope
+
+Update `tests/test_compatibility.py`, `tests/test_package_benchmark.py`, and `tests/test_startup_benchmark.py` (test-only changes; no production source edits).
 
 ## Goal
 

@@ -1,17 +1,9 @@
-- Id: yxptdx
-- Status: blocked
-- Set: sched-recon
-- Work-Kind: followup
-- Priority: low
-- Summary: Validate PBS, LSF, and SGE reconciliation adapters on live clusters
-- Short-Description: Validate PBS, LSF, and SGE reconciliation adapters on live clusters
-- Gate-Kind: external
-- Gate-Ref: maintainer access to a live PBS, LSF, or SGE cluster
-
+---
+id: yxptdx
+status: blocked
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/yxptdx.jsonl; use `aw show yxptdx`; agents read .aw/AGENT_QUICKSTART.md -->
 > Write and proofread this backlog item per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
-
-## Workflow history
-- 2026-12-01 created (aw backlog): Carried from orchestrator yln0d9 (Set sched-recon): live-cluster validation the fixture-only plans cannot perform
 
 The Set sched-recon plans (orchestrator yln0d9, graduated from backlog item fw6yj1) add PBS, LSF, and SGE reconciliation adapters that are tested only against recorded fixture output through an injected fake runner. No PBS, LSF, or SGE cluster exists in CI, and the command formats in research f13s5j were never checked against a live scheduler. Every terminal verdict from these adapters is therefore capped at confidence medium, so pubrun clean and the TUI never bypass a remote lock on their word.
 
@@ -24,3 +16,7 @@ When a maintainer has access to a live cluster, do the following for each schedu
 5. Decide whether LSF needs a bhist or bacct fallback for jobs older than CLEAN_PERIOD.
 
 Open questions carried here: PBS -29 versus 256 plus signal for wall-time kills; the LSF JOBID and JOBINDEX shape for array elements; whether SGE failed 37 can separate a run-time limit from a memory limit.
+
+## Summary
+
+Validate PBS, LSF, and SGE reconciliation adapters on live clusters

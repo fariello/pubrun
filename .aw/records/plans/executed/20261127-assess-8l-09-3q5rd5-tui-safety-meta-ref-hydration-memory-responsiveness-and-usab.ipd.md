@@ -1,31 +1,19 @@
+---
+id: 3q5rd5
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/3q5rd5.jsonl; use `aw show 3q5rd5`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: TUI safety, meta_ref hydration, memory/responsiveness, and usability
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Eight-lens rollup findings `ROLL-06` (`UX-1`/`EC-6`/`FUNC-5`: unconfirmed one-click `Execute Prune` leaking standard error (`stderr`); single-run delete skipping symlink, parent-directory confinement, and active-lock guards), `ROLL-19` (`PERF-5`/`MEM-3`/`MEM-7`/`UX-2`/`UX-5`/`UX-12`/`UX-13`/`FUNC-5`/`SD-2`/`SD-10`/`EC-17`/`COMP-12`: per-keystroke disk scans, double unbounded log reads, broken `Wrap Text` button, missing `meta_ref` hydration in General and Packages panes, eager hidden-tab parsing, 1-second full-manifest re-parse in `refresh_live_metrics`, mislabeled `"TUI Settings"` non-atomic TOML writer with invalid escaping and `auto_start` shadowing, `DiffView` `basic` default and missing `path_split`/`list_diff` rendering, `RunResourcesView` ignoring `manifest.resources`, 80x24 clipping, Windows PowerShell `&&` rerun bug, Wayland `wl-copy` and clipboard timeout), surfaced by all eight lenses.
-- Scope: Harden and polish `src/pubrun/tui/app.py`, `src/pubrun/tui/css/style.css`, and `src/pubrun/tui/widgets/{actions,config,details,diff,resources,sidebar,viewer}.py`, with Textual pilot and unit tests in `tests/test_tui.py`, `tests/test_tui_bugs.py`, and `tests/test_tui_widgets.py`.
-- Scope-Paths: src/pubrun/tui/app.py, src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/resources.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/viewer.py, tests/test_tui.py, tests/test_tui_bugs.py, tests/test_tui_widgets.py
-- Item-Dependencies: executed:m5s3g8, executed:caeqdz
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add bulk-prune confirmation and safe single-run delete guards, hydrate meta_ref across views, eliminate per-keystroke disk scans and full-log reads, fix Wrap/ConfigPanel/DiffView/layout
-- Work-Kind: bug
-- Priority: high
-- Set: assess-8l
-- Order: 9
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 3q5rd5
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-27 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 3q5rd5 verified (set assess-8l, attempt 1).
-- 2026-11-27 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 /assess-all (Antigravity): created Child 09 of Set `assess-8l` covering TUI deletion safety, `meta_ref` hydration, memory/responsiveness, `ConfigPanel`, `LogViewer`, `DiffView`, and 80x24 layout (`ROLL-06`, `ROLL-19`).
+Eight-lens rollup findings `ROLL-06` (`UX-1`/`EC-6`/`FUNC-5`: unconfirmed one-click `Execute Prune` leaking standard error (`stderr`); single-run delete skipping symlink, parent-directory confinement, and active-lock guards), `ROLL-19` (`PERF-5`/`MEM-3`/`MEM-7`/`UX-2`/`UX-5`/`UX-12`/`UX-13`/`FUNC-5`/`SD-2`/`SD-10`/`EC-17`/`COMP-12`: per-keystroke disk scans, double unbounded log reads, broken `Wrap Text` button, missing `meta_ref` hydration in General and Packages panes, eager hidden-tab parsing, 1-second full-manifest re-parse in `refresh_live_metrics`, mislabeled `"TUI Settings"` non-atomic TOML writer with invalid escaping and `auto_start` shadowing, `DiffView` `basic` default and missing `path_split`/`list_diff` rendering, `RunResourcesView` ignoring `manifest.resources`, 80x24 clipping, Windows PowerShell `&&` rerun bug, Wayland `wl-copy` and clipboard timeout), surfaced by all eight lenses.
+
+## Scope
+
+Harden and polish `src/pubrun/tui/app.py`, `src/pubrun/tui/css/style.css`, and `src/pubrun/tui/widgets/{actions,config,details,diff,resources,sidebar,viewer}.py`, with Textual pilot and unit tests in `tests/test_tui.py`, `tests/test_tui_bugs.py`, and `tests/test_tui_widgets.py`.
 
 ## Goal
 

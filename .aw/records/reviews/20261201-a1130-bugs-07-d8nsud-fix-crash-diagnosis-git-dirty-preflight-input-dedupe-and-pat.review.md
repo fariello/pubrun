@@ -1,10 +1,9 @@
+---
+subject: d8nsud
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/d8nsud.jsonl; use aw show d8nsud; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd d8nsud
-
-- Subject-Id: d8nsud
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

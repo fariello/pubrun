@@ -1,30 +1,17 @@
+---
+id: dri5dn
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/dri5dn.jsonl; use `aw show dri5dn`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix TUI responsive layout, modal shortcuts, and destructive-action safety
 
-- Date: 2026-11-28
-- Kind: child
-- Concern: ui-ux
-- Scope: TUI responsive layout, modal keyboard ergonomics, and destructive-action safeguards (`src/pubrun/tui/`)
-- Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, tests/test_tui_widgets.py, tests/test_tui_bugs.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-uiux
-- Order: 1
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: dri5dn
+## Concern
 
-## Workflow history
+ui-ux
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: dri5dn verified (set a1128-uiux, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 4 changes (`UX-01` through `UX-04`).
+## Scope
+
+TUI responsive layout, modal keyboard ergonomics, and destructive-action safeguards (`src/pubrun/tui/`)
 
 ## Goal
 

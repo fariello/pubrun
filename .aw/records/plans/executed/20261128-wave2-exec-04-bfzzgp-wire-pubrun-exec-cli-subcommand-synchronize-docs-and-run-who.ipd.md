@@ -1,33 +1,19 @@
+---
+id: bfzzgp
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/bfzzgp.jsonl; use `aw show bfzzgp`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Wire pubrun exec CLI subcommand, synchronize docs, and run whole-Set verification
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Orders 01 (`ue4o74`), 02 (`0838pf`), and 03 (`hnzvdb`) deliver the manifest schema, target Process Identifier (PID) process-tree `ResourceWatcher`, `PUBRUN_PARENT_RUN_ID` guard, `pubrun.exec_wrapper` runner engine, and downstream `status`/`show`/`inspect`/`methods` support, but no `pubrun exec` Command-Line Interface (CLI) subcommand, non-Python lock-file `rerun` handling, user documentation, or whole-Set end-to-end verification exists yet.
-- Scope: Wire `pubrun exec` into `src/pubrun/__main__.py` (preserving `pubrun run` unchanged for Python import-mode override, protecting child flags after `exec` in `_preprocess_argv`, and fixing lock-only `pubrun rerun` reconstruction for `exec` runs), add end-to-end CLI tests in `tests/test_exec_cli.py`, synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, `docs/manifest.md`, and `README.md`, and run the whole-Set test, coverage, three-platform `mypy`, packaging, and leak-sanitization suite for Set `wave2-exec`.
-- Scope-Paths: src/pubrun/__main__.py, tests/test_exec_cli.py, docs/cli.md, docs/architecture.md, docs/functional_spec.md, docs/manifest.md, README.md
-- Item-Dependencies: executed:ue4o74, executed:0838pf, executed:hnzvdb
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Wire pubrun exec into CLI preserving pubrun run, update docs, add end-to-end CLI tests, and verify whole Set wave2-exec
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: knwww5
-- Set: wave2-exec
-- Order: 4
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: bfzzgp
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: bfzzgp verified (set wave2-exec, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
-- 2026-11-28 draft (Antigravity): created.
+Orders 01 (`ue4o74`), 02 (`0838pf`), and 03 (`hnzvdb`) deliver the manifest schema, target Process Identifier (PID) process-tree `ResourceWatcher`, `PUBRUN_PARENT_RUN_ID` guard, `pubrun.exec_wrapper` runner engine, and downstream `status`/`show`/`inspect`/`methods` support, but no `pubrun exec` Command-Line Interface (CLI) subcommand, non-Python lock-file `rerun` handling, user documentation, or whole-Set end-to-end verification exists yet.
+
+## Scope
+
+Wire `pubrun exec` into `src/pubrun/__main__.py` (preserving `pubrun run` unchanged for Python import-mode override, protecting child flags after `exec` in `_preprocess_argv`, and fixing lock-only `pubrun rerun` reconstruction for `exec` runs), add end-to-end CLI tests in `tests/test_exec_cli.py`, synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, `docs/manifest.md`, and `README.md`, and run the whole-Set test, coverage, three-platform `mypy`, packaging, and leak-sanitization suite for Set `wave2-exec`.
 
 ## Goal
 

@@ -1,35 +1,19 @@
+---
+id: ll3flk
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ll3flk.jsonl; use `aw show ll3flk`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Propagate reconciliation sidecars to inspect, show, clean, and ui
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: use-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, docs/hpc.md, docs/cli.md, docs/functional_spec.md, CHANGELOG.md, tests/test_reconciliation_downstream_use_cases.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-usecase
-- Order: 1
-- Highest E allocated: 06
-- Author: Antigravity
-- Id: ll3flk
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ll3flk verified (set a1128-usecase, attempt 1). [Scope reconciliation - in-scope-unmodified src/pubrun/report/crash_diag.py: declared-but-unmodified (auto-acknowledged by aw agy run); in-scope-unmodified src/pubrun/report/diagnostics.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-014, PR-016, PR-017, PR-018
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 readiness re-check (Antigravity): `- Readiness:` CHANGED `no-go` -> `go-pending-approval`. THIS IS A RE-CHECK, NOT A REVIEW: no finding was re-derived and no plan content was re-critiqued. The three `no-go` conditions were RECOMPUTED with the shipped predicates and each was found clear: unresolved-blocking-question -> clear (no unresolved BLOCKING open question; `has_unresolved_blocking_question` -> False (a NON-blocking open question is deliberately not counted, per the maintainer's 2026-09-10 ruling on qhy3i3 OQ-01)); unresolved-gating-finding -> clear (no unresolved gating finding; `review_findings.subject_gating_blocks` -> empty (an ABSENT review artifact is silent by that predicate's documented contract)); negative-review-verdict -> clear (the newest review record's verdict is not negative; `newest_verdict` -> neutral). RE-CHECKED REVIEW: the review of 2026-11-29, findings PR-001..E-06. Recomputed at HEAD `0a130bd`. HUMAN APPROVAL IS STILL REQUIRED AND WAS NOT GIVEN: `go-pending-approval` means the plan awaits sign-off, and nothing here approves it or clears it to execute. Only a review may set `go`.
-- 2026-11-29 /askme (Antigravity): resolved blocking OQ-01 with Option 1 (high-confidence valid sidecar with matching `run_id`; E-03 and E-05 already specify Option 1).
-- 2026-11-29 /plan-review (Claude Opus 5.5): REVIEWED - OPEN QUESTIONS; PR-001..PR-015 (13 fixed; 1 deferred: PR-014, orchestrator `vyqd2t` Scope-Paths lacks two added paths; 1 open: PR-005, escalated as blocking OQ-01 on the `clean` deletion rule); split E-05 into E-05 (docs) and E-06 (tests); review record `.aw/records/reviews/20261128-a1128-usecase-01-ll3flk-propagate-reconciliation-sidecars-to-inspect-show-clean-and.review.md`.
-- 2026-11-28 draft (Antigravity): created.
-- 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 5 changes closing UC-01.
+use-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

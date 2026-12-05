@@ -1,25 +1,19 @@
+---
+id: tlpmpl
+status: to-review
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/tlpmpl.jsonl; use `aw show tlpmpl`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Document reconcile plugin API, API completeness, and manifest gaps
-
-- Date: 2026-12-04
-- Kind: child
-- Concern: Three reference-documentation completeness gaps were verified against `src/pubrun/`: (1) `docs/architecture.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `CHANGELOG.md` advertise third-party reconciliation adapters via `register_adapter()` and the `pubrun.reconcile_adapters` entry-point group, yet no reference doc explains the `ReconciliationAdapter` protocol, dataclasses, validation rules, or `pyproject.toml` entry-point syntax (`src/pubrun/reconcile/base.py` and `src/pubrun/reconcile/__init__.py`); (2) `docs/api.md` omits 7 public I/O and provenance functions (`open()`, `register_file()`, `register_input()`, `register_output()`, `print()`, `subprocess.run`/`Popen`, and `popen()`) from its `## Threading Model` table, omits the `src/pubrun/core.py::_should_log_pubrun_print` skip/deduplication rules under `pubrun.print()`, and omits inactive-run and annotation-event behavior in Section 7 (`report()`/`artifact()`); and (3) `docs/manifest.md` and `docs/hpc.md` omit the `pubrun exec` non-hydration rule (`src/pubrun/report/utils.py::hydrate_manifest_with_report` skips hydrating `python` and `packages` for `entrypoint_type == "exec"`), and `docs/manifest.md` omits `sha256`, `size_bytes`, `mtime`, `ctime`, `mtime_ns`, `inode`, `device`, `realpath`, `is_symlink`, and `symlink_target` from its `File provenance record` field table.
-- Scope: Close these reference gaps in `docs/api.md`, `docs/manifest.md`, and `docs/hpc.md`. No Python runtime code changes.
-- Scope-Paths: docs/api.md, docs/manifest.md, docs/hpc.md
-- Item-Dependencies: none
-- Status: to-review
-- Work-Kind: chore
-- Priority: medium
-- Set: doc-audit
-- Order: 2
-- Highest E allocated: 04
-- Author: Antigravity model=Gemini
-- Id: tlpmpl
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-04 /assess documentation (Antigravity model=Gemini): assessed; proposed 4 reference-documentation additions covering DOC-03, DOC-06, and DOC-07.
+Three reference-documentation completeness gaps were verified against `src/pubrun/`: (1) `docs/architecture.md`, `docs/functional_spec.md`, `docs/hpc.md`, and `CHANGELOG.md` advertise third-party reconciliation adapters via `register_adapter()` and the `pubrun.reconcile_adapters` entry-point group, yet no reference doc explains the `ReconciliationAdapter` protocol, dataclasses, validation rules, or `pyproject.toml` entry-point syntax (`src/pubrun/reconcile/base.py` and `src/pubrun/reconcile/__init__.py`); (2) `docs/api.md` omits 7 public I/O and provenance functions (`open()`, `register_file()`, `register_input()`, `register_output()`, `print()`, `subprocess.run`/`Popen`, and `popen()`) from its `## Threading Model` table, omits the `src/pubrun/core.py::_should_log_pubrun_print` skip/deduplication rules under `pubrun.print()`, and omits inactive-run and annotation-event behavior in Section 7 (`report()`/`artifact()`); and (3) `docs/manifest.md` and `docs/hpc.md` omit the `pubrun exec` non-hydration rule (`src/pubrun/report/utils.py::hydrate_manifest_with_report` skips hydrating `python` and `packages` for `entrypoint_type == "exec"`), and `docs/manifest.md` omits `sha256`, `size_bytes`, `mtime`, `ctime`, `mtime_ns`, `inode`, `device`, `realpath`, `is_symlink`, and `symlink_target` from its `File provenance record` field table.
+
+## Scope
+
+Close these reference gaps in `docs/api.md`, `docs/manifest.md`, and `docs/hpc.md`. No Python runtime code changes.
 
 ## Goal
 

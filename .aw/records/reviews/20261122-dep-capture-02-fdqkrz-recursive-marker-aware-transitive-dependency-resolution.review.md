@@ -1,10 +1,9 @@
+---
+subject: fdqkrz
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/fdqkrz.jsonl; use aw show fdqkrz; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd fdqkrz
-
-- Subject-Id: fdqkrz
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

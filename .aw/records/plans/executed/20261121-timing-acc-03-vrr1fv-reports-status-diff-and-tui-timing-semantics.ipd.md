@@ -1,34 +1,19 @@
+---
+id: vrr1fv
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/vrr1fv.jsonl; use `aw show vrr1fv`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Reports Status Diff and TUI Timing Semantics
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Backward compatibility, explicit legacy-versus-monotonic semantic labeling, and tracked-interval clarity across status, diagnostic reports, diffs, methods verification, and TUI views.
-- Scope: Update `src/pubrun/status.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/analysis/diff.py`, `src/pubrun/analysis/render.py`, `src/pubrun/tui/widgets/details.py`, and `src/pubrun/tui/widgets/diff.py`; add behavioral compatibility and labeling tests in `tests/test_timing_consumers.py` and `tests/test_diff_usability.py`.
-- Scope-Paths: src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/analysis/diff.py, src/pubrun/analysis/render.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_timing_consumers.py, tests/test_diff_usability.py
-- Item-Dependencies: executed:e1fwy2, executed:8co0wy
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Preserve legacy manifest readability and label old vs new timing semantics across status, diagnostics, diff, and TUI
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: 6hp1zu
-- Blocks-Release: next
-- Set: timing-acc
-- Order: 3
-- Highest E allocated: 05
-- Author: agent
-- Id: vrr1fv
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: vrr1fv verified (set timing-acc, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready child plan from backlog item `6hp1zu`.
+Backward compatibility, explicit legacy-versus-monotonic semantic labeling, and tracked-interval clarity across status, diagnostic reports, diffs, methods verification, and TUI views.
+
+## Scope
+
+Update `src/pubrun/status.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/analysis/diff.py`, `src/pubrun/analysis/render.py`, `src/pubrun/tui/widgets/details.py`, and `src/pubrun/tui/widgets/diff.py`; add behavioral compatibility and labeling tests in `tests/test_timing_consumers.py` and `tests/test_diff_usability.py`.
 
 ## Goal
 

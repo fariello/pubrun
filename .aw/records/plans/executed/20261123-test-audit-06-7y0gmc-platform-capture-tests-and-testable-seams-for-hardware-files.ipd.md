@@ -1,32 +1,19 @@
+---
+id: 7y0gmc
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/7y0gmc.jsonl; use `aw show 7y0gmc`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Platform capture tests and testable seams for hardware, filesystem, metrics, resources, and liveness
-
-- Date: 2026-11-23
-- Kind: child
-- Concern: Testing rigor and completeness (backward-compatible path and semaphore parameters in `filesystem.py` and `system_metrics.py`, removal of Linux silent skips in `test_liveness.py`, and cross-platform unit tests for `hardware.py`, `filesystem.py`, `system_metrics.py`, `resources.py`, and `liveness.py`).
-- Scope: `src/pubrun/capture/filesystem.py`, `src/pubrun/capture/system_metrics.py`, `src/pubrun/capture/resources.py`, `tests/test_hardware.py`, `tests/test_liveness.py`, and new `tests/test_platform_capture_seams.py`.
-- Scope-Paths: src/pubrun/capture/filesystem.py, src/pubrun/capture/system_metrics.py, src/pubrun/capture/resources.py, tests/test_hardware.py, tests/test_liveness.py, tests/test_platform_capture_seams.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Add path and semaphore parameters to filesystem and system_metrics, and cross-platform unit tests for hardware, filesystem, system_metrics, resources, and liveness
-- Work-Kind: chore
-- Priority: medium
-- Set: test-audit
-- Order: 6
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 7y0gmc
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-24 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 7y0gmc verified (set test-audit, attempt 1).
-- 2026-11-24 approved (aw set): status set to approved
-- 2026-11-23 /plan-review (uri/its_direct/pt3-claude-opus-5.5-1m-us): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014, PR-015
-- 2026-11-23 to-review (Antigravity): authored from `/assess-testing` findings T-08 (`test_liveness.py`) and T-13.
-- 2026-11-23 draft (Antigravity): created.
+Testing rigor and completeness (backward-compatible path and semaphore parameters in `filesystem.py` and `system_metrics.py`, removal of Linux silent skips in `test_liveness.py`, and cross-platform unit tests for `hardware.py`, `filesystem.py`, `system_metrics.py`, `resources.py`, and `liveness.py`).
+
+## Scope
+
+`src/pubrun/capture/filesystem.py`, `src/pubrun/capture/system_metrics.py`, `src/pubrun/capture/resources.py`, `tests/test_hardware.py`, `tests/test_liveness.py`, and new `tests/test_platform_capture_seams.py`.
 
 ## Goal
 

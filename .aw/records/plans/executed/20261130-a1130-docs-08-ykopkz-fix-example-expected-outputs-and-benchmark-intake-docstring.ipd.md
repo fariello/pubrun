@@ -1,32 +1,19 @@
+---
+id: ykopkz
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ykopkz.jsonl; use `aw show ykopkz`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix example expected outputs and benchmark intake docstring
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: The minimal research workflow example shows a methods paragraph and a manifest excerpt that a real run of `analysis.py` does not produce: the methods sample says "Standard library dependencies were utilized." and gives an outdated reference line, and the excerpt shows a redacted Git remote, two host fields fewer than a real run, and relative capture paths. `examples/07_file_capture.py` says inputs are recorded with a hash, which the default configuration does not compute, and the `benchmarks/pull_submissions.py` module docstring names the stored file `<sha256>.json` when the code writes `<sha256>.redacted.json`.
-- Scope: `examples/minimal-research-workflow/expected_methods.md`, `examples/minimal-research-workflow/manifest_excerpt.json`, the module docstring of `examples/07_file_capture.py`, and the module docstring of `benchmarks/pull_submissions.py`.
-- Scope-Paths: examples/minimal-research-workflow/expected_methods.md, examples/minimal-research-workflow/manifest_excerpt.json, examples/07_file_capture.py, benchmarks/pull_submissions.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1130-docs
-- Order: 8
-- Highest E allocated: 04
-- Author: OpenCode Claude Opus 5.5
-- Id: ykopkz
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ykopkz verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 4 documentation fixes for 4 verified findings in the examples and benchmark intake tool.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+The minimal research workflow example shows a methods paragraph and a manifest excerpt that a real run of `analysis.py` does not produce: the methods sample says "Standard library dependencies were utilized." and gives an outdated reference line, and the excerpt shows a redacted Git remote, two host fields fewer than a real run, and relative capture paths. `examples/07_file_capture.py` says inputs are recorded with a hash, which the default configuration does not compute, and the `benchmarks/pull_submissions.py` module docstring names the stored file `<sha256>.json` when the code writes `<sha256>.redacted.json`.
+
+## Scope
+
+`examples/minimal-research-workflow/expected_methods.md`, `examples/minimal-research-workflow/manifest_excerpt.json`, the module docstring of `examples/07_file_capture.py`, and the module docstring of `benchmarks/pull_submissions.py`.
 
 ## Goal
 

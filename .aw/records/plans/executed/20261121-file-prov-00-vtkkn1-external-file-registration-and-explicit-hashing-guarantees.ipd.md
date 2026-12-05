@@ -1,37 +1,19 @@
+---
+id: vtkkn1
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/vtkkn1.jsonl; use `aw show vtkkn1`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: External file registration and explicit hashing guarantees
-
-- Date: 2026-11-21
-- Kind: orchestrator
-- Concern: Explicit external file registration, explicit hashing outcomes and budgets, file-change detection, streaming-hash evaluation, report honesty, and benchmarks for backlog item `x6alw4`
-- Scope: Orchestrate five child plans implementing the core file-provenance engine and proxy hardening, explicit external file registration, import-mode application programming interface (API) parity, report and check evidence distinction, and example, benchmark, documentation, and whole-Set verification for backlog item `x6alw4`.
-- Scope-Paths: .aw/records/plans/pending/20261121-file-prov-00-vtkkn1-external-file-registration-and-explicit-hashing-guarantees.ipd.md
-- Item-Dependencies: executed:xxi3nc, executed:52dl55, executed:98j0a3, executed:hm32d9, executed:4gpguy
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: e8fd48e6a8949ccf1d54b6d1104a9301ffc5a1f988f1d87f883cbff76a11bd6b
-- Coverage-Checked: 2026-11-22 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Orchestrate file provenance engine, explicit registration API, mode parity, report honesty, and benchmarks/docs
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: x6alw4
-- Set: file-prov
-- Order: 0
-- Highest E allocated: 05
-- Author: agent
-- Id: vtkkn1
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set file-prov reached executed, so the runner (run run-20261122T213714Z-2483701) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: xxi3nc, 52dl55, 98j0a3, hm32d9, 4gpguy.
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-22 coverage pass (aw oc run): fingerprint e8fd48e6a894, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint 594ad82ba254, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-21 to-review (agent): authored orchestrator plan `vtkkn1` for Set `file-prov` graduating backlog item `x6alw4`.
+Explicit external file registration, explicit hashing outcomes and budgets, file-change detection, streaming-hash evaluation, report honesty, and benchmarks for backlog item `x6alw4`
+
+## Scope
+
+Orchestrate five child plans implementing the core file-provenance engine and proxy hardening, explicit external file registration, import-mode application programming interface (API) parity, report and check evidence distinction, and example, benchmark, documentation, and whole-Set verification for backlog item `x6alw4`.
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: 0838pf
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/0838pf.jsonl; use aw show 0838pf; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 0838pf
-
-- Subject-Id: 0838pf
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

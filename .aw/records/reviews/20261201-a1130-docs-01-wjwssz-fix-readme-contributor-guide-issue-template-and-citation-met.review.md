@@ -1,10 +1,9 @@
+---
+subject: wjwssz
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/wjwssz.jsonl; use aw show wjwssz; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd wjwssz
-
-- Subject-Id: wjwssz
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

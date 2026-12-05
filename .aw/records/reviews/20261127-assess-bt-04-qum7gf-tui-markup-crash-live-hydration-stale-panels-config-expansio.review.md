@@ -1,10 +1,9 @@
+---
+subject: qum7gf
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/qum7gf.jsonl; use aw show qum7gf; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd qum7gf
-
-- Subject-Id: qum7gf
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,33 +1,19 @@
+---
+id: b1wbi4
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/b1wbi4.jsonl; use `aw show b1wbi4`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Schema, configuration, and sampled_3x1mib_v1 file hashing with on_over_budget downgrade
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `r5ywsa` requires `[capture.file_io]` to support `level = "sample_hash"` and `on_over_budget = "sample_hash"` using a deterministic 3x1 MiB sampled digest (`sampled_3x1mib_v1`) that is never stored in the full-file `sha256` field, alongside schema and configuration support for bounded mtime-free directory fingerprinting. Today, `FILE_IO_LEVELS` in `src/pubrun/capture/file_io.py` and `_FILE_IO_LEVELS` in `src/pubrun/core.py` accept only `none`, `name`, `stat`, `realpath`, and `hash`; over-budget files are always skipped with `hash_status = "over_budget"`; and `schemas/manifest.schema.json` has no `"sampled"` hash status, no `"sampled_content"` evidence strength, no `directory_fingerprint` summary object, and no `on_over_budget`, `files_sampled`, or `directories_fingerprinted` fields in `data_files.hashing_summary`.
-- Scope: Update `schemas/manifest.schema.json`, `src/pubrun/resources/default.toml`, `src/pubrun/core.py`, and `src/pubrun/capture/file_io.py` to add the schema fields, `[capture.file_io]` configuration keys, deterministic `sampled_3x1mib_v1` file hashing (`sample_hash_file_checked`), `level = "sample_hash"`, and `on_over_budget = "sample_hash"` downgrade across `pubrun.open()` and `register_file()`/`register_input()`/`register_output()`, verified by behavioral tests in `tests/test_sample_hash.py` and `tests/test_manifest_schema.py`. Does not implement directory walking (covered by `x7p3mx`), downstream report/preflight consumers (covered by `i31cy8`), or documentation updates (covered by `c80qz6`).
-- Scope-Paths: schemas/manifest.schema.json, src/pubrun/resources/default.toml, src/pubrun/core.py, src/pubrun/capture/file_io.py, tests/test_sample_hash.py, tests/test_manifest_schema.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add manifest schema fields, capture.file_io config keys, sampled_3x1mib_v1 deterministic hashing, and on_over_budget sample_hash downgrade
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: r5ywsa
-- Set: wave2-prov
-- Order: 1
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: b1wbi4
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: b1wbi4 verified (set wave2-prov, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `r5ywsa` requires `[capture.file_io]` to support `level = "sample_hash"` and `on_over_budget = "sample_hash"` using a deterministic 3x1 MiB sampled digest (`sampled_3x1mib_v1`) that is never stored in the full-file `sha256` field, alongside schema and configuration support for bounded mtime-free directory fingerprinting. Today, `FILE_IO_LEVELS` in `src/pubrun/capture/file_io.py` and `_FILE_IO_LEVELS` in `src/pubrun/core.py` accept only `none`, `name`, `stat`, `realpath`, and `hash`; over-budget files are always skipped with `hash_status = "over_budget"`; and `schemas/manifest.schema.json` has no `"sampled"` hash status, no `"sampled_content"` evidence strength, no `directory_fingerprint` summary object, and no `on_over_budget`, `files_sampled`, or `directories_fingerprinted` fields in `data_files.hashing_summary`.
+
+## Scope
+
+Update `schemas/manifest.schema.json`, `src/pubrun/resources/default.toml`, `src/pubrun/core.py`, and `src/pubrun/capture/file_io.py` to add the schema fields, `[capture.file_io]` configuration keys, deterministic `sampled_3x1mib_v1` file hashing (`sample_hash_file_checked`), `level = "sample_hash"`, and `on_over_budget = "sample_hash"` downgrade across `pubrun.open()` and `register_file()`/`register_input()`/`register_output()`, verified by behavioral tests in `tests/test_sample_hash.py` and `tests/test_manifest_schema.py`. Does not implement directory walking (covered by `x7p3mx`), downstream report/preflight consumers (covered by `i31cy8`), or documentation updates (covered by `c80qz6`).
 
 ## Goal
 

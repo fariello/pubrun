@@ -1,32 +1,19 @@
+---
+id: gjtlc8
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/gjtlc8.jsonl; use `aw show gjtlc8`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix redaction, subprocess bytes, and bundle share-safety bugs
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/redaction.py, src/pubrun/capture/invocation.py, src/pubrun/capture/subprocesses.py, src/pubrun/bundle/redact.py, src/pubrun/bundle/share_safety.py, tests/test_redaction.py, tests/test_invocation.py, tests/test_capture.py, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_bundle_export.py, docs/manifest.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-bugs
-- Order: 3
-- Highest E allocated: 07
-- Author: Antigravity
-- Id: gjtlc8
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: gjtlc8 verified (set a1128-bugs, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-015, PR-016, PR-017, PR-018
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014
-- 2026-11-28 /assess bugs (Antigravity): assessed; proposed 8 changes.
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

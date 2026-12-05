@@ -1,42 +1,19 @@
+---
+id: vyqd2t
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/vyqd2t.jsonl; use `aw show vyqd2t`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Close use-case gaps across HPC, exec, labels, TUI, and examples
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: use-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/status.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/__main__.py, src/pubrun/capture/scheduler.py, src/pubrun/report/reproducibility.py, src/pubrun/config.py, src/pubrun/tracker.py, docs/hpc.md, docs/cli.md, docs/configuration.md, docs/api.md, docs/functional_spec.md, docs/manifest.md, docs/research-use.md, README.md, CHANGELOG.md, .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md, examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, tests/conftest.py, tests/test_reconciliation_downstream_use_cases.py, tests/test_exec_and_scheduler_parity.py, tests/test_label_and_tui_parity.py, tests/test_tui_widgets.py, tests/test_examples_smoke.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: e932504cfc383d31cfa1cdf906aab3b2df1e50c21625be1853e80bcb504f555b
-- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: high
-- Set: a1128-usecase
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: vyqd2t
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-usecase reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: ll3flk, 1vjfcg, ogpfbh, iuo5kh.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-301, PR-302, PR-303
-- 2026-11-30 coverage pass (aw oc run): fingerprint e932504cfc38, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 coverage pass (aw oc run): fingerprint d16bac3a37b9, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
-- 2026-11-29 coverage pass (aw oc run): fingerprint d0d91ca6c66d, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 coverage fail (aw oc run): fingerprint 87ad9197910c, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 /plan-review (Claude Opus 5.5): REVIEWED - OPEN QUESTIONS; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-29 coverage pass (aw oc run): fingerprint ddba4b6e0412, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 draft (Antigravity): created.
-- 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 4 child IPDs closing 7 verified use-case gaps (UC-01 through UC-07).
+use-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

@@ -1,25 +1,19 @@
+---
+id: ci35jq
+status: to-review
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ci35jq.jsonl; use `aw show ci35jq`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Remediate repository documentation audit findings
-
-- Date: 2026-12-04
-- Kind: orchestrator
-- Concern: A repository-wide `/assess-documentation` audit (run record `.aw/workflow-artifacts/assess-documentation/20261204-004249/`) verified 11 documentation findings against the live codebase (`src/pubrun/`), schemas (`schemas/`), and runnable examples (`examples/`). The highest-harm defects are factual inaccuracies around `[capture.*].depth` behavior, `pubrun meta` depth flags, `src/pubrun/resources/default.toml` inline comments, and `examples/13_hpc_array_meta_ref.py` running `pubrun meta --basic` (which suppresses `packages` in the parent snapshot). Reference completeness gaps include the undocumented `pubrun.reconcile` / `pubrun.reconcile_adapters` plugin API, incomplete `docs/api.md` threading and `pubrun.print()`/`report()`/`artifact()` rules, the undocumented `pubrun exec` non-hydration exception in `meta_ref` hydration, missing `README.md` Quick Start / Troubleshooting / Contributing guidance, and legacy/internal patterns in numbered examples.
-- Scope: Four child Implementation Plan Documents (IPDs) in Set `doc-audit` covering all 9 in-scope documentation and example findings (`DOC-01` through `DOC-09`). `DOC-10` (in-product CLI help text in `src/pubrun/__main__.py`) is cross-referenced to `assess-self-documentation` as out of scope for the repository-documentation lens. `DOC-11` (maintainer email split between `CODE_OF_CONDUCT.md`/`CONTRIBUTING.md` and `pyproject.toml`/`CITATION.cff`) is recorded as non-blocking Open Question `OQ-01` pending maintainer confirmation. This orchestrator edits no project file; `- Scope-Paths:` below is the union of the four children's paths.
-- Scope-Paths: docs/architecture.md, docs/configuration.md, src/pubrun/resources/default.toml, docs/cli.md, docs/functional_spec.md, docs/api.md, docs/manifest.md, docs/hpc.md, README.md, examples/01_minimal_start_stop.py, examples/02_context_manager.py, examples/03_audit_decorator.py, examples/04_annotate_events.py, examples/05_execution_phases.py, examples/06_subprocess_spy.py, examples/07_file_capture.py, examples/08_diff_engine.py, examples/10_hardware_probe.py, examples/12_external_file_provenance.py, examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py
-- Item-Dependencies: none
-- Status: to-review
-- Work-Kind: chore
-- Priority: medium
-- Set: doc-audit
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity model=Gemini
-- Id: ci35jq
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-04 /assess documentation (Antigravity model=Gemini): assessed repository documentation; proposed 4 right-sized child IPDs covering 9 findings (DOC-01 through DOC-09), 1 lens cross-reference (DOC-10), and 1 open question (DOC-11).
+A repository-wide `/assess-documentation` audit (run record `.aw/workflow-artifacts/assess-documentation/20261204-004249/`) verified 11 documentation findings against the live codebase (`src/pubrun/`), schemas (`schemas/`), and runnable examples (`examples/`). The highest-harm defects are factual inaccuracies around `[capture.*].depth` behavior, `pubrun meta` depth flags, `src/pubrun/resources/default.toml` inline comments, and `examples/13_hpc_array_meta_ref.py` running `pubrun meta --basic` (which suppresses `packages` in the parent snapshot). Reference completeness gaps include the undocumented `pubrun.reconcile` / `pubrun.reconcile_adapters` plugin API, incomplete `docs/api.md` threading and `pubrun.print()`/`report()`/`artifact()` rules, the undocumented `pubrun exec` non-hydration exception in `meta_ref` hydration, missing `README.md` Quick Start / Troubleshooting / Contributing guidance, and legacy/internal patterns in numbered examples.
+
+## Scope
+
+Four child Implementation Plan Documents (IPDs) in Set `doc-audit` covering all 9 in-scope documentation and example findings (`DOC-01` through `DOC-09`). `DOC-10` (in-product CLI help text in `src/pubrun/__main__.py`) is cross-referenced to `assess-self-documentation` as out of scope for the repository-documentation lens. `DOC-11` (maintainer email split between `CODE_OF_CONDUCT.md`/`CONTRIBUTING.md` and `pyproject.toml`/`CITATION.cff`) is recorded as non-blocking Open Question `OQ-01` pending maintainer confirmation. This orchestrator edits no project file; `- Scope-Paths:` below is the union of the four children's paths.
 
 ## Goal
 

@@ -1,32 +1,19 @@
+---
+id: nayeq7
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/nayeq7.jsonl; use `aw show nayeq7`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Shared scheduler CLI helpers for PBS, LSF, and SGE reconciliation
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: Backlog item `fw6yj1` asks for out-of-band reconciliation adapters for Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE). The three adapters need the same subprocess, batching, warning, and parsing logic. Writing that logic three times would let the copies drift apart.
-- Scope: Add one private, standard-library-only helper module, `src/pubrun/reconcile/_scheduler_cli.py`, and its unit tests. The module holds input validation, ID batching, safe subprocess execution, text sanitizing, bounded warnings, timestamp, duration, memory, and signal parsing, and a job-ID reuse guard. This plan adds no adapter and changes no existing file.
-- Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, tests/test_reconcile_scheduler_cli.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: fw6yj1
-- Set: sched-recon
-- Order: 1
-- Highest E allocated: 03
-- Author: Claude Opus 5.5
-- Id: nayeq7
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: nayeq7 verified (set sched-recon, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-12-01 draft (Claude Opus 5.5): created.
+Backlog item `fw6yj1` asks for out-of-band reconciliation adapters for Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE). The three adapters need the same subprocess, batching, warning, and parsing logic. Writing that logic three times would let the copies drift apart.
+
+## Scope
+
+Add one private, standard-library-only helper module, `src/pubrun/reconcile/_scheduler_cli.py`, and its unit tests. The module holds input validation, ID batching, safe subprocess execution, text sanitizing, bounded warnings, timestamp, duration, memory, and signal parsing, and a job-ID reuse guard. This plan adds no adapter and changes no existing file.
 
 ## Goal
 

@@ -1,33 +1,19 @@
+---
+id: 27ret4
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/27ret4.jsonl; use `aw show 27ret4`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: CLI wiring for uniform --json, --jsonl, stderr routing, and deterministic exit codes
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Orders 01 (`hr8zi7`) and 02 (`5rjn6a`) provide the shared Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) and JSON Lines (JSONL) envelope emitter (`src/pubrun/report/json_output.py`) and structured payload builders (`show`, `res`, `methods`), but `src/pubrun/__main__.py` does not yet expose `--json` and `--jsonl` uniformly with `schema_version` and `pubrun_version` across all seven pubrun read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, `res`), route all warnings and notices to Standard Error (`stderr`), or enforce consistent `0`/`1`/`2` exit codes on JSON/JSONL flag conflicts.
-- Scope: Wire `--json` and `--jsonl` (using lazy imports of `pubrun.report.json_output`) across `status`, `show` (and hidden alias `report`), `inspect`, `diff`, `methods`, `roots`, and `res` (and aliases `resources`, `cpu`, `mem`) in `src/pubrun/__main__.py`; update the two existing exact-key assertions in `tests/test_roots.py` and `tests/test_reproducibility_e2e.py` to recognize the versioned envelope fields; and add comprehensive end-to-end subprocess Command-Line Interface (CLI) tests in `tests/test_json_cli_output.py`.
-- Scope-Paths: src/pubrun/__main__.py, tests/test_roots.py, tests/test_reproducibility_e2e.py, tests/test_json_cli_output.py
-- Item-Dependencies: executed:hr8zi7, executed:5rjn6a
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Wire --json/--jsonl, versioned envelopes, stderr warning routing, and 0/1/2 exit codes across all seven read commands in __main__.py
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: w5gpy9
-- Set: wave2-json
-- Order: 3
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 27ret4
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 27ret4 verified (set wave2-json, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan 03 for Set wave2-json from backlog item w5gpy9.
-- 2026-11-28 draft (Antigravity): created.
+Orders 01 (`hr8zi7`) and 02 (`5rjn6a`) provide the shared Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) and JSON Lines (JSONL) envelope emitter (`src/pubrun/report/json_output.py`) and structured payload builders (`show`, `res`, `methods`), but `src/pubrun/__main__.py` does not yet expose `--json` and `--jsonl` uniformly with `schema_version` and `pubrun_version` across all seven pubrun read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, `res`), route all warnings and notices to Standard Error (`stderr`), or enforce consistent `0`/`1`/`2` exit codes on JSON/JSONL flag conflicts.
+
+## Scope
+
+Wire `--json` and `--jsonl` (using lazy imports of `pubrun.report.json_output`) across `status`, `show` (and hidden alias `report`), `inspect`, `diff`, `methods`, `roots`, and `res` (and aliases `resources`, `cpu`, `mem`) in `src/pubrun/__main__.py`; update the two existing exact-key assertions in `tests/test_roots.py` and `tests/test_reproducibility_e2e.py` to recognize the versioned envelope fields; and add comprehensive end-to-end subprocess Command-Line Interface (CLI) tests in `tests/test_json_cli_output.py`.
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: h3m06z
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/h3m06z.jsonl; use aw show h3m06z; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan h3m06z
-
-- Subject-Id: h3m06z
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

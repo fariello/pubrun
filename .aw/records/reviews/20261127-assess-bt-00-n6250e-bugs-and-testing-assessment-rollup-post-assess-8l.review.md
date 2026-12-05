@@ -1,10 +1,9 @@
+---
+subject: n6250e
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/n6250e.jsonl; use aw show n6250e; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd n6250e
-
-- Subject-Id: n6250e
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -30,7 +29,7 @@
 - Checked: every child plan, carrier plan, and metadata field referenced by `n6250e` against the repository:
   - Verified all 10 child IPD filenames in `## Child IPDs` match exact files in `.aw/records/plans/pending/20261127-assess-bt-{01..10}-*.ipd.md`.
   - Verified all 10 children (`wcjdbu`, `ndobra`, `thbepl`, `qum7gf`, `kk83rk`, `n39jh9`, `dqaj9a`, `kgoymu`, `4eo4z2`, `37sth0`) are `- Status: reviewed` and `- Readiness: go-pending-approval`.
-  - Verified deferred carriers `8o6o83` (`.aw/records/plans/pending/20261127-7jd8g1-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md`) and `3u1xgk` (`.aw/records/plans/pending/20261127-b3dejs-01-3u1xgk-avoid-loading-pubrun-capture-packages-from-report-methods-py.ipd.md`) exist in `pending/`, and checked their `- Scope-Paths:` (`tests/test_explicit_api.py` and `tests/test_import_modes.py`, disjoint test methods/classes from `thbepl` and `kgoymu`).
+  - Verified deferred carriers `8o6o83` (`.aw/records/plans/pending/20261127-pubrunhwfix-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md`) and `3u1xgk` (`.aw/records/plans/pending/20261127-avoidpubload-01-3u1xgk-avoid-loading-pubrun-capture-packages-from-report-methods-py.ipd.md`) exist in `pending/`, and checked their `- Scope-Paths:` (`tests/test_explicit_api.py` and `tests/test_import_modes.py`, disjoint test methods/classes from `thbepl` and `kgoymu`).
   - Verified the third deferred item (`ResourceWarning` on synthetic `HTTPError 302`) carries a valid `- Carrier-Declined:` rationale.
 
 ### Step R2

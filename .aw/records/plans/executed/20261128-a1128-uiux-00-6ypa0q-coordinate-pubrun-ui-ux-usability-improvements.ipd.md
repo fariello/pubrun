@@ -1,36 +1,17 @@
+---
+id: 6ypa0q
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/6ypa0q.jsonl; use `aw show 6ypa0q`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Coordinate pubrun UI/UX usability improvements
 
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: ui-ux
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/tui/css/style.css, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/sidebar.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/resources.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/core.py, docs/cli.md, docs/api.md, tests/test_tui_widgets.py, tests/test_tui_bugs.py, tests/test_cli_negative_paths.py, tests/test_cli_seams.py, tests/test_combined.py, tests/test_explicit_api.py
-- Item-Dependencies: executed:dri5dn, executed:ycln5u, executed:26vvpj
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: d3c7f8f5bacfa48e3657b8099f03bd6b7a8c31208a3c94e41ab1c43395887411
-- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: high
-- Set: a1128-uiux
-- Order: 0
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: 6ypa0q
+## Concern
 
-## Workflow history
+ui-ux
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-uiux reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: dri5dn, ycln5u, 26vvpj.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-006
-- 2026-11-30 coverage pass (aw oc run): fingerprint d3c7f8f5bacf, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-29 coverage pass (aw oc run): fingerprint 779efeedf2c0, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`).
-- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 16 changes across 3 child plans (`dri5dn`, `ycln5u`, `26vvpj`).
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

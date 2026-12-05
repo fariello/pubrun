@@ -1,10 +1,9 @@
+---
+subject: hgfk8u
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/hgfk8u.jsonl; use aw show hgfk8u; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd hgfk8u
-
-- Subject-Id: hgfk8u
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

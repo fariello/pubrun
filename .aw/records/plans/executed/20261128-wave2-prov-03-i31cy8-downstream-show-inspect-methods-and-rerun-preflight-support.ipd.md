@@ -1,33 +1,19 @@
+---
+id: i31cy8
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/i31cy8.jsonl; use `aw show i31cy8`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Downstream show, inspect, methods, and rerun preflight support for sampled digests and directory fingerprints
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: After `b1wbi4` (`sampled_3x1mib_v1`) and `x7p3mx` (`dir_fingerprint_v1`) record `hash_status = "sampled"`, `evidence_strength = "sampled_content"`, and `directory_fingerprint` metadata in `manifest.json`, downstream consumers in `src/pubrun/report/` must classify, display, summarize, and verify these records honestly rather than collapsing them into `"identified_only"` or treating them as unsupported digest algorithms. Today, `src/pubrun/report/file_evidence.py::_classify_file_record` has no `"sampled"` category, `src/pubrun/report/diagnostics.py` omits `"sampled"` from summary counts and Deep-view badges/digests, `src/pubrun/report/methods.py` has no `"sampled"` breakdown prose or multi-run aggregation key, `src/pubrun/report/reproducibility.py::_assess_inputs_outputs` lacks a sampled-evidence finding and summary branch, and `src/pubrun/report/reproducibility.py::_preflight_inputs` rejects `sampled_3x1mib_v1` as an unsupported algorithm and skips `dir_fingerprint_v1` directories.
-- Scope: Update `src/pubrun/report/file_evidence.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/report/methods.py`, and `src/pubrun/report/reproducibility.py` to support `"sampled"` / `"sampled_content"` classification, display badges and dataset-format annotations, Markdown/LaTeX methods notes, reproducibility assessment findings, and `inspect --preflight` / `rerun --preflight` verification of `sampled_3x1mib_v1` files and `dir_fingerprint_v1` directories, verified by behavioral tests in `tests/test_sample_hash_and_dir_consumers.py` and the updated `_summarize_data_files()` expectation in `tests/test_reports.py`. Does not modify capture engines (`b1wbi4`, `x7p3mx`) or user documentation (`c80qz6`).
-- Scope-Paths: src/pubrun/report/file_evidence.py, src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, src/pubrun/report/reproducibility.py, tests/test_sample_hash_and_dir_consumers.py, tests/test_reports.py
-- Item-Dependencies: executed:b1wbi4, executed:x7p3mx
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Support sampled_content evidence, badges, methods notes, inspect findings, and rerun preflight verification for sampled_3x1mib_v1 and dir_fingerprint_v1
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: r5ywsa
-- Set: wave2-prov
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: i31cy8
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: i31cy8 verified (set wave2-prov, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
-- 2026-11-28 draft (Antigravity): created.
+After `b1wbi4` (`sampled_3x1mib_v1`) and `x7p3mx` (`dir_fingerprint_v1`) record `hash_status = "sampled"`, `evidence_strength = "sampled_content"`, and `directory_fingerprint` metadata in `manifest.json`, downstream consumers in `src/pubrun/report/` must classify, display, summarize, and verify these records honestly rather than collapsing them into `"identified_only"` or treating them as unsupported digest algorithms. Today, `src/pubrun/report/file_evidence.py::_classify_file_record` has no `"sampled"` category, `src/pubrun/report/diagnostics.py` omits `"sampled"` from summary counts and Deep-view badges/digests, `src/pubrun/report/methods.py` has no `"sampled"` breakdown prose or multi-run aggregation key, `src/pubrun/report/reproducibility.py::_assess_inputs_outputs` lacks a sampled-evidence finding and summary branch, and `src/pubrun/report/reproducibility.py::_preflight_inputs` rejects `sampled_3x1mib_v1` as an unsupported algorithm and skips `dir_fingerprint_v1` directories.
+
+## Scope
+
+Update `src/pubrun/report/file_evidence.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/report/methods.py`, and `src/pubrun/report/reproducibility.py` to support `"sampled"` / `"sampled_content"` classification, display badges and dataset-format annotations, Markdown/LaTeX methods notes, reproducibility assessment findings, and `inspect --preflight` / `rerun --preflight` verification of `sampled_3x1mib_v1` files and `dir_fingerprint_v1` directories, verified by behavioral tests in `tests/test_sample_hash_and_dir_consumers.py` and the updated `_summarize_data_files()` expectation in `tests/test_reports.py`. Does not modify capture engines (`b1wbi4`, `x7p3mx`) or user documentation (`c80qz6`).
 
 ## Goal
 

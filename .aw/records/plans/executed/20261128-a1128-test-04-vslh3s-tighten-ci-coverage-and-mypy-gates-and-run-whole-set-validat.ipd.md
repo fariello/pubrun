@@ -1,32 +1,19 @@
+---
+id: vslh3s
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/vslh3s.jsonl; use `aw show vslh3s`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Tighten CI coverage and mypy gates and run whole-Set validation
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: testing
-- Scope: whole project (pubrun)
-- Scope-Paths: .github/workflows/ci.yml, pyproject.toml, CONTRIBUTING.md
-- Item-Dependencies: executed:nnx2ae, executed:8h0pq4, executed:z1mzab
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1128-test
-- Order: 4
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: vslh3s
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: vslh3s verified (set a1128-test, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004..PR-006
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 /assess testing (Antigravity): assessed; proposed 4 changes covering TEST-07 and whole-Set validation
+testing
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

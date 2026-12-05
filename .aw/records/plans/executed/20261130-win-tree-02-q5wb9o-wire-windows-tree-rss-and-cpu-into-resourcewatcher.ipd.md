@@ -1,31 +1,19 @@
+---
+id: q5wb9o
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/q5wb9o.jsonl; use `aw show q5wb9o`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Wire Windows tree RSS and CPU into ResourceWatcher
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: Child `6m6sn5` adds `src/pubrun/capture/resources.py::_sample_tree_windows`, but `src/pubrun/capture/resources.py::ResourceWatcher` does not call it. On Windows, `ResourceWatcher._poll_tree_rss` returns `0` and `ResourceWatcher._poll_tree_cpu` returns `0.0`, so a `scope = "tree"` run writes `null` for `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent`, and its `resource_sample` events carry no `tree_rss_bytes` or `tree_cpu_percent`. Backlog item `nifmdx` (`.aw/records/backlog/graduated/20261129-a1128-usecase-01-nifmdx-windows-process-tree-sampling.backlog.md`) asks for these Resident Set Size (RSS) and Central Processing Unit (CPU) values on Windows.
-- Scope: Change `ResourceWatcher._poll_tree_rss`, `ResourceWatcher._poll_tree_cpu`, `ResourceWatcher._update_metrics`, and `ResourceWatcher.__init__` in `src/pubrun/capture/resources.py` so that, on Windows with `scope = "tree"`, each sample takes one `_sample_tree_windows` snapshot and records tree RSS and tree CPU from it. Add watcher tests to `tests/test_resources_windows_tree.py`, and enable the existing real-process tree tests in `tests/test_exec_foundation.py` on Windows.
-- Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py, tests/test_exec_foundation.py
-- Item-Dependencies: executed:6m6sn5
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nifmdx
-- Set: win-tree
-- Order: 2
-- Highest E allocated: 04
-- Author: Claude Opus 5.5
-- Id: q5wb9o
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: q5wb9o verified (set win-tree, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 draft (Claude Opus 5.5): created.
+Child `6m6sn5` adds `src/pubrun/capture/resources.py::_sample_tree_windows`, but `src/pubrun/capture/resources.py::ResourceWatcher` does not call it. On Windows, `ResourceWatcher._poll_tree_rss` returns `0` and `ResourceWatcher._poll_tree_cpu` returns `0.0`, so a `scope = "tree"` run writes `null` for `peak_tree_rss_bytes`, `end_tree_rss_bytes`, and `peak_tree_cpu_percent`, and its `resource_sample` events carry no `tree_rss_bytes` or `tree_cpu_percent`. Backlog item `nifmdx` (`.aw/records/backlog/graduated/20261129-a1128-usecase-01-nifmdx-windows-process-tree-sampling.backlog.md`) asks for these Resident Set Size (RSS) and Central Processing Unit (CPU) values on Windows.
+
+## Scope
+
+Change `ResourceWatcher._poll_tree_rss`, `ResourceWatcher._poll_tree_cpu`, `ResourceWatcher._update_metrics`, and `ResourceWatcher.__init__` in `src/pubrun/capture/resources.py` so that, on Windows with `scope = "tree"`, each sample takes one `_sample_tree_windows` snapshot and records tree RSS and tree CPU from it. Add watcher tests to `tests/test_resources_windows_tree.py`, and enable the existing real-process tree tests in `tests/test_exec_foundation.py` on Windows.
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: m5s3g8
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/m5s3g8.jsonl; use aw show m5s3g8; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd m5s3g8
-
-- Subject-Id: m5s3g8
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

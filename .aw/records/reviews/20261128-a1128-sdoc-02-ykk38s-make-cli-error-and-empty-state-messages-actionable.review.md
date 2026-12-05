@@ -1,10 +1,9 @@
+---
+subject: ykk38s
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ykk38s.jsonl; use aw show ykk38s; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ykk38s
-
-- Subject-Id: ykk38s
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

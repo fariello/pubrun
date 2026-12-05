@@ -1,10 +1,9 @@
+---
+subject: 1kcrdn
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/1kcrdn.jsonl; use aw show 1kcrdn; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 1kcrdn
-
-- Subject-Id: 1kcrdn
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,25 +1,19 @@
+---
+id: 1ms03j
+status: to-review
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/1ms03j.jsonl; use `aw show 1ms03j`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Simplify run_dir access in remaining numbered examples
-
-- Date: 2026-12-04
-- Kind: child
-- Concern: Seven numbered example scripts (`examples/01_minimal_start_stop.py`, `02_context_manager.py`, `03_audit_decorator.py`, `04_annotate_events.py`, `05_execution_phases.py`, `08_diff_engine.py`, and `14_ml_train_eval.py`) still use defensive private attribute fallbacks (`getattr(tracker, "_run_dir", None)` or `getattr(getattr(active, "run_tracker", active), "run_dir", None)`) instead of the documented public `tracker.run_dir` and `tracked_run` pass-through `active.run_dir` properties (`docs/api.md` Sections 2 and 5). In addition, this final child owns whole-Set cross-documentation link checking and full example and config/CLI regression validation after siblings `v1dd6x`, `tlpmpl`, and `5om37y` complete.
-- Scope: Simplify `run_dir` lookups in those seven example scripts to the public API and run whole-Set validation (markdown link/anchor audit, `examples/verify_all.py`, and targeted `pytest` suites).
-- Scope-Paths: examples/01_minimal_start_stop.py, examples/02_context_manager.py, examples/03_audit_decorator.py, examples/04_annotate_events.py, examples/05_execution_phases.py, examples/08_diff_engine.py, examples/14_ml_train_eval.py
-- Item-Dependencies: executed:v1dd6x, executed:tlpmpl, executed:5om37y
-- Status: to-review
-- Work-Kind: chore
-- Priority: low
-- Set: doc-audit
-- Order: 4
-- Highest E allocated: 03
-- Author: Antigravity model=Gemini
-- Id: 1ms03j
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-04 /assess documentation (Antigravity model=Gemini): assessed; proposed remaining example cleanup (DOC-09 part 2) and whole-Set verification for Set doc-audit.
+Seven numbered example scripts (`examples/01_minimal_start_stop.py`, `02_context_manager.py`, `03_audit_decorator.py`, `04_annotate_events.py`, `05_execution_phases.py`, `08_diff_engine.py`, and `14_ml_train_eval.py`) still use defensive private attribute fallbacks (`getattr(tracker, "_run_dir", None)` or `getattr(getattr(active, "run_tracker", active), "run_dir", None)`) instead of the documented public `tracker.run_dir` and `tracked_run` pass-through `active.run_dir` properties (`docs/api.md` Sections 2 and 5). In addition, this final child owns whole-Set cross-documentation link checking and full example and config/CLI regression validation after siblings `v1dd6x`, `tlpmpl`, and `5om37y` complete.
+
+## Scope
+
+Simplify `run_dir` lookups in those seven example scripts to the public API and run whole-Set validation (markdown link/anchor audit, `examples/verify_all.py`, and targeted `pytest` suites).
 
 ## Goal
 

@@ -1,34 +1,19 @@
+---
+id: fdqkrz
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/fdqkrz.jsonl; use `aw show fdqkrz`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Recursive marker-aware transitive dependency resolution
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Recursive, cycle-safe, Python Enhancement Proposal (PEP) 508 marker-aware, and extra-honest transitive dependency resolution in `imported-transitive` mode without adding a mandatory `packaging` dependency.
-- Scope: Create a pure standard-library PEP 508 requirement and marker evaluator in `src/pubrun/capture/_markers.py`, refactor `imported-transitive` in `src/pubrun/capture/packages.py` to compute a recursive marker-aware closure with honest handling of optional extras, missing transitive dependencies, and unparseable markers, add behavioral tests in `tests/test_package_transitive.py`, and reconcile `tests/test_new_features.py`.
-- Scope-Paths: src/pubrun/capture/_markers.py, src/pubrun/capture/packages.py, tests/test_package_transitive.py, tests/test_new_features.py
-- Item-Dependencies: executed:uil22c
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Add stdlib PEP 508 requirement/marker evaluator and recursive, cycle-safe, extra-honest imported-transitive closure
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: w4hxkh
-- Blocks-Release: next
-- Set: dep-capture
-- Order: 2
-- Highest E allocated: 04
-- Author: agent
-- Id: fdqkrz
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: fdqkrz verified (set dep-capture, attempt 1). [Scope reconciliation - in-scope-unmodified tests/test_new_features.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Antigravity / Gemini): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-21 draft (agent): created.
-- 2026-11-21 to-review (agent): authored review-ready child plan 02 of Set `dep-capture` graduating backlog item `w4hxkh`.
+Recursive, cycle-safe, Python Enhancement Proposal (PEP) 508 marker-aware, and extra-honest transitive dependency resolution in `imported-transitive` mode without adding a mandatory `packaging` dependency.
+
+## Scope
+
+Create a pure standard-library PEP 508 requirement and marker evaluator in `src/pubrun/capture/_markers.py`, refactor `imported-transitive` in `src/pubrun/capture/packages.py` to compute a recursive marker-aware closure with honest handling of optional extras, missing transitive dependencies, and unparseable markers, add behavioral tests in `tests/test_package_transitive.py`, and reconcile `tests/test_new_features.py`.
 
 ## Goal
 

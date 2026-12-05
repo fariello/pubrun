@@ -1,38 +1,19 @@
+---
+id: 86cd17
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/86cd17.jsonl; use `aw show 86cd17`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Remediate repository documentation inaccuracies and drift
-
-- Date: 2026-11-25
-- Kind: orchestrator
-- Concern: Documentation accuracy, completeness, and consistency across user-facing guides, CLI/API/configuration/manifest references, examples, benchmarks, changelog, pre-commit hook comment, and GitHub templates (surfaced by `/assess-documentation`).
-- Scope: Coordination of six disjoint child plans (`0cjiv5`, `pqcx6o`, `dd7noz`, `wjsccu`, `77pdvl`, `2uwuiu`) covering all verified documentation-only fixes from `/assess-documentation` (including `.pre-commit-config.yaml` hook-comment sync in `0cjiv5`). This orchestrator modifies no product code, tests, docs, or templates.
-- Scope-Paths: .aw/records/plans/pending/20261125-doc-audit-00-86cd17-remediate-repository-documentation-inaccuracies-and-drift.ipd.md
-- Item-Dependencies: executed:0cjiv5, executed:pqcx6o, executed:dd7noz, executed:wjsccu, executed:77pdvl, executed:2uwuiu
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 18600a8f727e11340f329343e6315b9147327ea26533777a202fc8814386118f
-- Coverage-Checked: 2026-11-26 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Coordinate six disjoint documentation remediation plans from /assess-documentation
-- Work-Kind: chore
-- Priority: medium
-- Set: doc-audit
-- Order: 0
-- Highest E allocated: 06
-- Author: Antigravity
-- Id: 86cd17
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-26 executed (Antigravity): All 6 child IPDs of Set doc-audit reached executed and linted clean [finalized WITHOUT a begin receipt (aw ipd begin was skipped); baseline b22145d04ab0; reason: Manual orchestrator retirement after integrating all 6 verified children from run-20261126T014957Z-3020938]
-- 2026-11-26 approved (aw set): status set to approved
-- 2026-11-26 coverage pass (aw oc run): fingerprint 18600a8f727e, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-25 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-25 to-review (aw set): Authored from /assess-documentation; 6 disjoint children
-- 2026-11-25 coverage pass (aw oc run): fingerprint d14e8d5acb0d, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-25 /assess documentation (Antigravity): assessed; proposed 6 disjoint child plans (25 execution items across 59 verified documentation findings)
-- 2026-11-25 draft (Antigravity): created.
+Documentation accuracy, completeness, and consistency across user-facing guides, CLI/API/configuration/manifest references, examples, benchmarks, changelog, pre-commit hook comment, and GitHub templates (surfaced by `/assess-documentation`).
+
+## Scope
+
+Coordination of six disjoint child plans (`0cjiv5`, `pqcx6o`, `dd7noz`, `wjsccu`, `77pdvl`, `2uwuiu`) covering all verified documentation-only fixes from `/assess-documentation` (including `.pre-commit-config.yaml` hook-comment sync in `0cjiv5`). This orchestrator modifies no product code, tests, docs, or templates.
 
 ## Goal
 

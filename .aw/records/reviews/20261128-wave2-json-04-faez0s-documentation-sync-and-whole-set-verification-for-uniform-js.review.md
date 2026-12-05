@@ -1,10 +1,9 @@
+---
+subject: faez0s
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/faez0s.jsonl; use aw show faez0s; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd faez0s
-
-- Subject-Id: faez0s
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

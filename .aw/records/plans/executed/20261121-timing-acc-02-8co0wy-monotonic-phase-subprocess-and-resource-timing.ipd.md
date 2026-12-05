@@ -1,34 +1,19 @@
+---
+id: 8co0wy
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/8co0wy.jsonl; use `aw show 8co0wy`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Monotonic Phase Subprocess and Resource Timing
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Consistent monotonic duration semantics across phases, transparent subprocess interception, explicit subprocess wrappers, and resource Central Processing Unit (CPU) sampling.
-- Scope: Update `pubrun.phase()`, `pubrun.subprocess.run`, `pubrun.subprocess.Popen`, and `pubrun.popen` in `src/pubrun/core.py`; update `SubprocessSpy` in `src/pubrun/capture/subprocesses.py`; audit `ResourceWatcher` in `src/pubrun/capture/resources.py`; add deterministic wall-clock-step tests.
-- Scope-Paths: src/pubrun/core.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/resources.py, tests/test_events.py, tests/test_capture.py, tests/test_explicit_api.py
-- Item-Dependencies: executed:e1fwy2
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Use monotonic durations in phase(), SubprocessSpy, and explicit subprocess wrappers while preserving ResourceWatcher
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: 6hp1zu
-- Blocks-Release: next
-- Set: timing-acc
-- Order: 2
-- Highest E allocated: 05
-- Author: agent
-- Id: 8co0wy
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 8co0wy verified (set timing-acc, attempt 1). [Scope reconciliation - in-scope-unmodified src/pubrun/capture/resources.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Antigravity / Gemini): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready child plan from backlog item `6hp1zu`.
+Consistent monotonic duration semantics across phases, transparent subprocess interception, explicit subprocess wrappers, and resource Central Processing Unit (CPU) sampling.
+
+## Scope
+
+Update `pubrun.phase()`, `pubrun.subprocess.run`, `pubrun.subprocess.Popen`, and `pubrun.popen` in `src/pubrun/core.py`; update `SubprocessSpy` in `src/pubrun/capture/subprocesses.py`; audit `ResourceWatcher` in `src/pubrun/capture/resources.py`; add deterministic wall-clock-step tests.
 
 ## Goal
 

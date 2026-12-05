@@ -1,32 +1,19 @@
+---
+id: qdem95
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/qdem95.jsonl; use `aw show qdem95`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Document PBS, LSF, and SGE out-of-band reconciliation
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: After children `hgfk8u`, `vz6eqy`, `z4ubi0`, and `6010qd` land, `docs/hpc.md` still says that `pubrun status --reconcile` ships only the Slurm and local adapters, and the other documents name only those two. Users on Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE) clusters would not learn that the feature exists, what it needs from the cluster, or why its verdicts carry `medium` confidence.
-- Scope: Update the reconciliation text in `docs/hpc.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/architecture.md`, `docs/manifest.md`, and `README.md`, and add a `CHANGELOG.md` `[Unreleased]` `Added` entry. Change no code and no test.
-- Scope-Paths: docs/hpc.md, docs/cli.md, docs/functional_spec.md, docs/architecture.md, docs/manifest.md, README.md, CHANGELOG.md
-- Item-Dependencies: executed:6010qd
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: fw6yj1
-- Set: sched-recon
-- Order: 6
-- Highest E allocated: 03
-- Author: Claude Opus 5.5
-- Id: qdem95
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: qdem95 verified (set sched-recon, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-12-01 draft (Claude Opus 5.5): created.
+After children `hgfk8u`, `vz6eqy`, `z4ubi0`, and `6010qd` land, `docs/hpc.md` still says that `pubrun status --reconcile` ships only the Slurm and local adapters, and the other documents name only those two. Users on Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE) clusters would not learn that the feature exists, what it needs from the cluster, or why its verdicts carry `medium` confidence.
+
+## Scope
+
+Update the reconciliation text in `docs/hpc.md`, `docs/cli.md`, `docs/functional_spec.md`, `docs/architecture.md`, `docs/manifest.md`, and `README.md`, and add a `CHANGELOG.md` `[Unreleased]` `Added` entry. Change no code and no test.
 
 ## Goal
 

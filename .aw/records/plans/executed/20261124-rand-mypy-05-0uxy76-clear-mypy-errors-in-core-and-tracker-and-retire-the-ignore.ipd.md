@@ -1,33 +1,19 @@
+---
+id: 0uxy76
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/0uxy76.jsonl; use `aw show 0uxy76`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Clear mypy errors in core and tracker and retire the ignore_errors override
-
-- Date: 2026-11-24
-- Kind: child
-- Concern: Static type checking: `core.py` and `tracker.py`, the two central runtime modules, are the last entries on the `ignore_errors` override that plan `gzc672` adds, so a type error in the run lifecycle would not fail the CI `typecheck` job.
-- Scope: `src/pubrun/core.py`, `src/pubrun/tracker.py`, a new `tests/test_tracker_console_migration.py`, the deletion of the then-empty `ignore_errors` override block in `pyproject.toml`, and the contributor documentation (`CONTRIBUTING.md`, `CHANGELOG.md`).
-- Scope-Paths: src/pubrun/core.py, src/pubrun/tracker.py, tests/test_tracker_console_migration.py, pyproject.toml, CONTRIBUTING.md, CHANGELOG.md
-- Item-Dependencies: executed:gzc672, executed:m66tfv, executed:f5yisk, executed:qe6dad, executed:k6fs5k
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix mypy errors in core.py and tracker.py, delete the empty ignore_errors override, and update contributor docs
-- Work-Kind: chore
-- Priority: low
-- From-Backlog: qqwebg
-- Set: rand-mypy
-- Order: 5
-- Highest E allocated: 05
-- Author: uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Id: 0uxy76
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-25 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 0uxy76 verified (set rand-mypy, attempt 1).
-- 2026-11-25 approved (aw set): status set to approved
-- 2026-11-25 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-24 to-review (aw set): authored from backlog qqwebg
-- 2026-11-24 draft (uri/its_direct/pt3-claude-opus-5.5-1m-us): created.
+Static type checking: `core.py` and `tracker.py`, the two central runtime modules, are the last entries on the `ignore_errors` override that plan `gzc672` adds, so a type error in the run lifecycle would not fail the CI `typecheck` job.
+
+## Scope
+
+`src/pubrun/core.py`, `src/pubrun/tracker.py`, a new `tests/test_tracker_console_migration.py`, the deletion of the then-empty `ignore_errors` override block in `pyproject.toml`, and the contributor documentation (`CONTRIBUTING.md`, `CHANGELOG.md`).
 
 ## Goal
 

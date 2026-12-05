@@ -1,39 +1,19 @@
+---
+id: 6s7k9e
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/6s7k9e.jsonl; use `aw show 6s7k9e`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Dependency capture accuracy, late-import refresh, and transitive resolution
-
-- Date: 2026-11-21
-- Kind: orchestrator
-- Concern: Accurate import-to-distribution identity resolution, recursive marker-aware transitive closure, startup-to-finalization package refresh and merge, performance benchmarking, and documentation sync.
-- Scope: Coordinate four ordered child plans graduating backlog item `w4hxkh` across distribution identity resolution and caching, recursive marker-aware transitive resolution, startup-to-finalization manifest lifecycle and consumer integration, and benchmarking plus documentation and whole-Set validation.
-- Scope-Paths: .aw/records/plans/pending/20261121-dep-capture-00-6s7k9e-dependency-capture-accuracy-late-import-refresh-and-transiti.ipd.md
-- Item-Dependencies: executed:uil22c, executed:fdqkrz, executed:ijipnx, executed:iflqsl
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: f8de33231a6c58ff62eb960d8c5c15bf8b6db71373ac6503978321d24dc306d8
-- Coverage-Checked: 2026-11-22 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Coordinate distribution identity resolution, marker-aware transitive closure, startup/finalization refresh, benchmarking, and docs sync
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: w4hxkh
-- Blocks-Release: next
-- Set: dep-capture
-- Order: 0
-- Highest E allocated: 04
-- Author: agent
-- Id: 6s7k9e
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set dep-capture reached executed, so the runner (run run-20261122T213711Z-2482986) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: uil22c, fdqkrz, ijipnx, iflqsl.
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-22 coverage pass (aw oc run): fingerprint f8de33231a6c, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint 52d2930d50dd, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-21 draft (agent): created.
-- 2026-11-21 to-review (agent): authored review-ready orchestrator plan graduating backlog item `w4hxkh` into Set `dep-capture` with four child plans (`uil22c`, `fdqkrz`, `ijipnx`, `iflqsl`).
+Accurate import-to-distribution identity resolution, recursive marker-aware transitive closure, startup-to-finalization package refresh and merge, performance benchmarking, and documentation sync.
+
+## Scope
+
+Coordinate four ordered child plans graduating backlog item `w4hxkh` across distribution identity resolution and caching, recursive marker-aware transitive resolution, startup-to-finalization manifest lifecycle and consumer integration, and benchmarking plus documentation and whole-Set validation.
 
 ## Goal
 

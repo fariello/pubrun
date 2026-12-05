@@ -1,31 +1,19 @@
+---
+id: ny80gv
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ny80gv.jsonl; use `aw show ny80gv`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix static capture invocation, config, packages, iowait, and marker bugs
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/invocation.py, src/pubrun/capture/git.py, src/pubrun/capture/packages.py, src/pubrun/capture/system_metrics.py, src/pubrun/capture/_markers.py, tests/test_invocation.py, tests/test_config_capture_modes.py, tests/test_platform_capture_seams.py, tests/test_package_transitive.py, docs/configuration.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1130-bugs
-- Order: 3
-- Highest E allocated: 06
-- Author: OpenCode Claude Opus 5.5
-- Id: ny80gv
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ny80gv verified (set a1130-bugs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 5 changes
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

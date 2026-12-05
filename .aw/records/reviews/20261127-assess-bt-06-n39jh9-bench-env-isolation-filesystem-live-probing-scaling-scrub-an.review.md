@@ -1,10 +1,9 @@
+---
+subject: n39jh9
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/n39jh9.jsonl; use aw show n39jh9; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd n39jh9
-
-- Subject-Id: n39jh9
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

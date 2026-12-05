@@ -1,33 +1,19 @@
+---
+id: c80qz6
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/c80qz6.jsonl; use `aw show c80qz6`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Documentation synchronization and whole-Set verification for sample_hash and directory fingerprinting
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: After children `b1wbi4`, `x7p3mx`, and `i31cy8` implement `level = "sample_hash"`, `on_over_budget = "sample_hash"`, `sampled_3x1mib_v1`, bounded modification-time (`mtime`)-free `dir_fingerprint_v1` (Hive Parquet, Zarr, Apache Arrow, and general directories), and downstream reporting/preflight support (including `file_provenance_sampled_only`), repository documentation must match shipped behavior accurately with zero added Unicode em or en dashes, and the full Set must pass whole-repository regression, coverage, three-platform type checking, leak-sanitization, lazy-import, and wheel-packaging gates.
-- Scope: Synchronize `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` with the implemented `[capture.file_io]` and downstream reporting/preflight features from `b1wbi4`, `x7p3mx`, and `i31cy8`, and execute the whole-Set verification suite for Set `wave2-prov`. Modifies no Python source or test files.
-- Scope-Paths: docs/configuration.md, docs/api.md, docs/cli.md, docs/manifest.md, docs/architecture.md, docs/functional_spec.md
-- Item-Dependencies: executed:b1wbi4, executed:x7p3mx, executed:i31cy8
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Synchronize configuration, API, CLI, manifest, architecture, and functional spec docs and run whole-Set verification for wave2-prov
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: r5ywsa
-- Set: wave2-prov
-- Order: 4
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: c80qz6
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: c80qz6 verified (set wave2-prov, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
-- 2026-11-28 draft (Antigravity): created.
+After children `b1wbi4`, `x7p3mx`, and `i31cy8` implement `level = "sample_hash"`, `on_over_budget = "sample_hash"`, `sampled_3x1mib_v1`, bounded modification-time (`mtime`)-free `dir_fingerprint_v1` (Hive Parquet, Zarr, Apache Arrow, and general directories), and downstream reporting/preflight support (including `file_provenance_sampled_only`), repository documentation must match shipped behavior accurately with zero added Unicode em or en dashes, and the full Set must pass whole-repository regression, coverage, three-platform type checking, leak-sanitization, lazy-import, and wheel-packaging gates.
+
+## Scope
+
+Synchronize `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` with the implemented `[capture.file_io]` and downstream reporting/preflight features from `b1wbi4`, `x7p3mx`, and `i31cy8`, and execute the whole-Set verification suite for Set `wave2-prov`. Modifies no Python source or test files.
 
 ## Goal
 

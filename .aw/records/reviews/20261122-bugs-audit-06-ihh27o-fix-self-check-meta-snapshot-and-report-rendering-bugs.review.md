@@ -1,10 +1,9 @@
+---
+subject: ihh27o
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ihh27o.jsonl; use aw show ihh27o; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ihh27o
-
-- Subject-Id: ihh27o
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

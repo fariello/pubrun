@@ -1,32 +1,19 @@
+---
+id: av9iix
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/av9iix.jsonl; use `aw show av9iix`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Harden diff regression analysis and terminal render edge cases
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: edge-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/analysis/diff.py, src/pubrun/analysis/regression.py, src/pubrun/analysis/render.py, tests/test_cli_diff_bugs.py, tests/test_diff_regression.py, tests/test_render.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: medium
-- Set: a1128-edge
-- Order: 7
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: av9iix
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: av9iix verified (set a1128-edge, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-003..PR-009 (deferred EC-49b and EC-57 wrap/max_length to d4fpad; added render.py _tag unhashable handling, _fmt sanitize flag preserving _format_array_diff colors, non-dict mod and non-list field guards, diff.py path_split sentinel guard and dual *_utc guards, regression.py os.open/blank-run_dir/hex-only digest guards, co-located tests, and 3-platform mypy).
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 4 changes covering manifest diffing, regression analysis, and terminal rendering edge cases.
+edge-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

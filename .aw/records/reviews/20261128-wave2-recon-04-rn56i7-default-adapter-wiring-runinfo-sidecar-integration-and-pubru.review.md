@@ -1,10 +1,9 @@
+---
+subject: rn56i7
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/rn56i7.jsonl; use aw show rn56i7; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd rn56i7
-
-- Subject-Id: rn56i7
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

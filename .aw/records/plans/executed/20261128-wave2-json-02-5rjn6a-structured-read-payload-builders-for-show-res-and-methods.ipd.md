@@ -1,33 +1,19 @@
+---
+id: 5rjn6a
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/5rjn6a.jsonl; use `aw show 5rjn6a`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Structured read payload builders for show, res, and methods
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Three of the seven pubrun Command-Line Interface (CLI) read commands (`show`, `res`/`cpu`/`mem`, and `methods`) currently render only human text through `src/pubrun/report/diagnostics.py::print_report`, `src/pubrun/report/diagnostics.py::print_resources_report`, and `src/pubrun/report/methods.py::generate_report` / `generate_report_multi`, with no pure data builders separating structured payloads from terminal formatting and warnings.
-- Scope: Add pure, unit-testable structured payload and JSON Lines (JSONL) record builders to `src/pubrun/report/diagnostics.py` (`build_show_payload`, `iter_show_section_jsonl`, `build_resources_payload`, `iter_resources_jsonl`) and `src/pubrun/report/methods.py` (`build_methods_payload`) that preserve existing human text output unchanged and return warnings separately for Standard Error (`stderr`) routing; add comprehensive unit tests in `tests/test_structured_read_builders.py`.
-- Scope-Paths: src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, tests/test_structured_read_builders.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add structured JSON and JSONL payload builders to pubrun.report.diagnostics and pubrun.report.methods with unit tests
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: w5gpy9
-- Set: wave2-json
-- Order: 2
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 5rjn6a
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 5rjn6a verified (set wave2-json, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan 02 for Set wave2-json from backlog item w5gpy9.
-- 2026-11-28 draft (Antigravity): created.
+Three of the seven pubrun Command-Line Interface (CLI) read commands (`show`, `res`/`cpu`/`mem`, and `methods`) currently render only human text through `src/pubrun/report/diagnostics.py::print_report`, `src/pubrun/report/diagnostics.py::print_resources_report`, and `src/pubrun/report/methods.py::generate_report` / `generate_report_multi`, with no pure data builders separating structured payloads from terminal formatting and warnings.
+
+## Scope
+
+Add pure, unit-testable structured payload and JSON Lines (JSONL) record builders to `src/pubrun/report/diagnostics.py` (`build_show_payload`, `iter_show_section_jsonl`, `build_resources_payload`, `iter_resources_jsonl`) and `src/pubrun/report/methods.py` (`build_methods_payload`) that preserve existing human text output unchanged and return warnings separately for Standard Error (`stderr`) routing; add comprehensive unit tests in `tests/test_structured_read_builders.py`.
 
 ## Goal
 

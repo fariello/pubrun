@@ -1,31 +1,19 @@
+---
+id: 76z7ww
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/76z7ww.jsonl; use `aw show 76z7ww`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fork/spawn, signal, console, subprocess, and lifecycle resource safety
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Eight-lens rollup findings `ROLL-01` (Portable Operating System Interface (POSIX) `fork()` buffer duplication, inherited locks, armed `SubprocessSpy`), `ROLL-02` (`multiprocessing` `spawn`/`forkserver` run storms), `ROLL-04` (`ResourceWatcher` 100% central processing unit (CPU) spin on `<= 0` or non-finite interval), `ROLL-08` (`_merge_and_migrate` self-move, `stop()`/`pubrun-hw` lock races, and `suspend_for_migration` file descriptor (FD) leak), `ROLL-14` (`_safe_shlex_split` stripping Windows backslashes), `ROLL-26` (caught `sys.exit` misclassification), `ROLL-28` (`SIGUSR1`/`SIGUSR2` `SIG_DFL` lethal finalization, `signal.raise_signal`, `_signals_received` cap), `ROLL-29` (`TqdmSafeTee.writelines()`, fast path, `_cleanup_resources` tee lock, lightweight `finalization_lock`), `ROLL-31` (Windows `ctypes` `_PROCESS_MEMORY_COUNTERS` cache and Linux `/proc` `rparen == -1`), and `ROLL-33` (`script_name` cap, `pubrun-hw` semaphore, `SubprocessSpy._drain` reap, yappi and print-handle rollback).
-- Scope: Harden `src/pubrun/tracker.py`, `src/pubrun/core.py`, `src/pubrun/capture/console.py`, `src/pubrun/capture/subprocesses.py`, `src/pubrun/capture/signals.py`, and `src/pubrun/capture/resources.py`; extend `schemas/manifest.schema.json` and synchronize `docs/manifest.md` for optional `signals.signals_truncated`; add targeted behavioral regression tests in `tests/test_runtime_safety.py` and `tests/test_signals.py`.
-- Scope-Paths: src/pubrun/tracker.py, src/pubrun/core.py, src/pubrun/capture/console.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/signals.py, src/pubrun/capture/resources.py, schemas/manifest.schema.json, docs/manifest.md, tests/test_runtime_safety.py, tests/test_signals.py
-- Item-Dependencies: executed:1o1cua
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix POSIX fork buffer/lock/SubprocessSpy hazards, multiprocessing spawn storms, migration races, TqdmSafeTee writelines/perf, lethal SIGUSR1/2, Windows shlex, and ResourceWatcher bounds
-- Work-Kind: bug
-- Priority: high
-- Set: assess-8l
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 76z7ww
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-27 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 76z7ww verified (set assess-8l, attempt 1).
-- 2026-11-27 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 /assess-all (Antigravity): created Child 02 of Set `assess-8l` covering fork/spawn, migration, signals, console, subprocess, and resource-watcher lifecycle safety (`ROLL-01`, `ROLL-02`, `ROLL-04`, `ROLL-08`, `ROLL-14`, `ROLL-26`, `ROLL-28`, `ROLL-29`, `ROLL-31`, `ROLL-33`).
+Eight-lens rollup findings `ROLL-01` (Portable Operating System Interface (POSIX) `fork()` buffer duplication, inherited locks, armed `SubprocessSpy`), `ROLL-02` (`multiprocessing` `spawn`/`forkserver` run storms), `ROLL-04` (`ResourceWatcher` 100% central processing unit (CPU) spin on `<= 0` or non-finite interval), `ROLL-08` (`_merge_and_migrate` self-move, `stop()`/`pubrun-hw` lock races, and `suspend_for_migration` file descriptor (FD) leak), `ROLL-14` (`_safe_shlex_split` stripping Windows backslashes), `ROLL-26` (caught `sys.exit` misclassification), `ROLL-28` (`SIGUSR1`/`SIGUSR2` `SIG_DFL` lethal finalization, `signal.raise_signal`, `_signals_received` cap), `ROLL-29` (`TqdmSafeTee.writelines()`, fast path, `_cleanup_resources` tee lock, lightweight `finalization_lock`), `ROLL-31` (Windows `ctypes` `_PROCESS_MEMORY_COUNTERS` cache and Linux `/proc` `rparen == -1`), and `ROLL-33` (`script_name` cap, `pubrun-hw` semaphore, `SubprocessSpy._drain` reap, yappi and print-handle rollback).
+
+## Scope
+
+Harden `src/pubrun/tracker.py`, `src/pubrun/core.py`, `src/pubrun/capture/console.py`, `src/pubrun/capture/subprocesses.py`, `src/pubrun/capture/signals.py`, and `src/pubrun/capture/resources.py`; extend `schemas/manifest.schema.json` and synchronize `docs/manifest.md` for optional `signals.signals_truncated`; add targeted behavioral regression tests in `tests/test_runtime_safety.py` and `tests/test_signals.py`.
 
 ## Goal
 

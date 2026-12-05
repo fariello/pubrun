@@ -1,31 +1,19 @@
+---
+id: 6y55x4
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/6y55x4.jsonl; use `aw show 6y55x4`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: CI compatibility matrix, scaling benchmarks, and whole-Set verification
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Eight-lens rollup findings `ROLL-37` (`COMP-11`: Continuous Integration (CI) misses Python `<3.11` `no-tui`/`tomli` isolation, Windows wheel packaging smoke, `[bench]` extra smoke, downstream `mypy --strict --no-implicit-reexport` mode-module check, and `tomli`/`[tui]` dependency audit; `COMP-15`: stale `README.md` Windows Resident Set Size (RSS) `wmic` note; `ROLL-21`: `README.md` / `docs/cli.md` `pubrun run` wording; `PERF-13`: missing standard-library (stdlib) local scaling benchmarks for 1,000+ files, 1,000+ runs, 10,000 inactive `annotate`/`print` calls, and large-manifest diffs), plus explicit documentation handoffs from Set `assess-8l` siblings (`l596kn`, `p4ueaj`, `ameehy`, `m5s3g8`, `2ge0ea`) and whole-Set verification across all nine preceding children (`1o1cua` through `3q5rd5`).
-- Scope: Update `.github/workflows/ci.yml`, `.github/workflows/dependency-audit.yml`, `README.md`, `docs/cli.md`, `docs/configuration.md`, `benchmarks/README.md`, add new files `benchmarks/scaling_bench.py` and `tests/test_compatibility.py`, and execute the full Set `assess-8l` verification suite.
-- Scope-Paths: .github/workflows/ci.yml, .github/workflows/dependency-audit.yml, README.md, docs/cli.md, docs/configuration.md, benchmarks/scaling_bench.py, benchmarks/README.md, tests/test_compatibility.py
-- Item-Dependencies: executed:1o1cua, executed:76z7ww, executed:l596kn, executed:p4ueaj, executed:ameehy, executed:m5s3g8, executed:caeqdz, executed:2ge0ea, executed:3q5rd5
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Expand CI matrix for tomli/Windows packaging/[bench]/mypy --strict, add local scaling benchmarks, sync README/cli/configuration docs, and verify the complete assess-8l Set
-- Work-Kind: chore
-- Priority: medium
-- Set: assess-8l
-- Order: 10
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 6y55x4
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-27 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 6y55x4 verified (set assess-8l, attempt 1).
-- 2026-11-27 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 /assess-all (Antigravity): created Child 10 of Set `assess-8l` covering CI matrix expansion, scaling benchmarks, doc accuracy fixes, and whole-Set verification (`ROLL-21`, `ROLL-37`).
+Eight-lens rollup findings `ROLL-37` (`COMP-11`: Continuous Integration (CI) misses Python `<3.11` `no-tui`/`tomli` isolation, Windows wheel packaging smoke, `[bench]` extra smoke, downstream `mypy --strict --no-implicit-reexport` mode-module check, and `tomli`/`[tui]` dependency audit; `COMP-15`: stale `README.md` Windows Resident Set Size (RSS) `wmic` note; `ROLL-21`: `README.md` / `docs/cli.md` `pubrun run` wording; `PERF-13`: missing standard-library (stdlib) local scaling benchmarks for 1,000+ files, 1,000+ runs, 10,000 inactive `annotate`/`print` calls, and large-manifest diffs), plus explicit documentation handoffs from Set `assess-8l` siblings (`l596kn`, `p4ueaj`, `ameehy`, `m5s3g8`, `2ge0ea`) and whole-Set verification across all nine preceding children (`1o1cua` through `3q5rd5`).
+
+## Scope
+
+Update `.github/workflows/ci.yml`, `.github/workflows/dependency-audit.yml`, `README.md`, `docs/cli.md`, `docs/configuration.md`, `benchmarks/README.md`, add new files `benchmarks/scaling_bench.py` and `tests/test_compatibility.py`, and execute the full Set `assess-8l` verification suite.
 
 ## Goal
 

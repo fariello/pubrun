@@ -1,33 +1,19 @@
+---
+id: 0q73e8
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/0q73e8.jsonl; use `aw show 0q73e8`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix CLI reference non-interactive, filter, show, exit-code, and default-value drift
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `docs/cli.md` omits that `clean`, `combined`, and `--create-config` refuse to prompt on a non-interactive stream (exit 1); describes `-f`/`-F` as a plain substring match when it is a case-insensitive regular expression that also matches the run label; claims `show` rejects any unknown or second section with exit 2 when a section after a run selector is silently ignored; attributes exit `126` unconditionally to `pubrun run`; and omits several error exits, the `diff --export` file names, the `cite` default style, the unknown-command suggestion, and the recency-index range.
-- Scope: `docs/cli.md`.
-- Scope-Paths: docs/cli.md
-- Scope-Exceeded: .aw/records/backlog/open/20261201-93rlo1-01-93rlo1-fix-stale-ezehkk-carrier-evidence-in-236ru9.backlog.md (Filed defect-report backlog item 93rlo1 for stale pending Carrier-Evidence path in orchestrator 236ru9 per driver defect-report contract)
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1130-docs
-- Order: 2
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: 0q73e8
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 0q73e8 verified (set a1130-docs, attempt 1). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261201-93rlo1-01-93rlo1-fix-stale-ezehkk-carrier-evidence-in-236ru9.backlog.md: Filed defect-report backlog item 93rlo1 for stale pending Carrier-Evidence path in orchestrator 236ru9 per driver defect-report contract]
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 11 verified findings in `docs/cli.md`.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`docs/cli.md` omits that `clean`, `combined`, and `--create-config` refuse to prompt on a non-interactive stream (exit 1); describes `-f`/`-F` as a plain substring match when it is a case-insensitive regular expression that also matches the run label; claims `show` rejects any unknown or second section with exit 2 when a section after a run selector is silently ignored; attributes exit `126` unconditionally to `pubrun run`; and omits several error exits, the `diff --export` file names, the `cite` default style, the unknown-command suggestion, and the recency-index range.
+
+## Scope
+
+`docs/cli.md`.
 
 ## Goal
 

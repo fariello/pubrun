@@ -1,10 +1,9 @@
+---
+subject: caeqdz
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/caeqdz.jsonl; use aw show caeqdz; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd caeqdz
-
-- Subject-Id: caeqdz
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

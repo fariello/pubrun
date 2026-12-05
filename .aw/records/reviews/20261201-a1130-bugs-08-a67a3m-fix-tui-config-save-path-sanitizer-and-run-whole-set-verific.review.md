@@ -1,10 +1,9 @@
+---
+subject: a67a3m
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/a67a3m.jsonl; use aw show a67a3m; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd a67a3m
-
-- Subject-Id: a67a3m
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

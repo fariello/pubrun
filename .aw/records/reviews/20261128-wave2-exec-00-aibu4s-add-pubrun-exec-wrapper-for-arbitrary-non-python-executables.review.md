@@ -1,10 +1,9 @@
+---
+subject: aibu4s
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/aibu4s.jsonl; use aw show aibu4s; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd aibu4s
-
-- Subject-Id: aibu4s
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,33 +1,19 @@
+---
+id: 9w4aqx
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/9w4aqx.jsonl; use `aw show 9w4aqx`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Batched Slurm squeue and sacct reconciliation adapter
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `iq836y` requires a pluggable Slurm out-of-band reconciliation adapter that queries Slurm via batched `squeue` and `sacct` calls capped at `<= 200` job IDs per call and records authoritative terminal outcomes with Portable Operating System Interface (POSIX) epoch float timestamps into `reconciliation.json`.
-- Scope: Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` using only the Python standard library (strict job ID validation, `<= 200` IDs/call batching, `TZ=UTC` timestamp parsing to POSIX epoch floats, step-level `OUT_OF_MEMORY` elevation and `MaxRSS` parsing, safe non-fatal degradation when Slurm tools are missing or time out), and add unit and schema-conformance tests in `tests/test_reconcile_slurm.py`.
-- Scope-Paths: src/pubrun/reconcile/slurm.py, tests/test_reconcile_slurm.py
-- Item-Dependencies: executed:dw6l1p
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Implement SlurmReconciliationAdapter with <=200 IDs/call batched squeue/sacct queries, step OOM elevation, and POSIX epoch float parsing
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: iq836y
-- Set: wave2-recon
-- Order: 3
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: 9w4aqx
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 9w4aqx verified (set wave2-recon, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `iq836y` requires a pluggable Slurm out-of-band reconciliation adapter that queries Slurm via batched `squeue` and `sacct` calls capped at `<= 200` job IDs per call and records authoritative terminal outcomes with Portable Operating System Interface (POSIX) epoch float timestamps into `reconciliation.json`.
+
+## Scope
+
+Implement `SlurmReconciliationAdapter` in `src/pubrun/reconcile/slurm.py` using only the Python standard library (strict job ID validation, `<= 200` IDs/call batching, `TZ=UTC` timestamp parsing to POSIX epoch floats, step-level `OUT_OF_MEMORY` elevation and `MaxRSS` parsing, safe non-fatal degradation when Slurm tools are missing or time out), and add unit and schema-conformance tests in `tests/test_reconcile_slurm.py`.
 
 ## Goal
 

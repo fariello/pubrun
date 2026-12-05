@@ -1,33 +1,19 @@
+---
+id: r68o07
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/r68o07.jsonl; use `aw show r68o07`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix CLI subcommand routing, argument handling, and diff or render bugs
-
-- Date: 2026-11-22
-- Kind: child
-- Concern: Bugs and correctness (command-line interface routing, exit codes, command flags, hashed-redaction manifest diffing, diff rendering accuracy, and CLI documentation sync).
-- Scope: `src/pubrun/__main__.py`, `src/pubrun/analysis/diff.py`, `src/pubrun/analysis/render.py`, dedicated regression tests in `tests/test_cli_diff_bugs.py`, and additive `show` documentation sync in `docs/cli.md`.
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/analysis/diff.py, src/pubrun/analysis/render.py, tests/test_cli_diff_bugs.py, docs/cli.md
-- Item-Dependencies: executed:njn1up
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix CLI subcommands allowlist, exit codes, show/combined/diff/bench flags, hashed-redaction diff, and path/table rendering bugs
-- Work-Kind: bug
-- Priority: high
-- Blocks-Release: next
-- Set: bugs-audit
-- Order: 5
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: r68o07
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): aw oc run self-finalize: r68o07 verified (set bugs-audit, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-22 to-review (Antigravity): authored fix steps, citations, and falsifiable validation criteria.
-- 2026-11-22 draft (Antigravity): created from `/assess-bugs` audit.
+Bugs and correctness (command-line interface routing, exit codes, command flags, hashed-redaction manifest diffing, diff rendering accuracy, and CLI documentation sync).
+
+## Scope
+
+`src/pubrun/__main__.py`, `src/pubrun/analysis/diff.py`, `src/pubrun/analysis/render.py`, dedicated regression tests in `tests/test_cli_diff_bugs.py`, and additive `show` documentation sync in `docs/cli.md`.
 
 ## Goal
 

@@ -1,33 +1,19 @@
+---
+id: wjsccu
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/wjsccu.jsonl; use `aw show wjsccu`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix functional specification, HPC guide, and research-use guide inaccuracies
-
-- Date: 2026-11-25
-- Kind: child
-- Concern: `docs/functional_spec.md`, `docs/hpc.md`, and `docs/research-use.md` contain high-severity inaccuracies including an unrunnable HPC `PUBRUN_META_REF=meta.json` workflow, misattributed `system_memory`/`load_average`/`system_iowait_pct` metrics on `pubrun inspect`, removed `-f` short flag for `pubrun combined --force`, wrong `pubrun report`/`show`/`diff`/`methods` CLI specifications, and 10 omitted primary CLI subcommands.
-- Scope: `docs/functional_spec.md`, `docs/hpc.md`, and `docs/research-use.md`.
-- Scope-Paths: docs/functional_spec.md, docs/hpc.md, docs/research-use.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix HPC meta_ref and inspect/res attribution, research-use input claims, and functional_spec.md CLI and behavior drift
-- Work-Kind: chore
-- Priority: high
-- Set: doc-audit
-- Order: 4
-- Highest E allocated: 06
-- Author: Antigravity
-- Id: wjsccu
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-26 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: wjsccu verified (set doc-audit, attempt 1).
-- 2026-11-26 approved (aw set): status set to approved
-- 2026-11-25 /plan-review (Gemini 4 Neon, Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001..PR-009 all FIXED; review record `.aw/records/reviews/20261125-doc-audit-04-wjsccu-fix-functional-specification-hpc-guide-and-research-use-guid.review.md`.
-- 2026-11-25 to-review (aw set): Authored from /assess-documentation
-- 2026-11-25 /assess documentation (Antigravity): assessed; proposed 4 documentation fixes (17 verified findings across `docs/functional_spec.md`, `docs/hpc.md`, and `docs/research-use.md`)
-- 2026-11-25 draft (Antigravity): created.
+`docs/functional_spec.md`, `docs/hpc.md`, and `docs/research-use.md` contain high-severity inaccuracies including an unrunnable HPC `PUBRUN_META_REF=meta.json` workflow, misattributed `system_memory`/`load_average`/`system_iowait_pct` metrics on `pubrun inspect`, removed `-f` short flag for `pubrun combined --force`, wrong `pubrun report`/`show`/`diff`/`methods` CLI specifications, and 10 omitted primary CLI subcommands.
+
+## Scope
+
+`docs/functional_spec.md`, `docs/hpc.md`, and `docs/research-use.md`.
 
 ## Goal
 

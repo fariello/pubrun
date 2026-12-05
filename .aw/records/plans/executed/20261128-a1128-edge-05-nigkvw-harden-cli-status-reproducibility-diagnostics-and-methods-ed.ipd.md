@@ -1,32 +1,19 @@
+---
+id: nigkvw
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/nigkvw.jsonl; use `aw show nigkvw`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Harden CLI status reproducibility diagnostics and methods edge cases
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: edge-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/report/reproducibility.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/report/methods.py, src/pubrun/report/utils.py, src/pubrun/__main__.py, docs/cli.md, docs/functional_spec.md, tests/test_status_bugs.py, tests/test_report_checks_bugs.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-edge
-- Order: 5
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: nigkvw
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: nigkvw verified (set a1128-edge, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
-- 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering CLI, status, reproducibility assessment, diagnostics, and methods edge cases.
+edge-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

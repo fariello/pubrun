@@ -1,32 +1,19 @@
+---
+id: piuxhc
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/piuxhc.jsonl; use `aw show piuxhc`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Harden capture redaction file provenance dir fingerprint and env edge cases
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: edge-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/redaction.py, src/pubrun/capture/invocation.py, src/pubrun/capture/file_io.py, src/pubrun/core.py, src/pubrun/capture/dir_fingerprint.py, src/pubrun/capture/environment.py, docs/configuration.md, docs/api.md, docs/manifest.md, tests/test_redaction.py, tests/test_invocation.py, tests/test_file_io_provenance.py, tests/test_dir_fingerprint.py, tests/test_config_capture_modes.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-edge
-- Order: 2
-- Highest E allocated: 08
-- Author: Antigravity
-- Id: piuxhc
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: piuxhc verified (set a1128-edge, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-016, PR-017, PR-018, PR-019, PR-020, PR-021, PR-022, PR-023, PR-024
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (OpenCode / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012, PR-013, PR-014, PR-015
-- 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering capture redaction, file provenance, directory fingerprinting, and environment mode fail-closed guards.
+edge-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

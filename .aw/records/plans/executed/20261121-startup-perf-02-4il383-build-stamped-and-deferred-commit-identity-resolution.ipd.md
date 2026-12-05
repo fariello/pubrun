@@ -1,33 +1,19 @@
+---
+id: 4il383
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/4il383.jsonl; use `aw show 4il383`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Build-Stamped and Deferred Commit Identity Resolution
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Eliminating avoidable import-time Git subprocess execution, preventing parent-repository misattribution, and validating build-stamped versus live checkout commit identity.
-- Scope: Defer `pubrun.__commit__` via Python Enhancement Proposal 562 (PEP 562) module `__getattr__` in `src/pubrun/__init__.py`, enforce verified checkout ownership and bounded Git lookup, prefer version-checked build-stamped metadata for installed artifacts via `hatch_build.py`, `pyproject.toml`, and `scripts/update_commit_file.py`, eliminate duplicate `.pubrun.toml` parsing in `src/pubrun/_config_boot.py`, and add behavioral tests in `tests/test_commit_identity.py`.
-- Scope-Paths: src/pubrun/__init__.py, src/pubrun/_config_boot.py, hatch_build.py, pyproject.toml, scripts/update_commit_file.py, tests/test_commit_identity.py
-- Item-Dependencies: executed:fthyv5
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Defer pubrun.__commit__ resolution, prefer build-stamped identity for wheels, validate checkout ownership, and avoid duplicate boot TOML parsing
-- Work-Kind: followup
-- Priority: high
-- From-Backlog: t1xqpw
-- Set: startup-perf
-- Order: 2
-- Highest E allocated: 05
-- Author: agent
-- Id: 4il383
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 4il383 verified (set startup-perf, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Antigravity / Gemini): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready child plan from backlog item `t1xqpw`.
+Eliminating avoidable import-time Git subprocess execution, preventing parent-repository misattribution, and validating build-stamped versus live checkout commit identity.
+
+## Scope
+
+Defer `pubrun.__commit__` via Python Enhancement Proposal 562 (PEP 562) module `__getattr__` in `src/pubrun/__init__.py`, enforce verified checkout ownership and bounded Git lookup, prefer version-checked build-stamped metadata for installed artifacts via `hatch_build.py`, `pyproject.toml`, and `scripts/update_commit_file.py`, eliminate duplicate `.pubrun.toml` parsing in `src/pubrun/_config_boot.py`, and add behavioral tests in `tests/test_commit_identity.py`.
 
 ## Goal
 

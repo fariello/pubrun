@@ -1,32 +1,19 @@
+---
+id: 2mwjjw
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/2mwjjw.jsonl; use `aw show 2mwjjw`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Capture security and provenance tests for invocation, redaction, and file I/O
-
-- Date: 2026-11-23
-- Kind: child
-- Concern: Testing rigor and completeness for the capture code that guards secrets and records provenance (`invocation.py`, `redaction.py`, `file_io.py`, the `core.py` and capture-engine fallbacks), plus the silent TOML skip in `test_sanitize_paths.py`. Review found four production defects on these paths; this plan fixes each one with a test that fails before the fix.
-- Scope: `src/pubrun/capture/invocation.py`, `src/pubrun/capture/redaction.py`, `src/pubrun/core.py`, `tests/test_invocation.py`, `tests/test_redaction.py`, `tests/test_file_io_provenance.py`, `tests/test_explicit_api.py`, `tests/test_capture_fallbacks.py`, `tests/test_sanitize_paths.py`, `docs/manifest.md`, and `CHANGELOG.md`.
-- Scope-Paths: src/pubrun/capture/invocation.py, src/pubrun/capture/redaction.py, src/pubrun/core.py, tests/test_invocation.py, tests/test_redaction.py, tests/test_file_io_provenance.py, tests/test_explicit_api.py, tests/test_capture_fallbacks.py, tests/test_sanitize_paths.py, docs/manifest.md, CHANGELOG.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix four secret and capture defects in invocation, redaction, and phase profiling, and add behavioral tests for invocation, redaction, file I/O, and fallbacks
-- Work-Kind: bug
-- Priority: high
-- Set: test-audit
-- Order: 5
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 2mwjjw
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-24 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 2mwjjw verified (set test-audit, attempt 1).
-- 2026-11-24 approved (aw set): status set to approved
-- 2026-11-23 /plan-review (uri/its_direct/pt3-claude-opus-5.5-1m-us): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012
-- 2026-11-23 to-review (Antigravity): authored from `/assess-testing` findings T-08 (`test_sanitize_paths.py`), T-10, T-11, and T-12.
-- 2026-11-23 draft (Antigravity): created.
+Testing rigor and completeness for the capture code that guards secrets and records provenance (`invocation.py`, `redaction.py`, `file_io.py`, the `core.py` and capture-engine fallbacks), plus the silent TOML skip in `test_sanitize_paths.py`. Review found four production defects on these paths; this plan fixes each one with a test that fails before the fix.
+
+## Scope
+
+`src/pubrun/capture/invocation.py`, `src/pubrun/capture/redaction.py`, `src/pubrun/core.py`, `tests/test_invocation.py`, `tests/test_redaction.py`, `tests/test_file_io_provenance.py`, `tests/test_explicit_api.py`, `tests/test_capture_fallbacks.py`, `tests/test_sanitize_paths.py`, `docs/manifest.md`, and `CHANGELOG.md`.
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: 92iawz
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/92iawz.jsonl; use aw show 92iawz; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 92iawz
-
-- Subject-Id: 92iawz
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

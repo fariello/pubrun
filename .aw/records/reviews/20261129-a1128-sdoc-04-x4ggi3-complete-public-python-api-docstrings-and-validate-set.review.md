@@ -1,10 +1,9 @@
+---
+subject: x4ggi3
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/x4ggi3.jsonl; use aw show x4ggi3; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd x4ggi3
-
-- Subject-Id: x4ggi3
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-30
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

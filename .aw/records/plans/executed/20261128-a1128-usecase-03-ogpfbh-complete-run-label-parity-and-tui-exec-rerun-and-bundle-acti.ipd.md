@@ -1,34 +1,19 @@
+---
+id: ogpfbh
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ogpfbh.jsonl; use `aw show ogpfbh`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Complete run_label parity and TUI exec rerun and bundle actions
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: use-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/config.py, src/pubrun/tracker.py, src/pubrun/status.py, src/pubrun/__main__.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, docs/api.md, tests/test_label_and_tui_parity.py, tests/test_tui_widgets.py
-- Scope-Exceeded: .aw/records/backlog/open/20261130-uu8jmp-01-uu8jmp-read-pubrun-label-core-label-and-write-run-label-t.backlog.md (Filed defect-report backlog item uu8jmp for adjacent exec_wrapper/runner.py run_label parity gap per driver defect-report contract); tests/test_tui_bugs.py (Updated 4 exact archive toast assertions added by sibling plans after ogpfbh was reviewed to match E-04 explicit unredacted local-archive notice)
-- Item-Dependencies: executed:ll3flk
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: medium
-- Set: a1128-usecase
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: ogpfbh
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ogpfbh verified (set a1128-usecase, attempt 1). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261130-uu8jmp-01-uu8jmp-read-pubrun-label-core-label-and-write-run-label-t.backlog.md: Filed defect-report backlog item uu8jmp for adjacent exec_wrapper/runner.py run_label parity gap per driver defect-report contract; out-of-scope tests/test_tui_bugs.py: Updated 4 exact archive toast assertions added by sibling plans after ogpfbh was reviewed to match E-04 explicit unredacted local-archive notice]
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 draft (Antigravity): created.
-- 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 5 changes closing UC-05 and UC-06.
+use-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

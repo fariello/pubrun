@@ -1,10 +1,9 @@
+---
+subject: 0uxy76
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/0uxy76.jsonl; use aw show 0uxy76; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 0uxy76
-
-- Subject-Id: 0uxy76
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

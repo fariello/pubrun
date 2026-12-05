@@ -1,32 +1,19 @@
+---
+id: wcjdbu
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/wcjdbu.jsonl; use `aw show wcjdbu`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Core lifecycle lock ordering config safety and status classification
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Fix core runtime, lock-finalization, config-safety, and status-classification bugs (`BUG-C1`, `BUG-C2`, `BUG-C3`, `BUG-C4`, `BUG-C6`, `BUG-C7`, `BUG-C8`, `BUG-C9`, `BUG-C10`) plus status crash-closeout and root-safe test gaps (`TEST-U11`).
-- Scope: Harden `src/pubrun/tracker.py`, `src/pubrun/writer.py`, `src/pubrun/status.py`, `src/pubrun/config.py`, and `src/pubrun/__init__.py` against non-dict config sections, premature `.pubrun.lock` removal, lockless `outcome: "running"` misclassification, `SystemExit`/bool exit-code corruption, `find_run()` stripping/ambiguity, `_merge_and_migrate()` concurrency/notice bugs, shadowed `open`, aliased `_deep_merge`, and symlink/corrupt-JavaScript Object Notation (JSON) `status.py` edges; synchronize finalization lock-removal documentation in `docs/architecture.md` and `docs/functional_spec.md`; add behavioral regression tests and update lock-finalization test expectations in `tests/test_core_lifecycle_bugs.py`, `tests/test_status_bugs.py`, and `tests/test_status.py`.
-- Scope-Paths: src/pubrun/tracker.py, src/pubrun/writer.py, src/pubrun/status.py, src/pubrun/config.py, src/pubrun/__init__.py, tests/test_core_lifecycle_bugs.py, tests/test_status_bugs.py, tests/test_status.py, docs/architecture.md, docs/functional_spec.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix non-dict config crashes, lock removal before manifest write, lockless running misclassification, SystemExit/bool codes, find_run, migration races, and status tests
-- Work-Kind: bug
-- Priority: high
-- Set: assess-bt
-- Order: 1
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: wcjdbu
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: wcjdbu verified (set assess-bt, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 to-review (Antigravity): Authored review-ready child IPD from parallel `/assess bugs` and `/assess testing` audits on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Fix core runtime, lock-finalization, config-safety, and status-classification bugs (`BUG-C1`, `BUG-C2`, `BUG-C3`, `BUG-C4`, `BUG-C6`, `BUG-C7`, `BUG-C8`, `BUG-C9`, `BUG-C10`) plus status crash-closeout and root-safe test gaps (`TEST-U11`).
+
+## Scope
+
+Harden `src/pubrun/tracker.py`, `src/pubrun/writer.py`, `src/pubrun/status.py`, `src/pubrun/config.py`, and `src/pubrun/__init__.py` against non-dict config sections, premature `.pubrun.lock` removal, lockless `outcome: "running"` misclassification, `SystemExit`/bool exit-code corruption, `find_run()` stripping/ambiguity, `_merge_and_migrate()` concurrency/notice bugs, shadowed `open`, aliased `_deep_merge`, and symlink/corrupt-JavaScript Object Notation (JSON) `status.py` edges; synchronize finalization lock-removal documentation in `docs/architecture.md` and `docs/functional_spec.md`; add behavioral regression tests and update lock-finalization test expectations in `tests/test_core_lifecycle_bugs.py`, `tests/test_status_bugs.py`, and `tests/test_status.py`.
 
 ## Goal
 

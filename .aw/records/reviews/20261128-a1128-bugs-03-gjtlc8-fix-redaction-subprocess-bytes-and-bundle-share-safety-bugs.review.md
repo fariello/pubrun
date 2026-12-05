@@ -1,10 +1,9 @@
+---
+subject: gjtlc8
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/gjtlc8.jsonl; use aw show gjtlc8; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd gjtlc8
-
-- Subject-Id: gjtlc8
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

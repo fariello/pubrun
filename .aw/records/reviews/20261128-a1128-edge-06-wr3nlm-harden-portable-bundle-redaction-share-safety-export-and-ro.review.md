@@ -1,10 +1,9 @@
+---
+subject: wr3nlm
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/wr3nlm.jsonl; use aw show wr3nlm; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd wr3nlm
-
-- Subject-Id: wr3nlm
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: dw6l1p
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/dw6l1p.jsonl; use aw show dw6l1p; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd dw6l1p
-
-- Subject-Id: dw6l1p
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

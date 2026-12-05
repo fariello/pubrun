@@ -1,33 +1,19 @@
+---
+id: hnzvdb
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/hnzvdb.jsonl; use `aw show hnzvdb`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Downstream status, show, reproducibility, and methods support for exec-wrapped manifests
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Manifests written by `pubrun exec` carry `invocation.entrypoint_type == "exec"`, `invocation.executable`, optional `run.parent_run_id`, and suppressed `python` and `packages` sections (defined by Order 01 `ue4o74`). Without downstream updates, `src/pubrun/report/diagnostics.py::print_report` displays `<interactive or module>` and `Python : None (vunknown)`, `src/pubrun/report/methods.py::generate_report` writes `Python unknown (unknown)`, `src/pubrun/report/reproducibility.py::assess_run` emits false `python_runtime_missing` and disabled-package findings, and `src/pubrun/status.py::RunInfo` ignores `invocation.executable` and `run.parent_run_id`.
-- Scope: Update `src/pubrun/status.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/report/reproducibility.py`, and `src/pubrun/report/methods.py` to recognize and render `entrypoint_type == "exec"` manifests accurately while preserving exact existing behavior for Python runs, and add comprehensive unit tests in `tests/test_exec_consumers.py`.
-- Scope-Paths: src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/report/methods.py, tests/test_exec_consumers.py
-- Item-Dependencies: executed:ue4o74
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Update status, show, inspect/reproducibility, and methods consumers to render and assess entrypoint_type=exec manifests accurately
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: knwww5
-- Set: wave2-exec
-- Order: 3
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: hnzvdb
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: hnzvdb verified (set wave2-exec, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (aw set): Authored review-ready child plan for Set wave2-exec from backlog item knwww5
-- 2026-11-28 draft (Antigravity): created.
+Manifests written by `pubrun exec` carry `invocation.entrypoint_type == "exec"`, `invocation.executable`, optional `run.parent_run_id`, and suppressed `python` and `packages` sections (defined by Order 01 `ue4o74`). Without downstream updates, `src/pubrun/report/diagnostics.py::print_report` displays `<interactive or module>` and `Python : None (vunknown)`, `src/pubrun/report/methods.py::generate_report` writes `Python unknown (unknown)`, `src/pubrun/report/reproducibility.py::assess_run` emits false `python_runtime_missing` and disabled-package findings, and `src/pubrun/status.py::RunInfo` ignores `invocation.executable` and `run.parent_run_id`.
+
+## Scope
+
+Update `src/pubrun/status.py`, `src/pubrun/report/diagnostics.py`, `src/pubrun/report/reproducibility.py`, and `src/pubrun/report/methods.py` to recognize and render `entrypoint_type == "exec"` manifests accurately while preserving exact existing behavior for Python runs, and add comprehensive unit tests in `tests/test_exec_consumers.py`.
 
 ## Goal
 

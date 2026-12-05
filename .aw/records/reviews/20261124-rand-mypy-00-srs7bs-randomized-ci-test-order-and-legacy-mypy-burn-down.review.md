@@ -1,10 +1,9 @@
+---
+subject: srs7bs
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/srs7bs.jsonl; use aw show srs7bs; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd srs7bs
-
-- Subject-Id: srs7bs
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

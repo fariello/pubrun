@@ -1,10 +1,9 @@
+---
+subject: 0b8i7x
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/0b8i7x.jsonl; use aw show 0b8i7x; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 0b8i7x
-
-- Subject-Id: 0b8i7x
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-21
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

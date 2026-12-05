@@ -1,10 +1,9 @@
+---
+subject: 77pdvl
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/77pdvl.jsonl; use aw show 77pdvl; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 77pdvl
-
-- Subject-Id: 77pdvl
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Gemini 4 Neon (Antigravity)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

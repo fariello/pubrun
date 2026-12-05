@@ -40,5 +40,6 @@
     "ipd_plan_format": "2026-11-22",
     "mnemonic_setid": "2026-12-05"
   },
-  "ci_checkup_workflow": "ci.yml"
+  "ci_checkup_workflow": "ci.yml",
+  "metadata_schema": 2
 }

@@ -1,38 +1,19 @@
+---
+id: 9ppa0r
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/9ppa0r.jsonl; use `aw show 9ppa0r`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Startup Overhead Bounding and Artifact Write Coalescing
-
-- Date: 2026-11-21
-- Kind: orchestrator
-- Concern: Startup overhead bounding, truthful build-stamped and deferred commit identity, redundant artifact write elimination, explicit durability policy, and bounded capture work.
-- Scope: Full-Set coordination for backlog item `t1xqpw` across baseline measurement, commit identity and boot configuration loading, snapshot write coalescing, explicit durability policy, bounded Git and hardware capture budgets, post-change benchmark comparison, documentation reconciliation, and whole-Set verification.
-- Scope-Paths: .aw/records/plans/pending/20261121-startup-perf-00-9ppa0r-startup-overhead-bounding-and-artifact-write-coalescing.ipd.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: e17394621effe6224843a3e42c0fbc2515f20a8ce6f79d8554c29c759d6a9fe3
-- Coverage-Checked: 2026-11-22 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Coordinate baseline measurement, deferred commit identity, write coalescing, durability policy, and docs/verification
-- Work-Kind: followup
-- Priority: high
-- From-Backlog: t1xqpw
-- Set: startup-perf
-- Order: 0
-- Highest E allocated: 04
-- Author: agent
-- Id: 9ppa0r
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set startup-perf reached executed, so the runner (run run-20261122T213705Z-2482020) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: fthyv5, 4il383, tkmm5p, ckc3vl.
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-22 coverage pass (aw oc run): fingerprint e17394621eff, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint dd7a784cfa1b, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready orchestrator plan graduating backlog item `t1xqpw` into Set `startup-perf` with four child plans (`fthyv5`, `4il383`, `tkmm5p`, `ckc3vl`).
+Startup overhead bounding, truthful build-stamped and deferred commit identity, redundant artifact write elimination, explicit durability policy, and bounded capture work.
+
+## Scope
+
+Full-Set coordination for backlog item `t1xqpw` across baseline measurement, commit identity and boot configuration loading, snapshot write coalescing, explicit durability policy, bounded Git and hardware capture budgets, post-change benchmark comparison, documentation reconciliation, and whole-Set verification.
 
 ## Goal
 

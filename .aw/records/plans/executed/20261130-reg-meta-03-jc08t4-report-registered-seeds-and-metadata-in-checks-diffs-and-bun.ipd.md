@@ -1,31 +1,19 @@
+---
+id: jc08t4
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/jc08t4.jsonl; use `aw show jc08t4`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Report registered seeds and metadata in checks, diffs, and bundles
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: Three readers of `manifest.json` meet the two new sections from child `7322ph`. First, `pubrun inspect` (`src/pubrun/report/reproducibility.py::_assess_capture_completeness`) already reads `determinism.registered_seeds`, but when no seed is recorded its finding `determinism_seeds_not_recorded` still suggests `pubrun.annotate(seed=...)` instead of the new dedicated Application Programming Interface (API). Second, `pubrun diff` flattens `extensions.metadata` and `determinism.registered_seeds`; no test pins that a changed seed or metadata value is reported. Third, `pubrun bundle` redacts `extensions` and `determinism` with `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`; a probe during authoring showed that this already produces a schema-valid, share-safe manifest, but no test pins it for the new sections.
-- Scope: Change the `determinism_seeds_not_recorded` suggestion text, update the existing Command-Line Interface (CLI) test that asserts it, and add a new reproducibility-assessment test covering seeded and unseeded runs. Add regression tests for the diff and bundle behavior of the new sections. No diff or bundle production code changes unless a new test fails, which E-04 handles by stopping.
-- Scope-Paths: src/pubrun/report/reproducibility.py, tests/test_cli.py, tests/test_reproducibility_assessment.py, tests/test_diff_regression.py, tests/test_bundle_redact.py
-- Item-Dependencies: executed:7322ph
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nwua8b
-- Set: reg-meta
-- Order: 3
-- Highest E allocated: 04
-- Author: Claude Opus 5.5
-- Id: jc08t4
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: jc08t4 verified (set reg-meta, attempt 1).
-- 2026-12-02 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 draft (Claude Opus 5.5): created.
+Three readers of `manifest.json` meet the two new sections from child `7322ph`. First, `pubrun inspect` (`src/pubrun/report/reproducibility.py::_assess_capture_completeness`) already reads `determinism.registered_seeds`, but when no seed is recorded its finding `determinism_seeds_not_recorded` still suggests `pubrun.annotate(seed=...)` instead of the new dedicated Application Programming Interface (API). Second, `pubrun diff` flattens `extensions.metadata` and `determinism.registered_seeds`; no test pins that a changed seed or metadata value is reported. Third, `pubrun bundle` redacts `extensions` and `determinism` with `src/pubrun/bundle/redact.py::redact_manifest_for_bundle`; a probe during authoring showed that this already produces a schema-valid, share-safe manifest, but no test pins it for the new sections.
+
+## Scope
+
+Change the `determinism_seeds_not_recorded` suggestion text, update the existing Command-Line Interface (CLI) test that asserts it, and add a new reproducibility-assessment test covering seeded and unseeded runs. Add regression tests for the diff and bundle behavior of the new sections. No diff or bundle production code changes unless a new test fails, which E-04 handles by stopping.
 
 ## Goal
 

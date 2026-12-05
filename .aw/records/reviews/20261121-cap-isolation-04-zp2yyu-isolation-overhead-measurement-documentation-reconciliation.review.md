@@ -1,10 +1,9 @@
+---
+subject: zp2yyu
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/zp2yyu.jsonl; use aw show zp2yyu; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd zp2yyu
-
-- Subject-Id: zp2yyu
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: 8ebjeg
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/8ebjeg.jsonl; use aw show 8ebjeg; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 8ebjeg
-
-- Subject-Id: 8ebjeg
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,38 +1,19 @@
+---
+id: zhx4y0
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/zhx4y0.jsonl; use `aw show zhx4y0`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Close functionality integration gaps
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: functionality
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_reconcile_consumers.py, tests/test_exec_consumers.py, tests/test_tui.py, docs/configuration.md, docs/api.md, docs/cli.md, docs/functional_spec.md, docs/hpc.md, README.md
-- Item-Dependencies: executed:scycky, executed:h3m06z, executed:cs3zg3
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: ed399de55c45caf0e189fe6edb4397b541fa5ad6f9367774e3a6c8e97ed5cd46
-- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: high
-- Set: a1128-func
-- Order: 0
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: zhx4y0
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-func reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: scycky, h3m06z, cs3zg3.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203
-- 2026-11-30 coverage pass (aw oc run): fingerprint ed399de55c45, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 coverage pass (aw oc run): fingerprint d414f1b2307f, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-29 coverage pass (aw oc run): fingerprint 585f9f814b48, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 /assess functionality (Antigravity): assessed; proposed 8 changes across 3 child Implementation Plan Documents (IPDs) (`scycky`, `h3m06z`, `cs3zg3`).
+functionality
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

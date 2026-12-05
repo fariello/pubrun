@@ -1,32 +1,19 @@
+---
+id: scycky
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/scycky.jsonl; use `aw show scycky`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Integrate reconciliation sidecars into inspect, show, and clean
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: functionality
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, src/pubrun/report/reproducibility.py, src/pubrun/__main__.py, src/pubrun/status.py, tests/test_reconcile_consumers.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: high
-- Set: a1128-func
-- Order: 1
-- Highest E allocated: 06
-- Author: Antigravity
-- Id: scycky
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: scycky verified (set a1128-func, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010; review record `.aw/records/reviews/20261128-a1128-func-01-scycky-integrate-reconciliation-sidecars-into-inspect-show-and-clea.review.md`
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-28 /assess functionality (Antigravity): assessed; proposed 2 changes (`FUNC-01`, `FUNC-05`).
+functionality
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

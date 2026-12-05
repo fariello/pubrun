@@ -1,33 +1,19 @@
+---
+id: fthyv5
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/fthyv5.jsonl; use `aw show fthyv5`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Startup and Finalization Overhead Baseline Measurement
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Reproducible pre-change measurement of import, startup capture, finalization, subprocess spawn, serialization, and synchronization costs.
-- Scope: Add a stdlib-only, non-publishing startup and finalization breakdown benchmark (`benchmarks/startup_breakdown.py`), add installed-layout and short-versus-long workload coverage in `benchmarks/scenarios.py` and `benchmarks/README.md`, add behavioral tests in `tests/test_startup_benchmark.py`, and execute the pre-change baseline to establish baseline-derived numerical targets.
-- Scope-Paths: benchmarks/startup_breakdown.py, benchmarks/scenarios.py, benchmarks/README.md, tests/test_startup_benchmark.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Add startup/finalization breakdown benchmark and record pre-change baseline measurements and derived targets
-- Work-Kind: followup
-- Priority: high
-- From-Backlog: t1xqpw
-- Set: startup-perf
-- Order: 1
-- Highest E allocated: 05
-- Author: agent
-- Id: fthyv5
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: fthyv5 verified (set startup-perf, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Antigravity / Gemini): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready child plan from backlog item `t1xqpw`.
+Reproducible pre-change measurement of import, startup capture, finalization, subprocess spawn, serialization, and synchronization costs.
+
+## Scope
+
+Add a stdlib-only, non-publishing startup and finalization breakdown benchmark (`benchmarks/startup_breakdown.py`), add installed-layout and short-versus-long workload coverage in `benchmarks/scenarios.py` and `benchmarks/README.md`, add behavioral tests in `tests/test_startup_benchmark.py`, and execute the pre-change baseline to establish baseline-derived numerical targets.
 
 ## Goal
 

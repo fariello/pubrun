@@ -1,10 +1,9 @@
+---
+subject: m780uj
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/m780uj.jsonl; use aw show m780uj; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd m780uj
-
-- Subject-Id: m780uj
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

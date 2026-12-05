@@ -1,33 +1,19 @@
+---
+id: iuo5kh
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/iuo5kh.jsonl; use `aw show iuo5kh`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Add worked HPC array, ML train-eval, and exec-bundle examples
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: use-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: examples/13_hpc_array_meta_ref.py, examples/14_ml_train_eval.py, examples/15_exec_and_bundle.py, README.md, docs/research-use.md, CHANGELOG.md, tests/test_examples_smoke.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- Set: a1128-usecase
-- Order: 4
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: iuo5kh
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: iuo5kh verified (set a1128-usecase, attempt 1). [Scope reconciliation - in-scope-unmodified tests/test_examples_smoke.py: declared-but-unmodified (auto-acknowledged by aw agy run)]
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-014 (13 fixed, 1 deferred: PR-014, orchestrator `vyqd2t` Scope-Paths lacks the two added doc paths); split E-04 into E-04 (README and docs) and E-05 (smoke test and harness run); review record `.aw/records/reviews/20261128-a1128-usecase-04-iuo5kh-add-worked-hpc-array-ml-train-eval-and-exec-bundle-examples.review.md`.
-- 2026-11-28 draft (Antigravity): created.
-- 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 4 changes closing UC-07.
+use-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

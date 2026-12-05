@@ -1,10 +1,9 @@
+---
+subject: vdxiw8
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/vdxiw8.jsonl; use aw show vdxiw8; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd vdxiw8
-
-- Subject-Id: vdxiw8
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-24
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

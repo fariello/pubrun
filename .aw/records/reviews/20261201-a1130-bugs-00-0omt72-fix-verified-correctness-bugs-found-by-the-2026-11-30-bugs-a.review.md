@@ -1,10 +1,9 @@
+---
+subject: 0omt72
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/0omt72.jsonl; use aw show 0omt72; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 0omt72
-
-- Subject-Id: 0omt72
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -28,7 +27,7 @@
 
 ### Step R1
 
-- Checked: `.aw/records/plans/pending/20261130-a1130-bugs-00-0omt72-fix-verified-correctness-bugs-found-by-the-2026-11-30-bugs-a.ipd.md`, all eight child IPDs in Set `a1130-bugs` (`92iawz`, `c63js0`, `ny80gv`, `xksu8b`, `pug9c6`, `ezehkk`, `d8nsud`, `a67a3m`), all seven child review records (`92iawz`..`d8nsud`), pending carrier plan `ev5v7m` (`.aw/records/plans/pending/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md`), all 56 unique `- Scope-Paths:` on disk, git commits `2d7c8c3` and `ee7b8c8`, and all cited production symbols (`src/pubrun/tracker.py::Run._finalize_state`, `src/pubrun/capture/file_io.py::finalize_pending_registrations`, `src/pubrun/capture/signals.py::clear_stale_sys_exit`, `src/pubrun/capture/git.py::get_git`, `src/pubrun/report/crash_diag.py::_check_local_process_alive`, `_eval_signal_abort`, `_eval_timeout`, `src/pubrun/capture/redaction.py::_DIAG_URI_USERPASS_RE`, `_DIAG_URI_TOKEN_RE`, `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file`).
+- Checked: `.aw/records/plans/pending/20261130-a1130-bugs-00-0omt72-fix-verified-correctness-bugs-found-by-the-2026-11-30-bugs-a.ipd.md`, all eight child IPDs in Set `a1130-bugs` (`92iawz`, `c63js0`, `ny80gv`, `xksu8b`, `pug9c6`, `ezehkk`, `d8nsud`, `a67a3m`), all seven child review records (`92iawz`..`d8nsud`), pending carrier plan `ev5v7m` (`.aw/records/plans/pending/20261130-pubrunlabelc-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md`), all 56 unique `- Scope-Paths:` on disk, git commits `2d7c8c3` and `ee7b8c8`, and all cited production symbols (`src/pubrun/tracker.py::Run._finalize_state`, `src/pubrun/capture/file_io.py::finalize_pending_registrations`, `src/pubrun/capture/signals.py::clear_stale_sys_exit`, `src/pubrun/capture/git.py::get_git`, `src/pubrun/report/crash_diag.py::_check_local_process_alive`, `_eval_signal_abort`, `_eval_timeout`, `src/pubrun/capture/redaction.py::_DIAG_URI_USERPASS_RE`, `_DIAG_URI_TOKEN_RE`, `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file`).
 - Verified: every cited git commit, file path (56/56 present on disk), child filename, carrier plan, and production symbol resolves accurately. Found `tests/test_crash_diag.py` omitted from the shared-files list and `c63js0`'s `tracker.py` location imprecise (`PR-001`), and `- Carrier-Evidence:` misused for pending plan `ev5v7m` (`PR-002`).
 
 ### Step R2

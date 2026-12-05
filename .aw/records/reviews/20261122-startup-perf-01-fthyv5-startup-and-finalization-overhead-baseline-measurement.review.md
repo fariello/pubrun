@@ -1,10 +1,9 @@
+---
+subject: fthyv5
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/fthyv5.jsonl; use aw show fthyv5; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd fthyv5
-
-- Subject-Id: fthyv5
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

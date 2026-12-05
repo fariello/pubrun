@@ -1,33 +1,19 @@
+---
+id: mcm1er
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/mcm1er.jsonl; use `aw show mcm1er`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix Windows and macOS capture, liveness, and exec resolution
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: compatibility
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/resources.py, src/pubrun/capture/liveness.py, src/pubrun/capture/filesystem.py, src/pubrun/exec_wrapper/identity.py, tests/test_platform_capture_seams.py, tests/test_exec_identity.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add Windows foreign-PID CPU polling, PATHEXT/drive-relative exec resolution, non-wmic command check, private WinDLL in filesystem, and macOS LC_ALL=C.
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-compat
-- Order: 2
-- Highest E allocated: 07
-- Author: Antigravity
-- Id: mcm1er
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: mcm1er verified (set a1128-compat, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203, PR-204, PR-205
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-28 /plan-review (Antigravity / Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
-- 2026-11-28 /assess compatibility (Antigravity): assessed; proposed 5 findings (`COMPAT-02` through `COMPAT-06`) with 5 execution items
+compatibility
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

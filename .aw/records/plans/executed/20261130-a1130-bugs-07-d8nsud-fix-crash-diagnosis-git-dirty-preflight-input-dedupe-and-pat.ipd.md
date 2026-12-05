@@ -1,31 +1,19 @@
+---
+id: d8nsud
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/d8nsud.jsonl; use `aw show d8nsud`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix crash diagnosis, git dirty preflight, input dedupe, and PATH diff bugs
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/capture/git.py, src/pubrun/report/reproducibility.py, src/pubrun/analysis/diff.py, docs/manifest.md, docs/configuration.md, tests/test_crash_diag.py, tests/test_config_capture_modes.py, tests/test_reproducibility_preflight.py, tests/test_diff_regression.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1130-bugs
-- Order: 7
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: d8nsud
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: d8nsud verified (set a1130-bugs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 4 changes
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

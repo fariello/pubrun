@@ -1,38 +1,19 @@
+---
+id: lvduv6
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/lvduv6.jsonl; use `aw show lvduv6`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Standardize versioned --json and --jsonl output and deterministic exit codes across pubrun read commands
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: Backlog item `w5gpy9` requires standardizing versioned `--json` and `--jsonl` machine-readable output and deterministic `0`/`1`/`2` exit codes across all seven pubrun Command-Line Interface (CLI) read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, `res`), emitting strict Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) with `schema_version` and `pubrun_version` on Standard Output (`stdout`) while routing all warnings and notices to Standard Error (`stderr`).
-- Scope: Coordination of four right-sized child plans for Set `wave2-json`: `hr8zi7` (Order 01: Python standard-library-only `src/pubrun/report/json_output.py` RFC 8259 JSON/JSON Lines (JSONL) envelope emitter, `src/pubrun/report/__init__.py` docstring update, host-path import-isolation guard in `tests/test_report_subpackage_integrity.py`, and unit tests in `tests/test_json_output.py`), `5rjn6a` (Order 02: structured payload and JSONL stream builders in `src/pubrun/report/diagnostics.py` and `src/pubrun/report/methods.py` plus unit tests in `tests/test_structured_read_builders.py`), `27ret4` (Order 03: CLI wiring across all seven read commands and aliases in `src/pubrun/__main__.py`, targeted updates to exact-key tests in `tests/test_roots.py` and `tests/test_reproducibility_e2e.py`, and end-to-end subprocess test matrix in `tests/test_json_cli_output.py`), and `faez0s` (Order 04: documentation sync across `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` plus whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-wave2-json-00-lvduv6-standardize-versioned-json-and-jsonl-output-and-deterministi.ipd.md
-- Item-Dependencies: executed:hr8zi7, executed:5rjn6a, executed:27ret4, executed:faez0s
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 9b88d380598827f60081660417b6ab055b67c8510b3b44c3518749a3ab300cf7
-- Coverage-Checked: 2026-11-28 by host-default
-- Short-Description: Orchestrate Set wave2-json delivering uniform RFC 8259 --json/--jsonl envelopes, stderr warning routing, and 0/1/2 exit codes across all pubrun read commands
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: w5gpy9
-- Set: wave2-json
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: lvduv6
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-json reached executed, so the runner (run run-20261128T230842Z-4182069) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: hr8zi7, 5rjn6a, 27ret4, faez0s.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 coverage pass (aw agy run): fingerprint 9b88d3805988, model by host-default
-- 2026-11-28 coverage pass (aw agy run): fingerprint 40c53a91013c, model by host-default
-- 2026-11-28 to-review (Antigravity): Authored review-ready orchestrator plan for Set wave2-json from backlog item w5gpy9.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `w5gpy9` requires standardizing versioned `--json` and `--jsonl` machine-readable output and deterministic `0`/`1`/`2` exit codes across all seven pubrun Command-Line Interface (CLI) read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, `res`), emitting strict Request for Comments (RFC) 8259 JavaScript Object Notation (JSON) with `schema_version` and `pubrun_version` on Standard Output (`stdout`) while routing all warnings and notices to Standard Error (`stderr`).
+
+## Scope
+
+Coordination of four right-sized child plans for Set `wave2-json`: `hr8zi7` (Order 01: Python standard-library-only `src/pubrun/report/json_output.py` RFC 8259 JSON/JSON Lines (JSONL) envelope emitter, `src/pubrun/report/__init__.py` docstring update, host-path import-isolation guard in `tests/test_report_subpackage_integrity.py`, and unit tests in `tests/test_json_output.py`), `5rjn6a` (Order 02: structured payload and JSONL stream builders in `src/pubrun/report/diagnostics.py` and `src/pubrun/report/methods.py` plus unit tests in `tests/test_structured_read_builders.py`), `27ret4` (Order 03: CLI wiring across all seven read commands and aliases in `src/pubrun/__main__.py`, targeted updates to exact-key tests in `tests/test_roots.py` and `tests/test_reproducibility_e2e.py`, and end-to-end subprocess test matrix in `tests/test_json_cli_output.py`), and `faez0s` (Order 04: documentation sync across `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` plus whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

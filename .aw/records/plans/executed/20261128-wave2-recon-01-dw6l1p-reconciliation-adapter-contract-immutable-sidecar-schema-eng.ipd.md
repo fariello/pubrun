@@ -1,33 +1,19 @@
+---
+id: dw6l1p
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/dw6l1p.jsonl; use `aw show dw6l1p`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Reconciliation adapter contract, immutable sidecar, schema, engine, and lock identity
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `iq836y` requires a Command-Line Interface (CLI)-only out-of-band reconciliation system (`pubrun status --reconcile`) built on a pluggable adapter interface that writes an immutable `reconciliation.json` sidecar using Portable Operating System Interface (POSIX) epoch floats and never mutates `manifest.json`, together with local `boot_id` and Linux control group (cgroup) Out of Memory (OOM) baseline capture.
-- Scope: Create the formal JavaScript Object Notation (JSON) Schema in `schemas/reconciliation.schema.json`, implement the Python standard-library-only `src/pubrun/reconcile/` core package (`__init__.py`, `base.py`, `sidecar.py`, `engine.py`) with zero host-path imports, add zero-subprocess Linux `boot_id` and cgroup OOM baseline capture to `.pubrun.lock` in `src/pubrun/tracker.py::Run._write_lock_file`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add unit and schema-conformance tests in `tests/test_reconcile_core.py`.
-- Scope-Paths: schemas/reconciliation.schema.json, src/pubrun/reconcile/__init__.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/engine.py, src/pubrun/tracker.py, tests/test_reconcile_core.py, tests/test_report_subpackage_integrity.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Define reconciliation.json JSON Schema, pluggable adapter registry, write-once sidecar I/O, orchestration engine, and Linux lock boot_id/cgroup capture
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: iq836y
-- Set: wave2-recon
-- Order: 1
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: dw6l1p
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: dw6l1p verified (set wave2-recon, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `iq836y` requires a Command-Line Interface (CLI)-only out-of-band reconciliation system (`pubrun status --reconcile`) built on a pluggable adapter interface that writes an immutable `reconciliation.json` sidecar using Portable Operating System Interface (POSIX) epoch floats and never mutates `manifest.json`, together with local `boot_id` and Linux control group (cgroup) Out of Memory (OOM) baseline capture.
+
+## Scope
+
+Create the formal JavaScript Object Notation (JSON) Schema in `schemas/reconciliation.schema.json`, implement the Python standard-library-only `src/pubrun/reconcile/` core package (`__init__.py`, `base.py`, `sidecar.py`, `engine.py`) with zero host-path imports, add zero-subprocess Linux `boot_id` and cgroup OOM baseline capture to `.pubrun.lock` in `src/pubrun/tracker.py::Run._write_lock_file`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add unit and schema-conformance tests in `tests/test_reconcile_core.py`.
 
 ## Goal
 

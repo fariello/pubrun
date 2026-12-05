@@ -1,33 +1,19 @@
+---
+id: d30p1u
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/d30p1u.jsonl; use `aw show d30p1u`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Optimize bundle redaction and share-safety scanning
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: performance
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/_bench/harness.py, benchmarks/scaling_bench.py, benchmarks/README.md, tests/test_bundle_redact.py, tests/test_bundle_share_safety.py, tests/test_benchmark_intake_bugs.py, tests/test_compatibility.py
-- Scope-Exceeded: .aw/records/backlog/open/20261130-3tym2t-01-3tym2t-fix-mypy-platform-win32-os-killpg-attr-defined-err.backlog.md (defect-report backlog carrier 3tym2t filed per runner prompt auto-reconciled by aw agy run)
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: high
-- Set: a1128-perf
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: d30p1u
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: d30p1u verified (set a1128-perf, attempt 1). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261130-3tym2t-01-3tym2t-fix-mypy-platform-win32-os-killpg-attr-defined-err.backlog.md: defect-report backlog carrier 3tym2t filed per runner prompt (auto-reconciled by aw agy run)]
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-018..PR-020
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-017 (16 fixed, 1 no change needed); split E-04 into E-04 and E-05; review record `.aw/records/reviews/20261128-a1128-perf-02-d30p1u-optimize-bundle-redaction-and-share-safety-scanning.review.md`.
-- 2026-11-28 /assess performance (Antigravity): assessed; proposed 2 performance fixes (PERF-02, PERF-09) in 4 execution steps.
+performance
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

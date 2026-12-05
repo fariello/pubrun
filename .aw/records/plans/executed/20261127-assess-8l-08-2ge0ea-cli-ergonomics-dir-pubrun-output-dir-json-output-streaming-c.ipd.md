@@ -1,31 +1,19 @@
+---
+id: 2ge0ea
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/2ge0ea.jsonl; use `aw show 2ge0ea`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: CLI ergonomics, --dir/PUBRUN_OUTPUT_DIR, JSON output, streaming combined, and self-documenting help
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Eight-lens rollup findings `ROLL-17` (`--dir` missing on 8 of 12 run-reading subcommands; missing `PUBRUN_OUTPUT_DIR` and `$VAR`/`~` expansion), `ROLL-18` (3-4x manifest rescans in `_run_diff`, `_run_combined`, `_run_methods_aggregate`; bare `pubrun` parsing all manifests; CLI callers still retaining full manifests in random-access memory (RAM)), `ROLL-20` (`_run_combined` 3x RAM buffering, untimestamped line hoisting, uncaught `AmbiguousRunSelectorError`; `_run_report` full-file crash tail), `ROLL-21` (`pubrun run --help` import prerequisite and 6 mode explanations), `ROLL-22` (`default.toml` contradictions, `core.auto_start` vs `[imports].mode` precedence, `[methods].format` command-line interface (CLI) default and `stderr` banner), `ROLL-23` (`show config <run>`, `show run config --all`, empty `combined` logs message, `bench` `--prepare-submission` tip and flag grouping), `ROLL-24` (`clean --force-remote-locks`), `ROLL-25` (`VALID_STATUSES` in `--help`), `ROLL-34` (Unicode Transformation Format 8-bit (UTF-8) subprocess decoding in `__main__.py`, `reproducibility.py`, and `_bench/harness.py`; `python_runtime.py::environment_kind` `normcase`; `_bench/harness.py::_toml_dumps` backslash escaping), and `ROLL-35` (`status --json`, `diff --json`, `res`/`cpu`/`mem --utc`, `pbr.exe`, `--no-browser`, grouped `--help`, unified `RUN` help, bare-`pubrun` quick start, `bench` `--iterations`/`--passes`/`--wait-timeout` validation, future `schema_version` warning, `reproducibility.py` seed suggestion and humanized tokens), surfaced by all eight lenses.
-- Scope: Update `src/pubrun/__main__.py`, `src/pubrun/config.py`, `src/pubrun/resources/default.toml`, `src/pubrun/report/reproducibility.py`, `src/pubrun/_bench/harness.py`, and `src/pubrun/capture/python_runtime.py`, with updated and new regression tests in `tests/test_cli.py`, `tests/test_cli_negative_paths.py`, and `tests/test_bench_command.py`.
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/report/reproducibility.py, src/pubrun/_bench/harness.py, src/pubrun/capture/python_runtime.py, tests/test_cli.py, tests/test_cli_negative_paths.py, tests/test_bench_command.py
-- Item-Dependencies: executed:1o1cua, executed:l596kn, executed:m5s3g8, executed:caeqdz
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add consistent --dir and PUBRUN_OUTPUT_DIR, status/diff --json, streaming heapq combined logs, honest help/errors/bench tips, methods config format, and schema-version warnings
-- Work-Kind: bug
-- Priority: high
-- Set: assess-8l
-- Order: 8
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 2ge0ea
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-27 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 2ge0ea verified (set assess-8l, attempt 1).
-- 2026-11-27 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 /assess-all (Antigravity): created Child 08 of Set `assess-8l` covering CLI `--dir`/`PUBRUN_OUTPUT_DIR`, `--json`, streaming `combined`, self-documenting help, `default.toml` sync, and `reproducibility.py` compatibility (`ROLL-17`, `ROLL-18`, `ROLL-20`, `ROLL-21`, `ROLL-22`, `ROLL-23`, `ROLL-24`, `ROLL-25`, `ROLL-34`, `ROLL-35`).
+Eight-lens rollup findings `ROLL-17` (`--dir` missing on 8 of 12 run-reading subcommands; missing `PUBRUN_OUTPUT_DIR` and `$VAR`/`~` expansion), `ROLL-18` (3-4x manifest rescans in `_run_diff`, `_run_combined`, `_run_methods_aggregate`; bare `pubrun` parsing all manifests; CLI callers still retaining full manifests in random-access memory (RAM)), `ROLL-20` (`_run_combined` 3x RAM buffering, untimestamped line hoisting, uncaught `AmbiguousRunSelectorError`; `_run_report` full-file crash tail), `ROLL-21` (`pubrun run --help` import prerequisite and 6 mode explanations), `ROLL-22` (`default.toml` contradictions, `core.auto_start` vs `[imports].mode` precedence, `[methods].format` command-line interface (CLI) default and `stderr` banner), `ROLL-23` (`show config <run>`, `show run config --all`, empty `combined` logs message, `bench` `--prepare-submission` tip and flag grouping), `ROLL-24` (`clean --force-remote-locks`), `ROLL-25` (`VALID_STATUSES` in `--help`), `ROLL-34` (Unicode Transformation Format 8-bit (UTF-8) subprocess decoding in `__main__.py`, `reproducibility.py`, and `_bench/harness.py`; `python_runtime.py::environment_kind` `normcase`; `_bench/harness.py::_toml_dumps` backslash escaping), and `ROLL-35` (`status --json`, `diff --json`, `res`/`cpu`/`mem --utc`, `pbr.exe`, `--no-browser`, grouped `--help`, unified `RUN` help, bare-`pubrun` quick start, `bench` `--iterations`/`--passes`/`--wait-timeout` validation, future `schema_version` warning, `reproducibility.py` seed suggestion and humanized tokens), surfaced by all eight lenses.
+
+## Scope
+
+Update `src/pubrun/__main__.py`, `src/pubrun/config.py`, `src/pubrun/resources/default.toml`, `src/pubrun/report/reproducibility.py`, `src/pubrun/_bench/harness.py`, and `src/pubrun/capture/python_runtime.py`, with updated and new regression tests in `tests/test_cli.py`, `tests/test_cli_negative_paths.py`, and `tests/test_bench_command.py`.
 
 ## Goal
 

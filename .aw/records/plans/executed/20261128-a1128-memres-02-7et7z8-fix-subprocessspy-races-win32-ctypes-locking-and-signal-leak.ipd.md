@@ -1,32 +1,19 @@
+---
+id: 7et7z8
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/7et7z8.jsonl; use `aw show 7et7z8`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix SubprocessSpy races, Win32 ctypes locking, and signal leaks
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: memory-resources
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/subprocesses.py, src/pubrun/capture/hardware.py, src/pubrun/capture/signals.py, tests/test_capture_engine_bugs.py, tests/test_hardware.py, tests/test_signals.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-memres
-- Order: 2
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 7et7z8
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 7et7z8 verified (set a1128-memres, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003, PR-004, PR-005, PR-006, PR-007; review record `.aw/records/reviews/20261128-a1128-memres-02-7et7z8-fix-subprocessspy-races-win32-ctypes-locking-and-signal-leak.review.md`
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-28 /assess memory-resources (Antigravity): assessed; proposed 3 changes (MEM-04, MEM-06, MEM-07)
+memory-resources
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

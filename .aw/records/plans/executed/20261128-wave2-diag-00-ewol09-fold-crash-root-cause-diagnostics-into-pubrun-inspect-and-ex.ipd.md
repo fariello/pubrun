@@ -1,38 +1,19 @@
+---
+id: ewol09
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ewol09.jsonl; use `aw show ewol09`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fold crash root-cause diagnostics into pubrun inspect and extend pubrun diff with regression deltas
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: Backlog item `89rslf` requires folding ranked crash root-cause diagnostics (host Out of Memory (OOM), Graphics Processing Unit (GPU) OOM, disk space or quota exhaustion (`ENOSPC`/`EDQUOT`), execution timeouts, signal aborts, and network filesystem input/output wait (`iowait`)) and a `--last-failed` selector into `pubrun inspect`, adding a compact crash banner to `pubrun show` without introducing a duplicate `diagnose` verb, and extending `pubrun diff` with phase timing, `data_files`, contention, and opt-in `--git-diff` deltas.
-- Scope: Coordination of three right-sized child plans for Set `wave2-diag`: `iagh4m` (Order 01: Python standard-library-only crash root-cause diagnostics engine in `src/pubrun/report/crash_diag.py`, compact crash banner in `src/pubrun/report/diagnostics.py`, subpackage import-isolation guard, and unit tests), `9e14zx` (Order 02: phase timing, semantic `data_files`, contention, and read-only `--git-diff` analyzers in `src/pubrun/analysis/regression.py`, `data_files` normalization in `src/pubrun/analysis/diff.py`, inline/table rendering in `src/pubrun/analysis/render.py`, and unit tests), and `bq9ba7` (Order 03: Command-Line Interface (CLI) wiring in `src/pubrun/__main__.py`, end-to-end CLI tests, documentation sync across `docs/` and `README.md`, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-wave2-diag-00-ewol09-fold-crash-root-cause-diagnostics-into-pubrun-inspect-and-ex.ipd.md
-- Item-Dependencies: executed:iagh4m, executed:9e14zx, executed:bq9ba7
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: e7f7d915d2a516f901f2802810a272b7f3132cef028171e03dfcc5c3fa338e90
-- Coverage-Checked: 2026-11-28 by host-default
-- Short-Description: Orchestrate Set wave2-diag delivering crash root-cause diagnostics in inspect/show, --last-failed selector, and diff regression extensions
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: 89rslf
-- Set: wave2-diag
-- Order: 0
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: ewol09
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-diag reached executed, so the runner (run run-20261128T230821Z-4181400) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: iagh4m, 9e14zx, bq9ba7.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 coverage pass (aw agy run): fingerprint e7f7d915d2a5, model by host-default
-- 2026-11-28 to-review (aw set): Authored review-ready orchestrator plan for Set wave2-diag from backlog item 89rslf
-- 2026-11-28 coverage pass (aw agy run): fingerprint dbe1ca709c68, model by host-default
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `89rslf` requires folding ranked crash root-cause diagnostics (host Out of Memory (OOM), Graphics Processing Unit (GPU) OOM, disk space or quota exhaustion (`ENOSPC`/`EDQUOT`), execution timeouts, signal aborts, and network filesystem input/output wait (`iowait`)) and a `--last-failed` selector into `pubrun inspect`, adding a compact crash banner to `pubrun show` without introducing a duplicate `diagnose` verb, and extending `pubrun diff` with phase timing, `data_files`, contention, and opt-in `--git-diff` deltas.
+
+## Scope
+
+Coordination of three right-sized child plans for Set `wave2-diag`: `iagh4m` (Order 01: Python standard-library-only crash root-cause diagnostics engine in `src/pubrun/report/crash_diag.py`, compact crash banner in `src/pubrun/report/diagnostics.py`, subpackage import-isolation guard, and unit tests), `9e14zx` (Order 02: phase timing, semantic `data_files`, contention, and read-only `--git-diff` analyzers in `src/pubrun/analysis/regression.py`, `data_files` normalization in `src/pubrun/analysis/diff.py`, inline/table rendering in `src/pubrun/analysis/render.py`, and unit tests), and `bq9ba7` (Order 03: Command-Line Interface (CLI) wiring in `src/pubrun/__main__.py`, end-to-end CLI tests, documentation sync across `docs/` and `README.md`, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

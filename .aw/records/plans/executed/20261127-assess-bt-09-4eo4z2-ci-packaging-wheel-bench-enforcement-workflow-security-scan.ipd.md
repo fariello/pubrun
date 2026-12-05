@@ -1,32 +1,19 @@
+---
+id: 4eo4z2
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/4eo4z2.jsonl; use `aw show 4eo4z2`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: CI packaging wheel bench enforcement workflow security scan and test hygiene
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Close two High Continuous Integration (CI) and security testing gaps (`TEST-I1`, `TEST-I2`), fix a dead subprocess monkeypatch in Command-Line Interface (CLI) tests (`TEST-U3`), and close `tox.ini`, `examples/verify_all.py`, `.github/scripts/` import-state isolation, and test-pinning hygiene gaps (`TEST-I5` `.github/scripts/`, `TEST-I8`, `TEST-I9`).
-- Scope: Update `.github/workflows/ci.yml`, `.github/scripts/test_benchmark_intake_workflow.py`, `.github/scripts/test_extract_attachment_url.py`, `.github/scripts/test_validate_benchmark_submission.py`, `tox.ini`, `examples/verify_all.py`, `tests/test_bench_command.py`, and `tests/test_cli.py`.
-- Scope-Paths: .github/workflows/ci.yml, .github/scripts/test_benchmark_intake_workflow.py, .github/scripts/test_extract_attachment_url.py, .github/scripts/test_validate_benchmark_submission.py, tox.ini, examples/verify_all.py, tests/test_bench_command.py, tests/test_cli.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Enforce TestWheelNonCheckoutBench and verify_all.py in CI, scan multi-line run/script blocks in benchmark-intake, isolate .github/scripts/ imports, update tox.ini, and fix CLI/bench test hygiene
-- Work-Kind: followup
-- Priority: high
-- Set: assess-bt
-- Order: 9
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 4eo4z2
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 4eo4z2 verified (set assess-bt, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-27 to-review (Antigravity): Authored review-ready child IPD from `/assess testing` Slices 2 and 3 on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Close two High Continuous Integration (CI) and security testing gaps (`TEST-I1`, `TEST-I2`), fix a dead subprocess monkeypatch in Command-Line Interface (CLI) tests (`TEST-U3`), and close `tox.ini`, `examples/verify_all.py`, `.github/scripts/` import-state isolation, and test-pinning hygiene gaps (`TEST-I5` `.github/scripts/`, `TEST-I8`, `TEST-I9`).
+
+## Scope
+
+Update `.github/workflows/ci.yml`, `.github/scripts/test_benchmark_intake_workflow.py`, `.github/scripts/test_extract_attachment_url.py`, `.github/scripts/test_validate_benchmark_submission.py`, `tox.ini`, `examples/verify_all.py`, `tests/test_bench_command.py`, and `tests/test_cli.py`.
 
 ## Goal
 

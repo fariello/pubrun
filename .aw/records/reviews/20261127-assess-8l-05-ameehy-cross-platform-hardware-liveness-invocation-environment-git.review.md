@@ -1,10 +1,9 @@
+---
+subject: ameehy
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ameehy.jsonl; use aw show ameehy; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ameehy
-
-- Subject-Id: ameehy
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

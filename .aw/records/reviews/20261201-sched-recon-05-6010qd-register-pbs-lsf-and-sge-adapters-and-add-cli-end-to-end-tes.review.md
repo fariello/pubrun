@@ -1,10 +1,9 @@
+---
+subject: 6010qd
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/6010qd.jsonl; use aw show 6010qd; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 6010qd
-
-- Subject-Id: 6010qd
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

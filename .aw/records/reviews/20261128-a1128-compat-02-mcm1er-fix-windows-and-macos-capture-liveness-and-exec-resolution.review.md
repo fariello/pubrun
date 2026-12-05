@@ -1,10 +1,9 @@
+---
+subject: mcm1er
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/mcm1er.jsonl; use aw show mcm1er; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd mcm1er
-
-- Subject-Id: mcm1er
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,31 +1,19 @@
+---
+id: 6m6sn5
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/6m6sn5.jsonl; use `aw show 6m6sn5`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Toolhelp32 process-tree walker and per-tree sampler for Windows
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: On Windows, `ResourceWatcher._poll_tree_rss` in `src/pubrun/capture/resources.py` returns `0` (comment: "Windows tree not yet implemented"), and `ResourceWatcher._poll_tree_cpu` returns `0.0` on every platform except Linux. A `scope = "tree"` run on Windows therefore records no tree values. Backlog item `nifmdx` asks for native Windows tree sampling. This plan adds the native building block: one function that lists the process tree and sums its memory and CPU time.
-- Scope: Add module-level helpers to `src/pubrun/capture/resources.py`: two `ctypes` structures, a cached Win32 function loader, a Toolhelp32 snapshot reader, a per-process reader, and `_sample_tree_windows`. Add `tests/test_resources_windows_tree.py`, which drives the helpers through a fake Win32 function set on any operating system. `ResourceWatcher` is not changed; child `q5wb9o` wires the helpers into it.
-- Scope-Paths: src/pubrun/capture/resources.py, tests/test_resources_windows_tree.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nifmdx
-- Set: win-tree
-- Order: 1
-- Highest E allocated: 05
-- Author: Claude Opus 5.5
-- Id: 6m6sn5
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 6m6sn5 verified (set win-tree, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 draft (Claude Opus 5.5): created.
+On Windows, `ResourceWatcher._poll_tree_rss` in `src/pubrun/capture/resources.py` returns `0` (comment: "Windows tree not yet implemented"), and `ResourceWatcher._poll_tree_cpu` returns `0.0` on every platform except Linux. A `scope = "tree"` run on Windows therefore records no tree values. Backlog item `nifmdx` asks for native Windows tree sampling. This plan adds the native building block: one function that lists the process tree and sums its memory and CPU time.
+
+## Scope
+
+Add module-level helpers to `src/pubrun/capture/resources.py`: two `ctypes` structures, a cached Win32 function loader, a Toolhelp32 snapshot reader, a per-process reader, and `_sample_tree_windows`. Add `tests/test_resources_windows_tree.py`, which drives the helpers through a fake Win32 function set on any operating system. `ResourceWatcher` is not changed; child `q5wb9o` wires the helpers into it.
 
 ## Goal
 

@@ -1,32 +1,19 @@
+---
+id: 9y3v5i
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/9y3v5i.jsonl; use `aw show 9y3v5i`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Harden TUI markup type safety config preservation and atomic archiving
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: edge-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/resources.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/sidebar.py, tests/test_tui_bugs.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-edge
-- Order: 8
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 9y3v5i
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 9y3v5i verified (set a1128-edge, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-003..PR-009 (aligned cross-Set overlap composability with yr2aww and 15v5mh; guarded optional rich.text.Text import and reused _as_float across all five numeric fields in details.py; coerced all four RunInfo string fields in sidebar.py and both fields in diff.py; wrapped all plain-text updates in resources.py; failed closed on symlinks/directories/UTF-8/TOML errors in config.py save_settings with markup=False notifications; added Python 3.8+ RuntimeError symlink-loop guard, symlinked run_dir rejection, collision disambiguation only on existing paths, BaseException cleanup, and markup=False notifications in actions.py; co-located tests in E-01..E-04 and added 3-platform mypy in E-05).
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 5 changes covering Textual/Rich markup injection, widget type safety, malformed `.pubrun.toml` preservation, and atomic symlink-safe archiving.
+edge-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

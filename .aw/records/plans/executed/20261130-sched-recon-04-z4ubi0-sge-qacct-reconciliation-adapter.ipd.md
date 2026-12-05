@@ -1,32 +1,19 @@
+---
+id: z4ubi0
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/z4ubi0.jsonl; use `aw show z4ubi0`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: SGE qacct reconciliation adapter
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: A Sun Grid Engine (SGE) job killed by a resource limit or by `qdel` exits without running `pubrun` finalization, so its run stays `running` in `pubrun status`. Backlog item `fw6yj1` asks for an out-of-band adapter that reads the outcome from `qacct`.
-- Scope: Add `SgeReconciliationAdapter` in `src/pubrun/reconcile/sge.py`. It runs one `qacct -j <job_number>` call per distinct job number (at most 200 calls per reconciliation pass) through the shared helpers from `nayeq7`, parses the accounting records, maps `failed` and `exit_status` to a reconciliation observation, and caps every terminal verdict at `medium` confidence. Add `tests/test_reconcile_sge.py`, which drives the adapter with a fake `runner` and fixture output. Registration in the default registry belongs to child `6010qd`.
-- Scope-Paths: src/pubrun/reconcile/sge.py, tests/test_reconcile_sge.py
-- Item-Dependencies: executed:nayeq7
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: fw6yj1
-- Set: sched-recon
-- Order: 4
-- Highest E allocated: 03
-- Author: Claude Opus 5.5
-- Id: z4ubi0
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: z4ubi0 verified (set sched-recon, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-12-01 draft (Claude Opus 5.5): created.
+A Sun Grid Engine (SGE) job killed by a resource limit or by `qdel` exits without running `pubrun` finalization, so its run stays `running` in `pubrun status`. Backlog item `fw6yj1` asks for an out-of-band adapter that reads the outcome from `qacct`.
+
+## Scope
+
+Add `SgeReconciliationAdapter` in `src/pubrun/reconcile/sge.py`. It runs one `qacct -j <job_number>` call per distinct job number (at most 200 calls per reconciliation pass) through the shared helpers from `nayeq7`, parses the accounting records, maps `failed` and `exit_status` to a reconciliation observation, and caps every terminal verdict at `medium` confidence. Add `tests/test_reconcile_sge.py`, which drives the adapter with a fake `runner` and fixture output. Registration in the default registry belongs to child `6010qd`.
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: 8k73qj
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/8k73qj.jsonl; use aw show 8k73qj; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 8k73qj
-
-- Subject-Id: 8k73qj
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

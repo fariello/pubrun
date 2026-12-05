@@ -1,10 +1,9 @@
+---
+subject: kk83rk
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/kk83rk.jsonl; use aw show kk83rk; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd kk83rk
-
-- Subject-Id: kk83rk
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

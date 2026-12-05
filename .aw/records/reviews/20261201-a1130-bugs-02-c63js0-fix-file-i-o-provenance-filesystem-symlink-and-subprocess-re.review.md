@@ -1,10 +1,9 @@
+---
+subject: c63js0
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/c63js0.jsonl; use aw show c63js0; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd c63js0
-
-- Subject-Id: c63js0
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

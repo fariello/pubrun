@@ -1,10 +1,9 @@
+---
+subject: k6fs5k
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/k6fs5k.jsonl; use aw show k6fs5k; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd k6fs5k
-
-- Subject-Id: k6fs5k
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

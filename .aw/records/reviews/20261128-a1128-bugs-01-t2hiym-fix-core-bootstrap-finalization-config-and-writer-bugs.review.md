@@ -1,10 +1,9 @@
+---
+subject: t2hiym
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/t2hiym.jsonl; use aw show t2hiym; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd t2hiym
-
-- Subject-Id: t2hiym
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

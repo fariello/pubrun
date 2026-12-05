@@ -1,32 +1,19 @@
+---
+id: ic6z4s
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ic6z4s.jsonl; use `aw show ic6z4s`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: CLI, status, diagnostics, and render negative paths and assertion hardening
-
-- Date: 2026-11-23
-- Kind: child
-- Concern: Testing rigor and completeness (exact assertions in CLI, status, report, combined-output, and render tests; deterministic live-run and crashed-run fixtures; negative-path tests for corrupt manifests, invalid flags, and status selectors), plus two production defects the review found while removing the `test_status.py` silent skips: `pubrun clean -y` deletes a live `python -m <package>` run, and `pubrun --create-config` raises an uncaught `EOFError` when stdin is closed.
-- Scope: `src/pubrun/capture/liveness.py`, `src/pubrun/__main__.py`, `CHANGELOG.md`, `tests/test_cli.py`, `tests/test_status.py`, `tests/test_reports.py`, `tests/test_render.py`, `tests/test_combined.py`, `tests/test_report_subpackage_integrity.py`, and new `tests/test_cli_negative_paths.py`.
-- Scope-Paths: src/pubrun/capture/liveness.py, src/pubrun/__main__.py, CHANGELOG.md, tests/test_cli.py, tests/test_status.py, tests/test_reports.py, tests/test_render.py, tests/test_combined.py, tests/test_report_subpackage_integrity.py, tests/test_cli_negative_paths.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Keep live python -m runs from being cleaned, stop the --create-config EOF traceback, and replace weak CLI/status/report/render assertions and fixtures with exact, deterministic tests
-- Work-Kind: bug
-- Priority: high
-- Set: test-audit
-- Order: 7
-- Highest E allocated: 18
-- Author: Antigravity
-- Id: ic6z4s
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-24 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ic6z4s verified (set test-audit, attempt 1).
-- 2026-11-24 approved (aw set): status set to approved
-- 2026-11-23 /plan-review (uri/its_direct/pt3-claude-opus-5.5-1m-us): APPROVE WITH REVISIONS APPLIED; PR-001..PR-020 fixed (PR-001 live `python -m` run cleaned: E-06; PR-004 `--create-config` EOF traceback: E-07); review record `.aw/records/reviews/20261123-test-audit-07-ic6z4s-cli-status-diagnostics-and-render-negative-paths-and-asserti.review.md`.
-- 2026-11-23 to-review (Antigravity): authored from `/assess-testing` findings T-08 (`test_status.py`), T-14, and T-15.
-- 2026-11-23 draft (Antigravity): created.
+Testing rigor and completeness (exact assertions in CLI, status, report, combined-output, and render tests; deterministic live-run and crashed-run fixtures; negative-path tests for corrupt manifests, invalid flags, and status selectors), plus two production defects the review found while removing the `test_status.py` silent skips: `pubrun clean -y` deletes a live `python -m <package>` run, and `pubrun --create-config` raises an uncaught `EOFError` when stdin is closed.
+
+## Scope
+
+`src/pubrun/capture/liveness.py`, `src/pubrun/__main__.py`, `CHANGELOG.md`, `tests/test_cli.py`, `tests/test_status.py`, `tests/test_reports.py`, `tests/test_render.py`, `tests/test_combined.py`, `tests/test_report_subpackage_integrity.py`, and new `tests/test_cli_negative_paths.py`.
 
 ## Goal
 

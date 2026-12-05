@@ -1,32 +1,19 @@
+---
+id: 1o1cua
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/1o1cua.jsonl; use `aw show 1o1cua`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Config, CWD, artifact-write safety, strict JSON, and core API ergonomics
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Eight-lens rollup findings `ROLL-03`, `ROLL-04` (config/events), `ROLL-07`, `ROLL-12` (`CallableModule`), `ROLL-29` (`pubrun.print` handle), `ROLL-33` (manual subprocess and `phase` profiling/filenames), and `ROLL-36` (`tracked_run`, unknown `start()` kwargs, `pubrun.diff` parity, `_config_version` caching, API docstrings; `_inactive_policy` TTL dropped per resolved `OQ-01`), surfaced by `edge-cases`, `memory-resources`, `performance`, `ui-ux`, and `self-documentation`.
-- Scope: Harden `src/pubrun/config.py`, `src/pubrun/core.py`, `src/pubrun/events.py`, `src/pubrun/writer.py`, and `src/pubrun/report/__init__.py` against deleted current working directories (CWD), non-UTF-8 or malformed Tom's Obvious Minimal Language (TOML) files, reserved artifact overwrites, non-finite JavaScript Object Notation (JSON) numbers, unguarded subprocess wrappers, `phase` profiling races and filename collisions, repeated `pubrun.print()` handle churn, and application programming interface (API) ergonomics and docstring gaps; synchronize `docs/api.md`; add regression tests in `tests/test_edge_cases.py` and `tests/test_explicit_api.py`.
-- Scope-Paths: src/pubrun/config.py, src/pubrun/core.py, src/pubrun/events.py, src/pubrun/writer.py, src/pubrun/report/__init__.py, tests/test_edge_cases.py, tests/test_explicit_api.py, docs/api.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Harden deleted-CWD, non-UTF-8/malformed TOML, reserved artifact writes, NaN/Inf JSON, subprocess wrappers, yappi locks, cached print handle, and core API ergonomics
-- Work-Kind: bug
-- Priority: high
-- Set: assess-8l
-- Order: 1
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 1o1cua
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-27 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 1o1cua verified (set assess-8l, attempt 1).
-- 2026-11-27 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 /plan-review (Antigravity): REVIEWED - OPEN QUESTIONS; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-27 /assess-all (Antigravity): created Child 01 of Set `assess-8l` covering config/CWD/core-API/JSON/writer hardening (`ROLL-03`, `ROLL-04`, `ROLL-07`, `ROLL-12`, `ROLL-29`, `ROLL-33`, `ROLL-36`).
+Eight-lens rollup findings `ROLL-03`, `ROLL-04` (config/events), `ROLL-07`, `ROLL-12` (`CallableModule`), `ROLL-29` (`pubrun.print` handle), `ROLL-33` (manual subprocess and `phase` profiling/filenames), and `ROLL-36` (`tracked_run`, unknown `start()` kwargs, `pubrun.diff` parity, `_config_version` caching, API docstrings; `_inactive_policy` TTL dropped per resolved `OQ-01`), surfaced by `edge-cases`, `memory-resources`, `performance`, `ui-ux`, and `self-documentation`.
+
+## Scope
+
+Harden `src/pubrun/config.py`, `src/pubrun/core.py`, `src/pubrun/events.py`, `src/pubrun/writer.py`, and `src/pubrun/report/__init__.py` against deleted current working directories (CWD), non-UTF-8 or malformed Tom's Obvious Minimal Language (TOML) files, reserved artifact overwrites, non-finite JavaScript Object Notation (JSON) numbers, unguarded subprocess wrappers, `phase` profiling races and filename collisions, repeated `pubrun.print()` handle churn, and application programming interface (API) ergonomics and docstring gaps; synchronize `docs/api.md`; add regression tests in `tests/test_edge_cases.py` and `tests/test_explicit_api.py`.
 
 ## Goal
 

@@ -1,33 +1,19 @@
+---
+id: e2nz8u
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/e2nz8u.jsonl; use `aw show e2nz8u`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Portable zip/tar.gz bundle exporter, verifier, and optional RO-Crate 1.1 metadata
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `777g1f` requires exporting self-contained `.zip` and `.tar.gz` provenance bundles gated by the generalized structural share-safety validator (`tni9ek`), with optional Research Object Crate (RO-Crate) JavaScript Object Notation for Linking Data (JSON-LD) metadata. No archive builder, atomic writer, tar-header identity scrubber, integrity verifier, or RO-Crate 1.1 graph generator exists in `src/pubrun/bundle/`.
-- Scope: Add `src/pubrun/bundle/rocrate.py` (RO-Crate 1.1 JSON-LD builder and graph validator) and `src/pubrun/bundle/export.py` (self-contained run collector with policy-checked `meta_ref` hydration, fail-closed share-safety gate, atomic `.zip` and `.tar.gz` archive writer with scrubbed tar headers, and safe in-memory archive verifier), re-export public symbols from `src/pubrun/bundle/__init__.py`, and add behavioral tests in `tests/test_bundle_rocrate.py` and `tests/test_bundle_export.py`. Command-Line Interface (CLI) wiring and documentation sync are handled by `9po32s`.
-- Scope-Paths: src/pubrun/bundle/__init__.py, src/pubrun/bundle/rocrate.py, src/pubrun/bundle/export.py, tests/test_bundle_rocrate.py, tests/test_bundle_export.py
-- Item-Dependencies: executed:tni9ek
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Export and verify self-contained share-safe zip/tar.gz provenance bundles with optional RO-Crate 1.1 JSON-LD metadata
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: 777g1f
-- Set: wave2-bundle
-- Order: 2
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: e2nz8u
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: e2nz8u verified (set wave2-bundle, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-bundle from backlog item 777g1f
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `777g1f` requires exporting self-contained `.zip` and `.tar.gz` provenance bundles gated by the generalized structural share-safety validator (`tni9ek`), with optional Research Object Crate (RO-Crate) JavaScript Object Notation for Linking Data (JSON-LD) metadata. No archive builder, atomic writer, tar-header identity scrubber, integrity verifier, or RO-Crate 1.1 graph generator exists in `src/pubrun/bundle/`.
+
+## Scope
+
+Add `src/pubrun/bundle/rocrate.py` (RO-Crate 1.1 JSON-LD builder and graph validator) and `src/pubrun/bundle/export.py` (self-contained run collector with policy-checked `meta_ref` hydration, fail-closed share-safety gate, atomic `.zip` and `.tar.gz` archive writer with scrubbed tar headers, and safe in-memory archive verifier), re-export public symbols from `src/pubrun/bundle/__init__.py`, and add behavioral tests in `tests/test_bundle_rocrate.py` and `tests/test_bundle_export.py`. Command-Line Interface (CLI) wiring and documentation sync are handled by `9po32s`.
 
 ## Goal
 

@@ -1,39 +1,19 @@
+---
+id: 39h53h
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/39h53h.jsonl; use `aw show 39h53h`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Improve self-documentation across CLI, TUI, and API
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: self-documentation
-- Scope: whole project (pubrun)
-- Scope-Paths: none
-- Item-Dependencies: executed:3x0j7d, executed:ykk38s, executed:499yzi, executed:x4ggi3
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 927a02915fa353bd1ce08e22cdf5fc2dd16764eda700ef241e6d7e2c5685b589
-- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: medium
-- Set: a1128-sdoc
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 39h53h
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-sdoc reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 3x0j7d, ykk38s, 499yzi, x4ggi3.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon (High))): APPROVE WITH REVISIONS APPLIED; PR-201, PR-202, PR-203
-- 2026-11-30 coverage pass (aw oc run): fingerprint 927a02915fa3, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-30 coverage pass (aw oc run): fingerprint 231005f43233, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 coverage pass (aw oc run): fingerprint 50a295061eec, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
-- 2026-11-29 coverage pass (aw oc run): fingerprint 9a3dc9a11c2e, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 8 changes across 4 child IPDs (1 finding deferred)
+self-documentation
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

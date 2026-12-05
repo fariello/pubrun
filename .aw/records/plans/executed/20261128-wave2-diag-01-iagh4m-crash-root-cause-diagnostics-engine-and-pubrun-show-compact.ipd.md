@@ -1,33 +1,19 @@
+---
+id: iagh4m
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/iagh4m.jsonl; use `aw show iagh4m`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Crash root-cause diagnostics engine and pubrun show compact banner
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `89rslf` requires ranked post-hoc crash root-cause diagnostics covering host Out of Memory (OOM), Graphics Processing Unit (GPU) OOM, disk space or quota exhaustion (`ENOSPC`/`EDQUOT`), execution timeouts, signal aborts, and network filesystem input/output wait (`iowait`), plus a compact crash banner in `pubrun show`, without adding a duplicate `diagnose` Command-Line Interface (CLI) verb.
-- Scope: Build a Python standard-library-only, read-only crash diagnostics engine in `src/pubrun/report/crash_diag.py` (never imported on the `import pubrun` runtime host path), render a compact crash banner for failed, crashed, or interrupted runs in `src/pubrun/report/diagnostics.py::print_report`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add comprehensive unit and formatter tests in `tests/test_crash_diag.py`.
-- Scope-Paths: src/pubrun/report/crash_diag.py, src/pubrun/report/diagnostics.py, tests/test_crash_diag.py, tests/test_report_subpackage_integrity.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Build ranked crash root-cause diagnostics engine under pubrun.report.crash_diag and render compact crash banner in pubrun show
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: 89rslf
-- Set: wave2-diag
-- Order: 1
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: iagh4m
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: iagh4m verified (set wave2-diag, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-diag from backlog item 89rslf
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `89rslf` requires ranked post-hoc crash root-cause diagnostics covering host Out of Memory (OOM), Graphics Processing Unit (GPU) OOM, disk space or quota exhaustion (`ENOSPC`/`EDQUOT`), execution timeouts, signal aborts, and network filesystem input/output wait (`iowait`), plus a compact crash banner in `pubrun show`, without adding a duplicate `diagnose` Command-Line Interface (CLI) verb.
+
+## Scope
+
+Build a Python standard-library-only, read-only crash diagnostics engine in `src/pubrun/report/crash_diag.py` (never imported on the `import pubrun` runtime host path), render a compact crash banner for failed, crashed, or interrupted runs in `src/pubrun/report/diagnostics.py::print_report`, guard host-path import isolation across all six import modes in `tests/test_report_subpackage_integrity.py`, and add comprehensive unit and formatter tests in `tests/test_crash_diag.py`.
 
 ## Goal
 

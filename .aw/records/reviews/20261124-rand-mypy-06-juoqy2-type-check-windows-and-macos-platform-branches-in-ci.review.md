@@ -1,10 +1,9 @@
+---
+subject: juoqy2
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/juoqy2.jsonl; use aw show juoqy2; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd juoqy2
-
-- Subject-Id: juoqy2
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

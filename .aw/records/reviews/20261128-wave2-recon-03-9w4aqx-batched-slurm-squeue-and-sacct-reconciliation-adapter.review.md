@@ -1,10 +1,9 @@
+---
+subject: 9w4aqx
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/9w4aqx.jsonl; use aw show 9w4aqx; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 9w4aqx
-
-- Subject-Id: 9w4aqx
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

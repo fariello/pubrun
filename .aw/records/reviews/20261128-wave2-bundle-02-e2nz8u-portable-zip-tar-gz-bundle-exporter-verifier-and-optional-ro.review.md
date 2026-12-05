@@ -1,10 +1,9 @@
+---
+subject: e2nz8u
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/e2nz8u.jsonl; use aw show e2nz8u; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd e2nz8u
-
-- Subject-Id: e2nz8u
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

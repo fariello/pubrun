@@ -1,10 +1,9 @@
+---
+subject: pqcx6o
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/pqcx6o.jsonl; use aw show pqcx6o; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd pqcx6o
-
-- Subject-Id: pqcx6o
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Claude Opus 5.5 (OpenCode)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -96,7 +95,7 @@ AW-TIER: standard
 
 | ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
 |---|---|---|---|---|---|---|---|---|
-| PR-001 | HIGH | IN-SCOPE | coordination | `.aw/records/plans/pending/20261125-aqb2bu-01-87qr8h-document-pubrun-run-mode-override-in-functional-spec-and-con.ipd.md` `## Proposed changes` item 3; `.aw/records/backlog/` item `aqb2bu` `- Status: graduated` | E-05 called `aqb2bu` an "open backlog" item to coordinate with. It has graduated into pending plan `87qr8h`, which replaces the same `PUBRUN_IMPORT_MODE` row with its own exact text. Two independently worded rewrites of one row would conflict at merge or leave the table carrying one plan's text while the other plan's V-item fails. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-05 uses the `87qr8h` rows verbatim and skips them if they already exist. V-05 adds a command that checks both rows match `87qr8h` (`same=2`). `## Scope check` and `## Spec / documentation sync` name the overlap. |
+| PR-001 | HIGH | IN-SCOPE | coordination | `.aw/records/plans/pending/20261125-docpubrunmode-01-87qr8h-document-pubrun-run-mode-override-in-functional-spec-and-con.ipd.md` `## Proposed changes` item 3; `.aw/records/backlog/` item `aqb2bu` `- Status: graduated` | E-05 called `aqb2bu` an "open backlog" item to coordinate with. It has graduated into pending plan `87qr8h`, which replaces the same `PUBRUN_IMPORT_MODE` row with its own exact text. Two independently worded rewrites of one row would conflict at merge or leave the table carrying one plan's text while the other plan's V-item fails. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-05 uses the `87qr8h` rows verbatim and skips them if they already exist. V-05 adds a command that checks both rows match `87qr8h` (`same=2`). `## Scope check` and `## Spec / documentation sync` name the overlap. |
 | PR-002 | MEDIUM | IN-SCOPE | evidence | V-02 and V-05 "zero-dash check ... exiting 0"; V-03 "a Python table-column check"; V-05 "link/anchor check" | The checks had no commands, and the dash check's stated exit code was wrong for a `grep` with no match. Twenty existing headings contain em dashes, so an executor applying the dash rule could rename a heading and break cross-file anchors. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added exact dash, heading, table, and link commands with expected results and pre-execution baselines. Added a heading invariant before Task group 1. |
 | PR-003 | MEDIUM | IN-SCOPE | right-sizing | E-02 pre-review text (eleven sub-edits); E-04 pre-review text (ten keys and nine sections) | Two E-items each required one V-item to verify many unrelated edits, so a small executor could lose a sub-edit and the V-item could still look complete. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Split into E-02, E-06, E-07 (`docs/cli.md`) and E-04, E-08 (`docs/configuration.md`) via `aw ipd sync --apply`. Each new V-item names its hunks and one negative `grep` for removed text. |
 | PR-004 | MEDIUM | UNDER-SCOPE | completeness | `src/pubrun/core.py::_handle_inactive` callers: `annotate`, `phase`, `report`, `artifact`, `register_file`, `register_input`, `register_output` | E-04 said to "mention `phase()` under `on_inactive_annotate`". Six other functions apply the same policy, so the fix would still under-document it. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | E-08 lists all seven functions; V-08 checks them. |

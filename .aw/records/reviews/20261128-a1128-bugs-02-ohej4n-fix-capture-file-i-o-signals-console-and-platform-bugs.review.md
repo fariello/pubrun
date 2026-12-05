@@ -1,10 +1,9 @@
+---
+subject: ohej4n
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ohej4n.jsonl; use aw show ohej4n; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ohej4n
-
-- Subject-Id: ohej4n
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

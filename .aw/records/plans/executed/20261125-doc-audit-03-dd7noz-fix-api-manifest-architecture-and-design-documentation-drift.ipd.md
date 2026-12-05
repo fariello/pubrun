@@ -1,34 +1,19 @@
+---
+id: dd7noz
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/dd7noz.jsonl; use `aw show dd7noz`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix API, manifest, architecture, and design documentation drift
-
-- Date: 2026-11-25
-- Kind: child
-- Concern: `docs/api.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/design/` contain high-impact contract errors including a phantom top-level `profiling` manifest section, a mismatched `redacted_value` hashed format, `python.virtual_env` documented as a path, deprecated `profile=` API examples, a false `pubrun inspect --json` vs `assess_run()` claim, and stale module trees and Phase-0 design status.
-- Scope: `docs/api.md`, `docs/manifest.md`, `docs/architecture.md`, `docs/design/file-io-provenance-evaluation.md`, and `docs/design/tomli-dependency-decision.md`.
-- Scope-Paths: docs/api.md, docs/manifest.md, docs/architecture.md, docs/design/file-io-provenance-evaluation.md, docs/design/tomli-dependency-decision.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix phantom manifest sections, deprecated profile examples, API behavioral errors, architecture layout, and design banners
-- Work-Kind: chore
-- Priority: high
-- Set: doc-audit
-- Order: 3
-- Highest E allocated: 08
-- Author: Antigravity
-- Id: dd7noz
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-26 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: dd7noz verified (set doc-audit, attempt 1).
-- 2026-11-26 approved (aw set): status set to approved
-- 2026-11-25 /plan-review (Claude Opus 5.5, OpenCode): APPROVE WITH REVISIONS APPLIED; PR-001..PR-012 all FIXED; review record `.aw/records/reviews/20261125-doc-audit-03-dd7noz-fix-api-manifest-architecture-and-design-documentation-drift.review.md`
-- 2026-11-26 reviewed (aw set): plan-review complete; APPROVE WITH REVISIONS APPLIED
-- 2026-11-25 to-review (aw set): Authored from /assess-documentation
-- 2026-11-25 /assess documentation (Antigravity): assessed; proposed 5 documentation fixes (23 verified findings across API, manifest, architecture, and design docs)
-- 2026-11-25 draft (Antigravity): created.
+`docs/api.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/design/` contain high-impact contract errors including a phantom top-level `profiling` manifest section, a mismatched `redacted_value` hashed format, `python.virtual_env` documented as a path, deprecated `profile=` API examples, a false `pubrun inspect --json` vs `assess_run()` claim, and stale module trees and Phase-0 design status.
+
+## Scope
+
+`docs/api.md`, `docs/manifest.md`, `docs/architecture.md`, `docs/design/file-io-provenance-evaluation.md`, and `docs/design/tomli-dependency-decision.md`.
 
 ## Goal
 

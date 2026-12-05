@@ -1,32 +1,19 @@
+---
+id: 0b8i7x
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/0b8i7x.jsonl; use `aw show 0b8i7x`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Shared reproducibility evidence model and recorded gap analysis
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Shared reproducibility evidence taxonomy, parent metadata hydration assessment, and recorded-manifest gap analysis
-- Scope: Add structured parent hydration metadata in `src/pubrun/report/utils.py`, create `src/pubrun/report/reproducibility.py` with the shared evidence model and recorded-manifest gap engine, integrate it into `src/pubrun/report/checks.py`, and add unit tests in `tests/test_reproducibility_assessment.py`.
-- Scope-Paths: src/pubrun/report/utils.py, src/pubrun/report/reproducibility.py, src/pubrun/report/checks.py, tests/test_reproducibility_assessment.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: q3bll1
-- Set: repro-check
-- Order: 1
-- Highest E allocated: 04
-- Author: agent
-- Id: 0b8i7x
-- Short-Description: Build shared evidence taxonomy, structured parent hydration report, and recorded-manifest gap assessment
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 0b8i7x verified (set repro-check, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-21 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007
-- 2026-11-21 to-review (agent): created child plan 01 of Set `repro-check` graduating backlog item `q3bll1`.
+Shared reproducibility evidence taxonomy, parent metadata hydration assessment, and recorded-manifest gap analysis
+
+## Scope
+
+Add structured parent hydration metadata in `src/pubrun/report/utils.py`, create `src/pubrun/report/reproducibility.py` with the shared evidence model and recorded-manifest gap engine, integrate it into `src/pubrun/report/checks.py`, and add unit tests in `tests/test_reproducibility_assessment.py`.
 
 ## Goal
 

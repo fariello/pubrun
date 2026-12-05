@@ -1,39 +1,19 @@
+---
+id: nr63qr
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/nr63qr.jsonl; use `aw show nr63qr`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Timing Accuracy and Overhead Separation
-
-- Date: 2026-11-21
-- Kind: orchestrator
-- Concern: Monotonic duration measurement and separation of tracked workload time from capture overhead.
-- Scope: Full-Set coordination for backlog item `6hp1zu` across manifest schema, tracker lifecycle, phase/subprocess/resource capture, status/diagnostics/diff/TUI consumers, documentation, examples, and instrumentation benchmarking.
-- Scope-Paths: .aw/records/plans/pending/20261121-timing-acc-00-nr63qr-timing-accuracy-and-overhead-separation.ipd.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 2bb68f399dda78bf52b8fc298841d5cd84545fc1d1a4b94834b6b71cef4e8665
-- Coverage-Checked: 2026-11-22 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Coordinate monotonic duration tracking and workload/overhead separation across schema, capture, consumers, and docs
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: 6hp1zu
-- Blocks-Release: next
-- Set: timing-acc
-- Order: 0
-- Highest E allocated: 04
-- Author: agent
-- Id: nr63qr
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set timing-acc reached executed, so the runner (run run-20261122T213705Z-2482020) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: e1fwy2, 8co0wy, vrr1fv, 3tvesf.
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-22 coverage pass (aw oc run): fingerprint 2bb68f399dda, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint e35cd90b7a9b, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready orchestrator plan graduating backlog item `6hp1zu` into Set `timing-acc` with four child plans (`e1fwy2`, `8co0wy`, `vrr1fv`, `3tvesf`).
+Monotonic duration measurement and separation of tracked workload time from capture overhead.
+
+## Scope
+
+Full-Set coordination for backlog item `6hp1zu` across manifest schema, tracker lifecycle, phase/subprocess/resource capture, status/diagnostics/diff/TUI consumers, documentation, examples, and instrumentation benchmarking.
 
 ## Goal
 

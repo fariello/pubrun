@@ -1,10 +1,9 @@
+---
+subject: bfzzgp
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/bfzzgp.jsonl; use aw show bfzzgp; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd bfzzgp
-
-- Subject-Id: bfzzgp
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

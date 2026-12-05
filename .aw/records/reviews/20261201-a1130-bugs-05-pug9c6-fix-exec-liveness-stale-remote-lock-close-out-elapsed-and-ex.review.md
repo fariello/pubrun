@@ -1,10 +1,9 @@
+---
+subject: pug9c6
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/pug9c6.jsonl; use aw show pug9c6; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd pug9c6
-
-- Subject-Id: pug9c6
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -43,7 +42,7 @@ AW-TIER: complex
 
 ### Step R1
 
-- Checked: `src/pubrun/status.py` (`_as_int`, `RunInfo._classify`, `RunInfo._load_from_manifest`, `RunInfo._load_from_lock`, `can_safely_auto_close_crashed_run`, `close_out_crashed_run`, `_inspect_run_lock`, `safe_delete_run_dir`, `clean_runs`), `src/pubrun/report/crash_diag.py` (`_check_local_process_alive`, `_evaluate_applicability`, `is_crash_diagnostic_applicable`, `diagnose_run`), `src/pubrun/reconcile/base.py` (`ReconciliationCandidate`), `src/pubrun/reconcile/engine.py` (`candidate_from_run_dir`, `reconcile_runs`), `src/pubrun/reconcile/local.py` (`_valid_pid`, `_can_handle_with_hostname`, `reconcile_batch`), `src/pubrun/exec_wrapper/runner.py` (`_PipeTeeThread`, `_write_exec_lock_file`, `run_exec` lines 960-1095), `src/pubrun/capture/liveness.py` (`is_same_process`), `docs/manifest.md` ("Legacy and estimated timing"), `docs/architecture.md` ("Duration Format"), `.github/workflows/ci.yml` (`typecheck`), `.aw/records/plans/pending/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md` (`E-03` carrier for `BUG-22`), `tests/test_timing_consumers.py`, `tests/test_exec_consumers.py`, `tests/test_exec_runner.py`, `tests/test_status.py`, and `tests/test_reconcile_local.py`.
+- Checked: `src/pubrun/status.py` (`_as_int`, `RunInfo._classify`, `RunInfo._load_from_manifest`, `RunInfo._load_from_lock`, `can_safely_auto_close_crashed_run`, `close_out_crashed_run`, `_inspect_run_lock`, `safe_delete_run_dir`, `clean_runs`), `src/pubrun/report/crash_diag.py` (`_check_local_process_alive`, `_evaluate_applicability`, `is_crash_diagnostic_applicable`, `diagnose_run`), `src/pubrun/reconcile/base.py` (`ReconciliationCandidate`), `src/pubrun/reconcile/engine.py` (`candidate_from_run_dir`, `reconcile_runs`), `src/pubrun/reconcile/local.py` (`_valid_pid`, `_can_handle_with_hostname`, `reconcile_batch`), `src/pubrun/exec_wrapper/runner.py` (`_PipeTeeThread`, `_write_exec_lock_file`, `run_exec` lines 960-1095), `src/pubrun/capture/liveness.py` (`is_same_process`), `docs/manifest.md` ("Legacy and estimated timing"), `docs/architecture.md` ("Duration Format"), `.github/workflows/ci.yml` (`typecheck`), `.aw/records/plans/pending/20261130-pubrunlabelc-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md` (`E-03` carrier for `BUG-22`), `tests/test_timing_consumers.py`, `tests/test_exec_consumers.py`, `tests/test_exec_runner.py`, `tests/test_status.py`, and `tests/test_reconcile_local.py`.
 - Verified: every cited file, symbol, doc paragraph, carrier (`ev5v7m` E-03), and existing test exists. Found two factual discrepancies: (1) `run_exec` writes BOTH `.pubrun.lock` and a startup `manifest.json` (`outcome: "running"`), so `crash_diag.py::_evaluate_applicability` enters the `outcome == "running"` branch when `manifest` is present (`PR-001`); (2) in `close_out_crashed_run` (`src/pubrun/status.py:1479`), `timing["ended_at_utc"] = ended_at` is set before the `if started_at_val is not None:` branch, so the unknown-start branch does NOT currently write `ended_at_utc = None` (`PR-002`).
 
 ### Step R2

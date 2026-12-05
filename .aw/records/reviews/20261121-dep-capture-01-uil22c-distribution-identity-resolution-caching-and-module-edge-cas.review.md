@@ -1,10 +1,9 @@
+---
+subject: uil22c
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/uil22c.jsonl; use aw show uil22c; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd uil22c
-
-- Subject-Id: uil22c
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-21
-- Reviewer: Antigravity/Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

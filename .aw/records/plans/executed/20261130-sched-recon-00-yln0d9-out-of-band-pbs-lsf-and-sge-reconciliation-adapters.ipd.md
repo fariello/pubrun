@@ -1,37 +1,19 @@
+---
+id: yln0d9
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/yln0d9.jsonl; use `aw show yln0d9`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Out-of-band PBS, LSF, and SGE reconciliation adapters
-
-- Date: 2026-11-30
-- Kind: orchestrator
-- Concern: `pubrun status --reconcile` can close out a run that died without finalizing only when the run belongs to Slurm or to the current host. Runs on Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE) clusters that are killed by a memory or time limit stay `running` forever. Backlog item `fw6yj1` asks for out-of-band adapters that read the outcome from `qstat`, `bjobs`, and `qacct`.
-- Scope: Six child plans in Set `sched-recon`: shared helpers, one adapter per scheduler, registration with command-line tests, and documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
-- Scope-Paths: src/pubrun/reconcile/_scheduler_cli.py, src/pubrun/reconcile/pbs.py, src/pubrun/reconcile/lsf.py, src/pubrun/reconcile/sge.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/__init__.py, src/pubrun/__main__.py, tests/test_reconcile_scheduler_cli.py, tests/test_reconcile_pbs.py, tests/test_reconcile_lsf.py, tests/test_reconcile_sge.py, tests/test_reconcile_cli.py, docs/hpc.md, docs/cli.md, docs/functional_spec.md, docs/architecture.md, docs/manifest.md, README.md, CHANGELOG.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 33a72c91a9286f89f96338f9c7230ea6029003ea9e7c1828b695f60ac10b76ca
-- Coverage-Checked: 2026-12-01 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: fw6yj1
-- Set: sched-recon
-- Order: 0
-- Highest E allocated: 06
-- Author: Claude Opus 5.5
-- Id: yln0d9
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set sched-recon reached executed, so the runner (run run-20261201T185047Z-604267) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: nayeq7, hgfk8u, vz6eqy, z4ubi0, 6010qd, qdem95.
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
-- 2026-12-01 coverage pass (aw oc run): fingerprint 33a72c91a928, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-12-01 coverage pass (aw oc run): fingerprint 59cef1c02100, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 draft (Claude Opus 5.5): created.
+`pubrun status --reconcile` can close out a run that died without finalizing only when the run belongs to Slurm or to the current host. Runs on Portable Batch System (PBS), Load Sharing Facility (LSF), and Sun Grid Engine (SGE) clusters that are killed by a memory or time limit stay `running` forever. Backlog item `fw6yj1` asks for out-of-band adapters that read the outcome from `qstat`, `bjobs`, and `qacct`.
+
+## Scope
+
+Six child plans in Set `sched-recon`: shared helpers, one adapter per scheduler, registration with command-line tests, and documentation. This orchestrator edits no file; the list below is the union of the children's `- Scope-Paths:`.
 
 ## Goal
 

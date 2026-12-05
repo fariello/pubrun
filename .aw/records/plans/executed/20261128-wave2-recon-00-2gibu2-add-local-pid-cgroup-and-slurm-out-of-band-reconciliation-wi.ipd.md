@@ -1,38 +1,19 @@
+---
+id: 2gibu2
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/2gibu2.jsonl; use `aw show 2gibu2`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Add local PID, cgroup, and Slurm out-of-band reconciliation with immutable sidecar
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: Backlog item `iq836y` requires adding Command-Line Interface (CLI)-only `pubrun status --reconcile` to write an immutable `reconciliation.json` sidecar (using Portable Operating System Interface (POSIX) epoch floats and never mutating `manifest.json`) via a pluggable adapter interface starting with local Process Identifier (PID), `boot_id`, and Linux control group (cgroup) Out of Memory (OOM) detection and batched Slurm `squeue`/`sacct` queries (`<= 200` job IDs per call).
-- Scope: Coordination of five right-sized child plans for Set `wave2-recon`: `dw6l1p` (Order 01: `schemas/reconciliation.schema.json`, Python standard-library-only `src/pubrun/reconcile/` core contract, registry, write-once sidecar Input/Output (I/O), engine, Linux `.pubrun.lock` `boot_id` and cgroup v1/v2 baseline capture, host-path isolation guard, and core tests), `tchbgo` (Order 02: `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` and unit tests), `9w4aqx` (Order 03: batched `SlurmReconciliationAdapter` (`<= 200` IDs/call) in `src/pubrun/reconcile/slurm.py` and unit tests), `rn56i7` (Order 04: default adapter registration, read-only `reconciliation.json` consumption and rendering in `src/pubrun/status.py`, CLI-only `pubrun status --reconcile` wiring in `src/pubrun/__main__.py`, and end-to-end CLI tests), and `xjcuxd` (Order 05: documentation sync across `docs/` and `README.md` plus whole-Set verification). This orchestrator modifies no product code, schemas, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-wave2-recon-00-2gibu2-add-local-pid-cgroup-and-slurm-out-of-band-reconciliation-wi.ipd.md
-- Item-Dependencies: executed:dw6l1p, executed:tchbgo, executed:9w4aqx, executed:rn56i7, executed:xjcuxd
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 5ec366efbd1307b2d5c6da6aec5b66d3723295aa7b24f79753929fd7f34b9f95
-- Coverage-Checked: 2026-11-28 by host-default
-- Short-Description: Orchestrate Set wave2-recon delivering CLI-only pubrun status --reconcile, pluggable local and batched Slurm adapters, and immutable reconciliation.json sidecars
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: iq836y
-- Set: wave2-recon
-- Order: 0
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 2gibu2
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-recon reached executed, so the runner (run run-20261128T230834Z-4181817) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: dw6l1p, tchbgo, 9w4aqx, rn56i7, xjcuxd.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 coverage pass (aw agy run): fingerprint 5ec366efbd13, model by host-default
-- 2026-11-28 coverage pass (aw agy run): fingerprint 99328c3edcd4, model by host-default
-- 2026-11-28 to-review (Antigravity): Authored review-ready orchestrator plan for Set wave2-recon from backlog item iq836y.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `iq836y` requires adding Command-Line Interface (CLI)-only `pubrun status --reconcile` to write an immutable `reconciliation.json` sidecar (using Portable Operating System Interface (POSIX) epoch floats and never mutating `manifest.json`) via a pluggable adapter interface starting with local Process Identifier (PID), `boot_id`, and Linux control group (cgroup) Out of Memory (OOM) detection and batched Slurm `squeue`/`sacct` queries (`<= 200` job IDs per call).
+
+## Scope
+
+Coordination of five right-sized child plans for Set `wave2-recon`: `dw6l1p` (Order 01: `schemas/reconciliation.schema.json`, Python standard-library-only `src/pubrun/reconcile/` core contract, registry, write-once sidecar Input/Output (I/O), engine, Linux `.pubrun.lock` `boot_id` and cgroup v1/v2 baseline capture, host-path isolation guard, and core tests), `tchbgo` (Order 02: `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` and unit tests), `9w4aqx` (Order 03: batched `SlurmReconciliationAdapter` (`<= 200` IDs/call) in `src/pubrun/reconcile/slurm.py` and unit tests), `rn56i7` (Order 04: default adapter registration, read-only `reconciliation.json` consumption and rendering in `src/pubrun/status.py`, CLI-only `pubrun status --reconcile` wiring in `src/pubrun/__main__.py`, and end-to-end CLI tests), and `xjcuxd` (Order 05: documentation sync across `docs/` and `README.md` plus whole-Set verification). This orchestrator modifies no product code, schemas, tests, or documentation.
 
 ## Goal
 

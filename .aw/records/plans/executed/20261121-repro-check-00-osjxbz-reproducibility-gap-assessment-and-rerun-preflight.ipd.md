@@ -1,38 +1,19 @@
+---
+id: osjxbz
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/osjxbz.jsonl; use `aw show osjxbz`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Reproducibility gap assessment and rerun preflight
-
-- Date: 2026-11-21
-- Kind: orchestrator
-- Concern: Reproducibility evidence assessment, parent hydration transparency, and read-only offline rerun preflight comparison
-- Scope: Orchestrate four child plans implementing a shared reproducibility evidence model, read-only offline preflight comparison, CLI and TUI integration with strict exit options, and documentation plus whole-Set validation for backlog item `q3bll1`.
-- Scope-Paths: src/pubrun/report/utils.py, src/pubrun/report/reproducibility.py, src/pubrun/report/checks.py, src/pubrun/capture/packages.py, src/pubrun/__main__.py, src/pubrun/report/diagnostics.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, docs/cli.md, docs/hpc.md, docs/manifest.md, docs/api.md, tests/test_reproducibility_assessment.py, tests/test_reproducibility_preflight.py, tests/test_checks_commands.py, tests/test_cli.py, tests/test_tui.py, tests/test_report_subpackage_integrity.py, tests/test_reproducibility_e2e.py
-- Item-Dependencies: executed:0b8i7x, executed:tusvtd, executed:3lqtlt, executed:sdg31l
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 8696997d119f2c1f5663918c5b567e5e0f0111c1f426fa3f3ca925a690c39967
-- Coverage-Checked: 2026-11-22 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: q3bll1
-- Set: repro-check
-- Order: 0
-- Highest E allocated: 04
-- Author: agent
-- Id: osjxbz
-- Short-Description: Orchestrate shared reproducibility assessment, offline preflight comparison, CLI/TUI integration, and documentation sync
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set repro-check reached executed, so the runner (run run-20261122T213711Z-2482986) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 0b8i7x, tusvtd, 3lqtlt, sdg31l.
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-22 coverage pass (aw oc run): fingerprint 8696997d119f, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint 08fbb549a367, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint 5953754ea333, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-21 to-review (agent): created orchestrator plan for Set `repro-check` graduating backlog item `q3bll1`.
+Reproducibility evidence assessment, parent hydration transparency, and read-only offline rerun preflight comparison
+
+## Scope
+
+Orchestrate four child plans implementing a shared reproducibility evidence model, read-only offline preflight comparison, CLI and TUI integration with strict exit options, and documentation plus whole-Set validation for backlog item `q3bll1`.
 
 ## Goal
 

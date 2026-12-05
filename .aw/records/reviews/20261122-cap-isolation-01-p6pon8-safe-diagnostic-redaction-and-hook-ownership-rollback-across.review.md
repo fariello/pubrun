@@ -1,10 +1,9 @@
+---
+subject: p6pon8
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/p6pon8.jsonl; use aw show p6pon8; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd p6pon8
-
-- Subject-Id: p6pon8
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

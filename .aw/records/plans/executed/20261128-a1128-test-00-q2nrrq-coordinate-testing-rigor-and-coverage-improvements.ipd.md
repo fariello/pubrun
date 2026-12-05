@@ -1,37 +1,19 @@
+---
+id: q2nrrq
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/q2nrrq.jsonl; use `aw show q2nrrq`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Coordinate testing rigor and coverage improvements
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: testing
-- Scope: whole project (pubrun)
-- Scope-Paths: none
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: a9370a8d5d3040d67c2212fb22736902dbd58242cbd7bd43874fa88c1eacef35
-- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: chore
-- Priority: high
-- Set: a1128-test
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: q2nrrq
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-test reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: nnx2ae, 8h0pq4, z1mzab, vslh3s.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-006
-- 2026-11-30 coverage pass (aw oc run): fingerprint a9370a8d5d30, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-29 coverage pass (aw oc run): fingerprint c6e0ed0b76c2, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 /assess testing (Antigravity): assessed; proposed 9 changes across 4 child plans (1 finding deferred)
+testing
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

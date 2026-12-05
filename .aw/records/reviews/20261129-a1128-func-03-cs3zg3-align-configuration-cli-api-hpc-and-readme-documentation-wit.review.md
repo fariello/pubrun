@@ -1,10 +1,9 @@
+---
+subject: cs3zg3
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/cs3zg3.jsonl; use aw show cs3zg3; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan cs3zg3
-
-- Subject-Id: cs3zg3
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

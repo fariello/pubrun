@@ -1,10 +1,9 @@
+---
+subject: lvduv6
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/lvduv6.jsonl; use aw show lvduv6; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd lvduv6
-
-- Subject-Id: lvduv6
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: scycky
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/scycky.jsonl; use aw show scycky; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd scycky
-
-- Subject-Id: scycky
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

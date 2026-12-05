@@ -1,38 +1,19 @@
+---
+id: dlpqfs
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/dlpqfs.jsonl; use `aw show dlpqfs`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Add sample_hash and mtime-free directory fingerprinting to capture.file_io
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: Backlog item `r5ywsa` requires `[capture.file_io]` to support `level = "sample_hash"` and `on_over_budget = "sample_hash"` using a deterministic 3x1 mebibytes (MiB) sampled digest (`sampled_3x1mib_v1`, never stored in the full-file `sha256` field), plus bounded modification-time (`mtime`)-free directory and dataset fingerprinting (Hive Parquet, Zarr, Apache Arrow, and general directories) excluding `mtime_ns` from the content digest so cross-machine matching survives file copies.
-- Scope: Coordination of four ordered, right-sized child plans for Set `wave2-prov`: `b1wbi4` (Order 01: manifest schema additions, `[capture.file_io]` config defaults, `sampled_3x1mib_v1` deterministic file hashing, and `on_over_budget = "sample_hash"` downgrade), `x7p3mx` (Order 02: Python standard-library-only bounded `mtime`-free `dir_fingerprint_v1` engine in `src/pubrun/capture/dir_fingerprint.py` and `file_io.py` directory integration), `i31cy8` (Order 03: downstream `file_evidence.py`, `diagnostics.py`, `methods.py`, and `reproducibility.py` including `inspect --preflight` and `rerun --preflight` verification plus `tests/test_reports.py`), and `c80qz6` (Order 04: documentation synchronization across `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-wave2-prov-00-dlpqfs-add-sample-hash-and-mtime-free-directory-fingerprinting-to-c.ipd.md
-- Item-Dependencies: executed:b1wbi4, executed:x7p3mx, executed:i31cy8, executed:c80qz6
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: d8d140aa02e65f1157d8cb8c2f3b3d7e93e9b3342f7c750e7f25f2d4d1df7534
-- Coverage-Checked: 2026-11-28 by host-default
-- Short-Description: Orchestrate Set wave2-prov delivering sampled_3x1mib_v1 hashing, on_over_budget downgrade, and mtime-free directory fingerprinting
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: r5ywsa
-- Set: wave2-prov
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: dlpqfs
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-prov reached executed, so the runner (run run-20261128T230821Z-4181400) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: b1wbi4, x7p3mx, i31cy8, c80qz6.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 coverage pass (aw agy run): fingerprint d8d140aa02e6, model by host-default
-- 2026-11-28 to-review (aw set): Authored review-ready orchestrator plan for Set wave2-prov from backlog item r5ywsa
-- 2026-11-28 coverage pass (aw agy run): fingerprint 84be56f02089, model by host-default
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `r5ywsa` requires `[capture.file_io]` to support `level = "sample_hash"` and `on_over_budget = "sample_hash"` using a deterministic 3x1 mebibytes (MiB) sampled digest (`sampled_3x1mib_v1`, never stored in the full-file `sha256` field), plus bounded modification-time (`mtime`)-free directory and dataset fingerprinting (Hive Parquet, Zarr, Apache Arrow, and general directories) excluding `mtime_ns` from the content digest so cross-machine matching survives file copies.
+
+## Scope
+
+Coordination of four ordered, right-sized child plans for Set `wave2-prov`: `b1wbi4` (Order 01: manifest schema additions, `[capture.file_io]` config defaults, `sampled_3x1mib_v1` deterministic file hashing, and `on_over_budget = "sample_hash"` downgrade), `x7p3mx` (Order 02: Python standard-library-only bounded `mtime`-free `dir_fingerprint_v1` engine in `src/pubrun/capture/dir_fingerprint.py` and `file_io.py` directory integration), `i31cy8` (Order 03: downstream `file_evidence.py`, `diagnostics.py`, `methods.py`, and `reproducibility.py` including `inspect --preflight` and `rerun --preflight` verification plus `tests/test_reports.py`), and `c80qz6` (Order 04: documentation synchronization across `docs/configuration.md`, `docs/api.md`, `docs/cli.md`, `docs/manifest.md`, `docs/architecture.md`, and `docs/functional_spec.md` and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

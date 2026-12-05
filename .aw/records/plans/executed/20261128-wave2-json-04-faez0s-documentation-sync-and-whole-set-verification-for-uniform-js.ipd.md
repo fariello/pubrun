@@ -1,33 +1,19 @@
+---
+id: faez0s
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/faez0s.jsonl; use `aw show faez0s`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Documentation sync and whole-Set verification for uniform JSON CLI output
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: After Orders 01 (`hr8zi7`), 02 (`5rjn6a`), and 03 (`27ret4`) implement uniform versioned `--json` and `--jsonl` JavaScript Object Notation (JSON) and JSON Lines (JSONL) output, Standard Error (`stderr`) warning routing, and deterministic `0`/`1`/`2` exit codes across all seven pubrun Command-Line Interface (CLI) read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, `res`), user-facing and technical documentation still describe pre-standardization flags, payload keys, and exit codes, and whole-Set acceptance, coverage, three-platform `mypy`, leak-sanitization, dash-hygiene, wheel-path, and host-import isolation verification remain to be executed.
-- Scope: Synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes, and execute the whole-Set verification suite across Set `wave2-json` (`hr8zi7`, `5rjn6a`, `27ret4`, `faez0s`).
-- Scope-Paths: docs/cli.md, docs/architecture.md, docs/functional_spec.md, README.md
-- Item-Dependencies: executed:27ret4
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Update CLI, architecture, functional spec, and README documentation and run whole-Set verification for wave2-json
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: w5gpy9
-- Set: wave2-json
-- Order: 4
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: faez0s
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: faez0s verified (set wave2-json, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan 04 for Set wave2-json from backlog item w5gpy9.
-- 2026-11-28 draft (Antigravity): created.
+After Orders 01 (`hr8zi7`), 02 (`5rjn6a`), and 03 (`27ret4`) implement uniform versioned `--json` and `--jsonl` JavaScript Object Notation (JSON) and JSON Lines (JSONL) output, Standard Error (`stderr`) warning routing, and deterministic `0`/`1`/`2` exit codes across all seven pubrun Command-Line Interface (CLI) read commands (`status`, `show`, `inspect`, `diff`, `methods`, `roots`, `res`), user-facing and technical documentation still describe pre-standardization flags, payload keys, and exit codes, and whole-Set acceptance, coverage, three-platform `mypy`, leak-sanitization, dash-hygiene, wheel-path, and host-import isolation verification remain to be executed.
+
+## Scope
+
+Synchronize `docs/cli.md`, `docs/architecture.md`, `docs/functional_spec.md`, and `README.md` with zero added or modified Unicode em (`\u2014`) or en (`\u2013`) dashes, and execute the whole-Set verification suite across Set `wave2-json` (`hr8zi7`, `5rjn6a`, `27ret4`, `faez0s`).
 
 ## Goal
 

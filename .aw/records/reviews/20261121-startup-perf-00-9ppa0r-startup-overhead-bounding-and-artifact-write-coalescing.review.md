@@ -1,10 +1,9 @@
+---
+subject: 9ppa0r
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/9ppa0r.jsonl; use aw show 9ppa0r; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 9ppa0r
-
-- Subject-Id: 9ppa0r
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

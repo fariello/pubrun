@@ -1,31 +1,19 @@
+---
+id: a67a3m
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/a67a3m.jsonl; use `aw show a67a3m`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix TUI config save, path sanitizer, and run whole-Set verification
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/tui/widgets/config.py, scripts/sanitize_paths.py, tests/test_tui_bugs.py, tests/test_sanitize_paths.py
-- Item-Dependencies: executed:92iawz, executed:c63js0, executed:ny80gv, executed:xksu8b, executed:pug9c6, executed:ezehkk, executed:d8nsud
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: bug
-- Priority: high
-- Set: a1130-bugs
-- Order: 8
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: a67a3m
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: a67a3m verified (set a1130-bugs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 3 changes
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

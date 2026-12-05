@@ -1,10 +1,9 @@
+---
+subject: qe6dad
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/qe6dad.jsonl; use aw show qe6dad; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd qe6dad
-
-- Subject-Id: qe6dad
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

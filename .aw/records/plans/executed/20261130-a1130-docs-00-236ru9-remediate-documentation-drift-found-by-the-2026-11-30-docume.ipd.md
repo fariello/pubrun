@@ -1,39 +1,19 @@
+---
+id: 236ru9
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/236ru9.jsonl; use `aw show 236ru9`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Remediate documentation drift found by the 2026-11-30 documentation assessment
-
-- Date: 2026-11-30
-- Kind: orchestrator
-- Concern: The 2026-11-30 `/assess documentation` run at `HEAD` `2d7c8c3` verified 63 documentation findings (3 High, 10 Medium, 50 Low) across `README.md`, the `docs/` references, `CHANGELOG.md`, the examples, and a few docstrings. The three High findings can cost a user data or a log without warning: the `README.md` comment on `pubrun clean --older-than 7d --yes` says it removes completed runs when it removes every non-running run, failed and crashed ones included (CLI-01); `console=` passed to `pubrun.start()` or `@audit_run()` under the default auto import mode leaves console capture off (API-01); and under that mode one `pubrun.stop()` does not finalize the run (API-02).
-- Scope: Coordination of eight child plans (`wjwssz`, `0q73e8`, `mwjvg3`, `p577gc`, `pymiot`, `th06j4`, `n853vh`, `ykopkz`), split by file area, that carry every verified documentation-only fix. This orchestrator changes no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md
-- Item-Dependencies: executed:wjwssz, executed:0q73e8, executed:mwjvg3, executed:p577gc, executed:pymiot, executed:th06j4, executed:n853vh, executed:ykopkz
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 16688af5ded7843244256e99cf8319f906772a2a00ed6c79a10cc5ccebbcea4b
-- Coverage-Checked: 2026-12-01 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: chore
-- Priority: medium
-- Set: a1130-docs
-- Order: 0
-- Highest E allocated: 08
-- Author: OpenCode Claude Opus 5.5
-- Id: 236ru9
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1130-docs reached executed, so the runner (run run-20261202T202345Z-2800730) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: wjwssz, 0q73e8, mwjvg3, p577gc, pymiot, th06j4, n853vh, ykopkz.
-- 2026-12-02 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 coverage pass (aw oc run): fingerprint 16688af5ded7, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 review progress (Antigravity / Gemini 4 Neon (High)): fixed PR-002..PR-004; halted at IPD-S408 coverage-fail and escalated blocking OQ-02 (PR-001) for human scope decision on TODO.md migration
-- 2026-12-01 coverage fail (aw oc run): fingerprint 4f79e428ce11, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-12-01 coverage pass (aw oc run): fingerprint b1870011e9d4, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed at `2d7c8c3`; proposed 8 disjoint child plans (38 execution items) for 63 verified documentation findings.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+The 2026-11-30 `/assess documentation` run at `HEAD` `2d7c8c3` verified 63 documentation findings (3 High, 10 Medium, 50 Low) across `README.md`, the `docs/` references, `CHANGELOG.md`, the examples, and a few docstrings. The three High findings can cost a user data or a log without warning: the `README.md` comment on `pubrun clean --older-than 7d --yes` says it removes completed runs when it removes every non-running run, failed and crashed ones included (CLI-01); `console=` passed to `pubrun.start()` or `@audit_run()` under the default auto import mode leaves console capture off (API-01); and under that mode one `pubrun.stop()` does not finalize the run (API-02).
+
+## Scope
+
+Coordination of eight child plans (`wjwssz`, `0q73e8`, `mwjvg3`, `p577gc`, `pymiot`, `th06j4`, `n853vh`, `ykopkz`), split by file area, that carry every verified documentation-only fix. This orchestrator changes no product code, tests, or documentation.
 
 ## Goal
 
@@ -179,7 +159,7 @@ Every item below is a code, schema, behavior, or non-documentation backlog-house
 ## Scope check
 
 - Over-scope: none. This orchestrator changes only its own file. Children change documentation, four docstrings (`src/pubrun/core.py::start`, the `src/pubrun/_config_boot.py` module docstring, and the module docstrings of `examples/07_file_capture.py` and `benchmarks/pull_submissions.py`), and comments in `src/pubrun/resources/default.toml`; each child carries a docstring-only or comment-only check.
-- Under-scope: none. Every verified documentation-drift finding is assigned to a child (`wjwssz` through `ykopkz`) or deferred above with its Remediation Risk axis and carrier. The maintainer's `OQ-01` and `OQ-02` decision to migrate the three actionable or deferred `TODO.md` subsections to backlog (while keeping the two `Removed from Roadmap` notes in `TODO.md`) is explicitly outside this documentation-only Set and is tracked by standalone backlog item `t9vqol` (`.aw/records/backlog/open/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`).
+- Under-scope: none. Every verified documentation-drift finding is assigned to a child (`wjwssz` through `ykopkz`) or deferred above with its Remediation Risk axis and carrier. The maintainer's `OQ-01` and `OQ-02` decision to migrate the three actionable or deferred `TODO.md` subsections to backlog (while keeping the two `Removed from Roadmap` notes in `TODO.md`) is explicitly outside this documentation-only Set and is tracked by standalone backlog item `t9vqol` (`.aw/records/backlog/open/20261201-migratetodotod-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`).
 - Sibling Set `a1130-bugs` (orchestrator `0omt72`) overlaps `a1130-docs` on five files: `src/pubrun/core.py` (`92iawz` with `p577gc`), `docs/api.md` (`92iawz` with `p577gc`), `docs/manifest.md` (`92iawz`, `c63js0`, `pug9c6`, `d8nsud` with `pymiot`), `docs/functional_spec.md` (`92iawz` with `th06j4`), and `docs/configuration.md` (`ny80gv`, `d8nsud` with `mwjvg3`). Each plan runs in an isolated worktree through the runner's merge-and-revalidate gate.
 
 ## Required tests / validation
@@ -201,7 +181,7 @@ This orchestrator runs no tests. Each child owns its own validation: diff inspec
 - Status: resolved
 - Owner: maintainer
 - Finding: PR-001
-- Resolution or deferral rationale: `OQ-01` originally described `TODO.md` as holding five work items, whereas `TODO.md` holds one release-time operator checklist item (`Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI refreshed`), two deferred ideas (`Historical CHANGELOG em/en-dash cleanup`, `Runs directory index for fast pubrun status`), and two explicitly rejected `## Removed from Roadmap` decision notes (`Determinism Tracking ([capture.determinism])` and `summary.txt Generation ([logging].write_summary)`). RESOLVED 2026-12-01 by maintainer via terminal (`Option 1`): track the three actionable or deferred `TODO.md` subsections in standalone backlog item `t9vqol` (`.aw/records/backlog/open/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`) outside Set `a1130-docs`, and keep the two `Removed from Roadmap` notes in `TODO.md` as durable notes. `- Blocking:` lowered from `yes` to `no` because the maintainer resolved the scope decision and standalone carrier `t9vqol` now owns the migration outside this Set.
+- Resolution or deferral rationale: `OQ-01` originally described `TODO.md` as holding five work items, whereas `TODO.md` holds one release-time operator checklist item (`Confirm prior PyPI releases (0.1.1-1.3.0) are yanked and Zenodo DOI refreshed`), two deferred ideas (`Historical CHANGELOG em/en-dash cleanup`, `Runs directory index for fast pubrun status`), and two explicitly rejected `## Removed from Roadmap` decision notes (`Determinism Tracking ([capture.determinism])` and `summary.txt Generation ([logging].write_summary)`). RESOLVED 2026-12-01 by maintainer via terminal (`Option 1`): track the three actionable or deferred `TODO.md` subsections in standalone backlog item `t9vqol` (`.aw/records/backlog/open/20261201-migratetodotod-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`) outside Set `a1130-docs`, and keep the two `Removed from Roadmap` notes in `TODO.md` as durable notes. `- Blocking:` lowered from `yes` to `no` because the maintainer resolved the scope decision and standalone carrier `t9vqol` now owns the migration outside this Set.
 
 ## Validation and cross-check (verify before reporting the Set complete)
 

@@ -1,32 +1,19 @@
+---
+id: z1mzab
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/z1mzab.jsonl; use `aw show z1mzab`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Guard optional jsonschema imports with pytest.importorskip
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: testing
-- Scope: whole project (pubrun)
-- Scope-Paths: tests/test_bundle_export.py, tests/test_bundle_redact.py, tests/test_dir_fingerprint.py, tests/test_exec_cli.py, tests/test_reconcile_cli.py, tests/test_reconcile_core.py, tests/test_reconcile_local.py, tests/test_reconcile_slurm.py
-- Item-Dependencies: executed:8h0pq4
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: simple
-- Work-Kind: chore
-- Priority: low
-- Set: a1128-test
-- Order: 3
-- Highest E allocated: 02
-- Author: Antigravity
-- Id: z1mzab
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: z1mzab verified (set a1128-test, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-002, PR-003, PR-004, PR-005
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001
-- 2026-11-28 /assess testing (Antigravity): assessed; proposed 2 changes covering TEST-09
+testing
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

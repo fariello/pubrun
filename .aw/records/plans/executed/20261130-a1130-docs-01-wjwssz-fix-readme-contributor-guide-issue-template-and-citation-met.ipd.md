@@ -1,32 +1,19 @@
+---
+id: wjwssz
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/wjwssz.jsonl; use `aw show wjwssz`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix README, contributor guide, issue template, and citation metadata drift
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `README.md` recommends a `pubrun.start(console=...)` call that has no effect under the default auto import mode, misstates what `pubrun clean --older-than 7d --yes` deletes, omits the run-directory-name substring selector, says benchmark submission on a High-Performance Computing (HPC) login node targets Slurm only, quotes a Methods reference line that `pubrun methods` no longer prints, and misstates how the `meta_ref` policy, `PUBRUN_AUTO_START`, `[core].auto_start`, and argv redaction behave; `CONTRIBUTING.md` says benchmark submission targets Slurm only; the bug-report issue form shows a stale example version; `CITATION.cff` carries a short title that disagrees with `.zenodo.json`.
-- Scope: `README.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug.yml`, and `CITATION.cff`.
-- Scope-Paths: README.md, CONTRIBUTING.md, .github/ISSUE_TEMPLATE/bug.yml, CITATION.cff
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: high
-- Set: a1130-docs
-- Order: 1
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: wjwssz
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: wjwssz verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-005
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 11 verified findings across `README.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug.yml`, and `CITATION.cff`.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`README.md` recommends a `pubrun.start(console=...)` call that has no effect under the default auto import mode, misstates what `pubrun clean --older-than 7d --yes` deletes, omits the run-directory-name substring selector, says benchmark submission on a High-Performance Computing (HPC) login node targets Slurm only, quotes a Methods reference line that `pubrun methods` no longer prints, and misstates how the `meta_ref` policy, `PUBRUN_AUTO_START`, `[core].auto_start`, and argv redaction behave; `CONTRIBUTING.md` says benchmark submission targets Slurm only; the bug-report issue form shows a stale example version; `CITATION.cff` carries a short title that disagrees with `.zenodo.json`.
+
+## Scope
+
+`README.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug.yml`, and `CITATION.cff`.
 
 ## Goal
 

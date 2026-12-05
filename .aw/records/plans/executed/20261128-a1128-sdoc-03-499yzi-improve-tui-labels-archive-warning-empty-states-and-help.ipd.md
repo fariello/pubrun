@@ -1,32 +1,19 @@
+---
+id: 499yzi
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/499yzi.jsonl; use `aw show 499yzi`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Improve TUI labels, archive warning, empty states, and help
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: self-documentation
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/viewer.py, src/pubrun/tui/app.py, tests/test_tui.py, tests/test_tui_widgets.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: medium
-- Set: a1128-sdoc
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 499yzi
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 499yzi verified (set a1128-sdoc, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-013, PR-014
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-012
-- 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 5 changes (SD-03 TUI slice, SD-06, SD-07)
+self-documentation
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

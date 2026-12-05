@@ -1,10 +1,9 @@
+---
+subject: 236ru9
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/236ru9.jsonl; use aw show 236ru9; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 236ru9
-
-- Subject-Id: 236ru9
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -67,7 +66,7 @@
 
 ### Step P
 
-- Checked: Complete revised `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md` and newly created standalone backlog item `.aw/records/backlog/open/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`.
+- Checked: Complete revised `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md` and newly created standalone backlog item `.aw/records/backlog/open/20261201-migratetodotod-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md` against `.aw/system/workflows/technical-writing/technical-writing.md` requirements 1 through 12 and `.aw/system/workflows/plan-review/steps/p-proofread.md`.
 - Verified: Python Package Index (PyPI) is expanded on first use in `## Deferred / out of scope`, all paths and symbol citations conform to Section 11.1, and no ambiguity or placeholder remains.
 
 ### Proofreading
@@ -86,7 +85,7 @@
 
 ### Step R1
 
-- Checked: Verified live disk state of all eight children in Set `a1130-docs` (`wjwssz` and `0q73e8` now `executed` under `.aw/records/plans/executed/`; `mwjvg3`, `p577gc`, `pymiot`, `th06j4`, `n853vh`, `ykopkz` `approved` under `.aw/records/plans/pending/`), executed plan `ezehkk` under `.aw/records/plans/executed/`, newly created standalone backlog carrier `t9vqol` (`.aw/records/backlog/open/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`), and `TODO.md` (lines 1-81). Updated the three executed plan paths (`ezehkk`, `wjwssz`, `0q73e8`) in `236ru9` (`PR-005`).
+- Checked: Verified live disk state of all eight children in Set `a1130-docs` (`wjwssz` and `0q73e8` now `executed` under `.aw/records/plans/executed/`; `mwjvg3`, `p577gc`, `pymiot`, `th06j4`, `n853vh`, `ykopkz` `approved` under `.aw/records/plans/pending/`), executed plan `ezehkk` under `.aw/records/plans/executed/`, newly created standalone backlog carrier `t9vqol` (`.aw/records/backlog/open/20261201-migratetodotod-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md`), and `TODO.md` (lines 1-81). Updated the three executed plan paths (`ezehkk`, `wjwssz`, `0q73e8`) in `236ru9` (`PR-005`).
 
 ### Step R2
 
@@ -107,7 +106,7 @@
 
 | ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
 |---|---|---|---|---|---|---|---|---|
-| PR-001 | HIGH | UNDER-SCOPE | `r7-cross-plan.md` / `r2-executability.md` (`IPD-S408`) / `s5-questions.md` | `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md:146-147,174,183-196,250` (`OQ-01`, `OQ-02`) vs `.aw/records/backlog/open/20261201-t9vqol-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md` | Maintainer resolved `OQ-01` on 2026-12-01 to migrate `TODO.md` items to backlog, leaving an uncarried obligation (`IPD-S408` `coverage-fail`) and an inaccurate `TODO.md` item count. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Maintainer answered `OQ-02` on 2026-12-01 with `Option 1`: filed standalone backlog item `t9vqol` outside Set `a1130-docs` to migrate the 3 actionable/deferred `TODO.md` subsections while keeping the 2 `Removed from Roadmap` notes in `TODO.md`, resolved `OQ-02` (`- Blocking: no`), added `- Carrier: t9vqol` to `## Deferred / out of scope`, and re-verified `aw ipd coverage` passes (fingerprint `16688af5ded7`, exit 0) (recommendation strength: `very strong`). |
+| PR-001 | HIGH | UNDER-SCOPE | `r7-cross-plan.md` / `r2-executability.md` (`IPD-S408`) / `s5-questions.md` | `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md:146-147,174,183-196,250` (`OQ-01`, `OQ-02`) vs `.aw/records/backlog/open/20261201-migratetodotod-01-t9vqol-migrate-actionable-todo-md-items-to-backlog.backlog.md` | Maintainer resolved `OQ-01` on 2026-12-01 to migrate `TODO.md` items to backlog, leaving an uncarried obligation (`IPD-S408` `coverage-fail`) and an inaccurate `TODO.md` item count. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Maintainer answered `OQ-02` on 2026-12-01 with `Option 1`: filed standalone backlog item `t9vqol` outside Set `a1130-docs` to migrate the 3 actionable/deferred `TODO.md` subsections while keeping the 2 `Removed from Roadmap` notes in `TODO.md`, resolved `OQ-02` (`- Blocking: no`), added `- Carrier: t9vqol` to `## Deferred / out of scope`, and re-verified `aw ipd coverage` passes (fingerprint `16688af5ded7`, exit 0) (recommendation strength: `very strong`). |
 | PR-002 | MEDIUM | IN-SCOPE | `r7-cross-plan.md` / `r1-references.md` | `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md:122,173,175,250` | Four cross-plan factual inaccuracies (Scope-Paths count, two-file finding count, docstring count, `a1130-bugs` overlap, and stale `th06j4` `OQ-01` note). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Fixed in Round 1 and verified in Round 2 (recommendation strength: `very strong`). |
 | PR-003 | MEDIUM | IN-SCOPE | `s5-questions.md` carrier semantics / `r2-executability.md` | `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md:144-145` | Deferred entry 1 (`ezehkk`) originally used `- Carrier-Evidence:` while `ezehkk` was still pending. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Fixed in Round 1 and updated in Round 2 (`PR-005`) once `ezehkk` reached `executed` (recommendation strength: `very strong`). |
 | PR-004 | LOW | IN-SCOPE | `p-proofread.md` / `technical-writing.md` Reqs 1, 11 / `r1-references.md` | `.aw/records/plans/pending/20261130-a1130-docs-00-236ru9-remediate-documentation-drift-found-by-the-2026-11-30-docume.ipd.md:21,35,113-120,127-132,146` | Legacy `.agents/workflows/` boilerplate, unexpanded acronyms, bare symbols, and bare child filenames. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Fixed in Round 1 and verified in Round 2 (including expanding PyPI in new deferred entry 2) (recommendation strength: `strong`). |

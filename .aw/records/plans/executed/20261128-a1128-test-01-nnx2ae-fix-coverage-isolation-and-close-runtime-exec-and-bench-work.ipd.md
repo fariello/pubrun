@@ -1,32 +1,19 @@
+---
+id: nnx2ae
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/nnx2ae.jsonl; use `aw show nnx2ae`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix coverage isolation and close runtime exec and bench workload test gaps
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: testing
-- Scope: whole project (pubrun)
-- Scope-Paths: tests/test_import_modes.py, tests/test_invocation.py, tests/test_exec_runner.py, tests/test_bench_command.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: high
-- Set: a1128-test
-- Order: 1
-- Highest E allocated: 07
-- Author: Antigravity
-- Id: nnx2ae
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: nnx2ae verified (set a1128-test, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-012, PR-013, PR-014, PR-015
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
-- 2026-11-28 /assess testing (Antigravity): assessed; proposed 5 changes covering TEST-01, TEST-02, TEST-03, TEST-04, and TEST-06
+testing
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

@@ -1,32 +1,19 @@
+---
+id: h3m06z
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/h3m06z.jsonl; use `aw show h3m06z`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Close exec CLI, preflight, info, and TUI feature parity gaps
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: functionality
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/report/reproducibility.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/diff.py, tests/test_exec_consumers.py, tests/test_tui.py
-- Item-Dependencies: executed:scycky
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: medium
-- Set: a1128-func
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: h3m06z
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: h3m06z verified (set a1128-func, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-28 /assess functionality (Antigravity): assessed; proposed 4 changes (`FUNC-02`, `FUNC-03`, `FUNC-04`, `FUNC-08`).
+functionality
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

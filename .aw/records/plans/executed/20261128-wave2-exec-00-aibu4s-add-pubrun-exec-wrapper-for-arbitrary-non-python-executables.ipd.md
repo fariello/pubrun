@@ -1,38 +1,19 @@
+---
+id: aibu4s
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/aibu4s.jsonl; use `aw show aibu4s`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Add pubrun exec wrapper for arbitrary non-Python executables
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: Backlog item `knwww5` requires adding a dedicated `pubrun exec` Command-Line Interface (CLI) subcommand (preserving `pubrun run` for Python import-mode override) that wraps arbitrary non-Python executables (Rust, C++, R, DuckDB, containers) and records a schema-valid manifest, executable identity, process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) usage, `--input`/`--output` file registration, a `PUBRUN_PARENT_RUN_ID` double-tracking guard, and Teletypewriter (TTY)-safe signal forwarding (avoiding `start_new_session=True` on interactive TTYs).
-- Scope: Coordination of four right-sized child plans for Set `wave2-exec`: `ue4o74` (Order 01: manifest schema `$defs.executable_identity` + `"exec"` entrypoint type, target Process Identifier (PID) process-tree `ResourceWatcher` + `get_proc_io(pid=...)` + `record_rusage_floor`, and `PUBRUN_PARENT_RUN_ID` boot guard + `run.parent_run_id` linkage), `0838pf` (Order 02: stdlib-only `src/pubrun/exec_wrapper/` executable identity inspector, container parser, TTY-safe signal forwarder with Portable Operating System Interface (POSIX) `wait4` reaping, `run_exec` runner with `--input`/`--output` registration, and `[capture.exec]` defaults), `hnzvdb` (Order 03: downstream `status`, `show`, `res`/`cpu`/`mem`, `inspect`/reproducibility, and `methods` support for `entrypoint_type == "exec"` manifests), and `bfzzgp` (Order 04: `pubrun exec` CLI wiring in `src/pubrun/__main__.py`, end-to-end CLI tests, documentation sync across `docs/` and `README.md`, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-wave2-exec-00-aibu4s-add-pubrun-exec-wrapper-for-arbitrary-non-python-executables.ipd.md
-- Item-Dependencies: executed:ue4o74, executed:0838pf, executed:hnzvdb, executed:bfzzgp
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: d2c97563760dbae445398a3a437fc7fb787361b3f858aa3c67684cb9236c0451
-- Coverage-Checked: 2026-11-28 by host-default
-- Short-Description: Orchestrate Set wave2-exec delivering pubrun exec wrapper, executable identity, tree RSS/CPU, --input/--output registration, PUBRUN_PARENT_RUN_ID guard, and TTY-safe signal forwarding
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: knwww5
-- Set: wave2-exec
-- Order: 0
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: aibu4s
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-exec reached executed, so the runner (run run-20261128T230842Z-4182069) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: ue4o74, 0838pf, hnzvdb, bfzzgp.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 coverage pass (aw agy run): fingerprint d2c97563760d, model by host-default
-- 2026-11-28 coverage pass (aw agy run): fingerprint fd21ea31cffa, model by host-default
-- 2026-11-28 to-review (aw set): Authored review-ready orchestrator plan for Set wave2-exec from backlog item knwww5
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `knwww5` requires adding a dedicated `pubrun exec` Command-Line Interface (CLI) subcommand (preserving `pubrun run` for Python import-mode override) that wraps arbitrary non-Python executables (Rust, C++, R, DuckDB, containers) and records a schema-valid manifest, executable identity, process-tree Resident Set Size (RSS) and Central Processing Unit (CPU) usage, `--input`/`--output` file registration, a `PUBRUN_PARENT_RUN_ID` double-tracking guard, and Teletypewriter (TTY)-safe signal forwarding (avoiding `start_new_session=True` on interactive TTYs).
+
+## Scope
+
+Coordination of four right-sized child plans for Set `wave2-exec`: `ue4o74` (Order 01: manifest schema `$defs.executable_identity` + `"exec"` entrypoint type, target Process Identifier (PID) process-tree `ResourceWatcher` + `get_proc_io(pid=...)` + `record_rusage_floor`, and `PUBRUN_PARENT_RUN_ID` boot guard + `run.parent_run_id` linkage), `0838pf` (Order 02: stdlib-only `src/pubrun/exec_wrapper/` executable identity inspector, container parser, TTY-safe signal forwarder with Portable Operating System Interface (POSIX) `wait4` reaping, `run_exec` runner with `--input`/`--output` registration, and `[capture.exec]` defaults), `hnzvdb` (Order 03: downstream `status`, `show`, `res`/`cpu`/`mem`, `inspect`/reproducibility, and `methods` support for `entrypoint_type == "exec"` manifests), and `bfzzgp` (Order 04: `pubrun exec` CLI wiring in `src/pubrun/__main__.py`, end-to-end CLI tests, documentation sync across `docs/` and `README.md`, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

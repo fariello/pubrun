@@ -72,7 +72,7 @@ class TestExistingModesConsoleOff:
         # which finalizes synchronously). The console section is never an ambiguous
         # empty {} now: it is written with capture_mode + capture_state at startup and
         # overwritten with the final result + status "complete" on stop() (IPD
-        # 20260721-1425-01). So capture_mode is deterministically present here.
+        # 20260721-manifestrace-01). So capture_mode is deterministically present here.
         module = "pubrun" if mode == "auto" else f"pubrun.{mode}"
         script = f"""
 import glob, json
@@ -107,7 +107,7 @@ print("CONSOLE_STATUS=" + str(status))
         assert "CONSOLE_STATUS=complete" in result.stdout, f"stdout: {result.stdout}"
 
     def test_startup_console_section_is_pending_then_complete(self, tmp_path):
-        """Regression (IPD 20260721-1425-01): the STARTUP manifest's console section
+        """Regression (IPD 20260721-manifestrace-01): the STARTUP manifest's console section
         must be self-describing (capture_mode + capture_state.status == "pending"),
         never an empty {}; the FINAL manifest must show status "complete". Guards
         against a revert to the empty-console startup manifest that caused an
@@ -240,7 +240,7 @@ m = json.load(open(rd + "/manifest.json"))
 logs = glob.glob(rd + "/stdout.log")
 captured = bool(logs) and "SENTINEL_FULL_LINE" in open(logs[0]).read()
 # Read AFTER stop(): the console section is finalized and never ambiguously empty
-# (IPD 20260721-1425-01), so the effective mode is deterministic here.
+# (IPD 20260721-manifestrace-01), so the effective mode is deterministic here.
 print("EFFECTIVE=" + str(m.get("console", {}).get("capture_mode")))
 print("CAPTURED=" + str(captured))
 """

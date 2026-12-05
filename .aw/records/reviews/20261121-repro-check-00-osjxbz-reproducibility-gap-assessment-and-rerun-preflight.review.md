@@ -1,10 +1,9 @@
+---
+subject: osjxbz
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/osjxbz.jsonl; use aw show osjxbz; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd osjxbz
-
-- Subject-Id: osjxbz
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: e8e2tr
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/e8e2tr.jsonl; use aw show e8e2tr; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd e8e2tr
-
-- Subject-Id: e8e2tr
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

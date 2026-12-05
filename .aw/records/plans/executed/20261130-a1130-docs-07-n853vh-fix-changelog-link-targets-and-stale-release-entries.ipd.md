@@ -1,32 +1,19 @@
+---
+id: n853vh
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/n853vh.jsonl; use `aw show n853vh`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix changelog link targets and stale release entries
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `CHANGELOG.md` writes every release heading as a Keep a Changelog link (`## [1.4.0] - 2026-11-26`) but defines no link targets, so 16 headings render as literal bracketed text. The `[Unreleased]` section does not say that its wheel-packaged `pubrun bench` entry lifts the 1.4.0 "Requires a source checkout" limitation, omits CI changes made since `v1.4.0`, and the file uses section names Keep a Changelog does not define without saying so.
-- Scope: `CHANGELOG.md`.
-- Scope-Paths: CHANGELOG.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: simple
-- Work-Kind: chore
-- Priority: low
-- Set: a1130-docs
-- Order: 7
-- Highest E allocated: 04
-- Author: OpenCode Claude Opus 5.5
-- Id: n853vh
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: n853vh verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-002
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 4 documentation fixes for 4 verified findings in `CHANGELOG.md`.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`CHANGELOG.md` writes every release heading as a Keep a Changelog link (`## [1.4.0] - 2026-11-26`) but defines no link targets, so 16 headings render as literal bracketed text. The `[Unreleased]` section does not say that its wheel-packaged `pubrun bench` entry lifts the 1.4.0 "Requires a source checkout" limitation, omits CI changes made since `v1.4.0`, and the file uses section names Keep a Changelog does not define without saying so.
+
+## Scope
+
+`CHANGELOG.md`.
 
 ## Goal
 

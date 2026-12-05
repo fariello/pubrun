@@ -1,10 +1,9 @@
+---
+subject: ue4o74
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ue4o74.jsonl; use aw show ue4o74; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ue4o74
-
-- Subject-Id: ue4o74
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: b1wbi4
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/b1wbi4.jsonl; use aw show b1wbi4; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd b1wbi4
-
-- Subject-Id: b1wbi4
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

@@ -1,10 +1,9 @@
+---
+subject: 3tvesf
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/3tvesf.jsonl; use aw show 3tvesf; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 3tvesf
-
-- Subject-Id: 3tvesf
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

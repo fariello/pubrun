@@ -1,39 +1,19 @@
+---
+id: frzw20
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/frzw20.jsonl; use `aw show frzw20`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Capture Failure Isolation and Transactional Hook Rollback
-
-- Date: 2026-11-21
-- Kind: orchestrator
-- Concern: Per-engine capture failure isolation, narrow ghost-mode boundary, transactional hook ownership and rollback, independent finalization cleanup, honest partial-manifest reporting, and measured isolation overhead.
-- Scope: Full-Set coordination for backlog item `x21s6w` across capture-engine hook ownership and safe error redaction, tracker per-engine isolation and narrow ghost-mode rollback, partial-manifest diagnostics and consumer honesty, overhead measurement, documentation reconciliation, and whole-Set verification.
-- Scope-Paths: .aw/records/plans/pending/20261121-cap-isolation-00-frzw20-capture-failure-isolation-and-transactional-hook-rollback.ipd.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 532708cecd6d2b0a5b2bde61ce6168cf653d7f530444431213c8763871a25a63
-- Coverage-Checked: 2026-11-22 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Coordinate hook ownership rollback, tracker failure isolation, partial-manifest consumers, overhead measurement, and docs
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: x21s6w
-- Blocks-Release: next
-- Set: cap-isolation
-- Order: 0
-- Highest E allocated: 04
-- Author: agent
-- Id: frzw20
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=claude-opus-5-5-medium): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set cap-isolation reached executed, so the runner (run run-20261122T143534Z-3922406) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: p6pon8, ed0yds, 26euz0, zp2yyu.
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-22 coverage pass (aw oc run): fingerprint 532708cecd6d, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 coverage pass (aw oc run): fingerprint 20cdcee01e70, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready orchestrator plan graduating backlog item `x21s6w` into Set `cap-isolation` with four child plans (`p6pon8`, `ed0yds`, `26euz0`, `zp2yyu`).
+Per-engine capture failure isolation, narrow ghost-mode boundary, transactional hook ownership and rollback, independent finalization cleanup, honest partial-manifest reporting, and measured isolation overhead.
+
+## Scope
+
+Full-Set coordination for backlog item `x21s6w` across capture-engine hook ownership and safe error redaction, tracker per-engine isolation and narrow ghost-mode rollback, partial-manifest diagnostics and consumer honesty, overhead measurement, documentation reconciliation, and whole-Set verification.
 
 ## Goal
 

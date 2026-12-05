@@ -1,33 +1,19 @@
+---
+id: x7p3mx
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/x7p3mx.jsonl; use `aw show x7p3mx`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Bounded mtime-free directory and dataset fingerprinting for Hive Parquet, Zarr, and Arrow
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `r5ywsa` requires bounded directory and dataset fingerprinting for Hive-partitioned Parquet, Zarr, Apache Arrow, and general directories under `[capture.file_io]`, explicitly excluding nanosecond modification time (`mtime_ns`) and other copy-volatile metadata from the content digest so cross-machine matching survives file copies. Today, `src/pubrun/capture/file_io.py::_inspect_local_target` treats every directory target as `hash_status = "unavailable"` (`"cannot hash directory"`), providing no structural or content digest for directory-backed datasets registered with `pubrun.register_input()`, `pubrun.register_output()`, or `pubrun.register_file()`.
-- Scope: Create the standard-library-only (stdlib-only) module `src/pubrun/capture/dir_fingerprint.py` implementing `dir_fingerprint_v1` (bounded sorted breadth-first search (BFS) walk, Hive Parquet / Parquet / Zarr / Arrow / directory format detection, deterministic priority-plus-stride `sampled_3x1mib_v1` file content sampling, and modification-time (`mtime`)-free, inode-free, root-path-free Secure Hash Algorithm 256-bit (SHA-256) canonical tree hashing), wire it lazily into `src/pubrun/capture/file_io.py` for directory targets at `level in ("sample_hash", "hash")` (and explicit `verify_digest=True` calls with `digest_algorithm="dir_fingerprint_v1"`), add behavioral tests in `tests/test_dir_fingerprint.py`, and update directory expectations in `tests/test_file_registration.py`. Does not modify downstream report/preflight consumers (`i31cy8`) or user docs (`c80qz6`).
-- Scope-Paths: src/pubrun/capture/dir_fingerprint.py, src/pubrun/capture/file_io.py, tests/test_dir_fingerprint.py, tests/test_file_registration.py
-- Item-Dependencies: executed:b1wbi4
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Implement bounded mtime-free dir_fingerprint_v1 for Hive Parquet, Zarr, Arrow, and general directories with file_io integration
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: r5ywsa
-- Set: wave2-prov
-- Order: 2
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: x7p3mx
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: x7p3mx verified (set wave2-prov, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-28 to-review (aw set): Authored review-ready child plans for Set wave2-prov from backlog item r5ywsa
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `r5ywsa` requires bounded directory and dataset fingerprinting for Hive-partitioned Parquet, Zarr, Apache Arrow, and general directories under `[capture.file_io]`, explicitly excluding nanosecond modification time (`mtime_ns`) and other copy-volatile metadata from the content digest so cross-machine matching survives file copies. Today, `src/pubrun/capture/file_io.py::_inspect_local_target` treats every directory target as `hash_status = "unavailable"` (`"cannot hash directory"`), providing no structural or content digest for directory-backed datasets registered with `pubrun.register_input()`, `pubrun.register_output()`, or `pubrun.register_file()`.
+
+## Scope
+
+Create the standard-library-only (stdlib-only) module `src/pubrun/capture/dir_fingerprint.py` implementing `dir_fingerprint_v1` (bounded sorted breadth-first search (BFS) walk, Hive Parquet / Parquet / Zarr / Arrow / directory format detection, deterministic priority-plus-stride `sampled_3x1mib_v1` file content sampling, and modification-time (`mtime`)-free, inode-free, root-path-free Secure Hash Algorithm 256-bit (SHA-256) canonical tree hashing), wire it lazily into `src/pubrun/capture/file_io.py` for directory targets at `level in ("sample_hash", "hash")` (and explicit `verify_digest=True` calls with `digest_algorithm="dir_fingerprint_v1"`), add behavioral tests in `tests/test_dir_fingerprint.py`, and update directory expectations in `tests/test_file_registration.py`. Does not modify downstream report/preflight consumers (`i31cy8`) or user docs (`c80qz6`).
 
 ## Goal
 

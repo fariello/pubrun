@@ -1,33 +1,19 @@
+---
+id: 77pdvl
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/77pdvl.jsonl; use `aw show 77pdvl`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix performance, benchmarks, and changelog documentation drift
-
-- Date: 2026-11-25
-- Kind: child
-- Concern: `benchmarks/README.md` inverts `benchmarks/harness.py`'s redacted-only default output behavior and contains stale Slurm, scheduler, scenario, workload, `.gitignore`, and relative-path claims; `docs/performance.md` reports an already-fixed timing bug (`src/pubrun/tracker.py::Run._finalize_state`, commit `cb1b6d1`) as active, omits the redacted-only default, and embeds 6 opaque internal workflow IDs; `CHANGELOG.md` `## [Unreleased]` duplicates 18 Keep-a-Changelog subsection headings, carries superseded intermediate claims contradicting live `main` (retired `pubrun bench` flags, `patched open()`, `at close`-only hashing, `update_commit_file.py` post-commit instructions, `imported-transitive` "one level deep", `10.5281/zenodo.PENDING`, intermediate mypy ratchet, `xfail` schema note, inert-profile "separate design decision", internal IPD references, and duplicated copyright name phrasing), and omits historical `v1.0.1` through `v1.0.3` patch entries; and `CITATION.cff` has a release-date mismatch with tag `v1.3.1` plus a dangling internal IPD comment.
-- Scope: `benchmarks/README.md`, `docs/performance.md`, `CHANGELOG.md`, and `CITATION.cff`.
-- Scope-Paths: benchmarks/README.md, docs/performance.md, CHANGELOG.md, CITATION.cff
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix benchmarks/README.md redacted-default inversion, docs/performance.md stale bug/IDs, CHANGELOG consolidation and v1.0.1-v1.0.3 entries, and CITATION date
-- Work-Kind: chore
-- Priority: medium
-- Set: doc-audit
-- Order: 5
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 77pdvl
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-26 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 77pdvl verified (set doc-audit, attempt 1).
-- 2026-11-26 approved (aw set): status set to approved
-- 2026-11-25 /plan-review (Gemini 4 Neon, Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001..PR-007 all FIXED; review record `.aw/records/reviews/20261125-doc-audit-05-77pdvl-fix-performance-benchmarks-and-changelog-documentation-drift.review.md`.
-- 2026-11-25 to-review (aw set): Authored from /assess-documentation
-- 2026-11-25 /assess documentation (Antigravity): assessed; proposed 4 documentation and metadata fixes (4 grouped findings across benchmarks, performance, changelog, and citation metadata)
-- 2026-11-25 draft (Antigravity): created.
+`benchmarks/README.md` inverts `benchmarks/harness.py`'s redacted-only default output behavior and contains stale Slurm, scheduler, scenario, workload, `.gitignore`, and relative-path claims; `docs/performance.md` reports an already-fixed timing bug (`src/pubrun/tracker.py::Run._finalize_state`, commit `cb1b6d1`) as active, omits the redacted-only default, and embeds 6 opaque internal workflow IDs; `CHANGELOG.md` `## [Unreleased]` duplicates 18 Keep-a-Changelog subsection headings, carries superseded intermediate claims contradicting live `main` (retired `pubrun bench` flags, `patched open()`, `at close`-only hashing, `update_commit_file.py` post-commit instructions, `imported-transitive` "one level deep", `10.5281/zenodo.PENDING`, intermediate mypy ratchet, `xfail` schema note, inert-profile "separate design decision", internal IPD references, and duplicated copyright name phrasing), and omits historical `v1.0.1` through `v1.0.3` patch entries; and `CITATION.cff` has a release-date mismatch with tag `v1.3.1` plus a dangling internal IPD comment.
+
+## Scope
+
+`benchmarks/README.md`, `docs/performance.md`, `CHANGELOG.md`, and `CITATION.cff`.
 
 ## Goal
 

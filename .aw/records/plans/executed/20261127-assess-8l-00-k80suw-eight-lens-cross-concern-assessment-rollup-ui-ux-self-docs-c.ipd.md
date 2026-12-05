@@ -1,36 +1,19 @@
+---
+id: k80suw
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/k80suw.jsonl; use `aw show k80suw`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Eight-lens cross-concern assessment rollup (UI/UX, self-docs, compat, edge-cases, functionality, perf, use-cases, memory)
-
-- Date: 2026-11-27
-- Kind: orchestrator
-- Concern: Cross-concern `/assess-all` rollup across eight lenses (`ui-ux`, `self-documentation`, `compatibility`, `edge-cases`, `functionality`, `performance`, `use-cases`, `memory-resources`) on commit `2c87ae4` (post-v1.4.0 and post-`bej1qz`). The eight parallel audits surfaced 119 raw findings (de-duplicated to 37 actionable cross-concern items and 2 product-policy items routed to non-blocking open questions) covering host-script crash risks, Portable Operating System Interface (POSIX) `fork()` and `multiprocessing` `spawn` hazards, `O(N^2)` and unbounded growth in `file_io`, startup/package/run-scan performance bottlenecks, Windows/ARM64/AMD Radeon Open Compute (ROCm)/Python Enhancement Proposal 561 (PEP 561) compatibility defects, `methods`/diff/diagnostics correctness bugs, Command-Line Interface (CLI) `--dir`/JavaScript Object Notation (JSON)/self-documentation gaps, and Terminal User Interface (TUI) safety/hydration/responsiveness defects.
-- Scope: Coordination of ten right-sized child plans for Set `assess-8l`: `1o1cua` (config, Current Working Directory (CWD), artifact-write safety, strict JSON, core API ergonomics), `76z7ww` (fork/spawn, signal, console, subprocess, and lifecycle resource safety), `l596kn` (`file_io` O(1) indexing, record cap, and streaming-hash fast path), `p4ueaj` (cold-start import, package-capture optimization, and PEP 561 mode parity), `ameehy` (cross-platform hardware, liveness, invocation, environment, git, filesystem, and redaction compatibility), `m5s3g8` (status, clean, and run-scanning safety, scalability, and terminal output), `caeqdz` (diff, methods, diagnostics, and meta-snapshot correctness and streaming), `2ge0ea` (CLI ergonomics, `--dir`/`PUBRUN_OUTPUT_DIR`, `--json`, streaming `combined`, self-documenting help, and config defaults), `3q5rd5` (TUI safety, `meta_ref` hydration, memory/responsiveness, and usability), and `6y55x4` (Continuous Integration (CI) matrix expansion, local scaling benchmarks, `README.md`/`docs/cli.md`/`docs/configuration.md` sync, and whole-Set verification). This orchestrator modifies no product code, tests, docs, or CI files.
-- Scope-Paths: .aw/records/plans/pending/20261127-assess-8l-00-k80suw-eight-lens-cross-concern-assessment-rollup-ui-ux-self-docs-c.ipd.md
-- Item-Dependencies: executed:1o1cua, executed:76z7ww, executed:l596kn, executed:p4ueaj, executed:ameehy, executed:m5s3g8, executed:caeqdz, executed:2ge0ea, executed:3q5rd5, executed:6y55x4
-- Status: executed
-- Readiness: go-pending-approval
-- Coverage: pass
-- Coverage-Fingerprint: 25079b0b41380c0183b119e140f7976e8d09da99f7e8b86a9a01dc2e8599db56
-- Coverage-Checked: 2026-11-27 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Review-Depth: orchestrator
-- Short-Description: Orchestrate the 10-child cross-concern hardening and performance IPD Set from the 8-lens /assess-all rollup
-- Work-Kind: bug
-- Priority: high
-- Set: assess-8l
-- Order: 0
-- Highest E allocated: 10
-- Author: Antigravity
-- Id: k80suw
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-27 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set assess-8l reached executed, so the runner (run run-20261127T181739Z-3404307) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 1o1cua, 76z7ww, l596kn, p4ueaj, ameehy, m5s3g8, caeqdz, 2ge0ea, 3q5rd5, 6y55x4.
-- 2026-11-27 approved (aw set): status set to approved
-- 2026-11-27 coverage pass (aw oc run): fingerprint 25079b0b4138, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-27 coverage pass (aw oc run): fingerprint cbd3dc0be8a1, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-27 /assess-all (Antigravity): rolled up ui-ux, self-documentation, compatibility, edge-cases, functionality, performance, use-cases, memory-resources; proposed 37 de-duplicated changes across 10 right-sized child plans (Set assess-8l; rollup record `.aw/workflow-artifacts/assess-all/20261127-092500/`).
+Cross-concern `/assess-all` rollup across eight lenses (`ui-ux`, `self-documentation`, `compatibility`, `edge-cases`, `functionality`, `performance`, `use-cases`, `memory-resources`) on commit `2c87ae4` (post-v1.4.0 and post-`bej1qz`). The eight parallel audits surfaced 119 raw findings (de-duplicated to 37 actionable cross-concern items and 2 product-policy items routed to non-blocking open questions) covering host-script crash risks, Portable Operating System Interface (POSIX) `fork()` and `multiprocessing` `spawn` hazards, `O(N^2)` and unbounded growth in `file_io`, startup/package/run-scan performance bottlenecks, Windows/ARM64/AMD Radeon Open Compute (ROCm)/Python Enhancement Proposal 561 (PEP 561) compatibility defects, `methods`/diff/diagnostics correctness bugs, Command-Line Interface (CLI) `--dir`/JavaScript Object Notation (JSON)/self-documentation gaps, and Terminal User Interface (TUI) safety/hydration/responsiveness defects.
+
+## Scope
+
+Coordination of ten right-sized child plans for Set `assess-8l`: `1o1cua` (config, Current Working Directory (CWD), artifact-write safety, strict JSON, core API ergonomics), `76z7ww` (fork/spawn, signal, console, subprocess, and lifecycle resource safety), `l596kn` (`file_io` O(1) indexing, record cap, and streaming-hash fast path), `p4ueaj` (cold-start import, package-capture optimization, and PEP 561 mode parity), `ameehy` (cross-platform hardware, liveness, invocation, environment, git, filesystem, and redaction compatibility), `m5s3g8` (status, clean, and run-scanning safety, scalability, and terminal output), `caeqdz` (diff, methods, diagnostics, and meta-snapshot correctness and streaming), `2ge0ea` (CLI ergonomics, `--dir`/`PUBRUN_OUTPUT_DIR`, `--json`, streaming `combined`, self-documenting help, and config defaults), `3q5rd5` (TUI safety, `meta_ref` hydration, memory/responsiveness, and usability), and `6y55x4` (Continuous Integration (CI) matrix expansion, local scaling benchmarks, `README.md`/`docs/cli.md`/`docs/configuration.md` sync, and whole-Set verification). This orchestrator modifies no product code, tests, docs, or CI files.
 
 ## Goal
 

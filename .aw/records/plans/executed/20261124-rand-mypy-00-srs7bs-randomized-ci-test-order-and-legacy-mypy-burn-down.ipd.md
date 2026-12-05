@@ -1,38 +1,19 @@
+---
+id: srs7bs
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/srs7bs.jsonl; use `aw show srs7bs`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Randomized CI test order and legacy mypy burn-down
-
-- Date: 2026-11-24
-- Kind: orchestrator
-- Concern: Testing rigor and static type checking, deferred from `/assess-testing` finding T-19 (orchestrator `vdxiw8`) to backlog item `qqwebg`: Continuous Integration (CI) runs every test in one fixed order, so order-dependent tests are never caught; and executed plan `gzc672`'s `mypy` ratchet excuses 21 legacy modules through an `ignore_errors` override and checks only the Linux platform, so type errors in those modules and in Windows or macOS branches never fail CI.
-- Scope: Coordination of six child plans: `1kcrdn` (random test order in CI), `f5yisk`, `qe6dad`, `k6fs5k`, `0uxy76` (clear the legacy `mypy` errors module group by module group and delete the override), and `juoqy2` (type-check the Windows and macOS platform branches in CI). This orchestrator changes no product code, tests, CI configuration, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261124-rand-mypy-00-srs7bs-randomized-ci-test-order-and-legacy-mypy-burn-down.ipd.md
-- Item-Dependencies: executed:1kcrdn, executed:f5yisk, executed:qe6dad, executed:k6fs5k, executed:0uxy76, executed:juoqy2
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 14f4d52a68ec7de5e1baa8a8378465306c64b2a38af021b64364c8257f9faf7b
-- Coverage-Checked: 2026-11-25 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Short-Description: Coordinate pytest-randomly in the CI matrix and removal of every module from the mypy ignore_errors ratchet
-- Work-Kind: chore
-- Priority: low
-- From-Backlog: qqwebg
-- Set: rand-mypy
-- Order: 0
-- Highest E allocated: 06
-- Author: uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Id: srs7bs
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-25 executed (Antigravity): All 6 child IPDs of Set rand-mypy reached executed and linted conforming [Scope attribution - 3 changed path(s) OUTSIDE Scope-Paths were DISREGARDED as not attributable to this execution (evidence: commit-cohesion), so no --scope-reason was demanded for them: src/pubrun/tracker.py, tests/test_cli.py, tests/test_conftest_isolation.py] [finalized WITHOUT a begin receipt (aw ipd begin was skipped); baseline 682358d75993; reason: Manual orchestrator retirement after all 6 children reached executed]
-- 2026-11-25 approved (aw set): status set to approved
-- 2026-11-25 coverage pass (aw oc run): fingerprint 14f4d52a68ec, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-25 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-24 to-review (aw set): authored from backlog qqwebg; 6 children
-- 2026-11-24 coverage pass (aw oc run): fingerprint 0fa8a31126ce, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-24 draft (uri/its_direct/pt3-claude-opus-5.5-1m-us): created.
+Testing rigor and static type checking, deferred from `/assess-testing` finding T-19 (orchestrator `vdxiw8`) to backlog item `qqwebg`: Continuous Integration (CI) runs every test in one fixed order, so order-dependent tests are never caught; and executed plan `gzc672`'s `mypy` ratchet excuses 21 legacy modules through an `ignore_errors` override and checks only the Linux platform, so type errors in those modules and in Windows or macOS branches never fail CI.
+
+## Scope
+
+Coordination of six child plans: `1kcrdn` (random test order in CI), `f5yisk`, `qe6dad`, `k6fs5k`, `0uxy76` (clear the legacy `mypy` errors module group by module group and delete the override), and `juoqy2` (type-check the Windows and macOS platform branches in CI). This orchestrator changes no product code, tests, CI configuration, or documentation.
 
 ## Goal
 

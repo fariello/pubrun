@@ -1,32 +1,19 @@
+---
+id: 8h0pq4
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/8h0pq4.jsonl; use `aw show 8h0pq4`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Close bundle reconcile json broken-pipe and plot.py test gaps
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: testing
-- Scope: whole project (pubrun)
-- Scope-Paths: tests/test_bundle_export.py, tests/test_bundle_rocrate.py, tests/test_reconcile_core.py, tests/test_json_output.py, benchmarks/test_plot.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1128-test
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 8h0pq4
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 8h0pq4 verified (set a1128-test, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-011, PR-012, PR-013
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010
-- 2026-11-28 /assess testing (Antigravity): assessed; proposed 5 changes covering TEST-05 and TEST-08
+testing
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

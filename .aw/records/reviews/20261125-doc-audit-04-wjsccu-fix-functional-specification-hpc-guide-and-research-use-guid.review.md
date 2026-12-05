@@ -1,10 +1,9 @@
+---
+subject: wjsccu
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/wjsccu.jsonl; use aw show wjsccu; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd wjsccu
-
-- Subject-Id: wjsccu
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-25
-- Reviewer: Gemini 4 Neon (Antigravity)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -55,7 +54,7 @@ AW-TIER: standard
   - `src/pubrun/core.py`: `_is_pubrun_cli_invocation` (`pubrun`/`pubrun.exe`/`pbr`/`pbr.exe`, `pubrun.__main__`, `__main__.__spec__.name`, `runpy` frames), `_handle_inactive` (7 callers: `annotate`, `phase`, `report`, `artifact`, `register_file`, `register_input`, `register_output`), `_classify_exit_outcome` / `_stop_for_exit`, `_should_log_pubrun_print`, `diff(run_dir_a, run_dir_b, ignores=None)`, `register_file` (`role` in `("input", "output", "input_output")`).
   - `src/pubrun/config.py::profile_deprecation_notice` (`profile_deprecated`), `src/pubrun/resources/default.toml` (`[report]`, reserved `[logging].write_summary`), `src/pubrun/report/output.py::debug_enabled` (`PUBRUN_DEBUG`, `NO_COLOR`), `src/pubrun/tracker.py::Run.__init__` (`<output_dir>/pubrun-.../`), `schemas/manifest.schema.json` (`$defs.status_value` includes `"timeout"`, `"pending"`), and all `.emit(` sites in `src/pubrun/` (`phase_start`, `phase_end`, `annotation`, `resource_sample`, `profile_saved`, `input_dataset`, `output_artifact`, `mixed_dataset`, `warning`).
   - Live `python3 -m pubrun --help` and `src/pubrun/__main__.py`: 20 visible primary commands (`bench`, `cite`, `clean`, `combined`, `cpu`, `diff`, `feedback`, `init`, `inspect`, `mem`, `meta`, `methods`, `report-bug`, `rerun`, `res` [alias `resources`], `run`, `self-check`, `show`, `status`, `ui` [aliases `tui`, `gui`]) plus hidden `report`, deprecated `--show-config`, `_show_info`, `_run_tests`, global `--version`/`--no-color`, and `pbr`.
-  - `.aw/records/backlog/done/20261125-aqb2bu-01-aqb2bu-document-pubrun-run-mode-override-in-functional-sp.backlog.md`: `Status: done` (closed by executed plan `87qr8h`); `docs/functional_spec.md` lines 382 and 388 already contain `PUBRUN_RUN_MODE_OVERRIDE`.
+  - `.aw/records/backlog/done/20261125-docpubrunmode-01-aqb2bu-document-pubrun-run-mode-override-in-functional-sp.backlog.md`: `Status: done` (closed by executed plan `87qr8h`); `docs/functional_spec.md` lines 382 and 388 already contain `PUBRUN_RUN_MODE_OVERRIDE`.
   - `docs/functional_spec.md` headings: Section 17 (line 748) is Ghost Mode; Section 18 (line 764) is HPC Parent-Child Hydration.
 - Drift found: PR-001 (`aqb2bu` already done), PR-002 (Section 17 vs Section 18), PR-003 (`res`/`cpu`/`mem` hydration caller), PR-004 (10 omitted commands vs 8 + `resources` alias + `show config`/`--info`/`status`/`clean`), PR-008 (seven-function `on_inactive_annotate` and Section 12.3 optional files).
 
@@ -80,7 +79,7 @@ AW-TIER: standard
 
 | ID | Severity | Scope | Area | Evidence | Finding | Remediation Risk | Decision | Resolution |
 |---|---|---|---|---|---|---|---|---|
-| PR-001 | HIGH | IN-SCOPE | coordination | `.aw/records/backlog/done/20261125-aqb2bu-01-aqb2bu-document-pubrun-run-mode-override-in-functional-sp.backlog.md` `- Status: done`; `docs/functional_spec.md:382,388` | Goal, Project conventions, E-03, and V-03 treated `aqb2bu` as an open backlog item and demanded adding `PUBRUN_RUN_MODE_OVERRIDE` to Sections 10.2 and 10.3, even though executed plan `87qr8h` already landed both locations. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated Goal, Project conventions, E-03, V-03, and Spec sync to reflect `aqb2bu`/`87qr8h` completion, preserve existing `PUBRUN_RUN_MODE_OVERRIDE` text verbatim, and add only `NO_COLOR` and `PUBRUN_DEBUG`. |
+| PR-001 | HIGH | IN-SCOPE | coordination | `.aw/records/backlog/done/20261125-docpubrunmode-01-aqb2bu-document-pubrun-run-mode-override-in-functional-sp.backlog.md` `- Status: done`; `docs/functional_spec.md:382,388` | Goal, Project conventions, E-03, and V-03 treated `aqb2bu` as an open backlog item and demanded adding `PUBRUN_RUN_MODE_OVERRIDE` to Sections 10.2 and 10.3, even though executed plan `87qr8h` already landed both locations. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated Goal, Project conventions, E-03, V-03, and Spec sync to reflect `aqb2bu`/`87qr8h` completion, preserve existing `PUBRUN_RUN_MODE_OVERRIDE` text verbatim, and add only `NO_COLOR` and `PUBRUN_DEBUG`. |
 | PR-002 | HIGH | IN-SCOPE | evidence | `docs/functional_spec.md:748` (`## 17. Ghost Mode`) vs `docs/functional_spec.md:764` (`## 18. HPC Parent-Child Hydration`) | E-03, S-01, Proposed changes, and V-03 cited Section 17 for HPC `meta_ref` hydration. Section 17 is Ghost Mode; HPC Parent-Child Hydration is Section 18 (and 18.5 already covers `[report]` policy). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Corrected all references to Section 18 (`18.2` and `18.3`, cross-referencing `18.5`), and explicitly protected Section 17 (`Ghost Mode`) in E-05 and V-05. |
 | PR-003 | MEDIUM | UNDER-SCOPE | completeness | `src/pubrun/report/diagnostics.py::print_resources_report:1311` calls `hydrate_manifest` | E-01 and E-03 omitted `pubrun res` (`resources`/`cpu`/`mem`) from the list of commands that hydrate `meta_ref`. | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Added `pubrun res` (`resources`/`cpu`/`mem`) to the hydrating caller lists in E-01, E-05, S-01, V-01, and V-05, matching sibling `dd7noz`. |
 | PR-004 | MEDIUM | IN-SCOPE | correctness | `python3 -m pubrun --help`; `src/pubrun/__main__.py::main` lines 2806-3188; `_show_info` lines 2505-2544 | Concern, E-04, S-05, and V-04 counted 8 omitted primary subcommands (actual count is 10: `init`, `inspect`, `self-check`, `bench`, `res`, `cpu`, `mem`, `ui`, `report-bug`, `feedback`), omitted the `resources` alias, omitted `show config` / `status --utc` / `status` & `clean` filters, and said `--info` prints no env vars (it prints `PUBRUN_IMPORT_MODE` when set). | C:Low; U:Low; S:Low; F:Low; Overall:Low | FIXED | Updated counts to 10 omitted primary subcommands (20 total visible), added `resources`, `show config`, `status --utc`/filters, `clean` filters, accurate `--info` behavior, and a live `pubrun --help` coverage check in V-06. |
@@ -95,7 +94,7 @@ AW-TIER: standard
 | ID | Question | Chosen | Alternatives considered | Basis | Reversible |
 |---|---|---|---|---|---|
 | D-1 | Review tier | `standard` | `simple` (rejected: three reference/spec docs with security policy and 20-command CLI surface); `complex` (rejected: no runtime code, schema, or contract changes) | Step T answers | yes |
-| D-2 | How to handle `PUBRUN_RUN_MODE_OVERRIDE` / backlog `aqb2bu`? | Preserve existing Sections 10.2 and 10.3 text from executed plan `87qr8h` verbatim and add only `NO_COLOR` and `PUBRUN_DEBUG` | Rewrite the existing rows (rejected: unnecessary churn against already-verified `87qr8h` text); drop Section 10.3 edit entirely (rejected: `NO_COLOR` and `PUBRUN_DEBUG` are still missing) | `.aw/records/backlog/done/20261125-aqb2bu-01-aqb2bu-document-pubrun-run-mode-override-in-functional-sp.backlog.md` and `docs/functional_spec.md:382,388` | yes |
+| D-2 | How to handle `PUBRUN_RUN_MODE_OVERRIDE` / backlog `aqb2bu`? | Preserve existing Sections 10.2 and 10.3 text from executed plan `87qr8h` verbatim and add only `NO_COLOR` and `PUBRUN_DEBUG` | Rewrite the existing rows (rejected: unnecessary churn against already-verified `87qr8h` text); drop Section 10.3 edit entirely (rejected: `NO_COLOR` and `PUBRUN_DEBUG` are still missing) | `.aw/records/backlog/done/20261125-docpubrunmode-01-aqb2bu-document-pubrun-run-mode-override-in-functional-sp.backlog.md` and `docs/functional_spec.md:382,388` | yes |
 | D-3 | Split `wjsccu` into more child plans or split E-03/E-04 in place? | Split E-03 into E-03/E-05 and E-04 into E-04/E-06 inside `wjsccu` (6 E-items total) | Split into separate child plans (rejected: all four `functional_spec.md` items edit the same file, so separate children would introduce merge conflict risk) | `IPD-Z603` guidance (6 E-items is near 5 and passes `aw ipd lint` clean); `docs/functional_spec.md` single-file cohesion | yes |
 
 ### Step S5

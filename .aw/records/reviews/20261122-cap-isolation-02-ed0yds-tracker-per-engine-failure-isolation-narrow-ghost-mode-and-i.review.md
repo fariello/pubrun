@@ -1,10 +1,9 @@
+---
+subject: ed0yds
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/ed0yds.jsonl; use aw show ed0yds; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd ed0yds
-
-- Subject-Id: ed0yds
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

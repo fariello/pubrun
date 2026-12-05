@@ -1,10 +1,9 @@
+---
+subject: 9ptewu
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/9ptewu.jsonl; use aw show 9ptewu; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 9ptewu
-
-- Subject-Id: 9ptewu
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-30
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

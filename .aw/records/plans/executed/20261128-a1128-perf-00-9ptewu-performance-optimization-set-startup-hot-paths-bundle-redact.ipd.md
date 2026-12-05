@@ -1,38 +1,19 @@
+---
+id: 9ptewu
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/9ptewu.jsonl; use `aw show 9ptewu`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Performance optimization set: startup, hot paths, bundle redaction, and CLI/TUI scaling
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: performance
-- Scope: whole project (pubrun); coordinates child IPDs 8uh9hj, d30p1u, and 6i97se with zero direct code edits
-- Scope-Paths: .aw/records/plans/pending/20261128-a1128-perf-00-9ptewu-performance-optimization-set-startup-hot-paths-bundle-redact.ipd.md
-- Item-Dependencies: executed:8uh9hj, executed:d30p1u, executed:6i97se
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 0407c9cdf30910ec9fb80ca9230233fbb3c9696cb8ea32e9d25904640ab36dc3
-- Coverage-Checked: 2026-11-30 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: chore
-- Priority: high
-- Set: a1128-perf
-- Order: 0
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: 9ptewu
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-perf reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 8uh9hj, d30p1u, 6i97se.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-003..PR-007
-- 2026-11-30 coverage pass (aw oc run): fingerprint 0407c9cdf309, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-30 coverage fail (aw oc run): fingerprint 6a9e8c06ae38, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002
-- 2026-11-29 coverage pass (aw oc run): fingerprint 23d7a5846c62, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 /assess performance (Antigravity): assessed; proposed 9 changes across 3 child IPDs (8uh9hj, d30p1u, 6i97se).
+performance
+
+## Scope
+
+whole project (pubrun); coordinates child IPDs 8uh9hj, d30p1u, and 6i97se with zero direct code edits
 
 ## Goal
 

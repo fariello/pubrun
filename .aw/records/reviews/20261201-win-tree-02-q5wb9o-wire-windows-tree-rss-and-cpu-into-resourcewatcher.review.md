@@ -1,10 +1,9 @@
+---
+subject: q5wb9o
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/q5wb9o.jsonl; use aw show q5wb9o; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd q5wb9o
-
-- Subject-Id: q5wb9o
-- Subject-Type: ipd
-- Reviewed-At: 2026-12-01
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

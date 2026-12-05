@@ -1,34 +1,19 @@
+---
+id: 0cjiv5
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/0cjiv5.jsonl; use `aw show 0cjiv5`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix README, CONTRIBUTING, GitHub templates, and release notes snapshot
-
-- Date: 2026-11-25
-- Kind: child
-- Concern: Root documentation (`README.md`, `CONTRIBUTING.md`, `release-notes-v1.2.0.md`) and GitHub contributor templates contain broken local links, duplicate legacy issue templates, failing contributor onboarding instructions, retired commit-stamping steps, and inaccurate CLI/HPC/Windows/example/roadmap claims.
-- Scope: `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, `CONTRIBUTING.md`, `.pre-commit-config.yaml` (comment and display name of the retired `update-commit-file` hook only), `README.md`, and `release-notes-v1.2.0.md`.
-- Scope-Paths: .github/pull_request_template.md, .github/ISSUE_TEMPLATE/bug_report.md, .github/ISSUE_TEMPLATE/feature_request.md, CONTRIBUTING.md, .pre-commit-config.yaml, README.md, release-notes-v1.2.0.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix broken PR template URI, duplicate issue templates, CONTRIBUTING setup/stamping, and README accuracy errors
-- Work-Kind: chore
-- Priority: high
-- Set: doc-audit
-- Order: 1
-- Highest E allocated: 06
-- Author: Antigravity
-- Id: 0cjiv5
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-26 executed (Antigravity): Verified in run-20261126T014957Z-3020938 (attempt 1); integrated after committing approved status [finalized WITHOUT a begin receipt (aw ipd begin was skipped); baseline c8db82c245c7; reason: Integrated verified lane aw/lane/0cjiv5 from run-20261126T014957Z-3020938 after resolving dirty-tree approval block]
-- 2026-11-26 approved (aw set): status set to approved
-- 2026-11-25 reviewed (aw set): plan-review complete; APPROVE WITH REVISIONS APPLIED
-- 2026-11-25 /plan-review (Claude Opus 5.5, OpenCode): APPROVE WITH REVISIONS APPLIED; PR-001..PR-009 all FIXED; review record `.aw/records/reviews/20261125-doc-audit-01-0cjiv5-fix-readme-contributing-github-templates-and-release-notes-s.review.md`.
-- 2026-11-25 to-review (aw set): Authored from /assess-documentation
-- 2026-11-25 /assess documentation (Antigravity): assessed; proposed 4 documentation and template fixes (8 verified findings)
-- 2026-11-25 draft (Antigravity): created.
+Root documentation (`README.md`, `CONTRIBUTING.md`, `release-notes-v1.2.0.md`) and GitHub contributor templates contain broken local links, duplicate legacy issue templates, failing contributor onboarding instructions, retired commit-stamping steps, and inaccurate CLI/HPC/Windows/example/roadmap claims.
+
+## Scope
+
+`.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, `CONTRIBUTING.md`, `.pre-commit-config.yaml` (comment and display name of the retired `update-commit-file` hook only), `README.md`, and `release-notes-v1.2.0.md`.
 
 ## Goal
 

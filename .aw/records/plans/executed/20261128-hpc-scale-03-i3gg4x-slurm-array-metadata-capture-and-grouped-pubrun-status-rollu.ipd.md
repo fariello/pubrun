@@ -1,34 +1,19 @@
+---
+id: i3gg4x
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/i3gg4x.jsonl; use `aw show i3gg4x`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Slurm array metadata capture and grouped pubrun status rollup
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: On High-Performance Computing (HPC) clusters, a Slurm job array produces hundreds of `pubrun-*` run directories in one output directory. `pubrun status` renders each task individually, drowning out non-array runs and obscuring job-level health, while `manifest.json` and `.pubrun.lock` lack a dedicated compact scheduler section independent of `[capture.environment]`.
-- Scope: Implement Spec `rnh8y4` (`.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): add standard-library-only `src/pubrun/capture/scheduler.py`, record optional `scheduler` metadata (with `SLURM_JOB_NAME` redaction) and universal `run.group_id` (`PUBRUN_GROUP` / `start(group=...)`) in `manifest.json` (with `schemas/manifest.schema.json` update), `.pubrun.lock`, and `close_out_crashed_run()`; add retroactive Slurm extraction, grouped rollup rendering (`<N>!` EXIT, ASCII non-icon fallback, ANSI sanitization, `-v`/inspect `Scheduler:` line), `--job <ID>` drill-down (rejecting `--job <ID> <RUN>` with exit `2`), and grouped `-n N --json` contract in `src/pubrun/status.py`, `src/pubrun/report/output.py`, `src/pubrun/config.py`, `src/pubrun/resources/default.toml`, and `src/pubrun/__main__.py`; isolate ambient `SLURM_*` in `tests/conftest.py`; add tests in new `tests/test_slurm_grouping.py` and existing `tests/test_manifest_schema.py`; and synchronize documentation.
-- Scope-Paths: src/pubrun/capture/scheduler.py, src/pubrun/tracker.py, src/pubrun/core.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/report/output.py, src/pubrun/status.py, src/pubrun/__main__.py, schemas/manifest.schema.json, tests/conftest.py, tests/test_slurm_grouping.py, tests/test_manifest_schema.py, docs/cli.md, docs/configuration.md, docs/manifest.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md
-- Scope-Exceeded: tests/test_status_bugs.py (Updated stale pre-28b0162 column-alignment assertions for right-aligned EXIT/ELAPSED and status icons required by Command 1); tests/test_status_clean_table.py (Updated stale pre-28b0162 EXIT column slice assertion for right-aligned AGE header required by Command 1)
-- Item-Dependencies: executed:ci6r5f
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Capture compact scheduler job/array metadata and group Slurm arrays in pubrun status
-- Work-Kind: feature
-- Priority: high
-- From-Spec: rnh8y4
-- Set: hpc-scale
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: i3gg4x
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (Antigravity): Finalized i3gg4x (Spec rnh8y4) [Scope reconciliation - out-of-scope tests/test_status_bugs.py: Updated stale pre-28b0162 column-alignment assertions for right-aligned EXIT/ELAPSED and status icons required by Command 1; out-of-scope tests/test_status_clean_table.py: Updated stale pre-28b0162 EXIT column slice assertion for right-aligned AGE header required by Command 1]
-- 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
-- 2026-11-28 draft (Antigravity): created.
+On High-Performance Computing (HPC) clusters, a Slurm job array produces hundreds of `pubrun-*` run directories in one output directory. `pubrun status` renders each task individually, drowning out non-array runs and obscuring job-level health, while `manifest.json` and `.pubrun.lock` lack a dedicated compact scheduler section independent of `[capture.environment]`.
+
+## Scope
+
+Implement Spec `rnh8y4` (`.aw/records/specs/approved/20261128-slurmarrgrp-01-rnh8y4-slurm-array-grouping.spec.md`): add standard-library-only `src/pubrun/capture/scheduler.py`, record optional `scheduler` metadata (with `SLURM_JOB_NAME` redaction) and universal `run.group_id` (`PUBRUN_GROUP` / `start(group=...)`) in `manifest.json` (with `schemas/manifest.schema.json` update), `.pubrun.lock`, and `close_out_crashed_run()`; add retroactive Slurm extraction, grouped rollup rendering (`<N>!` EXIT, ASCII non-icon fallback, ANSI sanitization, `-v`/inspect `Scheduler:` line), `--job <ID>` drill-down (rejecting `--job <ID> <RUN>` with exit `2`), and grouped `-n N --json` contract in `src/pubrun/status.py`, `src/pubrun/report/output.py`, `src/pubrun/config.py`, `src/pubrun/resources/default.toml`, and `src/pubrun/__main__.py`; isolate ambient `SLURM_*` in `tests/conftest.py`; add tests in new `tests/test_slurm_grouping.py` and existing `tests/test_manifest_schema.py`; and synchronize documentation.
 
 ## Goal
 
@@ -171,7 +156,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Spec / documentation sync
 
-- Governing spec: `.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md` (`rnh8y4`, `approved`).
+- Governing spec: `.aw/records/specs/approved/20261128-slurmarrgrp-01-rnh8y4-slurm-array-grouping.spec.md` (`rnh8y4`, `approved`).
 - User-facing and technical documentation updated in `E-05` (and `default.toml` in `E-02`): `docs/cli.md`, `docs/configuration.md`, `docs/manifest.md`, `docs/hpc.md`, `docs/functional_spec.md`, `docs/architecture.md`, and `src/pubrun/resources/default.toml`.
 
 ## Open questions

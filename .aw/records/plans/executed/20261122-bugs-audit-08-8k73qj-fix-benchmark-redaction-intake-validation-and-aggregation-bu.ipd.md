@@ -1,34 +1,19 @@
+---
+id: 8k73qj
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/8k73qj.jsonl; use `aw show 8k73qj`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix benchmark redaction, intake validation, and aggregation bugs
-
-- Date: 2026-11-22
-- Kind: child
-- Concern: Bugs and correctness (benchmark privacy redaction, share-safety verification, GitHub intake security/resilience, corpus-safe aggregation, and idempotent submission pulling).
-- Scope: `benchmarks/harness.py`, `benchmarks/share_safety.py`, `benchmarks/aggregate.py`, `benchmarks/pull_submissions.py`, `.github/scripts/extract_attachment_url.py`, `.github/scripts/validate_benchmark_submission.py`, and regression tests in `tests/test_benchmark_intake_bugs.py`.
-- Scope-Paths: benchmarks/harness.py, benchmarks/share_safety.py, benchmarks/aggregate.py, benchmarks/pull_submissions.py, .github/scripts/extract_attachment_url.py, .github/scripts/validate_benchmark_submission.py, tests/test_benchmark_intake_bugs.py
-- Scope-Exceeded: .aw/records/backlog/open/20261122-ggaok0-01-ggaok0-startup-breakdown-unanchored-username-scrub.backlog.md (Defect report required by the run contract: benchmarks/startup_breakdown.py::_scrub_substrings has the same unanchored username str.replace as BUG-20 fixing it is outside this plan's Scope-Paths, so i...)
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix share_safety None handling, Slurm hostname leak, short-username redaction corruption, intake URL/schema/NaN safety, and aggregate crashes
-- Work-Kind: bug
-- Priority: high
-- Blocks-Release: next
-- Set: bugs-audit
-- Order: 8
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 8k73qj
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): aw oc run self-finalize: 8k73qj verified (set bugs-audit, attempt 2). [Scope reconciliation - out-of-scope .aw/records/backlog/open/20261122-ggaok0-01-ggaok0-startup-breakdown-unanchored-username-scrub.backlog.md: Defect report required by the run contract: benchmarks/startup_breakdown.py::_scrub_substrings has the same unanchored username str.replace as BUG-20; fixing it is outside this plan's Scope-Paths, so it is filed as backlog ggaok0 rather than fixed here]
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-22 to-review (Antigravity): authored fix steps, citations, and falsifiable validation criteria.
-- 2026-11-22 draft (Antigravity): created from `/assess-bugs` audit.
+Bugs and correctness (benchmark privacy redaction, share-safety verification, GitHub intake security/resilience, corpus-safe aggregation, and idempotent submission pulling).
+
+## Scope
+
+`benchmarks/harness.py`, `benchmarks/share_safety.py`, `benchmarks/aggregate.py`, `benchmarks/pull_submissions.py`, `.github/scripts/extract_attachment_url.py`, `.github/scripts/validate_benchmark_submission.py`, and regression tests in `tests/test_benchmark_intake_bugs.py`.
 
 ## Goal
 

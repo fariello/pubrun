@@ -1,34 +1,19 @@
+---
+id: e1fwy2
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/e1fwy2.jsonl; use `aw show e1fwy2`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Manifest Timing Schema and Tracker Monotonic Lifecycle
-
-- Date: 2026-11-21
-- Kind: child
-- Concern: Monotonic run duration measurement, workload/capture overhead separation, and additive manifest timing schema.
-- Scope: Define the run timing interval model; update `schemas/manifest.schema.json` additively; update `Run` (`src/pubrun/tracker.py`) and `ArtifactWriter` (`src/pubrun/writer.py`); add deterministic timing and schema conformance tests.
-- Scope-Paths: schemas/manifest.schema.json, src/pubrun/tracker.py, src/pubrun/writer.py, tests/test_timing_accuracy.py, tests/test_manifest_schema.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Add monotonic interval schema fields and separate startup, workload, and finalization timing in Run and ArtifactWriter
-- Work-Kind: bug
-- Priority: high
-- From-Backlog: 6hp1zu
-- Blocks-Release: next
-- Set: timing-acc
-- Order: 1
-- Highest E allocated: 05
-- Author: agent
-- Id: e1fwy2
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: e1fwy2 verified (set timing-acc, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-22 draft (agent): created.
-- 2026-11-22 to-review (agent): authored review-ready child plan from backlog item `6hp1zu`.
+Monotonic run duration measurement, workload/capture overhead separation, and additive manifest timing schema.
+
+## Scope
+
+Define the run timing interval model; update `schemas/manifest.schema.json` additively; update `Run` (`src/pubrun/tracker.py`) and `ArtifactWriter` (`src/pubrun/writer.py`); add deterministic timing and schema conformance tests.
 
 ## Goal
 

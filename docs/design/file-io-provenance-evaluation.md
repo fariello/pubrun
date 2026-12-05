@@ -12,7 +12,7 @@
 
 - Date: 2026-07-06
 - Status: **Phase 0 (evaluation only - NO code).** This document is the deliverable of
-  Gate 1 of Implementation Plan Document (IPD) `.aw/records/plans/executed/20260706-2135-04-open-interception-evaluation.md`. It analyzes options and makes a
+  Gate 1 of Implementation Plan Document (IPD) `.aw/records/plans/executed/20260706-fileioeval-04-5vhia0-open-interception-evaluation.md`. It analyzes options and makes a
   recommendation. **No implementation is authorized by this document**; a specific Phase-1
   mechanism requires explicit maintainer sign-off (Gate 2).
 - Author: OpenCode

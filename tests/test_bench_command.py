@@ -644,7 +644,7 @@ class TestSubmissionVerifier:
 
 
 class TestAttachFlowSubmitFile:
-    """Attach flow (IPD 20260721-2255-01): `--submit-file` share-checks a file and shows how
+    """Attach flow (IPD 20260721-benchmark-intake-01): `--submit-file` share-checks a file and shows how
     to ATTACH it; it NEVER transmits the result. A failing share check exits non-zero."""
 
     def test_submit_file_missing_errors(self):
@@ -782,7 +782,7 @@ class TestAttachFlowClient:
 
 
 class TestHarnessRedactedOnlyDefault:
-    """IPD 20260722-1930-01: the harness writes ONLY the redacted file by default; the
+    """IPD 20260722-benchmark-intake-04: the harness writes ONLY the redacted file by default; the
     unredacted copy is opt-in, and run(out_path=None) writes nothing."""
 
     def test_run_without_out_path_writes_nothing(self, tmp_path):
@@ -820,7 +820,7 @@ class TestHarnessRedactedOnlyDefault:
 
 
 class TestGistInlineContribution:
-    """IPD 20260722-1930-01: gist-and-link -> inline -> web-fallback via gh, mocked."""
+    """IPD 20260722-benchmark-intake-04: gist-and-link -> inline -> web-fallback via gh, mocked."""
 
     def _m(self):
         import pubrun.__main__ as m

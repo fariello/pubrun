@@ -1,10 +1,9 @@
+---
+subject: q0ncqb
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/q0ncqb.jsonl; use aw show q0ncqb; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan q0ncqb
-
-- Subject-Id: q0ncqb
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

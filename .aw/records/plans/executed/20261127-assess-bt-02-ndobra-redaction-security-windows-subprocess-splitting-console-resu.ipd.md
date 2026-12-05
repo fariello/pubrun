@@ -1,32 +1,19 @@
+---
+id: ndobra
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ndobra.jsonl; use `aw show ndobra`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Redaction security Windows subprocess splitting console resume and liveness
-
-- Date: 2026-11-27
-- Kind: child
-- Concern: Fix two High secret-redaction leaks (`BUG-E1`, `BUG-E2`), a post-migration console error-reporting regression (`BUG-E4`), and liveness spy leakage / Windows permission parity (`BUG-E9`).
-- Scope: Fix `src/pubrun/capture/redaction.py`, `src/pubrun/capture/subprocesses.py`, `src/pubrun/capture/console.py`, and `src/pubrun/capture/liveness.py`, and add deterministic behavioral regression tests in `tests/test_security_hardening.py`, `tests/test_capture_engine_bugs.py`, and `tests/test_liveness.py`.
-- Scope-Paths: src/pubrun/capture/redaction.py, src/pubrun/capture/subprocesses.py, src/pubrun/capture/console.py, src/pubrun/capture/liveness.py, tests/test_security_hardening.py, tests/test_capture_engine_bugs.py, tests/test_liveness.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix boolean-flag redaction leaks, Windows mid-token quote splitting, post-migration console error tracking, and liveness spy/Windows parity
-- Work-Kind: security
-- Priority: high
-- Set: assess-bt
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: ndobra
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ndobra verified (set assess-bt, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-27 to-review (Antigravity): Authored review-ready child IPD from `/assess bugs` Slice 2 audit on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Fix two High secret-redaction leaks (`BUG-E1`, `BUG-E2`), a post-migration console error-reporting regression (`BUG-E4`), and liveness spy leakage / Windows permission parity (`BUG-E9`).
+
+## Scope
+
+Fix `src/pubrun/capture/redaction.py`, `src/pubrun/capture/subprocesses.py`, `src/pubrun/capture/console.py`, and `src/pubrun/capture/liveness.py`, and add deterministic behavioral regression tests in `tests/test_security_hardening.py`, `tests/test_capture_engine_bugs.py`, and `tests/test_liveness.py`.
 
 ## Goal
 

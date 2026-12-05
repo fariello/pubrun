@@ -1,10 +1,9 @@
+---
+subject: vyqd2t
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/vyqd2t.jsonl; use aw show vyqd2t; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd vyqd2t
-
-- Subject-Id: vyqd2t
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-30
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 
@@ -144,7 +143,7 @@ AW-REVIEW: DONE
 
 - Checked: every file, symbol, heading, backlog carrier, spec, and sibling plan cited by `vyqd2t`:
   - All four child IPDs in Set `a1128-usecase` (`ll3flk`, `1vjfcg`, `ogpfbh`, `iuo5kh`, all `- Status: reviewed`, `- Readiness: go-pending-approval`) and their latest review records.
-  - Code and doc citations: `src/pubrun/reconcile/base.py::ADAPTER_ENTRY_POINT_GROUP:24`, `src/pubrun/exec_wrapper/runner.py:922` (`"Propagate PUBRUN_PARENT_RUN_ID to child without mutating wrapper os.environ"`), `src/pubrun/bundle/export.py::_read_allowlisted_regular_file:269`, `README.md:204` (Windows support note), `docs/configuration.md:221` (`[capture.resources]` `scope` row), `docs/architecture.md#20. Non-Goals:316`, `docs/architecture.md#22. Guiding Principles and Design Decisions:375`, `TODO.md#Removed from Roadmap:49`, `docs/functional_spec.md#14.3 Deferred APIs (Future Work):867`, `examples/verify_all.py`, and approved spec `.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`.
+  - Code and doc citations: `src/pubrun/reconcile/base.py::ADAPTER_ENTRY_POINT_GROUP:24`, `src/pubrun/exec_wrapper/runner.py:922` (`"Propagate PUBRUN_PARENT_RUN_ID to child without mutating wrapper os.environ"`), `src/pubrun/bundle/export.py::_read_allowlisted_regular_file:269`, `README.md:204` (Windows support note), `docs/configuration.md:221` (`[capture.resources]` `scope` row), `docs/architecture.md#20. Non-Goals:316`, `docs/architecture.md#22. Guiding Principles and Design Decisions:375`, `TODO.md#Removed from Roadmap:49`, `docs/functional_spec.md#14.3 Deferred APIs (Future Work):867`, `examples/verify_all.py`, and approved spec `.aw/records/specs/approved/20261128-slurmarrgrp-01-rnh8y4-slurm-array-grouping.spec.md`.
   - Open backlog carriers: `.aw/records/backlog/open/20261129-a1128-usecase-01-fw6yj1-pbs-lsf-sge-reconcile-adapters.backlog.md`, `.aw/records/backlog/open/20261129-a1128-usecase-01-nifmdx-windows-process-tree-sampling.backlog.md`, `.aw/records/backlog/open/20261129-a1128-usecase-01-nwua8b-register-metadata-seed-apis.backlog.md`.
   - Cross-Set pending plans referenced in `## Cross-IPD validation`: `scycky`, `jgjmr4`, `h3m06z`, `cs3zg3`, `3x0j7d`, `26vvpj`, `yr2aww`, `499yzi`, `dri5dn`, `ycln5u` (all confirmed present under `.aw/records/plans/pending/`).
 

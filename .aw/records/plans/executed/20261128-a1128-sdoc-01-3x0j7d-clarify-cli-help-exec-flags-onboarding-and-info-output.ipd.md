@@ -1,32 +1,19 @@
+---
+id: 3x0j7d
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/3x0j7d.jsonl; use `aw show 3x0j7d`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Clarify CLI help, exec flags, onboarding, and info output
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: self-documentation
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/status.py, docs/cli.md, tests/test_exec_cli.py, tests/test_cli.py, tests/test_cli_negative_paths.py, tests/test_status.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: high
-- Set: a1128-sdoc
-- Order: 1
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 3x0j7d
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 3x0j7d verified (set a1128-sdoc, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-012, PR-013
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-011
-- 2026-11-28 /assess self-documentation (Antigravity): assessed; proposed 4 changes (SD-01, SD-02, SD-03 CLI slice, SD-05)
+self-documentation
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: 9e14zx
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/9e14zx.jsonl; use aw show 9e14zx; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 9e14zx
-
-- Subject-Id: 9e14zx
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

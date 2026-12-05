@@ -1,32 +1,19 @@
+---
+id: bzi46m
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/bzi46m.jsonl; use `aw show bzi46m`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: CI pipeline, tox, excluded suites, examples, and coverage gate
-
-- Date: 2026-11-23
-- Kind: child
-- Concern: Testing rigor and completeness (CI coverage of excluded script/benchmark suites, minimal non-TUI and sdist/wheel installs, working `tox.ini`, coverage floor, `slow` marker, and example smoke testing).
-- Scope: `.github/workflows/ci.yml`, `pyproject.toml`, `tox.ini`, `benchmarks/test_benchmarks.py`, `examples/verify_all.py`, new `tests/test_examples_smoke.py`, `tests/test_tui.py` (two tests that fail on an install without the `tui` extra), and the contributor documentation that describes the test commands (`benchmarks/README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).
-- Scope-Paths: .github/workflows/ci.yml, pyproject.toml, tox.ini, benchmarks/test_benchmarks.py, examples/verify_all.py, tests/test_examples_smoke.py, tests/test_tui.py, benchmarks/README.md, CONTRIBUTING.md, CHANGELOG.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Gate excluded script/benchmark suites, non-TUI and wheel installs, tox.ini, example smoke tests, and CI coverage floor
-- Work-Kind: chore
-- Priority: high
-- Set: test-audit
-- Order: 1
-- Highest E allocated: 09
-- Author: Antigravity
-- Id: bzi46m
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-24 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: bzi46m verified (set test-audit, attempt 1).
-- 2026-11-24 approved (aw set): status set to approved
-- 2026-11-23 /plan-review (uri/its_direct/pt3-claude-opus-5.5-1m-us): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011
-- 2026-11-23 to-review (Antigravity): authored from `/assess-testing` findings T-01, T-02, T-03, T-04, and T-07 (benchmark file).
-- 2026-11-23 draft (Antigravity): created.
+Testing rigor and completeness (CI coverage of excluded script/benchmark suites, minimal non-TUI and sdist/wheel installs, working `tox.ini`, coverage floor, `slow` marker, and example smoke testing).
+
+## Scope
+
+`.github/workflows/ci.yml`, `pyproject.toml`, `tox.ini`, `benchmarks/test_benchmarks.py`, `examples/verify_all.py`, new `tests/test_examples_smoke.py`, `tests/test_tui.py` (two tests that fail on an install without the `tui` extra), and the contributor documentation that describes the test commands (`benchmarks/README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).
 
 ## Goal
 

@@ -1,10 +1,9 @@
+---
+subject: u658v4
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/u658v4.jsonl; use aw show u658v4; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan u658v4
-
-- Subject-Id: u658v4
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-30
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

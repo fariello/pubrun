@@ -1,31 +1,19 @@
+---
+id: yaubi3
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/yaubi3.jsonl; use `aw show yaubi3`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Update README, changelog, and roadmap notes, and validate the Set
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: After children `7322ph`, `uf51ef`, `jc08t4`, and `1t6oy6`, `pubrun.register_metadata()` and `pubrun.register_seed()` are shipped Application Programming Interface (API) functions and documented in the reference docs. Three top-level files still describe them as future work or omit them: `README.md` lists "Custom metadata API: `register_metadata()`" as Roadmap Future item 3, `CHANGELOG.md` has no entry under `## [Unreleased]`, and `TODO.md` "Removed from Roadmap" / "Determinism Tracking" reason 4 recommends `pubrun.annotate(seed=42)` as the way to record a seed. Nothing has yet run the full suite with all four earlier children applied together.
-- Scope: Update `README.md`, `CHANGELOG.md`, and `TODO.md`, then run the whole-Set validation: the full test suite, Continuous Integration (CI)-parity `mypy` checks, and the leak sanitizer.
-- Scope-Paths: README.md, CHANGELOG.md, TODO.md
-- Item-Dependencies: executed:1t6oy6
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nwua8b
-- Set: reg-meta
-- Order: 5
-- Highest E allocated: 04
-- Author: Claude Opus 5.5
-- Id: yaubi3
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: yaubi3 verified (set reg-meta, attempt 1).
-- 2026-12-02 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 draft (Claude Opus 5.5): created.
+After children `7322ph`, `uf51ef`, `jc08t4`, and `1t6oy6`, `pubrun.register_metadata()` and `pubrun.register_seed()` are shipped Application Programming Interface (API) functions and documented in the reference docs. Three top-level files still describe them as future work or omit them: `README.md` lists "Custom metadata API: `register_metadata()`" as Roadmap Future item 3, `CHANGELOG.md` has no entry under `## [Unreleased]`, and `TODO.md` "Removed from Roadmap" / "Determinism Tracking" reason 4 recommends `pubrun.annotate(seed=42)` as the way to record a seed. Nothing has yet run the full suite with all four earlier children applied together.
+
+## Scope
+
+Update `README.md`, `CHANGELOG.md`, and `TODO.md`, then run the whole-Set validation: the full test suite, Continuous Integration (CI)-parity `mypy` checks, and the leak sanitizer.
 
 ## Goal
 

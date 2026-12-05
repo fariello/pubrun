@@ -1,10 +1,9 @@
+---
+subject: 5rjn6a
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/5rjn6a.jsonl; use aw show 5rjn6a; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 5rjn6a
-
-- Subject-Id: 5rjn6a
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

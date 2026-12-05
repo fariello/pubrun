@@ -1,10 +1,9 @@
+---
+subject: av9iix
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/av9iix.jsonl; use aw show av9iix; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd av9iix
-
-- Subject-Id: av9iix
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon (High))
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

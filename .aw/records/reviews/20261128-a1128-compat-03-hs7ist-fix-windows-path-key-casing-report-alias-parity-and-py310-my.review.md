@@ -1,10 +1,9 @@
+---
+subject: hs7ist
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/hs7ist.jsonl; use aw show hs7ist; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd hs7ist
-
-- Subject-Id: hs7ist
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity (Gemini 4 Neon)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

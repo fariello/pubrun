@@ -1,32 +1,19 @@
+---
+id: pymiot
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/pymiot.jsonl; use `aw show pymiot`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix manifest reference exec-run shapes, lock fields, and fallback values
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `docs/manifest.md` documents the in-process Python manifest but not several shapes a `pubrun exec` manifest has: `status.exit_code` and `status.signal`, console `encoding` and `line_timestamps` (and the `"off"` suppression shape), the timing keys exec omits, the missing `pubrun_imports` section, and a `signals.exit_code` of `128 + N` after a signal. It also states a stale `library_version` fallback (`"1.0.0"`), omits four in-process and two `pubrun exec` `.pubrun.lock` fields, says `capture.run_dir` is a full path when it can be relative, omits two `io_counters` keys (in `start`/`last` only), and omits five schema-reserved fields pubrun never writes (`run.session_id`, `run.profile`, and three `hardware.cpu` fields).
-- Scope: `docs/manifest.md`.
-- Scope-Paths: docs/manifest.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1130-docs
-- Order: 5
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: pymiot
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: pymiot verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 10 verified findings in `docs/manifest.md`.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`docs/manifest.md` documents the in-process Python manifest but not several shapes a `pubrun exec` manifest has: `status.exit_code` and `status.signal`, console `encoding` and `line_timestamps` (and the `"off"` suppression shape), the timing keys exec omits, the missing `pubrun_imports` section, and a `signals.exit_code` of `128 + N` after a signal. It also states a stale `library_version` fallback (`"1.0.0"`), omits four in-process and two `pubrun exec` `.pubrun.lock` fields, says `capture.run_dir` is a full path when it can be relative, omits two `io_counters` keys (in `start`/`last` only), and omits five schema-reserved fields pubrun never writes (`run.session_id`, `run.profile`, and three `hardware.cpu` fields).
+
+## Scope
+
+`docs/manifest.md`.
 
 ## Goal
 

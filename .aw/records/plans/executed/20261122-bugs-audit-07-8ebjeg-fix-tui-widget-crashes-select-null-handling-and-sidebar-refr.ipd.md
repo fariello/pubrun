@@ -1,33 +1,19 @@
+---
+id: 8ebjeg
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/8ebjeg.jsonl; use `aw show 8ebjeg`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix TUI widget crashes, Select.NULL handling, and sidebar refresh bugs
-
-- Date: 2026-11-22
-- Kind: child
-- Concern: Bugs and correctness (Terminal User Interface widget crashes, `Select.NULL` config corruption and blank-selection handling, broken message routing, Graphics Processing Unit metadata display, diff depth fallback and warning preservation, and degraded-run deletion).
-- Scope: `src/pubrun/tui/app.py`, `src/pubrun/tui/widgets/actions.py`, `src/pubrun/tui/widgets/config.py`, `src/pubrun/tui/widgets/diff.py`, `src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/viewer.py`, and regression tests in `tests/test_tui_bugs.py`.
-- Scope-Paths: src/pubrun/tui/app.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/config.py, src/pubrun/tui/widgets/diff.py, src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/viewer.py, tests/test_tui_bugs.py
-- Item-Dependencies: executed:njn1up
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix TUI Select.NULL corruption, RefreshSidebar handler routing, GPU model display, diff depth/warnings, and degraded-run delete
-- Work-Kind: bug
-- Priority: high
-- Blocks-Release: next
-- Set: bugs-audit
-- Order: 7
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 8ebjeg
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-23 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): aw oc run self-finalize: 8ebjeg verified (set bugs-audit, attempt 2).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006
-- 2026-11-22 to-review (Antigravity): authored fix steps, citations, and falsifiable validation criteria.
-- 2026-11-22 draft (Antigravity): created from `/assess-bugs` audit.
+Bugs and correctness (Terminal User Interface widget crashes, `Select.NULL` config corruption and blank-selection handling, broken message routing, Graphics Processing Unit metadata display, diff depth fallback and warning preservation, and degraded-run deletion).
+
+## Scope
+
+`src/pubrun/tui/app.py`, `src/pubrun/tui/widgets/actions.py`, `src/pubrun/tui/widgets/config.py`, `src/pubrun/tui/widgets/diff.py`, `src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/viewer.py`, and regression tests in `tests/test_tui_bugs.py`.
 
 ## Goal
 

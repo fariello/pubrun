@@ -1,10 +1,9 @@
+---
+subject: skc8er
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/skc8er.jsonl; use aw show skc8er; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: plan skc8er
-
-- Subject-Id: skc8er
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

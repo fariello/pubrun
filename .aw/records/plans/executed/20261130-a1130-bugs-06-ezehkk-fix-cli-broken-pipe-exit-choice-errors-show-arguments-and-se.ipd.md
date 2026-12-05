@@ -1,31 +1,19 @@
+---
+id: ezehkk
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ezehkk.jsonl; use `aw show ezehkk`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix CLI broken-pipe exit, choice errors, show arguments, and self-check config
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/report/checks.py, tests/test_cli_negative_paths.py, tests/test_checks_commands.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: bug
-- Priority: high
-- Set: a1130-bugs
-- Order: 6
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: ezehkk
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: ezehkk verified (set a1130-bugs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 4 changes
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

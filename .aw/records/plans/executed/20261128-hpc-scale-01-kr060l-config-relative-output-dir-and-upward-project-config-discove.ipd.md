@@ -1,33 +1,19 @@
+---
+id: kr060l
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/kr060l.jsonl; use `aw show kr060l`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Config-relative output_dir and upward project config discovery
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: On High-Performance Computing (HPC) clusters and in multi-stage repositories, scripts often change the Current Working Directory (CWD) into a subdirectory before starting Python. Because `src/pubrun/config.py::load_local_config` and `src/pubrun/_config_boot.py::_boot_config_paths` inspect only `Path.cwd()` and `src/pubrun/config.py::_expand_output_dir` leaves relative paths unanchored, `pubrun` misses ancestor `.pubrun.toml` files, `src/pubrun/core.py::_inactive_policy` caches only CWD-local stat identities, and relative `output_dir` paths scatter or nest under subdirectories.
-- Scope: Implement Spec `y06otn` (`.aw/records/specs/approved/20261128-y06otn-01-y06otn-config-relative-output-dir.spec.md`): add bounded upward project-config discovery with `.git`, home, POSIX world-writable ancestor (`S_IWOTH`), and mount boundaries plus `PUBRUN_NO_CONFIG_WALK` opt-out in `src/pubrun/config.py` and `src/pubrun/_config_boot.py`; add `${VAR:-default}` expansion, unexpanded-`$VAR` warning, and local-layer relative `[core].output_dir` anchoring; update `src/pubrun/core.py::_inactive_policy`, `src/pubrun/report/checks.py::_config_file_findings`, and `src/pubrun/tui/widgets/config.py::ConfigPanel._target_path`; add behavioral tests in `tests/test_config.py`, new `tests/test_config_boot.py`, `tests/test_show_config.py`, `tests/test_checks_commands.py`, and `tests/test_tui_widgets.py`; and synchronize configuration, HPC, functional specification, architecture, and default-template documentation.
-- Scope-Paths: src/pubrun/config.py, src/pubrun/_config_boot.py, src/pubrun/core.py, src/pubrun/report/checks.py, src/pubrun/tui/widgets/config.py, src/pubrun/resources/default.toml, docs/configuration.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md, tests/test_config.py, tests/test_config_boot.py, tests/test_show_config.py, tests/test_checks_commands.py, tests/test_tui_widgets.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Resolve relative core.output_dir against its defining config file and discover nearest ancestor project config
-- Work-Kind: feature
-- Priority: medium
-- From-Spec: y06otn
-- Set: hpc-scale
-- Order: 1
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: kr060l
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (Antigravity): Finalized kr060l (Spec y06otn) [finalized WITHOUT a begin receipt (aw ipd begin was skipped); baseline df41c98269a4; reason: Executed directly after human approval]
-- 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
-- 2026-11-28 draft (Antigravity): created.
+On High-Performance Computing (HPC) clusters and in multi-stage repositories, scripts often change the Current Working Directory (CWD) into a subdirectory before starting Python. Because `src/pubrun/config.py::load_local_config` and `src/pubrun/_config_boot.py::_boot_config_paths` inspect only `Path.cwd()` and `src/pubrun/config.py::_expand_output_dir` leaves relative paths unanchored, `pubrun` misses ancestor `.pubrun.toml` files, `src/pubrun/core.py::_inactive_policy` caches only CWD-local stat identities, and relative `output_dir` paths scatter or nest under subdirectories.
+
+## Scope
+
+Implement Spec `y06otn` (`.aw/records/specs/approved/20261128-hpcconfanchor-01-y06otn-config-relative-output-dir.spec.md`): add bounded upward project-config discovery with `.git`, home, POSIX world-writable ancestor (`S_IWOTH`), and mount boundaries plus `PUBRUN_NO_CONFIG_WALK` opt-out in `src/pubrun/config.py` and `src/pubrun/_config_boot.py`; add `${VAR:-default}` expansion, unexpanded-`$VAR` warning, and local-layer relative `[core].output_dir` anchoring; update `src/pubrun/core.py::_inactive_policy`, `src/pubrun/report/checks.py::_config_file_findings`, and `src/pubrun/tui/widgets/config.py::ConfigPanel._target_path`; add behavioral tests in `tests/test_config.py`, new `tests/test_config_boot.py`, `tests/test_show_config.py`, `tests/test_checks_commands.py`, and `tests/test_tui_widgets.py`; and synchronize configuration, HPC, functional specification, architecture, and default-template documentation.
 
 ## Goal
 
@@ -179,7 +165,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Spec / documentation sync
 
-- Governing spec: `.aw/records/specs/approved/20261128-y06otn-01-y06otn-config-relative-output-dir.spec.md` (`y06otn`, `approved`).
+- Governing spec: `.aw/records/specs/approved/20261128-hpcconfanchor-01-y06otn-config-relative-output-dir.spec.md` (`y06otn`, `approved`).
 - User-facing and technical documentation updated in `E-04`: `docs/configuration.md`, `docs/hpc.md`, `docs/functional_spec.md`, `docs/architecture.md`, and `src/pubrun/resources/default.toml`.
 
 ## Open questions

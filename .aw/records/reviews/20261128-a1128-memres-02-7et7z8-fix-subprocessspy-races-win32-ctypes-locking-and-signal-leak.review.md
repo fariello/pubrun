@@ -1,10 +1,9 @@
+---
+subject: 7et7z8
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/7et7z8.jsonl; use aw show 7et7z8; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 7et7z8
-
-- Subject-Id: 7et7z8
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-29
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

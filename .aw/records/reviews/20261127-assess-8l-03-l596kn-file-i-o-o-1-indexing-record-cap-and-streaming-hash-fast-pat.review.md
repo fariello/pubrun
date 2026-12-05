@@ -1,10 +1,9 @@
+---
+subject: l596kn
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/l596kn.jsonl; use aw show l596kn; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd l596kn
-
-- Subject-Id: l596kn
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

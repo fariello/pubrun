@@ -1,32 +1,19 @@
+---
+id: mwjvg3
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/mwjvg3.jsonl; use `aw show mwjvg3`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix configuration reference import-mode, redaction, env-var, and depth drift
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `docs/configuration.md` says `[core].auto_start = false` is equivalent to `[imports].mode = "noauto"` when `[imports].mode` wins within a file; lists `PUBRUN_AUTO_START` as a configuration-layer variable; implies `[redaction].representation` governs argv values and omits the value heuristics applied to every environment variable; omits how invalid display variables behave; presents the `depth` keys of four capture engines as graded levels when only `"off"` is checked, and omits their `enabled` switch; and omits that caller provenance skips any frame whose path contains `pubrun`. The `default.toml` header and `representation` comments carry the same gaps.
-- Scope: `docs/configuration.md` and the comments (not the values) in `src/pubrun/resources/default.toml`.
-- Scope-Paths: docs/configuration.md, src/pubrun/resources/default.toml
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1130-docs
-- Order: 3
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: mwjvg3
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: mwjvg3 verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 10 verified findings in `docs/configuration.md` and `src/pubrun/resources/default.toml` comments.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`docs/configuration.md` says `[core].auto_start = false` is equivalent to `[imports].mode = "noauto"` when `[imports].mode` wins within a file; lists `PUBRUN_AUTO_START` as a configuration-layer variable; implies `[redaction].representation` governs argv values and omits the value heuristics applied to every environment variable; omits how invalid display variables behave; presents the `depth` keys of four capture engines as graded levels when only `"off"` is checked, and omits their `enabled` switch; and omits that caller provenance skips any frame whose path contains `pubrun`. The `default.toml` header and `representation` comments carry the same gaps.
+
+## Scope
+
+`docs/configuration.md` and the comments (not the values) in `src/pubrun/resources/default.toml`.
 
 ## Goal
 

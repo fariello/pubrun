@@ -1,33 +1,19 @@
+---
+id: kqzd15
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/kqzd15.jsonl; use `aw show kqzd15`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix sanitizer script bugs (and retire already-fixed build hook and benchmark hotpath items)
-
-- Date: 2026-11-22
-- Kind: child
-- Concern: Bugs and correctness (path-sanitizer binary handling, `--repo-root` forwarding, staged `--fix` data-loss prevention, and `glob`/`home-user`/IPv6 matching; build-hook `BUG-59` and benchmark hotpath `BUG-57` verified already fixed in `HEAD`).
-- Scope: `scripts/sanitize_paths.py` and regression tests in `tests/test_repo_scripts_bugs.py`.
-- Scope-Paths: scripts/sanitize_paths.py, tests/test_repo_scripts_bugs.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Fix sanitize_paths binary crash, --repo-root, staged --fix data loss, and glob/home-user/IPv6 matching
-- Work-Kind: bug
-- Priority: high
-- Blocks-Release: next
-- Set: bugs-audit
-- Order: 9
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: kqzd15
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-22 executed (aw oc run model=uri/its_direct/pt3-claude-opus-5.5-1m-us variant=high profile=opus): aw oc run self-finalize: kqzd15 verified (set bugs-audit, attempt 1).
-- 2026-11-22 approved (aw set): status set to approved
-- 2026-11-22 /plan-review (Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005
-- 2026-11-22 to-review (Antigravity): authored fix steps, citations, and falsifiable validation criteria.
-- 2026-11-22 draft (Antigravity): created from `/assess-bugs` audit.
+Bugs and correctness (path-sanitizer binary handling, `--repo-root` forwarding, staged `--fix` data-loss prevention, and `glob`/`home-user`/IPv6 matching; build-hook `BUG-59` and benchmark hotpath `BUG-57` verified already fixed in `HEAD`).
+
+## Scope
+
+`scripts/sanitize_paths.py` and regression tests in `tests/test_repo_scripts_bugs.py`.
 
 ## Goal
 

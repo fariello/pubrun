@@ -1,33 +1,19 @@
+---
+id: 26vvpj
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/26vvpj.jsonl; use `aw show 26vvpj`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Improve CLI prompt/filter consistency, typo suggestions, and Python API diff ergonomics
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: ui-ux
-- Scope: CLI ergonomics, prompt/warning consistency, and Python API `diff()` usability (`src/pubrun/`)
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/status.py, src/pubrun/report/diagnostics.py, src/pubrun/core.py, docs/cli.md, docs/api.md, tests/test_cli_negative_paths.py, tests/test_cli_seams.py, tests/test_combined.py, tests/test_explicit_api.py
-- Item-Dependencies: executed:ycln5u
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: medium
-- Set: a1128-uiux
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: 26vvpj
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 26vvpj verified (set a1128-uiux, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-005..PR-010
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-29 /askme (Antigravity): resolved OQ-01 by user decision (reject positional `RUN` + run-filter flags with exit code `2` and an error message, matching `pubrun bundle`, `status --job`, and `status --all-roots`); updated `E-02`, proposed changes, and `V-02`/`V-05` accordingly.
-- 2026-11-28 /assess ui-ux (Antigravity): assessed; proposed 7 changes (`UX-10` through `UX-16`).
+ui-ux
+
+## Scope
+
+CLI ergonomics, prompt/warning consistency, and Python API `diff()` usability (`src/pubrun/`)
 
 ## Goal
 

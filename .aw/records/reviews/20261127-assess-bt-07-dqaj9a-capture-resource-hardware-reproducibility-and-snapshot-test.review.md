@@ -1,10 +1,9 @@
+---
+subject: dqaj9a
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/dqaj9a.jsonl; use aw show dqaj9a; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd dqaj9a
-
-- Subject-Id: dqaj9a
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

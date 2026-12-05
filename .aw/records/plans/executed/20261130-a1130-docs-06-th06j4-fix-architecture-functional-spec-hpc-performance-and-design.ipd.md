@@ -1,35 +1,19 @@
+---
+id: th06j4
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/th06j4.jsonl; use `aw show th06j4`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix architecture, functional spec, HPC, performance, and design doc drift
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `docs/architecture.md` says scheduler capture covers Slurm only, omits the optional `scheduler` key from its manifest outline, says the boot resolver reads config files in the current directory when it walks ancestors (the `_config_boot.py` module docstring repeats this), and implies `mkdir()` detects run-directory collisions when it is called with `exist_ok=True`. `docs/functional_spec.md` lists only four optional run artifacts, `docs/hpc.md` does not say which process's configuration must hold the `meta_ref` allowlist, `docs/performance.md` misstates the `strict` `fsync` counts and omits the committed aggregated summary, and two design records carry stale key lists, a stale IPD path, and a stale function count.
-- Scope: `docs/architecture.md`, the module docstring of `src/pubrun/_config_boot.py`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/performance.md`, `docs/design/file-io-provenance-evaluation.md`, and `docs/design/tomli-dependency-decision.md`.
-- Scope-Paths: docs/architecture.md, src/pubrun/_config_boot.py, docs/functional_spec.md, docs/hpc.md, docs/performance.md, docs/design/file-io-provenance-evaluation.md, docs/design/tomli-dependency-decision.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: medium
-- Set: a1130-docs
-- Order: 6
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: th06j4
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: th06j4 verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-004..PR-005
-- 2026-12-01 to-review (aw set): demoted reviewed -> to-review: re-review requested via agy review
-- 2026-12-01 /askme (Antigravity): resolved non-blocking OQ-01 with Option 1 (generalize both `- Author:` lines in `docs/design/` to `OpenCode`) and updated `E-05` and `V-05`.
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 11 verified findings in the design and reference docs.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`docs/architecture.md` says scheduler capture covers Slurm only, omits the optional `scheduler` key from its manifest outline, says the boot resolver reads config files in the current directory when it walks ancestors (the `_config_boot.py` module docstring repeats this), and implies `mkdir()` detects run-directory collisions when it is called with `exist_ok=True`. `docs/functional_spec.md` lists only four optional run artifacts, `docs/hpc.md` does not say which process's configuration must hold the `meta_ref` allowlist, `docs/performance.md` misstates the `strict` `fsync` counts and omits the committed aggregated summary, and two design records carry stale key lists, a stale IPD path, and a stale function count.
+
+## Scope
+
+`docs/architecture.md`, the module docstring of `src/pubrun/_config_boot.py`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/performance.md`, `docs/design/file-io-provenance-evaluation.md`, and `docs/design/tomli-dependency-decision.md`.
 
 ## Goal
 
@@ -78,7 +62,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 
 - [x] E-05 Fix the two design records:
   - **`docs/design/file-io-provenance-evaluation.md` outcome banner**: change the level progression `` `none < name < stat < realpath < hash` `` to `` `none < name < stat < realpath < sample_hash < hash` `` (`src/pubrun/capture/file_io.py::FILE_IO_LEVELS`), and add `on_over_budget`, `directory_fingerprint`, `dir_max_entries`, `dir_max_depth`, `dir_max_content_files`, `dir_max_hash_bytes`, and `dir_max_seconds` to the shipped-keys list (`src/pubrun/resources/default.toml` `[capture.file_io]`, 13 keys total).
-  - **Same file, `- Status:` line**: replace ``IPD `20260706-open-interception-evaluation.md` `` with the tracked Implementation Plan Document (IPD) path `.aw/records/plans/executed/20260706-2135-04-open-interception-evaluation.md`.
+  - **Same file, `- Status:` line**: replace ``IPD `20260706-open-interception-evaluation.md` `` with the tracked Implementation Plan Document (IPD) path `.aw/records/plans/executed/20260706-fileioeval-04-5vhia0-open-interception-evaluation.md`.
   - **`docs/design/tomli-dependency-decision.md#Current mechanism`**: change `"TOML is parsed in five functions:"` (Tom's Obvious, Minimal Language (TOML)) to `"TOML is parsed in six functions:"`; update the fourth bullet from `src/pubrun/__init__.py::_pyproject_declares_pubrun` to `src/pubrun/__init__.py::_read_pyproject_project_meta` (called by `_pyproject_declares_pubrun` and `_resolve_version`, with a fallback parser when neither `tomllib` nor `tomli` imports); and add the sixth bullet `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings`: parses an existing `.pubrun.toml` via `tomllib.load` (failing closed when unreadable or malformed) and validates serialized TOML via `tomllib.loads` before saving Terminal User Interface (TUI) settings.
   - **Both files, `- Author:` lines (per resolved OQ-01, Option 1)**: generalize `- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us)` in `docs/design/file-io-provenance-evaluation.md` to `- Author: OpenCode`, and generalize `- Author: opencode (its_direct/pt3-claude-opus-4.8-1m-us), on maintainer request.` in `docs/design/tomli-dependency-decision.md` to `- Author: OpenCode, on maintainer request.` so internal gateway prefixes do not appear in public docs.
   - Depends on: E-04
@@ -105,7 +89,7 @@ Invariant for every E-item in this plan: do not add, remove, or change any Markd
 | PERF-01 | Low | Low | Operator | `docs/performance.md#Durability trade-offs and local versus shared storage (NFS / Lustre)` vs `docs/performance.md#Durability policy comparison (post-change e9e694ca, Pass 1 cold / Pass 3 warm)` | "`6` to `8`" contradicts the table (3 or 4 to 6). |
 | PERF-02 | Low | Low | Operator | `docs/performance.md#Representative results` vs `benchmarks/data/summary.md` | The committed single-machine aggregate is not mentioned. |
 | XDOC-01 | Low | Low | Contributor | `docs/design/file-io-provenance-evaluation.md` banner vs `src/pubrun/capture/file_io.py::FILE_IO_LEVELS`, `src/pubrun/resources/default.toml` | `sample_hash` and seven shipped `[capture.file_io]` keys are missing. |
-| XDOC-02 | Low | Low | Contributor | `docs/design/file-io-provenance-evaluation.md` `- Status:` vs `.aw/records/plans/executed/20260706-2135-04-open-interception-evaluation.md` | The cited IPD filename does not exist; the plan lives under `.aw/records/plans/executed/`. |
+| XDOC-02 | Low | Low | Contributor | `docs/design/file-io-provenance-evaluation.md` `- Status:` vs `.aw/records/plans/executed/20260706-fileioeval-04-5vhia0-open-interception-evaluation.md` | The cited IPD filename does not exist; the plan lives under `.aw/records/plans/executed/`. |
 | XDOC-03 | Low | Low | Contributor | `docs/design/tomli-dependency-decision.md#Current mechanism` vs `src/pubrun/__init__.py::_read_pyproject_project_meta`, `src/pubrun/tui/widgets/config.py::ConfigPanel.save_settings` | Says five functions (citing wrapper `_pyproject_declares_pubrun` instead of `_read_pyproject_project_meta`); `ConfigPanel.save_settings` is a sixth. |
 
 ## Proposed changes (ordered, validatable)

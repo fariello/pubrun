@@ -1,10 +1,9 @@
+---
+subject: 4eo4z2
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/4eo4z2.jsonl; use aw show 4eo4z2; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd 4eo4z2
-
-- Subject-Id: 4eo4z2
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-27
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

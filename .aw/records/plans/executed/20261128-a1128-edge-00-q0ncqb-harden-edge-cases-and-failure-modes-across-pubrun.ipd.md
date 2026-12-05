@@ -1,38 +1,19 @@
+---
+id: q0ncqb
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/q0ncqb.jsonl; use `aw show q0ncqb`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Harden edge cases and failure modes across pubrun
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: edge-cases
-- Scope: Coordination of nine subsystem-focused child plans in Set `a1128-edge` (`8g5pa9`, `piuxhc`, `kvwplo`, `7q60g8`, `nigkvw`, `wr3nlm`, `av9iix`, `9y3v5i`, `386ej4`). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-a1128-edge-00-q0ncqb-harden-edge-cases-and-failure-modes-across-pubrun.ipd.md
-- Item-Dependencies: executed:8g5pa9, executed:piuxhc, executed:kvwplo, executed:7q60g8, executed:nigkvw, executed:wr3nlm, executed:av9iix, executed:9y3v5i, executed:386ej4
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: c0a46d790f51e08bc95819df7e4c00de09f331d526f4735cb0762e09c4dca232
-- Coverage-Checked: 2026-11-30 by host-default
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-edge
-- Order: 0
-- Highest E allocated: 09
-- Author: Antigravity
-- Id: q0ncqb
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1128-edge reached executed, so the runner (run run-20261130T045423Z-3023925) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 8g5pa9, piuxhc, kvwplo, 7q60g8, nigkvw, wr3nlm, av9iix, 9y3v5i, 386ej4.
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-30 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
-- 2026-11-30 coverage pass (aw agy run): fingerprint c0a46d790f51, model by host-default
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 coverage pass (aw oc run): fingerprint 6116946e0219, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (Low)): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-29 coverage pass (aw oc run): fingerprint 575ac7b58829, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-28 /assess edge-cases (Antigravity): assessed; proposed 9 child plans (44 execution steps) addressing 70 edge-case findings across pubrun (3 findings deferred on Remediation Risk).
+edge-cases
+
+## Scope
+
+Coordination of nine subsystem-focused child plans in Set `a1128-edge` (`8g5pa9`, `piuxhc`, `kvwplo`, `7q60g8`, `nigkvw`, `wr3nlm`, `av9iix`, `9y3v5i`, `386ej4`). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

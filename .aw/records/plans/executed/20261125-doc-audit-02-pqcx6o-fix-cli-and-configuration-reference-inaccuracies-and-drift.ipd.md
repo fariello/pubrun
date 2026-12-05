@@ -1,34 +1,19 @@
+---
+id: pqcx6o
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/pqcx6o.jsonl; use `aw show pqcx6o`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix CLI and configuration reference inaccuracies and drift
-
-- Date: 2026-11-25
-- Kind: child
-- Concern: `docs/cli.md` and `docs/configuration.md` contain high-impact inaccuracies including non-existent `pubrun show` multi-directory syntax, a malformed GFM table dropping config descriptions, contradictory `[capture.resources].scope` claims, inert config keys documented as active, and a false `PUBRUN_IMPORT_MODE` precedence claim.
-- Scope: `docs/cli.md` and `docs/configuration.md`.
-- Scope-Paths: docs/cli.md, docs/configuration.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix docs/cli.md show/diff/filter/selection docs and docs/configuration.md table, scope, inert keys, and env precedence
-- Work-Kind: chore
-- Priority: high
-- Set: doc-audit
-- Order: 2
-- Highest E allocated: 08
-- Author: Antigravity
-- Id: pqcx6o
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-26 executed (Antigravity): Verified in run-20261126T014957Z-3020938 (attempt 1); integrated after committing approved status [finalized WITHOUT a begin receipt (aw ipd begin was skipped); baseline c8db82c245c7; reason: Integrated verified lane aw/lane/pqcx6o from run-20261126T014957Z-3020938 after resolving dirty-tree approval block]
-- 2026-11-26 approved (aw set): status set to approved
-- 2026-11-25 /plan-review (Claude Opus 5.5, OpenCode): APPROVE WITH REVISIONS APPLIED; PR-001..PR-010 all FIXED; review record `.aw/records/reviews/20261125-doc-audit-02-pqcx6o-fix-cli-and-configuration-reference-inaccuracies-and-drift.review.md`.
-- 2026-11-25 reviewed (aw set): plan-review complete; APPROVE WITH REVISIONS APPLIED
-- 2026-11-25 to-review (aw set): Authored from /assess-documentation
-- 2026-11-25 /assess documentation (Antigravity): assessed; proposed 5 documentation fixes (19 verified findings across `docs/cli.md` and `docs/configuration.md`)
-- 2026-11-25 draft (Antigravity): created.
+`docs/cli.md` and `docs/configuration.md` contain high-impact inaccuracies including non-existent `pubrun show` multi-directory syntax, a malformed GFM table dropping config descriptions, contradictory `[capture.resources].scope` claims, inert config keys documented as active, and a false `PUBRUN_IMPORT_MODE` precedence claim.
+
+## Scope
+
+`docs/cli.md` and `docs/configuration.md`.
 
 ## Goal
 
@@ -444,7 +429,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
     ```
 
   - Observed evidence:
-    Plan `87qr8h` already executed (`.aw/records/plans/executed/20261125-aqb2bu-01-87qr8h-document-pubrun-run-mode-override-in-functional-spec-and-con.ipd.md`), so `PUBRUN_RUN_MODE_OVERRIDE` and `PUBRUN_IMPORT_MODE` were left unchanged and `PUBRUN_DEBUG` and `NO_COLOR` were appended:
+    Plan `87qr8h` already executed (`.aw/records/plans/executed/20261125-docpubrunmode-01-87qr8h-document-pubrun-run-mode-override-in-functional-spec-and-con.ipd.md`), so `PUBRUN_RUN_MODE_OVERRIDE` and `PUBRUN_IMPORT_MODE` were left unchanged and `PUBRUN_DEBUG` and `NO_COLOR` were appended:
     ```diff
     @@ -364,6 +367,8 @@
      | `PUBRUN_AUTO_START` | Legacy alias for import mode. `"1"`, `"true"`, `"yes"`, or `"on"` maps to `auto`; `"0"`, `"false"`, `"no"`, or `"off"` maps to `noauto` (case-insensitive). Other values are ignored. |

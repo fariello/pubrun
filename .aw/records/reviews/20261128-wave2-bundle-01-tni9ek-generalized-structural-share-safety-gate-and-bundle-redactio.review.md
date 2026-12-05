@@ -1,10 +1,9 @@
+---
+subject: tni9ek
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/tni9ek.jsonl; use aw show tni9ek; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd tni9ek
-
-- Subject-Id: tni9ek
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

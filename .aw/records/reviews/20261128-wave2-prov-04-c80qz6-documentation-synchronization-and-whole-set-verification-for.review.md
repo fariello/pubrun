@@ -1,10 +1,9 @@
+---
+subject: c80qz6
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/c80qz6.jsonl; use aw show c80qz6; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd c80qz6
-
-- Subject-Id: c80qz6
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-28
-- Reviewer: Antigravity
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

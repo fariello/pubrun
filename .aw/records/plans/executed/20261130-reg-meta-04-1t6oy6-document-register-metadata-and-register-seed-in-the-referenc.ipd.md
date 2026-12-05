@@ -1,31 +1,19 @@
+---
+id: 1t6oy6
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/1t6oy6.jsonl; use `aw show 1t6oy6`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Document register_metadata and register_seed in the reference docs
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: After children `7322ph`, `uf51ef`, and `jc08t4`, `pubrun.register_metadata()` and `pubrun.register_seed()` are public Application Programming Interface (API) functions and write `extensions.metadata` and `determinism` into `manifest.json` (JavaScript Object Notation (JSON)). The reference documents still say the opposite: `docs/functional_spec.md` section `14.3 Deferred APIs (Future Work)` lists both as "planned but not implemented", `docs/manifest.md` says the schema defines `determinism` and `extensions` "which `pubrun` does not write", and four places list the seven functions that `[events].on_inactive_annotate` governs, which becomes nine.
-- Scope: Document both functions and the two manifest sections in `docs/api.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/configuration.md`, and `docs/architecture.md`, and update the `on_inactive_annotate` comment in `src/pubrun/resources/default.toml`. `README.md`, `CHANGELOG.md`, and `TODO.md` are child `yaubi3`.
-- Scope-Paths: docs/api.md, docs/functional_spec.md, docs/manifest.md, docs/configuration.md, docs/architecture.md, src/pubrun/resources/default.toml
-- Item-Dependencies: executed:7322ph, executed:uf51ef, executed:jc08t4
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Work-Kind: feature
-- Priority: low
-- From-Backlog: nwua8b
-- Set: reg-meta
-- Order: 4
-- Highest E allocated: 04
-- Author: Claude Opus 5.5
-- Id: 1t6oy6
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 1t6oy6 verified (set reg-meta, attempt 1).
-- 2026-12-02 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-004
-- 2026-12-01 draft (Claude Opus 5.5): created.
+After children `7322ph`, `uf51ef`, and `jc08t4`, `pubrun.register_metadata()` and `pubrun.register_seed()` are public Application Programming Interface (API) functions and write `extensions.metadata` and `determinism` into `manifest.json` (JavaScript Object Notation (JSON)). The reference documents still say the opposite: `docs/functional_spec.md` section `14.3 Deferred APIs (Future Work)` lists both as "planned but not implemented", `docs/manifest.md` says the schema defines `determinism` and `extensions` "which `pubrun` does not write", and four places list the seven functions that `[events].on_inactive_annotate` governs, which becomes nine.
+
+## Scope
+
+Document both functions and the two manifest sections in `docs/api.md`, `docs/functional_spec.md`, `docs/manifest.md`, `docs/configuration.md`, and `docs/architecture.md`, and update the `on_inactive_annotate` comment in `src/pubrun/resources/default.toml`. `README.md`, `CHANGELOG.md`, and `TODO.md` are child `yaubi3`.
 
 ## Goal
 

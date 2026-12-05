@@ -1,38 +1,19 @@
+---
+id: n9ivn1
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/n9ivn1.jsonl; use `aw show n9ivn1`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Portable provenance bundle export with fail-closed share-safety gate and optional RO-Crate
-
-- Date: 2026-11-28
-- Kind: orchestrator
-- Concern: Backlog item `777g1f` requires adding `pubrun bundle` to export self-contained `.zip` and `.tar.gz` provenance bundles reusing `src/pubrun/capture/redaction.py`, guarded by a generalized structural share-safety gate modeled on `src/pubrun/_bench/share_safety.py` (fail-closed on any leaked home path, username, hostname, or token), with optional Research Object Crate (RO-Crate) JavaScript Object Notation for Linking Data (JSON-LD) metadata.
-- Scope: Coordination of three right-sized child plans for Set `wave2-bundle`: `tni9ek` (Order 01: generalized structural share-safety gate and schema-preserving run-artifact redaction engine under `src/pubrun/bundle/`), `e2nz8u` (Order 02: portable `.zip` and `.tar.gz` bundle exporter with policy-checked `meta_ref` hydration, scrubbed tar headers, archive verifier, and optional RO-Crate 1.1 JSON-LD metadata builder), and `9po32s` (Order 03: `pubrun bundle` Command-Line Interface (CLI) subcommand in `src/pubrun/__main__.py`, documentation updates across `docs/` and `README.md`, end-to-end CLI tests, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
-- Scope-Paths: .aw/records/plans/pending/20261128-wave2-bundle-00-n9ivn1-portable-provenance-bundle-export-with-fail-closed-share-saf.ipd.md
-- Item-Dependencies: executed:tni9ek, executed:e2nz8u, executed:9po32s
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: d1d2c711564954c8aaa710f5acd1fd2f6277b13b3fca6430a9a778f2f1c6ad70
-- Coverage-Checked: 2026-11-28 by host-default
-- Short-Description: Orchestrate Set wave2-bundle delivering pubrun bundle portable provenance export with fail-closed share-safety gate and optional RO-Crate
-- Work-Kind: feature
-- Priority: high
-- From-Backlog: 777g1f
-- Set: wave2-bundle
-- Order: 0
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: n9ivn1
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set wave2-bundle reached executed, so the runner (run run-20261128T230834Z-4181817) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: tni9ek, e2nz8u, 9po32s.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-28 coverage pass (aw agy run): fingerprint d1d2c7115649, model by host-default
-- 2026-11-28 to-review (aw set): Authored review-ready orchestrator plan for Set wave2-bundle from backlog item 777g1f
-- 2026-11-28 coverage pass (aw agy run): fingerprint f6460e00b3aa, model by host-default
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `777g1f` requires adding `pubrun bundle` to export self-contained `.zip` and `.tar.gz` provenance bundles reusing `src/pubrun/capture/redaction.py`, guarded by a generalized structural share-safety gate modeled on `src/pubrun/_bench/share_safety.py` (fail-closed on any leaked home path, username, hostname, or token), with optional Research Object Crate (RO-Crate) JavaScript Object Notation for Linking Data (JSON-LD) metadata.
+
+## Scope
+
+Coordination of three right-sized child plans for Set `wave2-bundle`: `tni9ek` (Order 01: generalized structural share-safety gate and schema-preserving run-artifact redaction engine under `src/pubrun/bundle/`), `e2nz8u` (Order 02: portable `.zip` and `.tar.gz` bundle exporter with policy-checked `meta_ref` hydration, scrubbed tar headers, archive verifier, and optional RO-Crate 1.1 JSON-LD metadata builder), and `9po32s` (Order 03: `pubrun bundle` Command-Line Interface (CLI) subcommand in `src/pubrun/__main__.py`, documentation updates across `docs/` and `README.md`, end-to-end CLI tests, and whole-Set verification). This orchestrator modifies no product code, tests, or documentation.
 
 ## Goal
 

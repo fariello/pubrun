@@ -1,32 +1,19 @@
+---
+id: p577gc
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/p577gc.jsonl; use `aw show p577gc`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix API reference auto-mode examples and incomplete signatures
-
-- Date: 2026-11-30
-- Kind: child
-- Concern: `docs/api.md` tells users to pass `console=` to `pubrun.start()` or `audit_run()` and shows `start()`/`stop()` examples under a plain `import pubrun`; under the default auto import mode the run has already started, so `console=` has no effect and a single `stop()` does not finalize the run. The reference also omits the exception `diff()` raises, the shape of `diff()` entries, three `assess_run()` keyword arguments, and five `HydrationReport.to_dict()` keys; the `core.start` docstring omits the `label` shortcut.
-- Scope: `docs/api.md` and the `start` docstring in `src/pubrun/core.py`.
-- Scope-Paths: docs/api.md, src/pubrun/core.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: chore
-- Priority: high
-- Set: a1130-docs
-- Order: 4
-- Highest E allocated: 05
-- Author: OpenCode Claude Opus 5.5
-- Id: p577gc
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-01 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: p577gc verified (set a1130-docs, attempt 1).
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 to-review (aw set): Authored from /assess documentation
-- 2026-11-30 /assess documentation (OpenCode Claude Opus 5.5): assessed; proposed 5 documentation fixes for 7 verified findings in `docs/api.md` and the `core.start` docstring.
-- 2026-11-30 draft (OpenCode Claude Opus 5.5): created.
+`docs/api.md` tells users to pass `console=` to `pubrun.start()` or `audit_run()` and shows `start()`/`stop()` examples under a plain `import pubrun`; under the default auto import mode the run has already started, so `console=` has no effect and a single `stop()` does not finalize the run. The reference also omits the exception `diff()` raises, the shape of `diff()` entries, three `assess_run()` keyword arguments, and five `HydrationReport.to_dict()` keys; the `core.start` docstring omits the `label` shortcut.
+
+## Scope
+
+`docs/api.md` and the `start` docstring in `src/pubrun/core.py`.
 
 ## Goal
 

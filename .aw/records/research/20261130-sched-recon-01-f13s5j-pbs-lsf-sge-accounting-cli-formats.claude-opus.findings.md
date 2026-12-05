@@ -1,19 +1,13 @@
 ---
 id: f13s5j
-created: 20261130
-set: sched-recon
-order: 01
-topic: [reconciliation, hpc]
-model: claude-opus
-kind: findings
 status: todo
-outcome: none-yet
-summary: PBS qstat, LSF bjobs, and SGE qacct output formats and exit semantics for reconciliation adapters
-consumed-by: []
-short-description: PBS qstat, LSF bjobs, and SGE qacct output formats and exit semantics for reconciliation adapters
 ---
-
+<!-- aw-managed: metadata lives in .aw/records/meta/f13s5j.jsonl; use `aw show f13s5j`; agents read .aw/AGENT_QUICKSTART.md -->
 # PBS qstat, LSF bjobs, and SGE qacct formats for out-of-band reconciliation
+
+## Summary
+
+PBS qstat, LSF bjobs, and SGE qacct output formats and exit semantics for reconciliation adapters
 
 ## Purpose and provenance
 

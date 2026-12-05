@@ -1,33 +1,19 @@
+---
+id: 1vjfcg
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/1vjfcg.jsonl; use `aw show 1vjfcg`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Add exec preflight, sample_hash, and PBS/LSF/SGE scheduler capture
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: use-cases
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/__main__.py, src/pubrun/capture/scheduler.py, src/pubrun/report/reproducibility.py, src/pubrun/status.py, docs/cli.md, docs/configuration.md, docs/hpc.md, docs/manifest.md, docs/functional_spec.md, .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md, tests/conftest.py, tests/test_exec_and_scheduler_parity.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: feature
-- Priority: medium
-- Set: a1128-usecase
-- Order: 2
-- Highest E allocated: 04
-- Author: Antigravity
-- Id: 1vjfcg
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: 1vjfcg verified (set a1128-usecase, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity (Gemini 4 Neon)): APPROVE WITH REVISIONS APPLIED; PR-201..PR-204
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001..PR-015
-- 2026-11-28 draft (Antigravity): created.
-- 2026-11-28 /assess use-cases (Antigravity): assessed; proposed 4 changes closing UC-02, UC-03, and UC-04.
+use-cases
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 
@@ -111,7 +97,7 @@ Sibling overlap rule (applies to E-01, E-02, and E-04): plan `h3m06z` (Set `a112
   - `docs/functional_spec.md`: add `sample_hash` to the `pubrun exec` synopsis in section 11.22, and replace `"Slurm array"` with `"scheduler array"` in the `PUBRUN_GROUP_ARRAYS` row and section 11.11 (`status`).
   - `docs/hpc.md`: state that zero-subprocess metadata capture covers Slurm, PBS, LSF, and SGE, while out-of-band `--reconcile` ships only the built-in Slurm adapter plus the `pubrun.reconcile_adapters` plugin interface. Generalize the ``## Monitoring Slurm job arrays and sweeps (`pubrun status`)`` section to all four schedulers, including how `array_job_id` is derived for each one.
   - `docs/manifest.md`: in ``## Lock File (`.pubrun.lock`)``, generalize the `scheduler` row (`"live and crashed Slurm tasks"` to `"live and crashed scheduler tasks"`); in ``## `scheduler` (optional)``, replace `"currently Slurm"` with the four schedulers and their detection markers, and update the field-table descriptions (`kind`, `job_id`, `array_job_id`, `array_task_id`, `job_name`, `partition`) to cover Slurm, PBS, LSF, and SGE.
-  - Spec `rnh8y4` (`.aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md`): amend the non-goal, the R-04 tip wording (`"in a Slurm array"` to `"in a scheduler array"`), the R-06 test-isolation list (`PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, `QUEUE` alongside `SLURM_*`), and the `"Slurm-only detection in v1"` honest limit to record that plan `1vjfcg` adds PBS, LSF, and SGE capture. Then run `aw specs note .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"`.
+  - Spec `rnh8y4` (`.aw/records/specs/approved/20261128-slurmarrgrp-01-rnh8y4-slurm-array-grouping.spec.md`): amend the non-goal, the R-04 tip wording (`"in a Slurm array"` to `"in a scheduler array"`), the R-06 test-isolation list (`PBS_*`, `LSB_*`, `SGE_*`, `JOB_ID`, `JOB_NAME`, `QUEUE` alongside `SLURM_*`), and the `"Slurm-only detection in v1"` honest limit to record that plan `1vjfcg` adds PBS, LSF, and SGE capture. Then run `aw specs note .aw/records/specs/approved/20261128-slurmarrgrp-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"`.
   - Run the full validation listed in V-04.
   - Expected outcome: the documents and the spec describe the shipped behavior. The full `pytest` suite and the three `mypy` checks pass locally.
   - Execution state: performed
@@ -251,7 +237,7 @@ Validation-state rule: inspect evidence in a separate pass. Do not mark a `V-*` 
 - [x] V-04 validates E-04
   - Required evidence: paste `git diff --stat` showing `docs/cli.md`, `docs/configuration.md`, `docs/functional_spec.md`, `docs/hpc.md`, `docs/manifest.md`, `tests/conftest.py`, and the `rnh8y4` spec file. Paste `grep -n "sample_hash" docs/cli.md docs/functional_spec.md` output. Paste the actual output of the regression command and the full-suite command from "Required tests / validation" with zero failures, and the output of `mypy`, `mypy --platform win32`, and `mypy --platform darwin`. State that CI matrix confirmation is outstanding until the maintainer pushes.
   - Observed evidence:
-    - `aw specs note .aw/records/specs/approved/20261128-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"` and `aw specs check`: `aw specs check: all specs conform. 1 specs checked.` (exit 0).
+    - `aw specs note .aw/records/specs/approved/20261128-slurmarrgrp-01-rnh8y4-slurm-array-grouping.spec.md --message "amended by plan 1vjfcg: PBS/LSF/SGE capture"` and `aw specs check`: `aw specs check: all specs conform. 1 specs checked.` (exit 0).
     - `git diff --stat` (plus new untracked test file `tests/test_exec_and_scheduler_parity.py`):
       ```text
        ...8-rnh8y4-01-rnh8y4-slurm-array-grouping.spec.md |   9 +-

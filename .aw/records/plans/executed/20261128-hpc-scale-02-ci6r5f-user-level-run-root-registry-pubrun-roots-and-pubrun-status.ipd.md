@@ -1,33 +1,19 @@
+---
+id: ci6r5f
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/ci6r5f.jsonl; use `aw show ci6r5f`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: User-level run-root registry, pubrun roots, and pubrun status --all-roots
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: `pubrun status` scans only one output directory (`--dir`, `PUBRUN_OUTPUT_DIR`, configured `[core].output_dir`, or `./runs`). Users working across multiple repositories, `/scratch`, and `/project` on High-Performance Computing (HPC) clusters lose visibility into where their runs live, and a single shared `roots.json` file would suffer write contention under concurrent Slurm array jobs on Network File System (NFS) or Lustre.
-- Scope: Implement Spec `oef89t` (`.aw/records/specs/approved/20261128-oef89t-01-oef89t-run-root-registry.spec.md`): add a lock-free per-root marker registry in new `src/pubrun/roots.py`, wire zero-contention auto-registration in `src/pubrun/tracker.py` (`Run.__init__` after startup manifest write and `Run._merge_and_migrate`), add `[registry]` configuration in `src/pubrun/resources/default.toml` and `src/pubrun/config.py`, add `pubrun roots` (`list`/`add`/`remove`/`prune`, with `--utc` and `unreadable` state) and `pubrun status --all-roots` (global `-n N` across all roots, text-only empty-local fallback, `--all` reserved) in `src/pubrun/status.py` and `src/pubrun/__main__.py`, isolate state directories in `tests/conftest.py`, add behavioral tests in new `tests/test_roots.py`, and synchronize CLI, configuration, HPC, functional specification, and architecture documentation.
-- Scope-Paths: src/pubrun/roots.py, src/pubrun/config.py, src/pubrun/resources/default.toml, src/pubrun/tracker.py, src/pubrun/status.py, src/pubrun/__main__.py, tests/conftest.py, tests/test_roots.py, docs/cli.md, docs/configuration.md, docs/hpc.md, docs/functional_spec.md, docs/architecture.md
-- Item-Dependencies: executed:kr060l
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Add lock-free per-root XDG state registry, pubrun roots subcommand, and pubrun status --all cross-root discovery
-- Work-Kind: feature
-- Priority: high
-- From-Spec: oef89t
-- Set: hpc-scale
-- Order: 2
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: ci6r5f
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (Antigravity): Finalized ci6r5f (Spec oef89t)
-- 2026-11-28 approved (aw set, --by-human): Human approved Set hpc-scale IPDs in chat ('3. Review, approve, exec')
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008
-- 2026-11-28 to-review (aw set): Authored review-ready HPC feature IPDs for Set hpc-scale
-- 2026-11-28 draft (Antigravity): created.
+`pubrun status` scans only one output directory (`--dir`, `PUBRUN_OUTPUT_DIR`, configured `[core].output_dir`, or `./runs`). Users working across multiple repositories, `/scratch`, and `/project` on High-Performance Computing (HPC) clusters lose visibility into where their runs live, and a single shared `roots.json` file would suffer write contention under concurrent Slurm array jobs on Network File System (NFS) or Lustre.
+
+## Scope
+
+Implement Spec `oef89t` (`.aw/records/specs/approved/20261128-runrootreg-01-oef89t-run-root-registry.spec.md`): add a lock-free per-root marker registry in new `src/pubrun/roots.py`, wire zero-contention auto-registration in `src/pubrun/tracker.py` (`Run.__init__` after startup manifest write and `Run._merge_and_migrate`), add `[registry]` configuration in `src/pubrun/resources/default.toml` and `src/pubrun/config.py`, add `pubrun roots` (`list`/`add`/`remove`/`prune`, with `--utc` and `unreadable` state) and `pubrun status --all-roots` (global `-n N` across all roots, text-only empty-local fallback, `--all` reserved) in `src/pubrun/status.py` and `src/pubrun/__main__.py`, isolate state directories in `tests/conftest.py`, add behavioral tests in new `tests/test_roots.py`, and synchronize CLI, configuration, HPC, functional specification, and architecture documentation.
 
 ## Goal
 
@@ -174,7 +160,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ## Spec / documentation sync
 
-- Governing spec: `.aw/records/specs/approved/20261128-oef89t-01-oef89t-run-root-registry.spec.md` (`oef89t`, `approved`).
+- Governing spec: `.aw/records/specs/approved/20261128-runrootreg-01-oef89t-run-root-registry.spec.md` (`oef89t`, `approved`).
 - User-facing and technical documentation updated in `E-05` (and `default.toml` in `E-02`): `docs/cli.md`, `docs/configuration.md`, `docs/hpc.md`, `docs/functional_spec.md`, `docs/architecture.md`, and `src/pubrun/resources/default.toml`.
 
 ## Open questions

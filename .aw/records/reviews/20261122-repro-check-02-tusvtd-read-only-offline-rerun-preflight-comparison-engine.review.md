@@ -1,10 +1,9 @@
+---
+subject: tusvtd
+subject_type: ipd
+---
+<!-- aw-managed: review metadata lives in .aw/records/meta/tusvtd.jsonl; use aw show tusvtd; agents read .aw/AGENT_QUICKSTART.md -->
 # Review findings: ipd tusvtd
-
-- Subject-Id: tusvtd
-- Subject-Type: ipd
-- Reviewed-At: 2026-11-22
-- Reviewer: Antigravity / Gemini 4 Neon (High)
-- Verdict: APPROVE WITH REVISIONS APPLIED
 
 ## Round 1
 

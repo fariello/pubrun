@@ -1,32 +1,19 @@
+---
+id: hm25wu
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/hm25wu.jsonl; use `aw show hm25wu`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix out-of-band reconciliation engine, sidecar, and Slurm bugs
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/reconcile/engine.py, src/pubrun/reconcile/slurm.py, src/pubrun/reconcile/sidecar.py, src/pubrun/reconcile/base.py, tests/test_reconcile_core.py, tests/test_reconcile_slurm.py, docs/hpc.md, docs/functional_spec.md
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Work-Kind: bug
-- Priority: high
-- Set: a1128-bugs
-- Order: 4
-- Highest E allocated: 07
-- Author: Antigravity
-- Id: hm25wu
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-30 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: hm25wu verified (set a1128-bugs, attempt 1).
-- 2026-11-30 approved (aw set): status set to approved
-- 2026-11-29 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-013, PR-014, PR-015
-- 2026-11-29 to-review (aw set): demoted reviewed -> to-review: gemini-4-neon-low was not good enough gemini-4-neon-high said so.
-- 2026-11-29 /plan-review (Claude Opus 5.5): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010, PR-011, PR-012
-- 2026-11-28 /assess bugs (Antigravity): assessed; proposed 6 changes.
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 

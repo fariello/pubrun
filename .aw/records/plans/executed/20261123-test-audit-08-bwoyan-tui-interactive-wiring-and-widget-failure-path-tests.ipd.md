@@ -1,32 +1,19 @@
+---
+id: bwoyan
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/bwoyan.jsonl; use `aw show bwoyan`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: TUI interactive wiring and widget failure-path tests
-
-- Date: 2026-11-23
-- Kind: child
-- Concern: Testing rigor and completeness (TUI end-to-end sidebar-to-workspace wiring, interactive flows, and error and degraded states across the TUI widgets), plus three production defects the review measured on the same paths: the run details pane exits the TUI or drops text for some manifest `git` values, the Archive action exits the TUI or fails silently when the archive folder cannot be made or the run folder is gone, and Save Settings writes a `.pubrun.toml` that pubrun then refuses to load.
-- Scope: `src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/actions.py`, `src/pubrun/tui/widgets/config.py`, `CHANGELOG.md`, and new `tests/test_tui_widgets.py`.
-- Scope-Paths: src/pubrun/tui/widgets/details.py, src/pubrun/tui/widgets/actions.py, src/pubrun/tui/widgets/config.py, CHANGELOG.md, tests/test_tui_widgets.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Fix TUI git-pane crash and markup loss, Archive crash and silent no-op, and invalid TOML from Save Settings; add Textual Pilot tests for TUI wiring and widget failure paths
-- Work-Kind: bug
-- Priority: high
-- Set: test-audit
-- Order: 8
-- Highest E allocated: 18
-- Author: Antigravity
-- Id: bwoyan
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-24 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: bwoyan verified (set test-audit, attempt 1).
-- 2026-11-24 approved (aw set): status set to approved
-- 2026-11-23 /plan-review (uri/its_direct/pt3-claude-opus-5.5-1m-us): APPROVE WITH REVISIONS APPLIED; PR-001..PR-018 fixed (PR-001 git pane crash and PR-002 markup loss: E-06; PR-003 Archive crash and silent no-op: E-07; PR-004 Save Settings writes unloadable TOML: E-08); review record `.aw/records/reviews/20261123-test-audit-08-bwoyan-tui-interactive-wiring-and-widget-failure-path-tests.review.md`.
-- 2026-11-23 to-review (Antigravity): authored from `/assess-testing` findings T-16 and T-17.
-- 2026-11-23 draft (Antigravity): created.
+Testing rigor and completeness (TUI end-to-end sidebar-to-workspace wiring, interactive flows, and error and degraded states across the TUI widgets), plus three production defects the review measured on the same paths: the run details pane exits the TUI or drops text for some manifest `git` values, the Archive action exits the TUI or fails silently when the archive folder cannot be made or the run folder is gone, and Save Settings writes a `.pubrun.toml` that pubrun then refuses to load.
+
+## Scope
+
+`src/pubrun/tui/widgets/details.py`, `src/pubrun/tui/widgets/actions.py`, `src/pubrun/tui/widgets/config.py`, `CHANGELOG.md`, and new `tests/test_tui_widgets.py`.
 
 ## Goal
 

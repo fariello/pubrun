@@ -1,37 +1,19 @@
+---
+id: 0omt72
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/0omt72.jsonl; use `aw show 0omt72`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix verified correctness bugs found by the 2026-11-30 bugs assessment
-
-- Date: 2026-11-30
-- Kind: orchestrator
-- Concern: bugs
-- Scope: whole project (pubrun)
-- Scope-Paths: src/pubrun/capture/signals.py, src/pubrun/tracker.py, src/pubrun/core.py, src/pubrun/__init__.py, tests/test_core_lifecycle_bugs.py, tests/test_explicit_api.py, tests/test_import_modes.py, docs/api.md, docs/manifest.md, docs/functional_spec.md, src/pubrun/capture/file_io.py, src/pubrun/capture/filesystem.py, src/pubrun/capture/subprocesses.py, tests/test_file_io_provenance.py, tests/test_capture_engine_bugs.py, src/pubrun/capture/invocation.py, src/pubrun/capture/git.py, src/pubrun/capture/packages.py, src/pubrun/capture/system_metrics.py, src/pubrun/capture/_markers.py, tests/test_invocation.py, tests/test_config_capture_modes.py, tests/test_platform_capture_seams.py, tests/test_package_transitive.py, docs/configuration.md, src/pubrun/capture/redaction.py, src/pubrun/bundle/share_safety.py, src/pubrun/bundle/redact.py, src/pubrun/bundle/export.py, tests/test_redaction.py, tests/test_bundle_share_safety.py, tests/test_bundle_redact.py, tests/test_bundle_export.py, src/pubrun/status.py, src/pubrun/report/crash_diag.py, src/pubrun/reconcile/base.py, src/pubrun/reconcile/engine.py, src/pubrun/reconcile/local.py, src/pubrun/exec_wrapper/runner.py, tests/test_status_bugs.py, tests/test_exec_runner.py, tests/test_reconcile_local.py, tests/test_crash_diag.py, tests/test_timing_consumers.py, src/pubrun/__main__.py, src/pubrun/report/checks.py, tests/test_cli_negative_paths.py, tests/test_checks_commands.py, src/pubrun/report/reproducibility.py, src/pubrun/analysis/diff.py, tests/test_reproducibility_preflight.py, tests/test_diff_regression.py, src/pubrun/tui/widgets/config.py, scripts/sanitize_paths.py, tests/test_tui_bugs.py, tests/test_sanitize_paths.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: orchestrator
-- Coverage: pass
-- Coverage-Fingerprint: 900df540590532f0d4509198330da3b65d6bf638854d8dc1489b75dee84ddf58
-- Coverage-Checked: 2026-12-01 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Work-Kind: bug
-- Priority: high
-- Set: a1130-bugs
-- Order: 0
-- Highest E allocated: 08
-- Author: OpenCode Claude Opus 5.5
-- Id: 0omt72
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-02 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set a1130-bugs reached executed, so the runner (run run-20261202T015705Z-1379134) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: 92iawz, c63js0, ny80gv, xksu8b, pug9c6, ezehkk, d8nsud, a67a3m.
-- 2026-12-01 approved (aw set): status set to approved
-- 2026-12-01 /plan-review (Antigravity / Gemini 4 Neon (High)): APPROVE WITH REVISIONS APPLIED; PR-001..PR-003
-- 2026-12-01 coverage pass (aw oc run): fingerprint 900df5405905, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 coverage pass (aw oc run): fingerprint 2680e20beb39, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-12-01 to-review (aw set): status set to to-review
-- 2026-12-01 coverage pass (aw oc run): fingerprint 2615cf7df73a, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-30 /assess bugs (OpenCode Claude Opus 5.5): assessed; proposed 32 changes
+bugs
+
+## Scope
+
+whole project (pubrun)
 
 ## Goal
 
@@ -136,9 +118,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - `BUG-34` (Medium severity): a `sys.exit(N)` call that the host program catches (for example an `argparse` error handled in `try`/`except SystemExit`) leaves the run recorded as `failed` with that stale code when the script then ends normally without calling another pubrun Application Programming Interface (API). The fix needs proof that the `SystemExit` was handled: a `sys.monitoring` `EXCEPTION_HANDLED` callback on Python 3.12+ and a different provisional-code rule on 3.8 to 3.11, which interacts with the `sys.exit` owner-slot shim and `src/pubrun/capture/signals.py::clear_stale_sys_exit`. Remediation Risk **Medium-High** on **Complexity**.
   - Carrier-Declined: deferred from Set `a1130-bugs` because of Medium-High Complexity Remediation Risk; `92iawz` changes the same finalization step, so this is best designed after it lands.
-- `BUG-22` (Low): the `pubrun exec` lock omits `run_label`. Pending plan `ev5v7m` (`.aw/records/plans/pending/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md`, Set `uu8jmp`, E-03) adds the same `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file` line and its tests, so no child here repeats it.
+- `BUG-22` (Low): the `pubrun exec` lock omits `run_label`. Pending plan `ev5v7m` (`.aw/records/plans/pending/20261130-pubrunlabelc-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md`, Set `uu8jmp`, E-03) adds the same `src/pubrun/exec_wrapper/runner.py::_write_exec_lock_file` line and its tests, so no child here repeats it.
   - Carrier: ev5v7m
-  - Carrier-Evidence: .aw/records/plans/executed/20261130-uu8jmp-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md
+  - Carrier-Evidence: .aw/records/plans/executed/20261130-pubrunlabelc-01-ev5v7m-honor-pubrun-label-and-core-label-in-pubrun-exec-and-write-r.ipd.md
 - `CHANGELOG.md` is not edited by any child.
   - Carrier-Declined: the release-notes workflow drafts changelog entries from the executed changes at release time.
 

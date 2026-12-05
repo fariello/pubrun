@@ -1,37 +1,19 @@
+---
+id: n6250e
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/n6250e.jsonl; use `aw show n6250e`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Bugs and testing assessment rollup (post-assess-8l)
-
-- Date: 2026-11-27
-- Kind: orchestrator
-- Concern: Consolidated remediation of 31 confirmed product bugs (8 High, 16 Medium, 7 Low) and 28 de-duplicated testing gaps (5 High, 17 Medium, 6 Low) identified by parallel `/assess bugs` and `/assess testing` audits on `pubrun` post-`assess-8l` (`512ee68` / `8f2aacd`).
-- Scope: Coordinate ten file-disjoint child Implementation Plan Documents (IPDs) (`wcjdbu`, `ndobra`, `thbepl`, `qum7gf`, `kk83rk`, `n39jh9`, `dqaj9a`, `kgoymu`, `4eo4z2`, `37sth0`) across `src/pubrun/`, `tests/`, `benchmarks/`, `docs/`, `.github/workflows/ci.yml`, `.github/scripts/`, `examples/verify_all.py`, and `tox.ini`. This orchestrator edits no product code, tests, docs, or CI files directly; all work is delegated to the ten child IPDs below.
-- Scope-Paths: .aw/records/plans/pending/20261127-assess-bt-00-n6250e-bugs-and-testing-assessment-rollup-post-assess-8l.ipd.md
-- Item-Dependencies: executed:wcjdbu, executed:ndobra, executed:thbepl, executed:qum7gf, executed:kk83rk, executed:n39jh9, executed:dqaj9a, executed:kgoymu, executed:4eo4z2, executed:37sth0
-- Status: executed
-- Readiness: go-pending-approval
-- Coverage: pass
-- Coverage-Fingerprint: 31a361198090d37e71aa77bcfbee14893642ba5985cb7f057b65715feef0ff3b
-- Coverage-Checked: 2026-11-28 by uri/its_direct/pt3-claude-opus-5.5-1m-us
-- Review-Depth: orchestrator
-- Short-Description: De-duplicated remediation set covering 31 confirmed bugs and 28 testing gaps across core, capture, CLI, report, TUI, bench, and CI
-- Work-Kind: bug
-- Priority: high
-- Set: assess-bt
-- Order: 0
-- Highest E allocated: 10
-- Author: Antigravity
-- Id: n6250e
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-28 executed (aw agy run model=Gemini-4-Neon-High): RETIRED as the orchestrator rollup step of a runner Set completion, not executed by an agent: every child of Set assess-bt reached executed, so the runner (run run-20261128T034226Z-475133) retired this Order-0 plan as bookkeeping. Its own E-*/V-* items were NOT performed; the runner superseded them by enforcing the ordering, the isolation and the per-child merge gate. Justifying children: wcjdbu, ndobra, thbepl, qum7gf, kk83rk, n39jh9, dqaj9a, kgoymu, 4eo4z2, 37sth0.
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 coverage pass (aw oc run): fingerprint 31a361198090, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-27 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003
-- 2026-11-27 coverage pass (aw oc run): fingerprint 30777cad4447, model uri/its_direct/pt3-claude-opus-5.5-1m-us
-- 2026-11-27 to-review (Antigravity): Authored review-ready consolidated orchestrator IPD for parallel `/assess bugs` (verdict: `needs work`) and `/assess testing` (verdict: `adequate`) audits on HEAD `512ee68` / `8f2aacd`.
-- 2026-11-27 draft (Antigravity): created.
+Consolidated remediation of 31 confirmed product bugs (8 High, 16 Medium, 7 Low) and 28 de-duplicated testing gaps (5 High, 17 Medium, 6 Low) identified by parallel `/assess bugs` and `/assess testing` audits on `pubrun` post-`assess-8l` (`512ee68` / `8f2aacd`).
+
+## Scope
+
+Coordinate ten file-disjoint child Implementation Plan Documents (IPDs) (`wcjdbu`, `ndobra`, `thbepl`, `qum7gf`, `kk83rk`, `n39jh9`, `dqaj9a`, `kgoymu`, `4eo4z2`, `37sth0`) across `src/pubrun/`, `tests/`, `benchmarks/`, `docs/`, `.github/workflows/ci.yml`, `.github/scripts/`, `examples/verify_all.py`, and `tox.ini`. This orchestrator edits no product code, tests, docs, or CI files directly; all work is delegated to the ten child IPDs below.
 
 ## Goal
 
@@ -164,10 +146,10 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 - Background `pubrun-hw` manifest refresh race specifically in `tests/test_explicit_api.py::test_report_and_artifact_reject_blank_and_reserved_names_case_insensitively`: already graduated from backlog item `7jd8g1` into pending plan `8o6o83` (child `thbepl` fixes the other four affected tests in `tests/test_explicit_api.py` without touching that test).
   - Carrier: 8o6o83
-  - Carrier-Evidence: .aw/records/plans/executed/20261127-7jd8g1-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md
+  - Carrier-Evidence: .aw/records/plans/executed/20261127-pubrunhwfix-01-8o6o83-fix-background-pubrun-hw-manifest-refresh-race-in-test-repor.ipd.md
 - Eager top-level import of `pubrun.capture.packages` from `src/pubrun/report/methods.py` when `capture.packages.mode == "off"`: already graduated from backlog item `b3dejs` into pending plan `3u1xgk`.
   - Carrier: 3u1xgk
-  - Carrier-Evidence: .aw/records/plans/executed/20261127-b3dejs-01-3u1xgk-avoid-loading-pubrun-capture-packages-from-report-methods-py.ipd.md
+  - Carrier-Evidence: .aw/records/plans/executed/20261127-avoidpubload-01-3u1xgk-avoid-loading-pubrun-capture-packages-from-report-methods-py.ipd.md
 - `ResourceWarning: Implicitly cleaning up <HTTPError 302 ...>` observed once during `pytest tests/ -p randomly` (unclosed synthetic `urllib.error.HTTPError` collected during `tests/test_commit_identity.py`): non-failing warning from an existing mock object, low risk and outside the audited bug/testing rubric.
   - Carrier-Declined: Single non-failing garbage-collection warning from an existing mock `HTTPError`; zero functional or test-flakiness impact and not worth expanding test-suite scope outside the audited findings.
 

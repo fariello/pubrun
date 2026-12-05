@@ -1,33 +1,19 @@
+---
+id: tchbgo
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/tchbgo.jsonl; use `aw show tchbgo`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Local PID, boot_id, and Linux cgroup OOM reconciliation adapter
-
-- Date: 2026-11-28
-- Kind: child
-- Concern: Backlog item `iq836y` requires a pluggable local reconciliation adapter that verifies same-host Process Identifier (PID) liveness, detects host reboots via Linux `boot_id` (with `/proc/stat` `btime` fallback), and detects Linux control group (cgroup) Out of Memory (OOM) kills without mutating `manifest.json` or guessing about remote hosts.
-- Scope: Implement `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` using only the Python standard library and `pubrun.capture.liveness`, and add cross-platform behavioral unit tests in `tests/test_reconcile_local.py`.
-- Scope-Paths: src/pubrun/reconcile/local.py, tests/test_reconcile_local.py
-- Item-Dependencies: executed:dw6l1p
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: complex
-- Short-Description: Implement LocalReconciliationAdapter detecting host reboots, dead/recycled PIDs, and Linux cgroup v1/v2 OOM kills with unit tests
-- Work-Kind: feature
-- Priority: medium
-- From-Backlog: iq836y
-- Set: wave2-recon
-- Order: 2
-- Highest E allocated: 03
-- Author: Antigravity
-- Id: tchbgo
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-29 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: tchbgo verified (set wave2-recon, attempt 1).
-- 2026-11-28 approved (aw set): status set to approved
-- 2026-11-28 /plan-review (Antigravity): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004
-- 2026-11-28 to-review (Antigravity): Authored review-ready child plan for Set wave2-recon from backlog item iq836y.
-- 2026-11-28 draft (Antigravity): created.
+Backlog item `iq836y` requires a pluggable local reconciliation adapter that verifies same-host Process Identifier (PID) liveness, detects host reboots via Linux `boot_id` (with `/proc/stat` `btime` fallback), and detects Linux control group (cgroup) Out of Memory (OOM) kills without mutating `manifest.json` or guessing about remote hosts.
+
+## Scope
+
+Implement `LocalReconciliationAdapter` in `src/pubrun/reconcile/local.py` using only the Python standard library and `pubrun.capture.liveness`, and add cross-platform behavioral unit tests in `tests/test_reconcile_local.py`.
 
 ## Goal
 

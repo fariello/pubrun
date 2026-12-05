@@ -1,32 +1,19 @@
+---
+id: m66tfv
+status: executed
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/m66tfv.jsonl; use `aw show m66tfv`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Test isolation, global-state leaks, flaky sleeps, and code-pinning removal
-
-- Date: 2026-11-23
-- Kind: child
-- Concern: Testing rigor and completeness (process-global state isolation, deterministic synchronization, leak cleanup, and compliance with the `AGENTS.md` ban on code-pinning tests).
-- Scope: `tests/conftest.py`, new `tests/test_conftest_isolation.py` (regression test for the `conftest.py` teardown), `tests/test_signals.py`, `tests/test_env_capture.py`, `tests/test_resources.py`, `tests/test_startup_overhead_writes.py`, `tests/test_bench_command.py`, `benchmarks/test_pull_submissions.py`, and `tests/test_output.py`.
-- Scope-Paths: tests/conftest.py, tests/test_conftest_isolation.py, tests/test_signals.py, tests/test_env_capture.py, tests/test_resources.py, tests/test_startup_overhead_writes.py, tests/test_bench_command.py, benchmarks/test_pull_submissions.py, tests/test_output.py
-- Item-Dependencies: none
-- Status: executed
-- Readiness: go-pending-approval
-- Review-Depth: standard
-- Short-Description: Extend conftest isolation, fix signal/env/resource leaks and fixed sleeps, and replace code-pinning tests
-- Work-Kind: bug
-- Priority: high
-- Set: test-audit
-- Order: 3
-- Highest E allocated: 05
-- Author: Antigravity
-- Id: m66tfv
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md` (`.agents/workflows/technical-writing/technical-writing.md` in a legacy-layout install), including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-11-24 executed (aw agy run model=Gemini-4-Neon-High): aw agy run self-finalize: m66tfv verified (set test-audit, attempt 1).
-- 2026-11-24 approved (aw set): status set to approved
-- 2026-11-23 /plan-review (uri/its_direct/pt3-claude-opus-5.5-1m-us): APPROVE WITH REVISIONS APPLIED; PR-001, PR-002, PR-003, PR-004, PR-005, PR-006, PR-007, PR-008, PR-009, PR-010
-- 2026-11-23 to-review (Antigravity): authored from `/assess-testing` findings T-06 and T-07.
-- 2026-11-23 draft (Antigravity): created.
+Testing rigor and completeness (process-global state isolation, deterministic synchronization, leak cleanup, and compliance with the `AGENTS.md` ban on code-pinning tests).
+
+## Scope
+
+`tests/conftest.py`, new `tests/test_conftest_isolation.py` (regression test for the `conftest.py` teardown), `tests/test_signals.py`, `tests/test_env_capture.py`, `tests/test_resources.py`, `tests/test_startup_overhead_writes.py`, `tests/test_bench_command.py`, `benchmarks/test_pull_submissions.py`, and `tests/test_output.py`.
 
 ## Goal
 

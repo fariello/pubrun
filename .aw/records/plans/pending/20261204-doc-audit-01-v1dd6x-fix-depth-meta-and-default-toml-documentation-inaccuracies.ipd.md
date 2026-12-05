@@ -1,25 +1,19 @@
+---
+id: v1dd6x
+status: to-review
+---
+<!-- aw-managed: metadata lives in .aw/records/meta/v1dd6x.jsonl; use `aw show v1dd6x`; agents read .aw/AGENT_QUICKSTART.md -->
 # IPD: Fix depth, meta, and default.toml documentation inaccuracies
-
-- Date: 2026-12-04
-- Kind: child
-- Concern: Repository documentation and the shipped `default.toml` template contain factual inaccuracies verified against `src/pubrun/`: (1) `docs/architecture.md` (Section 11), `docs/functional_spec.md` (Section 6), `docs/configuration.md` (`[capture.hardware]` and `[capture.resources]`), and `src/pubrun/resources/default.toml` imply that `[capture.*].depth` values (`basic`, `standard`, `deep`) implement progressive capture tiers such as GPU clock queries, whereas `src/pubrun/capture/hardware.py::get_hardware` and `src/pubrun/tracker.py` check only `depth == "off"` (and `hardware.py` also honors `enabled = false`, undocumented in `docs/configuration.md`); (2) `docs/cli.md` (`pubrun meta`) and `docs/functional_spec.md` (Section 11.5) omit what `--basic`, `--standard`, and `--deep` actually include or suppress (`src/pubrun/report/meta_snapshot.py::_DEPTH_CAPTURE_OVERRIDES`); (3) `src/pubrun/resources/default.toml` comments omit `"standard"`/`"deep"` on `[console].non_tty_mode`, claim `[capture.environment].allowlist` is unconditionally case-sensitive (Windows is case-insensitive), and omit `$XDG_CONFIG_HOME` / `%APPDATA%` on user config; (4) `docs/functional_spec.md` omits `--color` in Sections 11.9 and 11.25, names hidden alias `pubrun report` in Section 20, and omits the `pubrun exec` `python`/`packages` non-hydration rule in Section 18.3; and (5) `docs/configuration.md` omits standard XDG/Windows environment variables (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `APPDATA`, `LOCALAPPDATA`) from its Environment Variables table.
-- Scope: Correct these factual inaccuracies and cross-doc omissions across `docs/architecture.md`, `docs/configuration.md`, `src/pubrun/resources/default.toml`, `docs/cli.md`, and `docs/functional_spec.md`. No Python runtime code changes.
-- Scope-Paths: docs/architecture.md, docs/configuration.md, src/pubrun/resources/default.toml, docs/cli.md, docs/functional_spec.md
-- Item-Dependencies: none
-- Status: to-review
-- Work-Kind: chore
-- Priority: high
-- Set: doc-audit
-- Order: 1
-- Highest E allocated: 05
-- Author: Antigravity model=Gemini
-- Id: v1dd6x
 
 > Write and proofread this plan per the technical writing standard, `.aw/system/workflows/technical-writing/technical-writing.md`, including requirement 12 (diagrams).
 
-## Workflow history
+## Concern
 
-- 2026-12-04 /assess documentation (Antigravity model=Gemini): assessed; proposed 5 accuracy fixes covering DOC-01, DOC-02 (docs), DOC-04, DOC-07 (functional spec), and DOC-08.
+Repository documentation and the shipped `default.toml` template contain factual inaccuracies verified against `src/pubrun/`: (1) `docs/architecture.md` (Section 11), `docs/functional_spec.md` (Section 6), `docs/configuration.md` (`[capture.hardware]` and `[capture.resources]`), and `src/pubrun/resources/default.toml` imply that `[capture.*].depth` values (`basic`, `standard`, `deep`) implement progressive capture tiers such as GPU clock queries, whereas `src/pubrun/capture/hardware.py::get_hardware` and `src/pubrun/tracker.py` check only `depth == "off"` (and `hardware.py` also honors `enabled = false`, undocumented in `docs/configuration.md`); (2) `docs/cli.md` (`pubrun meta`) and `docs/functional_spec.md` (Section 11.5) omit what `--basic`, `--standard`, and `--deep` actually include or suppress (`src/pubrun/report/meta_snapshot.py::_DEPTH_CAPTURE_OVERRIDES`); (3) `src/pubrun/resources/default.toml` comments omit `"standard"`/`"deep"` on `[console].non_tty_mode`, claim `[capture.environment].allowlist` is unconditionally case-sensitive (Windows is case-insensitive), and omit `$XDG_CONFIG_HOME` / `%APPDATA%` on user config; (4) `docs/functional_spec.md` omits `--color` in Sections 11.9 and 11.25, names hidden alias `pubrun report` in Section 20, and omits the `pubrun exec` `python`/`packages` non-hydration rule in Section 18.3; and (5) `docs/configuration.md` omits standard XDG/Windows environment variables (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `APPDATA`, `LOCALAPPDATA`) from its Environment Variables table.
+
+## Scope
+
+Correct these factual inaccuracies and cross-doc omissions across `docs/architecture.md`, `docs/configuration.md`, `src/pubrun/resources/default.toml`, `docs/cli.md`, and `docs/functional_spec.md`. No Python runtime code changes.
 
 ## Goal
 
