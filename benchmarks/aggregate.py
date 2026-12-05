@@ -21,6 +21,7 @@ import csv
 import glob
 import json
 import math
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -30,6 +31,8 @@ _HERE = Path(__file__).resolve().parent
 _CSV_FIELDS = (
     "machine",
     "pubrun_version",
+    "pubrun_commit",
+    "generated_utc",
     "group",
     "scenario",
     "mode",
@@ -42,6 +45,8 @@ _CSV_FIELDS = (
     "overhead_ms",
     "overhead_pct",
 )
+
+_HEX_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{9,64}$")
 
 
 def _reject_non_finite_constant(token: str) -> None:
@@ -139,6 +144,31 @@ def _group_label(value) -> str:
     """Normalize a scenario group to a string; a missing/null/non-string group becomes "?"."""
     return value if isinstance(value, str) and value else "?"
 
+
+def _text_or_none(value) -> str | None:
+    """Return a stripped string when value is a non-empty string, else None."""
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped:
+            return stripped
+    return None
+
+
+def _pubrun_commit(run: dict) -> str | None:
+    """Return the pubrun commit for a run, preferring machine.pubrun_commit over git_commit."""
+    machine = _as_dict(run.get("machine"))
+    return _text_or_none(machine.get("pubrun_commit")) or _text_or_none(run.get("git_commit"))
+
+
+def _short_commit(commit: str | None) -> str:
+    """Return an 8-character prefix for long hex SHAs, or the commit string (or '-') as-is."""
+    text = _text_or_none(commit)
+    if text is None:
+        return "-"
+    if _HEX_COMMIT_RE.match(text):
+        return text[:8]
+    return text
+
 # Which baseline scenario each scenario is compared against.
 _GROUP_BASELINE = {
     "startup": "baseline-noop",
@@ -196,7 +226,10 @@ def build_rows(runs: list[dict]) -> list[dict]:
     rows: list[dict] = []
     for run in runs:
         label = _machine_label(run)
-        pubrun_version = _as_dict(run.get("machine")).get("pubrun_version")
+        machine = _as_dict(run.get("machine"))
+        pubrun_version = _text_or_none(machine.get("pubrun_version"))
+        pubrun_commit = _pubrun_commit(run)
+        generated_utc = _text_or_none(run.get("generated_utc"))
         scns = _scenarios_view(run)
         for name, s in scns.items():
             if s.get("skipped"):
@@ -243,6 +276,8 @@ def build_rows(runs: list[dict]) -> list[dict]:
             rows.append({
                 "machine": label,
                 "pubrun_version": pubrun_version,
+                "pubrun_commit": pubrun_commit,
+                "generated_utc": generated_utc,
                 "group": group,
                 "scenario": name,
                 "mode": s.get("mode"),
@@ -302,14 +337,44 @@ def write_markdown(rows: list[dict], path: Path) -> None:
     for mlabel in machines:
         lines.append(f"- `{_sanitize_md_cell(mlabel)}`")
     lines.append("")
+    versions = sorted({
+        (
+            _text_or_none(r.get("pubrun_version")) or "?",
+            _short_commit(r.get("pubrun_commit")),
+        )
+        for r in rows
+    })
+    lines.append(f"Versions aggregated: {len(versions)}")
+    for ver, commit in versions:
+        if commit != "-":
+            lines.append(f"- `{_sanitize_md_cell(ver)}` (`{_sanitize_md_cell(commit)}`)")
+        else:
+            lines.append(f"- `{_sanitize_md_cell(ver)}`")
+    lines.append("")
     lines.append("Overhead is median wall time relative to the group baseline "
                  "(a fresh Python process with no pubrun / no features).")
     lines.append("")
-    lines.append("| Machine | Group | Scenario | Median (ms) | p95 (ms) | vs baseline | Overhead (ms) | Overhead (%) |")
-    lines.append("|---|---|---|---:|---:|---|---:|---:|")
-    for r in sorted(rows, key=lambda x: (str(x["machine"]), str(x["group"]), str(x["scenario"]))):
+    lines.append(
+        "| Machine | Version | Commit | Group | Scenario | Median (ms) | p95 (ms) | "
+        "vs baseline | Overhead (ms) | Overhead (%) |"
+    )
+    lines.append("|---|---|---|---|---|---:|---:|---|---:|---:|")
+    for r in sorted(
+        rows,
+        key=lambda x: (
+            str(x.get("machine") or ""),
+            str(x.get("group") or ""),
+            str(x.get("scenario") or ""),
+            str(x.get("pubrun_version") or ""),
+            str(x.get("pubrun_commit") or ""),
+            str(x.get("generated_utc") or ""),
+        ),
+    ):
+        ver_cell = _sanitize_md_cell(_text_or_none(r.get("pubrun_version")) or "-")
+        commit_cell = _sanitize_md_cell(_short_commit(r.get("pubrun_commit")))
         lines.append(
-            f"| {_sanitize_md_cell(r['machine'])} | {_sanitize_md_cell(r['group'])} | {_sanitize_md_cell(r['scenario'])} | "
+            f"| {_sanitize_md_cell(r['machine'])} | {ver_cell} | {commit_cell} | "
+            f"{_sanitize_md_cell(r['group'])} | {_sanitize_md_cell(r['scenario'])} | "
             f"{'-' if r['median_ms'] is None else _sanitize_md_cell(r['median_ms'])} | "
             f"{'-' if r['p95_ms'] is None else _sanitize_md_cell(r['p95_ms'])} | "
             f"{_sanitize_md_cell(r['vs_baseline'] or '-')} | "

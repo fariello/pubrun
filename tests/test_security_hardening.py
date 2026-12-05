@@ -142,6 +142,8 @@ def test_aggregate_sanitizes_markdown_and_csv_formula_injection(tmp_path: Path) 
         {
             "machine": "=cmd|' /C calc'!A0\n<script>alert(1)</script>[x](http://evil)",
             "pubrun_version": "+1.4.0",
+            "pubrun_commit": "-deadbeef|evil`tick`",
+            "generated_utc": "@2026-12-04T00:00:00+00:00",
             "group": "startup",
             "scenario": "@evil_scenario|pipe`tick`",
             "mode": "minimal",
@@ -164,6 +166,8 @@ def test_aggregate_sanitizes_markdown_and_csv_formula_injection(tmp_path: Path) 
         parsed = list(csv.DictReader(f))
     assert parsed[0]["machine"].startswith("'=")
     assert parsed[0]["pubrun_version"].startswith("'+")
+    assert parsed[0]["pubrun_commit"].startswith("'-")
+    assert parsed[0]["generated_utc"].startswith("'@")
     assert parsed[0]["scenario"].startswith("'@")
     # Numeric negative values remain numeric (not quoted)
     assert parsed[0]["overhead_ms"] == "-0.5"

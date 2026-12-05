@@ -433,8 +433,95 @@ def test_aggregate_write_markdown_renders_none_median_and_p95_as_dash(ps, tmp_pa
     }]
     ps._agg.write_markdown(rows, md_path)
     text = md_path.read_text(encoding="utf-8")
-    assert "| Linux/TestCPU/4c | startup | import-auto | - | - | baseline-noop | - | - |" in text
+    assert (
+        "| Linux/TestCPU/4c | 1.0.0 | - | startup | import-auto | - | - | baseline-noop | - | - |"
+        in text
+    )
     assert "| None |" not in text
+
+
+def test_aggregate_records_pubrun_commit_and_generated_utc(ps, tmp_path):
+    import csv as _csv
+
+    full_sha = "cea350324d2290aa74625917530dba73c1e021ba"
+    run_full = {
+        "schema": "pubrun-benchmark/5",
+        "generated_utc": "2026-12-04T05:40:20+00:00",
+        "git_commit": "cea3503",
+        "machine": {
+            "host": {"os_name": "Linux"},
+            "hardware": {"cpu": {"model": "TestCPU", "logical_cores": 8}},
+            "pubrun_version": "1.5.0",
+            "pubrun_commit": full_sha,
+        },
+        "scenario_defs": {
+            "baseline-noop": {"group": "startup", "mode": "baseline", "workload": "noop.py"},
+        },
+        "pass_results": [{"pass": 1, "timings": {"baseline-noop": [0.02, 0.02]}}],
+    }
+    run_fallback = {
+        "schema": "pubrun-benchmark/5",
+        "generated_utc": "2026-07-20T17:41:37+00:00",
+        "git_commit": "3685a1b",
+        "machine": {
+            "host": {"os_name": "Linux"},
+            "hardware": {"cpu": {"model": "TestCPU", "logical_cores": 8}},
+            "pubrun_version": "1.3.1",
+            "pubrun_commit": None,
+        },
+        "scenario_defs": {
+            "baseline-noop": {"group": "startup", "mode": "baseline", "workload": "noop.py"},
+        },
+        "pass_results": [{"pass": 1, "timings": {"baseline-noop": [0.03, 0.03]}}],
+    }
+    run_missing = {
+        "schema": "pubrun-benchmark/5",
+        "generated_utc": 12345,  # non-string ignored
+        "git_commit": "   ",
+        "machine": {
+            "host": {"os_name": "Linux"},
+            "hardware": {"cpu": {"model": "OtherCPU", "logical_cores": 4}},
+            "pubrun_version": "1.2.0",
+            "pubrun_commit": ["not-a-str"],
+        },
+        "scenario_defs": {
+            "baseline-noop": {"group": "startup", "mode": "baseline", "workload": "noop.py"},
+        },
+        "pass_results": [{"pass": 1, "timings": {"baseline-noop": [0.04, 0.04]}}],
+    }
+
+    rows = ps._agg.build_rows([run_full, run_fallback, run_missing])
+    assert [r["pubrun_commit"] for r in rows] == [full_sha, "3685a1b", None]
+    assert [r["generated_utc"] for r in rows] == [
+        "2026-12-04T05:40:20+00:00",
+        "2026-07-20T17:41:37+00:00",
+        None,
+    ]
+
+    csv_path = tmp_path / "summary.csv"
+    md_path = tmp_path / "summary.md"
+    ps._agg.write_csv(rows, csv_path)
+    ps._agg.write_markdown(rows, md_path)
+
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        reader = _csv.DictReader(f)
+        assert reader.fieldnames == list(ps._agg._CSV_FIELDS)
+        parsed = list(reader)
+    assert parsed[0]["pubrun_version"] == "1.5.0"
+    assert parsed[0]["pubrun_commit"] == full_sha
+    assert parsed[0]["generated_utc"] == "2026-12-04T05:40:20+00:00"
+    assert parsed[1]["pubrun_commit"] == "3685a1b"
+    assert parsed[2]["pubrun_commit"] == ""
+    assert parsed[2]["generated_utc"] == ""
+
+    md_text = md_path.read_text(encoding="utf-8")
+    assert "Versions aggregated: 3" in md_text
+    assert "- `1.5.0` (`cea35032`)" in md_text
+    assert "- `1.3.1` (`3685a1b`)" in md_text
+    assert "- `1.2.0`" in md_text
+    assert "| Linux/TestCPU/8c | 1.5.0 | cea35032 | startup | baseline-noop |" in md_text
+    assert "| Linux/TestCPU/8c | 1.3.1 | 3685a1b | startup | baseline-noop |" in md_text
+    assert "| Linux/OtherCPU/4c | 1.2.0 | - | startup | baseline-noop |" in md_text
 
 
 # -------------------------------------- pull_submissions.py hardening (EC-70 / E-02)
