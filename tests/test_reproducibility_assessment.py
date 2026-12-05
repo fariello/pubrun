@@ -525,7 +525,7 @@ class TestReproducibilityAssessmentModel:
         assert "1MB" in f_scr["message"]
 
     def test_packages_modes_editable_states_and_future_fields(self):
-        # imported-only + editable + optional w4hxkh fields (unresolved, snapshot_stage).
+        # imported-only + editable + optional 81xor-yub15 fields (unresolved, snapshot_stage).
         m = _adequate_manifest(
             packages={
                 "mode": "imported-only",

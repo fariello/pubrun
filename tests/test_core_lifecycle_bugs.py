@@ -1369,7 +1369,7 @@ class TestPackageOpenAndDeepMerge:
 
 
 # =============================================================================
-# BUG-02 (t2hiym): Finalization barrier, signal re-entry, and timing freeze
+# BUG-02 (69qas-zes57): Finalization barrier, signal re-entry, and timing freeze
 # =============================================================================
 
 class TestFinalizationSynchronizationAndSignalReentry:
@@ -1565,7 +1565,7 @@ class TestFinalizationSynchronizationAndSignalReentry:
 
 
 # =============================================================================
-# BUG-06 (t2hiym): Atomic writer BaseException cleanup & atomic methods report
+# BUG-06 (69qas-zes57): Atomic writer BaseException cleanup & atomic methods report
 # =============================================================================
 
 class TestAtomicWriterAndMethodsCleanup:
@@ -1610,7 +1610,7 @@ class TestAtomicWriterAndMethodsCleanup:
 
 
 # =============================================================================
-# BUG-04 (t2hiym): Active-run annotate/phase checks & atexit _active_run clear
+# BUG-04 (69qas-zes57): Active-run annotate/phase checks & atexit _active_run clear
 # =============================================================================
 
 class TestActiveRunAnnotatePhaseAndAtexitClear:
@@ -1701,7 +1701,7 @@ class TestActiveRunAnnotatePhaseAndAtexitClear:
 
 
 # =============================================================================
-# BUG-05 (t2hiym): paused() suppresses explicit subprocess / popen wrappers
+# BUG-05 (69qas-zes57): paused() suppresses explicit subprocess / popen wrappers
 # =============================================================================
 
 class TestPausedManualSubprocessWrappers:
@@ -1760,7 +1760,7 @@ class TestPausedManualSubprocessWrappers:
 
 
 # =============================================================================
-# BUG-07 (t2hiym): output_dir migration rollback & _print_log_lock safety
+# BUG-07 (69qas-zes57): output_dir migration rollback & _print_log_lock safety
 # =============================================================================
 
 class TestMigrationRollbackAndPrintLogLock:
@@ -1921,7 +1921,7 @@ class TestMigrationRollbackAndPrintLogLock:
 
 
 # =============================================================================
-# BUG-08 (t2hiym): roots._is_auto_registration_enabled boolean string parsing
+# BUG-08 (69qas-zes57): roots._is_auto_registration_enabled boolean string parsing
 # =============================================================================
 
 class TestRootsBooleanStringParsing:
@@ -2001,7 +2001,7 @@ class TestRootsBooleanStringParsing:
 
 
 # =============================================================================
-# Edge-case hardening (8g5pa9): E-01, E-02, E-03, E-06, E-07
+# Edge-case hardening (23yug-gek29): E-01, E-02, E-03, E-06, E-07
 # =============================================================================
 
 

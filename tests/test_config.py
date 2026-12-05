@@ -312,7 +312,7 @@ class TestKwargFlattening:
 
 
 class TestUpwardDiscoveryAndConfigRelativeOutputDir:
-    """Behavioral tests for Spec y06otn (upward discovery, boundaries, anchoring, VAR:-default)."""
+    """Behavioral tests for Spec 33zuk-qeb71 (upward discovery, boundaries, anchoring, VAR:-default)."""
 
     def test_upward_discovery_and_local_anchoring(self, tmp_path, monkeypatch):
         from pathlib import Path

@@ -1,6 +1,6 @@
 """Behavioral tests for per-engine capture isolation, narrow ghost-mode rollback,
 independent finalization cleanup, bounded I/O warnings, lifecycle edge cases, and
-import-mode enforcement (IPD ed0yds)."""
+import-mode enforcement (IPD 79juq-xic14)."""
 
 import atexit
 import json

@@ -1,4 +1,4 @@
-"""Behavioral tests for Slurm array metadata capture, universal group_id, and grouped `pubrun status` (Spec rnh8y4)."""
+"""Behavioral tests for Slurm array metadata capture, universal group_id, and grouped `pubrun status` (Spec 86duv-tig80)."""
 import json
 import os
 from pathlib import Path
@@ -80,7 +80,7 @@ def _write_slurm_run(
 
 
 class TestSchedulerCaptureAndCrashCloseout:
-    """Tests for capture/scheduler.py, tracker.py, lock files, and crash closeout (rnh8y4 AC-01..AC-03)."""
+    """Tests for capture/scheduler.py, tracker.py, lock files, and crash closeout (86duv-tig80 AC-01..AC-03)."""
 
     def test_zero_subprocess_slurm_capture_redaction_and_non_slurm_none(self, monkeypatch):
         def _forbid(*args, **kwargs):
@@ -214,7 +214,7 @@ class TestSchedulerCaptureAndCrashCloseout:
 
 
 class TestSlurmStatusGroupingAndDrillDown:
-    """CLI and renderer tests for rollup rows, --group/--no-group, --job, and --json (rnh8y4 AC-05..AC-09)."""
+    """CLI and renderer tests for rollup rows, --group/--no-group, --job, and --json (86duv-tig80 AC-05..AC-09)."""
 
     def test_group_arrays_config_precedence_and_invalid_warning(self, tmp_path, monkeypatch, caplog):
         assert get_group_arrays_mode() == "auto"
@@ -292,7 +292,7 @@ class TestSlurmStatusGroupingAndDrillDown:
         grp_out = capsys.readouterr().out
         assert "arr" in grp_out and "pass --job 2352979" in grp_out
 
-        # Grouped -n 2 --json (Spec rnh8y4 OQ-01):
+        # Grouped -n 2 --json (Spec 86duv-tig80 OQ-01):
         # 2 newest top-level items = 5-task array group + solo0001 -> matched_runs == 6, task_count == 5!
         cli_main(["pubrun", "status", "--dir", str(runs_dir), "-n", "2", "--json"])
         j_grp = json.loads(capsys.readouterr().out)

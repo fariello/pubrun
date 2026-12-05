@@ -1,4 +1,4 @@
-"""End-to-end downstream use-case tests for reconciliation.json consumers (IPD ll3flk).
+"""End-to-end downstream use-case tests for reconciliation.json consumers (IPD 58pox-xop41).
 
 Covers crash diagnosis (``diagnose_run``), ``pubrun inspect`` (direct and ``--last-failed``),
 ``pubrun show`` (text and ``--json``), ``pubrun clean`` / ``safe_delete_run_dir`` under resolved

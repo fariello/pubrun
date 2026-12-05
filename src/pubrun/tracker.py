@@ -2259,7 +2259,7 @@ class Run:
         # claim _finalization_started under _run_lock before waiting on deferred
         # hardware collection so teardown latency never inflates workload_seconds
         # and the async hardware thread cannot overwrite a finalized manifest
-        # (IPD 20260721-1425-01, IPD 3aalwv).
+        # (IPD 20260721-1425-01, IPD 99gim-haj41).
         from pubrun.core import _run_lock
         fin_lock = _get_dep("finalization_lock")
         end_mono = time.perf_counter()

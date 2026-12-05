@@ -1,4 +1,4 @@
-"""Regression tests for capture-engine correctness bugs (IPD m780uj).
+"""Regression tests for capture-engine correctness bugs (IPD 17yuc-nen55).
 
 Covers BUG-04 (console tee CRLF/locking/paused flush), BUG-05 and BUG-37
 (argv/URI redaction and invalid regex), BUG-28 (mount table parsing and live
@@ -895,7 +895,7 @@ class TestFilesystemCrossPlatformFixes:
 
 
 # ---------------------------------------------------------------------------
-# IPD ohej4n (BUG-09..BUG-16): file_io, signals, console, resources, liveness
+# IPD 67bev-pux26 (BUG-09..BUG-16): file_io, signals, console, resources, liveness
 # ---------------------------------------------------------------------------
 
 
@@ -1546,7 +1546,7 @@ class TestWindowsWmicCommandQuoting:
 
 
 # ---------------------------------------------------------------------------
-# IPD 7et7z8 (MEM-04): SubprocessSpy TOCTOU cap, drain/uninstall race, bounds, config leak
+# IPD 77cuv-sah50 (MEM-04): SubprocessSpy TOCTOU cap, drain/uninstall race, bounds, config leak
 # ---------------------------------------------------------------------------
 
 

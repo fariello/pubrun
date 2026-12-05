@@ -808,7 +808,7 @@ with lock:
 
 
 class TestSignalHardeningAndRecovery:
-    """IPD 76z7ww tests for __slots__ finalization_lock, SIGUSR1/2, raise_signal, signal cap, and caught sys.exit."""
+    """IPD 13kah-fuf10 tests for __slots__ finalization_lock, SIGUSR1/2, raise_signal, signal cap, and caught sys.exit."""
 
     def test_finalization_lock_uses_slots_and_releases_on_exception(self):
         """finalization_lock is a lightweight __slots__ class with no __dict__ and releases on exception."""
@@ -1065,7 +1065,7 @@ sys.exit(5)
 
 
 class TestSignalWeakrefShimsAndCycles:
-    """IPD 7et7z8 (MEM-07): weakref shims, cycle freedom, GC, O(1) persistent TP depth, and _config cleanup."""
+    """IPD 77cuv-sah50 (MEM-07): weakref shims, cycle freedom, GC, O(1) persistent TP depth, and _config cleanup."""
 
     def test_uninstall_clears_config_while_preserving_get_records(self):
         orig_hook = sys.excepthook

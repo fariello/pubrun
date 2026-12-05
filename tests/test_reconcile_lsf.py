@@ -2,7 +2,7 @@
 conformance tests for ``pubrun.reconcile.lsf.LsfReconciliationAdapter``.
 
 NOTE: All ``bjobs -a -json -o`` fixtures in this module are synthesized from
-the IBM Spectrum LSF 10.1+ formats recorded in research artifact ``f13s5j``;
+the IBM Spectrum LSF 10.1+ formats recorded in research artifact ``42xuh-buf98``;
 they were NOT captured from a live LSF cluster.
 """
 from __future__ import annotations
@@ -91,7 +91,7 @@ def _completed(
 
 
 # Synthesized IBM Spectrum LSF 10.1+ ``bjobs -a -json -o`` payload helper
-# based on research artifact f13s5j (not captured from a live LSF cluster).
+# based on research artifact 42xuh-buf98 (not captured from a live LSF cluster).
 def _bjobs_payload(
     records: List[Dict[str, Any]], *, records_key: str = "RECORDS"
 ) -> str:

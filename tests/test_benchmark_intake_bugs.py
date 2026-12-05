@@ -1,5 +1,5 @@
 """Regression tests for the benchmark redaction, intake-validation, and aggregation bugs
-fixed by IPD 8k73qj (Set bugs-audit): BUG-18..24 and BUG-54..56.
+fixed by IPD 82bot-joz78 (Set bugs-audit): BUG-18..24 and BUG-54..56.
 
 The benchmark runtime modules (`pubrun._bench.share_safety` and `pubrun._bench.harness`)
 are imported directly from the packaged subpackage, while repository-only tools under

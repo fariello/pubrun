@@ -1,4 +1,4 @@
-"""Regression tests for the bugs-audit CLI, diff, and render fixes (IPD r68o07).
+"""Regression tests for the bugs-audit CLI, diff, and render fixes (IPD 84bas-rir32).
 
 Each test drives the real CLI entry point, a command handler, or the diff/render
 engine and asserts on exit codes, printed output, or returned diff structures.
@@ -860,7 +860,7 @@ class TestRegressionDataFilesAndGitPatch:
         assert elapsed < 5.0
 
 
-# ------------------------------------------- BUG-U3/U5/U7/U9/U11/U12 (IPD kk83rk)
+# ------------------------------------------- BUG-U3/U5/U7/U9/U11/U12 (IPD 98rov-gut62)
 
 class TestCliSelectorsAndFixesKk83rk:
     """Regression tests for CLI directory selectors, --dir expansion, diff guard, show, and bench."""

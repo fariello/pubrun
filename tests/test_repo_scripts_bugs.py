@@ -1,4 +1,4 @@
-"""Regression tests for the scripts/sanitize_paths.py bugs fixed by IPD kqzd15 (Set
+"""Regression tests for the scripts/sanitize_paths.py bugs fixed by IPD 90yex-ziz46 (Set
 bugs-audit): BUG-25 (staged binary crash), BUG-26 (--repo-root and staged --fix data loss),
 BUG-27 (glob blacklist and home-user matching), and BUG-58 (IPv6 matching).
 

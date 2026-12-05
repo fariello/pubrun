@@ -557,7 +557,7 @@ class TestTopLevelCliInProcess:
 
 
 class TestCliHelpAndNegativePaths2ge0ea:
-    """Negative-path and self-documenting help regression tests for IPD 2ge0ea."""
+    """Negative-path and self-documenting help regression tests for IPD 11jid-jof41."""
 
     def test_diff_rejects_more_than_two_positional_runs(self, tmp_path):
         runs_dir = tmp_path / "runs"
@@ -665,7 +665,7 @@ class TestCliHelpAndNegativePaths2ge0ea:
 
 
 # ---------------------------------------------------------------------------
-# TEST-U4 (IPD kk83rk): pubrun run SIGTERM forwarding & KeyboardInterrupt escalation
+# TEST-U4 (IPD 98rov-gut62): pubrun run SIGTERM forwarding & KeyboardInterrupt escalation
 # ---------------------------------------------------------------------------
 
 

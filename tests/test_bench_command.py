@@ -1098,7 +1098,7 @@ class TestBenchNoBaselineFlag:
         assert "--no-baseline" not in captured.get("argv", [])
 
 
-# ------------------------------------------- IPD bej1qz: packaged runtime & wheel E2E
+# ------------------------------------------- IPD 51xup-kid30: packaged runtime & wheel E2E
 
 class TestDefaultResultsDir:
     """Default writable benchmark output directory selection inside and outside a checkout."""
@@ -1550,7 +1550,7 @@ class TestWheelBenchEnforcementGuard:
 
 
 class TestBenchErgonomicsAndValidation2ge0ea:
-    """Regression tests for IPD 2ge0ea benchmark harness and CLI improvements."""
+    """Regression tests for IPD 11jid-jof41 benchmark harness and CLI improvements."""
 
     def test_toml_dumps_windows_backslashes_roundtrip(self):
         from pubrun._bench.harness import _toml_dumps

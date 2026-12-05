@@ -1,4 +1,4 @@
-"""Behavioral compatibility and semantic labeling tests for timing consumers (IPD vrr1fv)."""
+"""Behavioral compatibility and semantic labeling tests for timing consumers (IPD 72cub-bam10)."""
 import asyncio
 import contextlib
 import io
@@ -340,7 +340,7 @@ class TestLegacyAndMonotonicConsumers:
         assert "true (0.0s, monotonic)" in out
 
     def test_real_producer_manifest_consumed_end_to_end(self, tmp_path, monkeypatch, capsys):
-        """Exercise a real Run() manifest from e1fwy2 + 8co0wy through all consumers."""
+        """Exercise a real Run() manifest from 31nep-mom79 + 13hep-moq51 through all consumers."""
         import sys
         import pubrun.noauto as pubrun
 

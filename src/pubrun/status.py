@@ -500,7 +500,7 @@ class RunInfo:
         self.cwd: Optional[str] = None
         self.outcome: Optional[str] = None
 
-        # Scheduler and grouping metadata (Spec rnh8y4)
+        # Scheduler and grouping metadata (Spec 86duv-tig80)
         self.scheduler_kind: Optional[str] = None
         self.job_id: Optional[str] = None
         self.array_job_id: Optional[str] = None
@@ -2644,7 +2644,7 @@ def render_multi_root_short_list(
     group_mode: str = "never",
     job_id: Optional[str] = None,
 ) -> str:
-    """Render runs grouped by canonical run root directory (Spec ``oef89t``)."""
+    """Render runs grouped by canonical run root directory (Spec ``86faj-yaw73``)."""
     use_ansi = use_color(sys.stdout)
     show_icons = use_icons(sys.stdout)
     term_width = _get_terminal_width()
@@ -2761,7 +2761,7 @@ def render_multi_root_short_list(
 
 
 def render_roots_table(entries: List[Dict[str, Any]]) -> str:
-    """Render registered run-root entries for ``pubrun roots`` (Spec ``oef89t``)."""
+    """Render registered run-root entries for ``pubrun roots`` (Spec ``86faj-yaw73``)."""
     use_ansi = use_color(sys.stdout)
     show_icons = use_icons(sys.stdout)
     term_width = _get_terminal_width()

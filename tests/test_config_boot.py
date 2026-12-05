@@ -1,4 +1,4 @@
-"""Behavioral tests for boot-time upward project config discovery (Spec y06otn)."""
+"""Behavioral tests for boot-time upward project config discovery (Spec 33zuk-qeb71)."""
 import os
 import subprocess
 import sys

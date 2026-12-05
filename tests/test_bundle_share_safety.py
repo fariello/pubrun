@@ -1,4 +1,4 @@
-"""Behavioral unit tests for pubrun.bundle.share_safety (IPD tni9ek)."""
+"""Behavioral unit tests for pubrun.bundle.share_safety (IPD 89bij-vim89)."""
 from __future__ import annotations
 
 import json
@@ -1143,7 +1143,7 @@ class TestTupleTraversalAndStrictJsonlSplitting:
 
 
 class TestIdentityMatcherCharacterization:
-    """Characterization tests pinning share-safety identity matching (IPD d30p1u E-01)."""
+    """Characterization tests pinning share-safety identity matching (IPD 10gah-mar92 E-01)."""
 
     def test_username_takes_precedence_over_hostname(self) -> None:
         ctx = IdentityContext(usernames=("jdoe",), hostnames=("node-alpha",))

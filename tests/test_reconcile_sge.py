@@ -3,7 +3,7 @@ Schema conformance tests for ``pubrun.reconcile.sge.SgeReconciliationAdapter``.
 
 NOTE: All ``qacct -j`` fixtures in this module are synthesized from the Son of
 Grid Engine, Open Grid Scheduler, and Univa or Altair Grid Engine formats
-recorded in research artifact ``f13s5j`` (both ``ctime`` and
+recorded in research artifact ``42xuh-buf98`` (both ``ctime`` and
 ``MM/DD/YYYY HH:MM:SS.fff`` timestamp forms); they were NOT captured from a
 live SGE cluster.
 """
@@ -90,7 +90,7 @@ def _completed(
     )
 
 
-# Synthesized SGE ``qacct -j`` record builder based on research artifact f13s5j
+# Synthesized SGE ``qacct -j`` record builder based on research artifact 42xuh-buf98
 # (not captured from a live SGE cluster). Supports both Son of Grid Engine
 # ctime strings and Univa/Altair Grid Engine MM/DD/YYYY HH:MM:SS.fff strings.
 def _qacct_record(

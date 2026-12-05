@@ -3,7 +3,7 @@ conformance tests for ``pubrun.reconcile.pbs.PbsReconciliationAdapter``.
 
 NOTE: All ``qstat -x -f -F json`` fixtures in this module are synthesized from
 the documented OpenPBS and PBS Professional formats recorded in research
-artifact ``f13s5j``; they were NOT captured from a live PBS cluster.
+artifact ``42xuh-buf98``; they were NOT captured from a live PBS cluster.
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def _completed(
 
 
 # Synthesized OpenPBS / PBS Professional ``qstat -x -f -F json`` payload helper
-# based on research artifact f13s5j (not captured from a live PBS cluster).
+# based on research artifact 42xuh-buf98 (not captured from a live PBS cluster).
 def _qstat_payload(jobs: Dict[str, Any]) -> str:
     return json.dumps(
         {

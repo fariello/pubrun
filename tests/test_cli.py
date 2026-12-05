@@ -1759,7 +1759,7 @@ class TestCliResourcesAliases:
 
 
 class TestCliRerunPreflightAndShowReproducibility:
-    """Behavioral CLI tests for `pubrun rerun --preflight` and `pubrun show` reproducibility (IPD 3lqtlt)."""
+    """Behavioral CLI tests for `pubrun rerun --preflight` and `pubrun show` reproducibility (IPD 98dek-nut35)."""
 
     @staticmethod
     def _make_run(tmp_path: Path, name: str, *, rerun_command, extra: dict = None) -> Path:
@@ -2052,7 +2052,7 @@ class TestCliRerunPreflightAndShowReproducibility:
 
 
 class TestCliErgonomicsAndCompat2ge0ea:
-    """Behavioral regression tests for IPD 2ge0ea (config, reproducibility, CLI --dir/--json/combined/help)."""
+    """Behavioral regression tests for IPD 11jid-jof41 (config, reproducibility, CLI --dir/--json/combined/help)."""
 
     @staticmethod
     def _write_run(

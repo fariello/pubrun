@@ -1,4 +1,4 @@
-"""Zero-subprocess HPC batch scheduler metadata capture (Spec rnh8y4).
+"""Zero-subprocess HPC batch scheduler metadata capture (Spec 86duv-tig80).
 
 Inspects only allowlisted environment variables in ``os.environ`` (never spawns
 ``squeue``, ``sacct``, ``qstat``, ``bjobs``, or any other scheduler CLI).

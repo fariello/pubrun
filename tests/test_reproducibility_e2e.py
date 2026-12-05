@@ -1,4 +1,4 @@
-"""End-to-end reproducibility assessment and preflight scenarios (backlog ``q3bll1``).
+"""End-to-end reproducibility assessment and preflight scenarios (backlog ``66gir-rir63``).
 
 Every scenario drives a real tracked script with ``sys.executable`` inside ``tmp_path``,
 then inspects the resulting run through real ``python -m pubrun`` subprocesses. Git

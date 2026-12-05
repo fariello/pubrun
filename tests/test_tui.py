@@ -662,7 +662,7 @@ class TestTuiLayout80x24:
 
 
 # ---------------------------------------------------------------------------
-# h3m06z: TUI parity tests (no-tui safe helpers + live Pilot rendering)
+# 72bop-ruw96: TUI parity tests (no-tui safe helpers + live Pilot rendering)
 # ---------------------------------------------------------------------------
 
 

@@ -1138,7 +1138,7 @@ class TestMethodsExecSupport:
 
 # ---------------------------------------------------------------------------
 # 6. CLI parity (`pubrun exec --file-level sample_hash`, `pubrun --info`) and
-#    `exec` + local container image offline preflight verification (h3m06z)
+#    `exec` + local container image offline preflight verification (72bop-ruw96)
 # ---------------------------------------------------------------------------
 
 

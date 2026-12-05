@@ -3848,7 +3848,7 @@ def _run_status_cross_root(
         eff_state = "ok" if all_r else ("empty" if root_state in ("ok", "empty") else root_state)
         per_root_all.append((root_path, eff_state, matched_r, all_r))
 
-    # Apply global -n / --limit across all roots combined (Spec oef89t OQ-01).
+    # Apply global -n / --limit across all roots combined (Spec 86faj-yaw73 OQ-01).
     if limit is not None:
         if limit == 0:
             per_root_final: List[Tuple[Path, str, List[Any], List[Any]]] = [
@@ -4115,7 +4115,7 @@ def _run_status(
         # List all runs
         all_runs = scan_runs(output_dir, keep_manifest=False)
 
-        # Text-only empty-local fallback to registered roots (Spec oef89t R-04 / OQ-02).
+        # Text-only empty-local fallback to registered roots (Spec 86faj-yaw73 R-04 / OQ-02).
         # Never implicitly fall back to unrelated registered roots during --reconcile.
         if (
             not all_runs

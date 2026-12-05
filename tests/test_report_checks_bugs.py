@@ -1,4 +1,4 @@
-"""Regression tests for self-check, meta snapshot, and report rendering bugs (IPD ihh27o).
+"""Regression tests for self-check, meta snapshot, and report rendering bugs (IPD 81meb-baw66).
 
 Covers BUG-16 (malformed TOML not reported), BUG-47 (findings dropped per check),
 BUG-46 (PBS/SGE precedence), BUG-48 (writability walk on relative/nonexistent paths),
@@ -554,7 +554,7 @@ class TestHostHydration:
             in report.identity_mismatches
 
 
-# --------------------------------------------------------------------------- IPD nigkvw (E-01)
+# --------------------------------------------------------------------------- IPD 86rav-dew58 (E-01)
 
 class TestReproducibilityEdgeCases:
     def _dirty_manifest(self, notices):
@@ -649,7 +649,7 @@ class TestReproducibilityEdgeCases:
         assert py_checks[0]["severity"] == INFO
 
 
-# --------------------------------------------------------------------------- IPD nigkvw (E-03)
+# --------------------------------------------------------------------------- IPD 86rav-dew58 (E-03)
 
 class TestDiagnosticsHydrationMethodsEdgeCases:
     def test_invalid_utf8_manifest_and_lock_handled_cleanly(self, tmp_path):
@@ -862,7 +862,7 @@ class TestDiagnosticsHydrationMethodsEdgeCases:
             assert rec["pubrun_version"] != "0.0.0-spoofed"
 
 
-# --------------------------------------------------------------------------- IPD nigkvw (E-04)
+# --------------------------------------------------------------------------- IPD 86rav-dew58 (E-04)
 
 class TestCliEdgeCaseHardening:
     def _write_run(self, base: Path, dir_name: str, run_id: str, started: float, *, rerun_cmd=None):
@@ -1153,7 +1153,7 @@ class TestCliEdgeCaseHardening:
         assert rec["pubrun_version"] != "0.0.0-spoofed"
 
 
-# --------------------------------------------------------------------------- IPD jgjmr4 (BUG-36..BUG-41)
+# --------------------------------------------------------------------------- IPD 30duh-qaz42 (BUG-36..BUG-41)
 
 
 class TestSelectorParentLockFallback:

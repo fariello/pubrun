@@ -651,7 +651,7 @@ def test_timing_and_subprocess_schema_constraints():
     timing_schema = _timing_subschema(schema)
     subproc_schema = _subprocess_record_subschema(schema)
 
-    # Valid enriched subprocess_record (used by child 8co0wy)
+    # Valid enriched subprocess_record (used by child 13hep-moq51)
     jsonschema.validate(
         {
             "argv": ["python3", "-c", "print(1)"],
@@ -1217,7 +1217,7 @@ def test_harness_dumps_compact_strict_sanitizes_non_finite_floats():
 
 
 def test_scheduler_and_group_id_conform_to_schema(tmp_path, monkeypatch):
-    """Slurm runs (complete and crash-closeout) and non-Slurm runs validate against manifest.schema.json (rnh8y4)."""
+    """Slurm runs (complete and crash-closeout) and non-Slurm runs validate against manifest.schema.json (86duv-tig80)."""
     from pubrun.status import close_out_crashed_run
 
     schema = _schema()

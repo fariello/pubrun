@@ -554,7 +554,7 @@ class TestResourceMonitoring:
 
 
 class TestPartialManifestDiagnosticsAndMethods:
-    """Behavioral tests for partial manifests across print_report and methods exports (IPD 26euz0)."""
+    """Behavioral tests for partial manifests across print_report and methods exports (IPD 71toc-zor42)."""
 
     def _run_with_failed_engines(self, tmp_path, monkeypatch, fail_engines):
         """Execute a real pubrun Run with fault injection into the requested engines."""
@@ -765,7 +765,7 @@ class TestPartialManifestDiagnosticsAndMethods:
 
 
 class TestMethodsFileProvenanceDistinction:
-    """Behavioral tests for honest file-provenance evidence in methods reports (IPD hm32d9)."""
+    """Behavioral tests for honest file-provenance evidence in methods reports (IPD 51sak-gav71)."""
 
     def _base_manifest(self, **over):
         m = {
@@ -1196,7 +1196,7 @@ class TestDiagnosticsDataFilesDisplay:
 
 
 class TestMethodsGpuPackagesDoiAndLatex:
-    """Regression tests for caeqdz E-01: GPUs, honest packages, Zenodo DOI, 10-char LaTeX."""
+    """Regression tests for 54roq-wig70 E-01: GPUs, honest packages, Zenodo DOI, 10-char LaTeX."""
 
     def _base(self, **over):
         m = {
@@ -1297,7 +1297,7 @@ class TestMethodsGpuPackagesDoiAndLatex:
 
 
 class TestDiffEngineCrossOsMultisetAndSanitize:
-    """Regression tests for caeqdz E-02: cross-OS diff, compiled ignores, NaN, Counter, strict JSON."""
+    """Regression tests for 54roq-wig70 E-02: cross-OS diff, compiled ignores, NaN, Counter, strict JSON."""
 
     def test_cross_os_path_and_subprocess_basename(self):
         from pubrun.analysis.diff import compare_manifests
@@ -1411,7 +1411,7 @@ class TestDiffEngineCrossOsMultisetAndSanitize:
 
 
 class TestDiagnosticsGuardsAndResponsiveLayout:
-    """Regression tests for caeqdz E-03: read_resource_series, chart, sparkline, duration, packages grid."""
+    """Regression tests for 54roq-wig70 E-03: read_resource_series, chart, sparkline, duration, packages grid."""
 
     def test_read_resource_series_prefilter_and_finite_guards(self, tmp_path):
         from pubrun.report.diagnostics import read_resource_series
@@ -1498,7 +1498,7 @@ class TestDiagnosticsGuardsAndResponsiveLayout:
 
 
 class TestMetaSnapshotAndHydrationHardening:
-    """Regression tests for caeqdz E-04: atomic meta.json, next steps, .JSON case, drift prose."""
+    """Regression tests for 54roq-wig70 E-04: atomic meta.json, next steps, .JSON case, drift prose."""
 
     def test_generate_meta_snapshot_atomic_sanitized_and_next_steps(self, tmp_path, monkeypatch, capsys):
         from pubrun.report import meta_snapshot

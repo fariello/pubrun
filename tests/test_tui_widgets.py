@@ -1,4 +1,4 @@
-"""Textual Pilot tests for TUI wiring and widget failure paths (IPD bwoyan, Set test-audit)."""
+"""Textual Pilot tests for TUI wiring and widget failure paths (IPD 47yaf-tef30, Set test-audit)."""
 
 import asyncio
 import json
@@ -1841,7 +1841,7 @@ class TestRunResourcesStates:
 
 
 # --------------------------------------------------------------------------- #
-# 3q5rd5: Bulk prune modal + stderr capture, safe_delete_run_dir, hydration,
+# 54tih-yic99: Bulk prune modal + stderr capture, safe_delete_run_dir, hydration,
 #         in-memory sidebar, lazy tabs, keybindings, and atomic ConfigPanel
 # --------------------------------------------------------------------------- #
 
@@ -2726,7 +2726,7 @@ class TestTuiSecurityAndMarkupHardening:
 
 
 # --------------------------------------------------------------------------- #
-# 499yzi: Self-documentation labels, warnings, empty states, and help
+# 70vug-war37: Self-documentation labels, warnings, empty states, and help
 # --------------------------------------------------------------------------- #
 
 
@@ -3029,7 +3029,7 @@ class TestTuiSelfDocumentation:
 
 
 # --------------------------------------------------------------------------- #
-# dri5dn: Responsive layout, DiffView geometry, modal shortcuts & safety
+# 82vut-gez48: Responsive layout, DiffView geometry, modal shortcuts & safety
 # --------------------------------------------------------------------------- #
 
 
@@ -3362,13 +3362,13 @@ class TestModalShortcutsAndDestructiveSafety:
 
 
 # --------------------------------------------------------------------------- #
-# IPD ycln5u: TUI empty states, search shortcuts, crash/diff parity,
+# IPD 48cuf-zix64: TUI empty states, search shortcuts, crash/diff parity,
 #             config env provenance, markup-safe resources, deferred paint
 # --------------------------------------------------------------------------- #
 
 
 class TestTuiUsabilityAndParityYcln5u:
-    """Behavioral regression tests for IPD ycln5u (UX-05 through UX-09)."""
+    """Behavioral regression tests for IPD 48cuf-zix64 (UX-05 through UX-09)."""
 
     def test_sidebar_empty_disk_vs_zero_match_search_escape_and_enter_navigation(
         self, tmp_path, monkeypatch

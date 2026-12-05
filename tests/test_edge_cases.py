@@ -395,7 +395,7 @@ class TestDegradedPartialManifestConsumers:
 
 
 class TestConfigCwdUtf8AndSections:
-    """1o1cua E-01: deleted CWD, non-UTF-8 TOML, and scalar TOML sections."""
+    """73haj-kuw89 E-01: deleted CWD, non-UTF-8 TOML, and scalar TOML sections."""
 
     def test_deleted_cwd_degrades_safely_in_config_and_inactive_policy(self, monkeypatch):
         from pubrun import config as cfg_mod
@@ -504,7 +504,7 @@ class TestConfigCwdUtf8AndSections:
 
 
 class TestStrictJsonEventBoundsAndWriterHardening:
-    """1o1cua E-02: strict RFC 8259 JSON, EventStream bounds, refresh skip, durability cap."""
+    """73haj-kuw89 E-02: strict RFC 8259 JSON, EventStream bounds, refresh skip, durability cap."""
 
     def test_event_stream_bound_validation(self, tmp_path, caplog):
         import logging

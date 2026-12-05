@@ -1,9 +1,9 @@
-"""Regression tests for TUI widget bugs (IPD 8ebjeg, Set bugs-audit).
+"""Regression tests for TUI widget bugs (IPD 21das-poq18, Set bugs-audit).
 
 Covers BUG-13 (rerun clipboard on Textual 8.x), BUG-14 (Select.NULL handling in
 ConfigPanel, DiffView, LogViewer), BUG-15 (RefreshSidebar routing), BUG-51 (GPU
 model display), BUG-52 (diff depth fallback and warning preservation), BUG-53
-(degraded-run deletion), and Bulk Prune ValueError handling (njn1up contract).
+(degraded-run deletion), and Bulk Prune ValueError handling (11yok-hab51 contract).
 """
 import asyncio
 import json
@@ -603,7 +603,7 @@ class TestRunDetailsGpu:
 
 
 # --------------------------------------------------------------------------- #
-# zen6hs: OS line with missing or null host OS fields
+# 89qox-reh58: OS line with missing or null host OS fields
 # --------------------------------------------------------------------------- #
 
 _DROP = object()
@@ -673,7 +673,7 @@ class TestRunDetailsOsLine:
 
 
 # --------------------------------------------------------------------------- #
-# 0mnekm: CPU model line with missing or null hardware.cpu fields
+# 63wiv-wak70: CPU model line with missing or null hardware.cpu fields
 # --------------------------------------------------------------------------- #
 
 class TestRunDetailsCpuLine:
@@ -856,7 +856,7 @@ class TestLogViewer:
 
 
 # --------------------------------------------------------------------------- #
-# 3q5rd5: LogViewer single bounded tail read, wrap toggle, priority sort
+# 54tih-yic99: LogViewer single bounded tail read, wrap toggle, priority sort
 # --------------------------------------------------------------------------- #
 
 class TestLogViewerHardening:
@@ -968,7 +968,7 @@ class TestLogViewerHardening:
 
 
 # --------------------------------------------------------------------------- #
-# 3q5rd5: DiffView standard default, pre-selection, path_split & list_diff
+# 54tih-yic99: DiffView standard default, pre-selection, path_split & list_diff
 # --------------------------------------------------------------------------- #
 
 class TestDiffViewHardening:
@@ -1057,7 +1057,7 @@ class TestDiffViewHardening:
 
 
 # --------------------------------------------------------------------------- #
-# 9y3v5i E-01: Details DataTable markup neutralization & type-safety hardening
+# 66jeq-rop67 E-01: Details DataTable markup neutralization & type-safety hardening
 # --------------------------------------------------------------------------- #
 
 class TestDetailsMarkupAndTypeSafety:
@@ -1240,7 +1240,7 @@ class TestDetailsMarkupAndTypeSafety:
 
 
 # --------------------------------------------------------------------------- #
-# 9y3v5i E-02: DiffView, LogViewer, RunResourcesView, RunsSidebar hardening
+# 66jeq-rop67 E-02: DiffView, LogViewer, RunResourcesView, RunsSidebar hardening
 # --------------------------------------------------------------------------- #
 
 class TestWidgetMarkupAndNonStringRunInfo:
@@ -1382,7 +1382,7 @@ class TestWidgetMarkupAndNonStringRunInfo:
 
 
 # --------------------------------------------------------------------------- #
-# 9y3v5i E-03: ConfigPanel non-string regex, malformed TOML preservation, notifications
+# 66jeq-rop67 E-03: ConfigPanel non-string regex, malformed TOML preservation, notifications
 # --------------------------------------------------------------------------- #
 
 class TestConfigPanelPreservationAndSafety:
@@ -1540,7 +1540,7 @@ class TestConfigPanelPreservationAndSafety:
 
 
 # --------------------------------------------------------------------------- #
-# 9y3v5i E-04: ConfirmDeleteModal markup/type safety & atomic symlink/collision-safe archive
+# 66jeq-rop67 E-04: ConfirmDeleteModal markup/type safety & atomic symlink/collision-safe archive
 # --------------------------------------------------------------------------- #
 
 class TestActionsDeleteAndAtomicArchive:
@@ -1815,7 +1815,7 @@ class TestActionsDeleteAndAtomicArchive:
 
 
 # --------------------------------------------------------------------------- #
-# dri5dn: Modal markup safety, Escape/Enter shortcuts, and archive-delete guard
+# 82vut-gez48: Modal markup safety, Escape/Enter shortcuts, and archive-delete guard
 # --------------------------------------------------------------------------- #
 
 
@@ -1966,7 +1966,7 @@ class TestModalAndArchiveDestructiveRegressions:
 
 
 # --------------------------------------------------------------------------- #
-# yr2aww (Set a1128-bugs): BUG-47..BUG-52 behavioral regressions
+# 54ves-jes61 (Set a1128-bugs): BUG-47..BUG-52 behavioral regressions
 # --------------------------------------------------------------------------- #
 
 

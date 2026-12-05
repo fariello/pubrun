@@ -513,7 +513,7 @@ class TestInspectCLI:
 
 
 class TestFileProvenanceManifestFindings:
-    """Behavioral tests for file-provenance evidence distinction in checks.manifest_findings (IPD hm32d9)."""
+    """Behavioral tests for file-provenance evidence distinction in checks.manifest_findings (IPD 51sak-gav71)."""
 
     def test_empty_data_files_recommends_open_and_register_apis(self):
         m = _fake_manifest(data_files={"inputs": [], "outputs": [], "mixed": []})
@@ -808,7 +808,7 @@ class TestFileProvenanceManifestFindings:
 
 
 class TestInspectReproducibilityAndPreflightCLI:
-    """Behavioral CLI tests for shared reproducibility assessment and preflight in `pubrun inspect` (IPD 3lqtlt)."""
+    """Behavioral CLI tests for shared reproducibility assessment and preflight in `pubrun inspect` (IPD 98dek-nut35)."""
 
     @staticmethod
     def _write_manifest(run_dir: Path, manifest: dict) -> Path:

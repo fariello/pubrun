@@ -734,13 +734,13 @@ class TestMixedModesAndAlgorithms:
         with caplog.at_level("WARNING", logger="pubrun"):
             m_bad = _run_with_file_io(
                 tmp_path,
-                {"level": "hash", "hash_algorithm": "not-a-real-algo-xxi3nc"},
+                {"level": "hash", "hash_algorithm": "not-a-real-algo-15sig-zad45"},
                 _work,
             )
         rec_bad = m_bad["data_files"]["inputs"][0]
         assert rec_bad["hash_algorithm"] == "sha256"
         assert rec_bad["sha256"] == hashlib.sha256(b"digest-test").hexdigest()
-        assert any("not-a-real-algo-xxi3nc" in r.message for r in caplog.records)
+        assert any("not-a-real-algo-15sig-zad45" in r.message for r in caplog.records)
 
 
 class TestDeduplicationAndHostPreservation:

@@ -896,7 +896,7 @@ def _assess_dependencies(
                 )
             )
 
-        # Defensive inspection of optional richer fields from sibling Set dep-capture (w4hxkh).
+        # Defensive inspection of optional richer fields from sibling Set dep-capture (81xor-yub15).
         unresolved = pkg_dict.get("unresolved")
         if isinstance(unresolved, list) and len(unresolved) > 0:
             findings.append(

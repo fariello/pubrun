@@ -1,4 +1,4 @@
-"""Behavioral unit tests for pubrun.bundle.redact (IPD tni9ek)."""
+"""Behavioral unit tests for pubrun.bundle.redact (IPD 89bij-vim89)."""
 from __future__ import annotations
 
 import copy
@@ -1184,7 +1184,7 @@ class TestTupleRedactionAndStrictJsonlSplitting:
 
 
 class TestScrubStringCharacterization:
-    """Characterization tests pinning _scrub_string output and counts (IPD d30p1u E-02)."""
+    """Characterization tests pinning _scrub_string output and counts (IPD 10gah-mar92 E-02)."""
 
     @pytest.mark.parametrize(
         ("text", "identity_kwargs", "expected_text", "expected_counts"),

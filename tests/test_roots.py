@@ -1,4 +1,4 @@
-"""Behavioral tests for the user-level run-root registry, `pubrun roots`, and `pubrun status --all-roots` (Spec oef89t)."""
+"""Behavioral tests for the user-level run-root registry, `pubrun roots`, and `pubrun status --all-roots` (Spec 86faj-yaw73)."""
 import hashlib
 import json
 import os
@@ -67,7 +67,7 @@ def _clean_subproc_env(state_dir: Path, config_dir: Path) -> dict:
 
 
 class TestRootsRegistryStore:
-    """Tests for src/pubrun/roots.py (oef89t R-01, R-02, R-05, R-06)."""
+    """Tests for src/pubrun/roots.py (86faj-yaw73 R-01, R-02, R-05, R-06)."""
 
     def test_state_dir_precedence_and_provenance(self, tmp_path, monkeypatch):
         monkeypatch.delenv("PUBRUN_STATE_DIR", raising=False)
@@ -364,7 +364,7 @@ class TestRootsRegistryStore:
 
 
 class TestRootsCLIAndCrossRootStatus:
-    """CLI tests for `pubrun roots` and `pubrun status --all-roots` (oef89t AC-06..AC-12)."""
+    """CLI tests for `pubrun roots` and `pubrun status --all-roots` (86faj-yaw73 AC-06..AC-12)."""
 
     def test_roots_cli_add_list_remove_prune_and_unreadable(self, tmp_path, monkeypatch, capsys):
         state_dir = tmp_path / "state"

@@ -234,7 +234,7 @@ class TestBootDiscovery:
 
 
 # ---------------------------------------------------------------------------
-# ql671s: [imports].on_conflict is read from every boot config file
+# 60weh-nam25: [imports].on_conflict is read from every boot config file
 # ---------------------------------------------------------------------------
 
 

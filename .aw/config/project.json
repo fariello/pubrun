@@ -41,5 +41,8 @@
     "mnemonic_setid": "2026-12-05"
   },
   "ci_checkup_workflow": "ci.yml",
-  "metadata_schema": 2
+  "metadata_schema": 2,
+  "artifact_ids": {
+    "issuance_mode": "id10"
+  }
 }

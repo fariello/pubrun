@@ -173,7 +173,7 @@ def test_swapped_command_args(run_dir, tmp_path):
 
 
 class TestShowDataFilesProvenance:
-    """Behavioral tests for File Provenance rendering in pubrun show / print_report (IPD hm32d9)."""
+    """Behavioral tests for File Provenance rendering in pubrun show / print_report (IPD 51sak-gav71)."""
 
     def _rich_manifest(self):
         return {
