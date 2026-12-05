@@ -1,0 +1,15 @@
+{
+  "fetched_utc": "2026-12-04T18:36:56.495243+00:00",
+  "kind": "url",
+  "sha256": "6c5ad18b19606c5f6df9d4a2fa7c1d236e1297536a45fc9eb988542a39230553",
+  "share_safety_version": 1,
+  "source_host": "gist.githubusercontent.com",
+  "sources": [
+    {
+      "issue_number": 6,
+      "issue_url": "https://github.com/fariello/pubrun/issues/6",
+      "submitter_login": "fariello"
+    }
+  ],
+  "validator_version": "pubrun-benchmark/5"
+}
