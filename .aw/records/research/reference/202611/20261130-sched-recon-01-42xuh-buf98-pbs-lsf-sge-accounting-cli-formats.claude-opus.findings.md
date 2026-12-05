@@ -1,6 +1,6 @@
 ---
 id: 42xuh-buf98
-status: todo
+status: reference
 ---
 <!-- aw-managed: metadata lives in .aw/records/meta/42xuh-buf98.jsonl; use `aw show 42xuh-buf98`; agents read .aw/AGENT_QUICKSTART.md -->
 # PBS qstat, LSF bjobs, and SGE qacct formats for out-of-band reconciliation

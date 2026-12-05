@@ -38,22 +38,22 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 
 ### Task group 1: Confirm child IPD execution in dependency order
 
-- [ ] E-01 CONFIRM `93ton-fej55` REACHED `executed`
+- [ ] E-01 CONFIRM 93ton-fej55 REACHED executed
   - Depends on: none
   - Expected outcome: `.aw/records/plans/executed/20261204-doc-audit-01-93ton-fej55-fix-depth-meta-and-default-toml-documentation-inaccuracies.ipd.md` exists with `- Status: executed`.
   - Execution state: pending
 
-- [ ] E-02 CONFIRM `67wop-pik16` REACHED `executed`
+- [ ] E-02 CONFIRM 67wop-pik16 REACHED executed
   - Depends on: none
   - Expected outcome: `.aw/records/plans/executed/20261204-doc-audit-02-67wop-pik16-document-reconcile-plugin-api-api-completeness-and-manifest.ipd.md` exists with `- Status: executed`.
   - Execution state: pending
 
-- [ ] E-03 CONFIRM `95yaf-vir94` REACHED `executed`
+- [ ] E-03 CONFIRM 95yaf-vir94 REACHED executed
   - Depends on: none
   - Expected outcome: `.aw/records/plans/executed/20261204-doc-audit-03-95yaf-vir94-improve-readme-onboarding-troubleshooting-and-key-examples.ipd.md` exists with `- Status: executed`.
   - Execution state: pending
 
-- [ ] E-04 CONFIRM `96jag-qus13` REACHED `executed`
+- [ ] E-04 CONFIRM 96jag-qus13 REACHED executed
   - Depends on: E-01, E-02, E-03
   - Expected outcome: `.aw/records/plans/executed/20261204-doc-audit-04-96jag-qus13-simplify-run-dir-access-in-remaining-numbered-examples.ipd.md` exists with `- Status: executed`.
   - Execution state: pending
@@ -98,7 +98,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - `DOC-10` (`pubrun meta --help` string in `src/pubrun/__main__.py`): out of scope for the repository-documentation lens (`assess-documentation` explicitly excludes in-product CLI help text and routes it to `assess-self-documentation`). Cross-referenced for a future `/assess-self-documentation` pass.
+  - Carrier: 51fef-vuv84
 - `DOC-11` (email split between `gfariello@uri.edu` and `gfariello@fariel.com`): deferred to non-blocking `OQ-01` because changing an intentional institutional governance contact carries Usability/governance risk without explicit maintainer direction.
+  - Carrier: 64gab-kis86
 
 ## Scope check
 
@@ -116,6 +118,7 @@ This orchestrator runs no tests directly. Child `96jag-qus13` performs the whole
 - Blocking: no
 - Status: open
 - Owner: maintainer
+- Carrier: 64gab-kis86
 - Resolution or deferral rationale: `CODE_OF_CONDUCT.md` and `CONTRIBUTING.md` direct Code of Conduct reports to `gfariello@uri.edu`, while `pyproject.toml` and `CITATION.cff` list `gfariello@fariel.com`. This split may be deliberate (university address for governance reports, personal address for software authorship). No child IPD modifies either address; confirm if you want them unified in a follow-up edit.
 
 ## Validation and cross-check (verify before reporting the Set complete)

@@ -78,7 +78,9 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - In-product `pubrun meta --help` text (`src/pubrun/__main__.py`): out of scope for the repository-documentation lens; cross-referenced to `assess-self-documentation` in orchestrator `59qut-giv82`.
+  - Carrier: 51fef-vuv84
 - `examples/10_hardware_probe.py` and `examples/13_hpc_array_meta_ref.py`: handled in child `95yaf-vir94`.
+  - Carrier: 95yaf-vir94
 
 ## Scope check
 

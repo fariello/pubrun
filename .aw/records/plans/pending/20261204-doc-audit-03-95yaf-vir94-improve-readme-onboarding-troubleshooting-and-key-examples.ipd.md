@@ -75,6 +75,7 @@ Execution-state rule: mark an `E-*` item complete only after performing the acti
 ## Deferred / out of scope (with reason)
 
 - Remaining numbered examples (`01` through `05`, `08`, `14`): handled in child `96jag-qus13` to keep Scope-Paths within the right-sizing limit.
+  - Carrier: 96jag-qus13
 
 ## Scope check
 

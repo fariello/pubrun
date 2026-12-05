@@ -7,4 +7,4 @@ status: done
 
 ## Summary
 
-docs/functional_spec.md (3.2 single-read bullet, 3.3 PUBRUN_AUTO_START) and docs/architecture.md (Initialization) still say boot reads only ./.pubrun.toml and PUBRUN_AUTO_START accepts only true/false; 77dam-bav90 widened both (multi-file search, 1/0/yes/no/on/off) and these docs were outside its scope
+Sync docs/functional_spec.md and docs/architecture.md with 77dam-bav90 (multi-file config search and extended PUBRUN_AUTO_START booleans)
