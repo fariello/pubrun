@@ -113,13 +113,19 @@ This orchestrator runs no tests directly. Child `96jag-qus13` performs the whole
 
 ## Open questions
 
-### OQ-01: Is the maintainer email split between `gfariello@uri.edu` and `gfariello@fariel.com` intentional?
+### OQ-01: Keep the two maintainer email addresses split by purpose, or unify them to one address?
 
 - Blocking: no
-- Status: open
+- Status: resolved
 - Owner: maintainer
 - Carrier: 64gab-kis86
-- Resolution or deferral rationale: `CODE_OF_CONDUCT.md` and `CONTRIBUTING.md` direct Code of Conduct reports to `gfariello@uri.edu`, while `pyproject.toml` and `CITATION.cff` list `gfariello@fariel.com`. This split may be deliberate (university address for governance reports, personal address for software authorship). No child IPD modifies either address; confirm if you want them unified in a follow-up edit.
+- Subject and purpose: Four repository files publish a maintainer email address for `pubrun`. Two community-governance documents (`CODE_OF_CONDUCT.md` and `CONTRIBUTING.md`) tell contributors where to report Code of Conduct violations, and two package and academic-citation metadata files (`pyproject.toml` and `CITATION.cff`) identify the software author.
+- Current situation: `CODE_OF_CONDUCT.md` (Enforcement) and `CONTRIBUTING.md` (Code of conduct) list `gfariello@uri.edu`. `pyproject.toml` (`[project].authors`) and `CITATION.cff` (`authors`, alongside affiliation `University of Rhode Island`) list `gfariello@fariel.com`. None of the four child plans in Set `doc-audit` modifies any email address. This question does not block `doc-audit` execution (`Blocking: no`) and is tracked for follow-up in backlog item `64gab-kis86`.
+- Decision: Choose whether the split between `gfariello@uri.edu` (governance reports) and `gfariello@fariel.com` (package and citation authorship) is intentional, or whether a follow-up edit should unify all four files onto one address. Your choice determines whether backlog item `64gab-kis86` is closed with no file edits or executed as a small contact-update change.
+- Options and consequences: (1) Keep the current split (`gfariello@uri.edu` for governance reports; `gfariello@fariel.com` for package and citation authorship): changes no files and closes `64gab-kis86` as intentional; Code of Conduct reports stay in the university inbox while PyPI and Zenodo metadata stay on the personal address. (2) Unify all four files to `gfariello@fariel.com`: updates `CODE_OF_CONDUCT.md` and `CONTRIBUTING.md` via `64gab-kis86`; gives contributors one personal contact independent of university affiliation and stops routing conduct reports to the university inbox. (3) Unify all four files to `gfariello@uri.edu`: updates `pyproject.toml` and `CITATION.cff` via `64gab-kis86`; aligns package and citation metadata with the University of Rhode Island affiliation on future PyPI and Zenodo releases, but ties published software-authorship email to an institutional account.
+- Recommendation: Option 1 (keep the current split), strength: weak. `CHANGELOG.md` records an earlier pass that aligned PyPI and `CITATION.cff` author metadata onto `gfariello@fariel.com`, which is consistent with keeping institutional governance reports separate. The recommendation is weak because repository history does not prove whether `CODE_OF_CONDUCT.md` and `CONTRIBUTING.md` were intentionally left on `gfariello@uri.edu` or missed during that alignment.
+- Uncertainty: Whether you want Code of Conduct reports routed to your university account (for institutional oversight or inbox separation) or to a personal address you control long-term, and whether both addresses are actively monitored.
+- Resolution or deferral rationale: Deferred to non-blocking backlog item `64gab-kis86` awaiting maintainer choice among Options 1-3 above. RESOLVED 2026-12-06 by maintainer via aw agy run pre-flight: Make everything use gfariello@uri.edu for now.
 
 ## Validation and cross-check (verify before reporting the Set complete)
 
